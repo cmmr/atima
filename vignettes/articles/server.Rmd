@@ -16,9 +16,10 @@ proxy (Caddy) in front of it for HTTPS and rate limits, and a nightly
 backup. To use atima alone on your own computer you need none of this; see
 [Using atima on your own computer](local-install.html).
 
-Everything here was built and run on one development machine with Docker
-Desktop. It has not yet been run on a public server, with a real
-certificate, or with a real sign-in provider.
+This setup has been run on a development machine with Docker Desktop and
+on a Linux server behind an institution's proxy and a web server on the
+same machine, with Globus Auth as the sign-in provider. Not yet tried:
+Caddy facing the internet itself and fetching its own certificate.
 
 
 ## What you need
@@ -271,12 +272,12 @@ only (`rpc` in a `request` line), never with their arguments, and tokens
 and upload tickets are never logged. Changes are logged as `app_change`
 lines with the tool and the numbers of the user and the project.
 
-Not yet tried: a hosted app against a public server, and an app's own
-exchange of its code for tokens. Against a test server with a stand-in
-sign-in provider, Claude Code found its way from the 401 to the approval
-page under its own identity and was returned to with a code; the exchange
-was then made by a script, and Claude Code used the resulting tokens for
-every tool, in both protocol revisions.
+Tried against a server behind an institution's proxy: Claude Code, which
+runs on a person's computer, and Claude's own apps, which connect from
+Anthropic's servers. Both found their way from the 401 to the approval
+page, exchanged their code for tokens, called the tools, and renewed
+their token after an hour without asking the person again. Other apps
+have not been tried.
 
 
 ## What Caddy does, and why

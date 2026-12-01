@@ -136,9 +136,8 @@ again.
 Whoever runs the server can switch off the tools that change data
 (`mcp_writes`). The approval page then offers only the first choice.
 
-Claude Code is the only app this has been tried with, against a test
-server, and its own last step of signing in (exchanging the code it is
-returned with) has not been seen through yet. Apps that run on a
+This has been tried with Claude Code and with Claude's own apps (a
+custom connector), and with no other app yet. Apps that run on a
 company's servers, such as claude.ai, connect from that company's
 network, so the server must be reachable from the internet at an
 `https://` address on the standard port.
