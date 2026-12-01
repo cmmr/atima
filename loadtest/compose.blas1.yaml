@@ -1,0 +1,10 @@
+# One thread for the linear algebra library (OpenBLAS) and for OpenMP in
+# the atima server, for comparing a load test with and without it:
+#
+#   BLAS1=1 sh loadtest/run-series.sh "8" "30 100"
+
+services:
+  atima:
+    environment:
+      OPENBLAS_NUM_THREADS: "1"
+      OMP_NUM_THREADS: "1"

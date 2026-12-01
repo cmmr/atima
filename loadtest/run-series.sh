@@ -17,6 +17,7 @@
 # THINK is the mean number of seconds between one person's actions (default
 # 5, which is someone clicking without pause; 20 is closer to someone who
 # looks at each figure). AGENTS=0 leaves out the AI-app part.
+# BLAS1=1 gives the servers one linear algebra thread.
 
 
 cpus_list="${1:-1 2 4}"
@@ -28,8 +29,12 @@ note="${NOTE:-}"
 export MOCK_DELAY="${MOCK_DELAY:-2}"
 export MSYS_NO_PATHCONV=1
 
-shared="docker compose -p atima-loadtest --env-file loadtest/loadtest.env -f deploy/compose.yaml -f loadtest/compose.mock.yaml -f loadtest/compose.loadtest.yaml"
-local="docker compose -f loadtest/compose.local.yaml"
+# BLAS1=1 starts the servers with one linear algebra thread (compose.blas1.yaml).
+blas=""; tag=""
+[ "${BLAS1:-0}" = "1" ] && { blas="-f loadtest/compose.blas1.yaml"; tag="-blas1"; }
+
+shared="docker compose -p atima-loadtest --env-file loadtest/loadtest.env -f deploy/compose.yaml -f loadtest/compose.mock.yaml -f loadtest/compose.loadtest.yaml $blas"
+local="docker compose -f loadtest/compose.local.yaml $blas"
 
 for cpus in $cpus_list; do
   export ATIMA_CPUS="$cpus"
@@ -38,7 +43,7 @@ for cpus in $cpus_list; do
     echo "=== shared server, $cpus cores, $users people ==="
     $shared up -d --wait atima caddy mock-issuer >/dev/null 2>&1 || { echo "the stack did not start"; exit 1; }
     $shared run --rm -T loadtest --users "$users" --minutes "$minutes" --think "$think" --flood 40 --signins 10 \
-      --label "shared-c$cpus-u$users-think$think" --note "$note; cpus=$cpus mock_delay=$MOCK_DELAY" 2>&1 | grep -v "Container"
+      --label "shared-c$cpus-u$users-think$think$tag" --note "$note; cpus=$cpus mock_delay=$MOCK_DELAY" 2>&1 | grep -v "Container"
     $shared logs atima 2>/dev/null | grep -c '"event":"job_timeout"' | sed 's/^/jobs stopped at the time limit: /'
     $shared down --volumes >/dev/null 2>&1
   done
@@ -48,6 +53,6 @@ for cpus in $cpus_list; do
   echo "=== local server (AI apps), $cpus cores ==="
   $local up -d --wait atima >/dev/null 2>&1 || { echo "the local server did not start"; exit 1; }
   $local run --rm -T loadtest --users 0 --minutes 0 --agents 2 --calls 6 --rounds 5 \
-    --label "local-c$cpus-agents" --note "$note; cpus=$cpus" 2>&1 | grep -v "Container"
+    --label "local-c$cpus-agents$tag" --note "$note; cpus=$cpus" 2>&1 | grep -v "Container"
   $local down --volumes >/dev/null 2>&1
 done
