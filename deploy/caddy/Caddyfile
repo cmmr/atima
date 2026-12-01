@@ -26,6 +26,11 @@
 		# Whose word to take for the visitor's address and for "this came
 		# over HTTPS". By default nobody's but Caddy's own.
 		trusted_proxies static {$ATIMA_TRUSTED_PROXIES:127.0.0.1/32}
+		# Read a trusted proxy's X-Forwarded-For from the right: the
+		# visitor's address is the last one that is not a trusted proxy's.
+		# Most proxies add to the header a visitor sent, so the first
+		# entry, which is what Caddy takes otherwise, can be made up.
+		trusted_proxies_strict
 	}
 }
 
@@ -41,9 +46,10 @@
 
 {$ATIMA_SITE_ADDRESS:localhost} {
 
-	# Uploads larger than atima accepts are refused here (ATIMA_MAX_UPLOAD_MB).
+	# Uploads larger than atima accepts are refused here (ATIMA_MAX_UPLOAD_MB,
+	# in units of 1024 x 1024 bytes, as atima counts them).
 	request_body {
-		max_size {$ATIMA_MAX_UPLOAD_MB:50}MB
+		max_size {$ATIMA_MAX_UPLOAD_MB:50}MiB
 	}
 
 	header {

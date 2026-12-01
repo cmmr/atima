@@ -361,12 +361,34 @@ ATIMA_TRUSTED_PROXIES=10.0.0.5/32
 ```
 
 `ATIMA_TRUSTED_PROXIES` is the address (or network, in CIDR form; several
-are separated by spaces) that the institution's proxy connects from. Caddy
-then believes that proxy's `X-Forwarded-For` and `X-Forwarded-Proto`, and
-nobody else's. The proxy in front must set those two headers itself on
-every request, overwriting what the visitor sent, must pass the `Host`
-header through, must allow request bodies up to the upload limit, and must
-not cache.
+are separated by spaces) that the institution's proxy connects from. If
+there are two proxies in a row, for example the institution's and a web
+server on this machine, list both: every proxy between the visitor and
+Caddy. Caddy then believes those proxies' `X-Forwarded-For` and
+`X-Forwarded-Proto`, and nobody else's.
+
+- **The visitor's address.** Most proxies add the address they saw to
+  the end of whatever `X-Forwarded-For` the visitor sent, so the start of
+  that header can be made up. Caddy therefore reads it from the right and
+  takes the last address that is not one of the trusted proxies. A proxy
+  that replaces the header works as well.
+- **HTTPS or not.** The proxy nearest to Caddy must set
+  `X-Forwarded-Proto` itself on every request, overwriting what the
+  visitor sent.
+- The proxies must pass the `Host` header through, allow request bodies up
+  to the upload limit and requests that take as long as the time limit
+  plus the wait for a free worker, pass the `Authorization` header and
+  answers with status 401 through untouched (AI apps need both), and must
+  not cache.
+- If other computers can reach this machine without going through the
+  proxy, do not list their network: they are then treated as visitors, and
+  what they send in these headers is ignored.
+
+To see what your proxy does, send a request through it with a made-up
+header (`curl -H "X-Forwarded-For: 203.0.113.9" ...`) to something behind
+it that shows the headers it received. `loadtest/proxy-check.sh` in the
+repository runs the whole stack behind a stand-in proxy of this kind and
+checks which address a session is stored with.
 
 ### Without containers, or with another proxy
 

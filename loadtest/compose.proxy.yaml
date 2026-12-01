@@ -1,0 +1,30 @@
+# The stack behind a stand-in for an institution's proxy (nginx, see
+# loadtest/proxy/nginx.conf), and a client to send requests through it from
+# a known address. Used by loadtest/proxy-check.sh with loadtest/proxy.env.
+
+services:
+
+  corp-proxy:
+    image: nginx:1.27-alpine
+    depends_on:
+      - caddy
+    volumes:
+      - ../loadtest/proxy/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    networks:
+      default:
+        ipv4_address: 172.31.250.10
+
+  client:
+    image: atima:${ATIMA_IMAGE_TAG:-local}
+    command: ["sleep", "infinity"]
+    healthcheck:
+      disable: true
+    networks:
+      default:
+        ipv4_address: 172.31.250.20
+
+networks:
+  default:
+    ipam:
+      config:
+        - subnet: 172.31.250.0/24

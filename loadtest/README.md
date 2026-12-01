@@ -15,6 +15,7 @@ purpose.
 | `compose.local.yaml` | A server without accounts in a container, with the load generator beside it, for the AI-app part. |
 | `shutdown-stress.sh`, `shutdown-once.R` | Stops a busy worker pool many times, looking for a stop that never returns. |
 | `stop-under-load.sh` | Stops a whole busy server container many times. |
+| `proxy-check.sh`, `compose.proxy.yaml`, `proxy.env`, `proxy/nginx.conf` | Runs the stack behind a stand-in for an institution's proxy that adds to `X-Forwarded-For`, and checks that a made-up address in that header is not believed. |
 | `results/` | Results of the runs reported below. |
 
 

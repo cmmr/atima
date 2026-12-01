@@ -71,12 +71,15 @@ RUN Rscript -e 'pkgs <- strsplit(Sys.getenv("OPTIONAL_PACKAGES"), " ")[[1]]; \
 # field in DESCRIPTION) until it is on CRAN. An optional GitHub token,
 # passed as a build secret and never stored in the image, only raises
 # GitHub's rate limit:  docker build --secret id=github_pat,env=GITHUB_PAT ...
+# While rbiom needs a newer ecodive than CRAN has, rbiom brings it from
+# GitHub too, and the CRAN packages installed after it put CRAN's older one
+# back; the second line installs the newer one again when rbiom cannot load.
 COPY DESCRIPTION /src/atima/
 
 RUN --mount=type=secret,id=github_pat,required=false \
     GITHUB_PAT="$(cat /run/secrets/github_pat 2>/dev/null || true)" \
     Rscript -e 'remotes::install_deps("/src/atima", dependencies = c("Depends", "Imports", "LinkingTo"), upgrade = "never")' \
- && Rscript -e 'library(rbiom)'  && rm -rf /tmp/*
+ && Rscript -e 'if (inherits(try(loadNamespace("rbiom"), silent = TRUE), "try-error")) remotes::install_github("cmmr/ecodive", upgrade = "never", force = TRUE)'  && Rscript -e 'library(rbiom)'  && rm -rf /tmp/*
 
 # atima itself.
 COPY NAMESPACE LICENSE /src/atima/
