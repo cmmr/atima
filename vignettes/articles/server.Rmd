@@ -597,9 +597,13 @@ To restore, stop the server first:
 
 ```sh
 docker compose stop atima
-docker compose run --rm backup restore atima-20270115T080000Z.db
+docker compose run --rm --no-deps backup restore atima-20270115T080000Z.db
 docker compose start atima
 ```
+
+`--no-deps` matters: the backup service is set to start after atima, so
+without it this command starts the server you have just stopped, and
+`restore` then refuses because the database is open.
 
 The database that was there is kept beside the restored one as
 `sqlite.db.before-restore.<date>`; delete it when you are sure. If the
