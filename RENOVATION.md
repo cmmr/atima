@@ -1056,6 +1056,21 @@ it to that step's list instead of fixing it now.
   was mid-January 2027, users told by email), and **imports from atima
   2 stay open indefinitely** (the recommendation was six months, with
   the old dump kept twelve): the converted file stays mounted.
+- **A trial on the old machine first (step 16, 2026-12-01).** Daniel
+  changed the plan the same day: v6 is installed first on the machine
+  that serves atima 2, under the development name IT's proxy already
+  sends there, behind that machine's own web server (so there Caddy is
+  not in front: it runs inside the stack on plain HTTP, for its rate
+  limits and header rules). The questions for Baylor IT were answered by
+  testing through their proxy instead of by email. After the load test
+  showed that machine's processor to be too slow for the 60-second limit
+  (permutation tests on 1,006 samples never finished), he confirmed:
+  **the public name moves to the 32-core server as first planned, and
+  the old machine is only the trial.** The upload limit stays near the
+  default 50 MB: atima needs BIOM files and their parts, nothing larger.
+  He also said that `ecodive` is about to be replaced by a package that
+  ordinates much faster and uses every core it is given, so computation
+  benchmarks are not to be pursued now.
 
 ## Conventions (apply from step 2 onward)
 
