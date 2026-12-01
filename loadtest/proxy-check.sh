@@ -21,7 +21,10 @@ fake=203.0.113.9
 failed=0
 
 trap '$stack down --volumes >/dev/null 2>&1' EXIT
-$stack up -d --wait >/dev/null 2>&1
+# (Older versions of Compose refuse to wait for a service whose health check
+# is switched off, so only the two with one are waited for.)
+$stack up -d --wait atima caddy >/dev/null 2>&1
+$stack up -d >/dev/null 2>&1
 
 # The address the newest session was stored with.
 stored () {

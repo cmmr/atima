@@ -41,7 +41,7 @@ for cpus in $cpus_list; do
 
   for users in $users_list; do
     echo "=== shared server, $cpus cores, $users people ==="
-    $shared up -d --wait atima caddy mock-issuer >/dev/null 2>&1 || { echo "the stack did not start"; exit 1; }
+    { $shared up -d --wait atima caddy && $shared up -d mock-issuer; } >/dev/null 2>&1 || { echo "the stack did not start"; exit 1; }
     $shared run --rm -T loadtest --users "$users" --minutes "$minutes" --think "$think" --flood 40 --signins 10 \
       --label "shared-c$cpus-u$users-think$think$tag" --note "$note; cpus=$cpus mock_delay=$MOCK_DELAY" 2>&1 | grep -v "Container"
     $shared logs atima 2>/dev/null | grep -c '"event":"job_timeout"' | sed 's/^/jobs stopped at the time limit: /'
