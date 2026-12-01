@@ -929,10 +929,10 @@ it to that step's list instead of fixing it now.
   reserved until its worker is released, nothing reads processor time,
   and the web server's process counts for the one core kept for it and
   no more. 'ps' stays in `Imports` for the computer's memory
-  (`system_memory()`). Not changed, and for Daniel to decide: several
-  cores still go only to functions that take both `cpus` and `bdiv`
-  (`rbiom_cpus()`); once every rbiom function that takes `cpus` uses
-  them, dropping the `bdiv` condition is a one-line change.
+  (`system_memory()`). Later the same day he had the `bdiv` condition
+  dropped from `rbiom_cpus()`: a job may use several cores if the rbiom
+  function it calls takes `cpus`, whichever function that is. This
+  replaces (b) of "Step 15 choices not put to Daniel" below.
 - **Superseded on 2026-12-01 by the entry above: cores in use are
   measured, not assumed (step 15).** Daniel's
   design, 2026-11-15: instead of counting what jobs were granted, the
@@ -4129,6 +4129,19 @@ on both systems" and the load test describes the version of
   library starts threads beyond `cpus`, the server uses more than its
   budget and atima does not know. The server article says so and keeps
   the advice to set `OPENBLAS_NUM_THREADS=1` unless rbiom limits them.
+- **Which jobs may use several cores** (2026-12-01, at Daniel's
+  request). `rbiom_cpus()` returns `Inf` for any rbiom function whose
+  arguments include `cpus`; the `bdiv` condition is gone. With rbiom
+  4.0.0 as installed that adds the alpha diversity, rarefaction,
+  `stats_*` and several `taxa_*` plots, statistics and tables to the
+  beta diversity ones. `export_cpus()` follows the function behind each
+  export: `adiv_matrix` (alpha), `bdiv_distmat` (beta), `write_xlsx`
+  (xlsx); the other exports have one core. Jobs that only call
+  `rarefy()` among other work (uploads, rarefying, edits, imports)
+  still state a need of one core, though `rarefy` takes `cpus`; that
+  was not asked for and is a line each to change. Until rbiom uses the
+  cores it is given, a plot that runs on one core now holds up to half
+  the free cores of a shared server while it runs.
 - **Not verified.** The load test was not run again; the figures in
   `loadtest/README.md` are the measuring version's, and a note there
   says so. Nothing was run in the container or with the rbiom Daniel
