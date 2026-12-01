@@ -275,9 +275,9 @@ lines with the tool and the numbers of the user and the project.
 Tried against a server behind an institution's proxy: Claude Code, which
 runs on a person's computer, and Claude's own apps, which connect from
 Anthropic's servers. Both found their way from the 401 to the approval
-page, exchanged their code for tokens, called the tools, and renewed
-their token after an hour without asking the person again. Other apps
-have not been tried.
+page, exchanged their code for tokens and called the tools, and Claude
+Code renewed its token after an hour without asking the person again.
+Other apps have not been tried.
 
 
 ## What Caddy does, and why
