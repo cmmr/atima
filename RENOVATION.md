@@ -52,7 +52,7 @@ it to that step's list instead of fixing it now.
 | 15G | A colour for each group | done (2026-11-16) |
 | 15H | "Methods" tab | done (2026-11-16) |
 | 15I | Projects stored as HDF5; order of a field's levels | done (2026-11-16) |
-| 16 | The lab's public server | not started |
+| 16 | The lab's public server | in progress |
 | 17 | Documentation site: move to Zensical or Material for MkDocs | not started |
 | 18 | Release | not started |
 
@@ -1046,6 +1046,16 @@ it to that step's list instead of fixing it now.
   reference for ATIMA, in the words of the "How to cite" page (tested),
   follow rbiom's software sentence. The clusters page has no Methods
   tab: rbiom's cluster functions return bare factors.
+- **The lab's server (step 16).** Daniel chose, 2026-12-01, each as
+  recommended unless said: **Caddy stays in front** on the lab's server,
+  on ports 80 and 443, and the host web server goes; the trial runs on
+  **v5's name**, which v5 gives up, while atima 2 keeps the public one;
+  old atima 2 links get **nothing special** (they open the home page);
+  sign-in is **Globus Auth** (which itself offers ORCID, Google and
+  institutions). **No firm dates** for the cut-over (the recommendation
+  was mid-January 2027, users told by email), and **imports from atima
+  2 stay open indefinitely** (the recommendation was six months, with
+  the old dump kept twelve): the converted file stays mounted.
 
 ## Conventions (apply from step 2 onward)
 
