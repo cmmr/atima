@@ -4662,6 +4662,95 @@ users of atima 2 are told; what old links do; the provider (Globus or ORCID) for
 server; how long the old installations' data is kept after the
 tear-down.
 
+### Step 16 so far (2026-12-01): the trial on the old machine
+
+Installed on the machine that serves atima 2 (8 cores of a 2013 Xeon,
+188 GB, Ubuntu 20.04, Docker 28.1, Compose 2.35), under the development
+name, behind that machine's web server and Baylor IT's proxy. The public
+name has not moved. The 32-core server is still to do, and repeats this.
+
+What IT's proxy does, found by testing through it (a probe that echoed
+the request, removed again):
+
+- It adds the visitor's address to the end of `X-Forwarded-For` and
+  keeps what the visitor sent before it. It passes a visitor's own
+  `X-Real-IP`, `X-Forwarded-Proto`, `X-Forwarded-Host` and `Forwarded`
+  through untouched and sets none of them. `Host` is unchanged.
+- It connects over TLS 1.2 without SNI and accepts a self-signed
+  certificate. Port 80 it answers itself, with a redirect to HTTPS.
+- `Authorization: Bearer` and a 401 with `WWW-Authenticate` pass intact.
+- Requests of 15 minutes pass. A 150 MB body passes.
+- The machine's ports 80 and 443 are open to every address inside the
+  institution, so the proxy can be bypassed from there: only the
+  proxy's own address may be trusted, not the internal network.
+
+Changed in the repository because of it: `trusted_proxies_strict`
+(Caddy took the first, forgeable entry), Caddy's upload limit in MiB,
+the image build (CRAN's ecodive replaced the newer one rbiom needs),
+`--no-deps` in the article's restore command (without it the stopped
+server is started again), `loadtest/proxy-check.sh`, and the load-test
+runner on an older Compose. The certificate modes for Caddy (a supplied
+certificate, `tls internal`, a default name for a proxy without SNI)
+were started and left out: not needed behind a host web server. **They
+are needed on the 32-core server if Caddy is in front there**: IT's
+proxy sends no SNI, so Caddy needs `default_sni`, and a certificate it
+does not fetch itself.
+
+Checks done on the trial, all through IT's proxy:
+
+- A session started with a made-up `X-Forwarded-For` was stored with
+  the real address; the cookie was `Secure` although the request said
+  `X-Forwarded-Proto: http`.
+- Sign-in with Globus Auth; an administrator set by `ATIMA_ADMINS`; the
+  Usage page; DB-IP lookup files read at start-up.
+- A backup while running, and a restore: a project saved after the
+  backup was gone, the rest intact.
+- Legacy import: the atima 2 database converted in a throwaway
+  container of the atima image (plus `libmysqlclient21` and RMariaDB,
+  through MariaDB's socket, with a read-only account made for it and
+  dropped after): 368 accounts, 5,155 projects, 19,422 objects, 855 MB.
+  Daniel imported his own projects.
+- AI apps, steps 1 to 4: the 401 and the two documents; Claude Code
+  signing in and exchanging its code itself (from PowerShell: Git Bash
+  is not a terminal to it); disconnect; upload, rename, delete with
+  confirmation, the record of changes, restore. Steps 5 to 8 are open
+  (renewal after an hour, claude.ai, a second account).
+- The load test at 30 and 100 people, with and without one BLAS thread:
+  `loadtest/README.md`, last section. On this processor the permutation
+  tests on 1,006 samples never finished within 60 seconds. One probe
+  request answered 500 in each 100-person run is unexplained.
+
+Not done on the trial: stopping under load; off-machine backups (the
+old site's are pulled by another machine from MariaDB, which has no
+equivalent for v6: a nightly push of the backup directory is the plan);
+the privacy email; the runbook (Daniel has not said where it goes).
+
+For the 32-core server: the R 4.6 image does not build on a 5.4 kernel
+(`tar` in its Ubuntu base fails with "Function not implemented"); the
+trial was built with `--build-arg R_VERSION=4.5` and a `noble` package
+repository. A newer kernel should not need that. Compose 2.35 refuses
+`up --wait` for a service whose health check is off. The host's daily
+prune of stopped containers removes a stopped atima container (not its
+volumes); `docker compose up -d` makes it again.
+
+atima 2's use, saved on 2026-12-01 with Daniel's queries (48,742
+session rows from 2016-09-06; run again on the day it is switched off).
+The breakdown by email domain is kept privately, not here.
+
+| Year | Visits | Active registered users |
+|---|---|---|
+| 2016 (from September) | 1,411 | 27 |
+| 2017 | 5,398 | 79 |
+| 2018 | 937 | 19 |
+| 2019 | 2,432 | 60 |
+| 2020 | 4,569 | 68 |
+| 2021 | 6,217 | 94 |
+| 2022 | 8,220 | 120 |
+| 2023 | 7,323 | 113 |
+| 2024 | 5,932 | 92 |
+| 2025 | 4,019 | 70 |
+| 2026 (to 1 December) | 2,284 | 44 |
+
 ## Step 17: Documentation site: move to Zensical or Material for MkDocs
 
 Added by Daniel on 2026-11-16. The site at `https://cmmr.github.io/atima/`
