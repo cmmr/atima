@@ -341,19 +341,16 @@ each of the others, but no more than one for every 2 GB of the
 computer's memory, since each is an R session with 'rbiom' loaded. So
 with \code{cpus = 8}, seven jobs can run at the same time.
 
-Most of what 'rbiom' does runs on one core however many it is given; a
-few steps, such as computing the distances between samples, use several
-for a moment at the start of a job. A job that calls an 'rbiom' function
-with a \code{cpus} argument is therefore told it may use the cores that are
-free when it starts: all of them with \code{auth = "none"}, half of them on a
+Most jobs are given one core. A job that calls one of the 'rbiom'
+functions that compute distances between samples is told, through that
+function's \code{cpus} argument, that it may use the cores that are free
+when it starts: all of them with \code{auth = "none"}, half of them on a
 shared server so that the next job finds some free, and its share of
-them when other jobs are waiting too. After that, atima does not assume
-the job is using what it was given: four times a second it measures how
-much of the processor each worker is using, and counts that. A job that
-has finished its parallel step is counted as the one core it uses, and
-the rest are free for others. A new job starts as soon as a worker and
-one core are free, in the order the jobs arrived, so a large job cannot
-hold up small ones for long, nor they it.
+them when other jobs are waiting too. Those cores are reserved for the
+job until it ends; atima counts what it has handed out and does not
+measure what a job uses. A new job starts as soon as a worker and one
+core are free, in the order the jobs arrived, and is never made to wait
+for more than one core.
 
 A request that needs a worker waits in a queue if none is free.
 The queue holds ten jobs per worker; when it is full, further requests

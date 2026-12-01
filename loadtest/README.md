@@ -242,6 +242,11 @@ the first run's only as two runs of a random mix do.
 
 ## Results after the change to measured cores, 15 November 2026
 
+(Since 1 December 2026 atima no longer measures what a job uses: the
+cores a job is given are reserved for it until it ends. The runs below
+were made with the measuring version and have not been repeated. Expect
+fewer jobs side by side while a beta diversity job holds its cores.)
+
 atima now has one setting, `cpus`: the cores the whole server may use.
 One is kept for the process that answers requests, there is a worker for
 each of the others, and what counts as in use is what the server

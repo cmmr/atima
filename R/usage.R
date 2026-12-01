@@ -540,10 +540,10 @@ usage_expire <- function (DB, months, now = Sys.time()) {
 #______________________________________________________________________________
 #' Note how busy the workers are, into the row of the current hour.
 #'
-#' What is counted is CPU cores: those the pool counts as in use, which it
-#' measures (`pool_sample()` in `R/jobs.R`), for the jobs and for the web
-#' server's own process, out of the cores the server may use (`pool$used`
-#' of `pool$cores`). The columns are older than that and still called
+#' What is counted is CPU cores: those reserved for running jobs (the sum
+#' of their grants, `pool_account()` in `R/jobs.R`), out of the cores the
+#' server may use (`pool$used` of `pool$cores`, one of which is kept for
+#' the web server's process). The columns are older than that and still called
 #' `busy_sum`, `busy_max` and `workers`.
 #'
 #' The pool keeps its own high marks between two samples (`pool$peak_used`,

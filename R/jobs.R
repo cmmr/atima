@@ -18,14 +18,11 @@
 # the web server's own process as well as the workers. A job says how many
 # cores it could use (`cpus`: `Inf` if it calls an rbiom function that
 # takes `cpus`, else 1) and the pool tells the worker how many it may use
-# when the job starts (`pool_grant()`). What the pool counts as in use
-# after that is not the grant but what it measures: every quarter of a
-# second it reads how much processor time each busy worker has used
-# (`pool_sample()`, with the 'ps' package). Most of rbiom runs on one core
-# whatever it is given, and what does run in parallel is often over in a
-# moment, so a job that was told it may use eight cores is soon counted as
-# the one it is using, and the other seven are there for the next job
-# (`job_cores()`).
+# when the job starts (`pool_grant()`). Those cores are reserved for the
+# job until its worker is free again: the pool counts what it has handed
+# out and does not measure what a job uses. An rbiom function that takes
+# `cpus` is expected to keep that many cores busy for the whole call, and
+# to start no threads beyond them.
 #
 # Stopping a job (because it was superseded, cancelled or ran out of time)
 # first interrupts it. Compiled code may ignore an interrupt, so each job
@@ -183,7 +180,6 @@ worker_job_expr <- quote({
 #'                    given when nothing else is waiting: 1 where the
 #'                    computer has one user, 0.5 on a shared server, so
 #'                    that the next job to arrive finds cores free.
-#' @param interval    Seconds between two readings of the workers' CPU use.
 #' @param time_limit  Longest a job may run, in seconds.
 #' @param grace       Seconds an interrupted job gets to stop before its
 #'                    process is ended.
@@ -199,9 +195,9 @@ worker_job_expr <- quote({
 pool_start <- function (
     workers, time_limit = 60, grace = 5, max_queue = 10L * workers,
     max_user = Inf, init = NULL, profile = "atima", timeout_note = NULL,
-    cores = workers, server = 0L, most = 1, interval = 0.25 ) {
+    cores = workers, server = 0L, most = 1 ) {
 
-  stopifnot(workers >= 1, cores >= 1, server >= 0, cores > server, most > 0, most <= 1, interval > 0)
+  stopifnot(workers >= 1, cores >= 1, server >= 0, cores > server, most > 0, most <= 1)
   stopifnot(time_limit > 0, grace >= 0, max_user >= 1)
 
   pool <- new.env(parent = emptyenv())
@@ -211,7 +207,6 @@ pool_start <- function (
   pool$cores      <- as.integer(cores)
   pool$server     <- as.integer(server)
   pool$most       <- most
-  pool$interval   <- interval
   pool$time_limit <- time_limit
   pool$timeout_note <- timeout_note
   pool$grace      <- grace
@@ -222,20 +217,14 @@ pool_start <- function (
   pool$queue      <- character(0)    # ids waiting for a worker, oldest first
   pool$busy       <- 0L              # workers that may be running something
   pool$held       <- list()          # the jobs those workers have, by id
-  pool$job_cores  <- 0L              # cores those jobs count for (`job_cores()`)
-  pool$main_rate  <- 0               # cores the web server's process was using when last measured
-  pool$used       <- 0L              # cores in use: the jobs' and the web server's
-  pool$watching   <- FALSE           # is the timer that measures them running?
-  pool$waiting    <- 0L              # of those workers, interrupted and not yet seen to stop
+  pool$used       <- 0L              # cores reserved for those jobs: the sum of their grants
+  pool$waiting   <- 0L              # of those workers, interrupted and not yet seen to stop
   pool$next_id    <- 0L
-  # The most cores in use and jobs waiting since usage monitoring last
+  # The most cores reserved and jobs waiting since usage monitoring last
   # looked (`usage_sample()`), which resets them.
   pool$peak_used  <- 0L
   pool$peak_queue <- 0L
   pool$stopped    <- FALSE
-  # How much processor time a process has used so far, in seconds.
-  pool$cpu_time   <- process_cpu_time
-  pool$main       <- list(pid = Sys.getpid())
   pool$marker_dir <- tempfile("atima_jobs_")
   pool$tempdirs   <- character(0)
 
@@ -468,12 +457,11 @@ pool_grant <- function (pool, need) {
 }
 
 
-#' Cores of the budget that nothing is using: not the web server, which has
-#' `pool$server` cores kept for it and counts for more if it is using more,
-#' and not a job.
+#' Cores of the budget that are not reserved: not for the web server, which
+#' has `pool$server` cores kept for it, and not for a job that has a worker.
 #' @noRd
 pool_free <- function (pool) {
-  pool$cores - max(pool$server, round(pool$main_rate)) - pool$job_cores
+  pool$cores - pool$server - pool$used
 }
 
 
@@ -513,130 +501,17 @@ pool_dispatch <- function (pool) {
     })
   }
 
-  pool_watch(pool)
-
   invisible(NULL)
 }
 
 
 #______________________________________________________________________________
-#' How many cores a job that has a worker counts for.
-#'
-#' A job that can use several cores does so once, soon after it starts:
-#' it reads its data and checks its arguments on one core, computes in
-#' parallel, and does the rest on one core. So for its first `grant_hold`
-#' seconds the job counts for what it was granted, or for more if it is
-#' seen to use more. After that it counts for what it was measured to use
-#' in the last two intervals, in whole cores, and never less than one: a
-#' job that is waiting for a disk uses no processor now, but will.
-#' @noRd
-job_cores <- function (j) {
-
-  if (length(j$rates) == 0) return (j$cpus)
-
-  # Rounded up, but for the quarter of a core that a busy single thread's
-  # reading may be over.
-  measured <- as.integer(max(1, ceiling(max(utils::tail(j$rates, 2L)) - 0.25)))
-
-  if (as.numeric(difftime(j$read_at, j$started_at, units = "secs")) < grant_hold)
-    return (max(j$cpus, measured))
-
-  measured
-}
-
-# Seconds for which a job counts for the cores it was told it may use,
-# whatever it is seen to use.
-grant_hold <- 1
-
-
-#' Add up the cores in use, and note the highest total since usage
-#' monitoring last looked.
+#' Add up the cores reserved for the jobs that have a worker, and note the
+#' highest total since usage monitoring last looked.
 #' @noRd
 pool_account <- function (pool) {
-  pool$job_cores <- sum(vapply(pool$held, job_cores, integer(1)))
-  pool$used      <- as.integer(pool$job_cores + round(pool$main_rate))
+  pool$used      <- as.integer(sum(vapply(pool$held, function (j) as.integer(j$cpus), integer(1))))
   pool$peak_used <- max(pool$peak_used, pool$used)
-  invisible(NULL)
-}
-
-
-#______________________________________________________________________________
-#' Measure how much of the processor the web server and each busy worker
-#' are using.
-#'
-#' The operating system keeps, for every process, the processor time all
-#' its threads have used. Two readings a moment apart give the number of
-#' cores the process kept busy in between: 1 for R code, more while rbiom's
-#' threads (or a linear algebra library's) are running, less while it waits
-#' for a disk. A job's worker is found by the process id in its marker
-#' file.
-#' @noRd
-pool_sample <- function (pool, now = Sys.time()) {
-
-  measure <- function (state, pid) {
-
-    seconds <- pool$cpu_time(pid)
-    if (length(seconds) != 1 || is.na(seconds)) return (state)
-
-    if (!is.null(state$at)) {
-      elapsed <- as.numeric(difftime(now, state$at, units = "secs"))
-      if (elapsed <= 0) return (state)
-      state$rate <- max(0, seconds - state$seconds) / elapsed
-    }
-
-    state$at      <- now
-    state$seconds <- seconds
-    state
-  }
-
-  pool$main <- measure(pool$main, pool$main$pid)
-  pool$main_rate <- pool$main$rate %||% 0
-
-  for (j in pool$held) {
-
-    if (is.null(j$pid) && file.exists(j$marker))
-      j$pid <- suppressWarnings(as.integer(readLines(j$marker, n = 1L, warn = FALSE)))
-
-    if (length(j$pid) != 1 || is.na(j$pid)) next
-
-    reading  <- measure(list(at = j$read_at, seconds = j$cpu_seconds), j$pid)
-    measured <- !is.null(j$read_at) && !identical(reading$at, j$read_at)
-
-    j$read_at     <- reading$at
-    j$cpu_seconds <- reading$seconds
-    if (measured) j$rates <- c(utils::tail(j$rates, 1L), reading$rate)
-  }
-
-  pool_account(pool)
-}
-
-
-#' The processor time a process has used so far, all its threads together.
-#' @return Seconds, or `NA` if the process is gone or cannot be read.
-#' @noRd
-process_cpu_time <- function (pid) {
-  tryCatch(
-    expr  = sum(ps::ps_cpu_times(ps::ps_handle(as.integer(pid)))[c("user", "system")]),
-    error = function (e) NA_real_ )
-}
-
-
-#' Keep measuring for as long as a worker is busy, and start waiting jobs
-#' when the measurements show that cores have come free.
-#' @noRd
-pool_watch <- function (pool) {
-
-  if (isTRUE(pool$watching) || isTRUE(pool$stopped) || pool$busy == 0L) return (invisible(NULL))
-  pool$watching <- TRUE
-
-  later::later(delay = pool$interval, function () interruptible({
-    pool$watching <- FALSE
-    if (!isTRUE(pool$stopped)) {
-      pool_sample(pool)
-      pool_dispatch(pool)
-    }
-  }))
-
   invisible(NULL)
 }
 
@@ -717,9 +592,9 @@ job_settle <- function (pool, j, value = NULL, error = NULL) {
 
 
 #______________________________________________________________________________
-#' The worker that ran a job is free again: stop counting the job's cores
-#' and start the next queued job. Until then they count as in use, also for
-#' a job that was told to stop and has not stopped yet.
+#' The worker that ran a job is free again: give back the cores reserved
+#' for the job and start the next queued job. Until then they stay
+#' reserved, also for a job that was told to stop and has not stopped yet.
 #' @noRd
 worker_released <- function (pool, j) {
   pool$busy <- max(0L, pool$busy - 1L)

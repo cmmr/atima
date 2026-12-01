@@ -621,22 +621,20 @@ datasets near the upload limit will need more.
 CPU: `ATIMA_CPUS` is the number of cores the server may use, and defaults
 to all the container has (atima reads a CPU limit you set with Docker).
 One core is kept for the process that answers requests, and there is a
-worker for each of the others, so a server with 8 cores runs 7 jobs at
-the same time. Most of what rbiom computes runs on one core. A job that
-computes distances between samples (the beta diversity plots and
-statistics) is told it may use up to half of the cores that are free when
-it starts, or its share of them if other jobs are waiting. atima then
-measures, four times a second, how much of the processor each worker is
-using, and counts that: a job that has finished computing its distances
-counts as one core, and the others are free again. A job never waits for
-more than one core.
+worker for each of the others, so a server with 8 cores runs up to 7 jobs
+at the same time. Most jobs are given one core. A job that computes
+distances between samples (the beta diversity plots and statistics) is
+told it may use up to half of the cores that are free when it starts, or
+its share of them if other jobs are waiting. Those cores are reserved for
+the job until it ends, and only then are they free for other jobs. A job
+never waits for more than one core.
 
-R in the container uses OpenBLAS for linear algebra, which starts a
-thread for every core, whatever a job was told it may use. atima counts
-those threads, as it counts everything a worker uses, so the server
-stays within `ATIMA_CPUS`; but they make the ordinations slower, not
-faster. Until rbiom limits them itself, start the server with
-`OPENBLAS_NUM_THREADS=1` in its environment.
+atima counts the cores it has handed out; it does not measure what a
+job uses. R in the container uses OpenBLAS for linear algebra, which
+starts a thread for every core, whatever a job was told it may use, and
+those threads make the ordinations slower, not faster. Unless your rbiom
+limits them itself, start the server with `OPENBLAS_NUM_THREADS=1` in
+its environment, or it can use more than `ATIMA_CPUS` cores.
 
 What happens when the server is too small: requests that need a worker
 wait in a queue of ten per worker. A plot that would take one second takes

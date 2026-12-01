@@ -164,12 +164,10 @@ no more than one for every 2 GB of your computer's memory. So the page
 stays quick while a slow figure is drawn: lists and tables do not wait
 behind it.
 
-Most of what rbiom computes runs on one core however many there are. The
-exception is the table of distances between samples behind the beta
-diversity figures, which is computed at the start of the job, on all the
-cores that are free at that moment. atima measures what each worker is
-really using, four times a second, so once the distances are done the
-cores are free for the next job while the figure is finished on one.
+Most jobs are given one core. The exception is a beta diversity figure or
+table, which needs the distances between samples: that job is given all
+the cores that are free when it starts, and keeps them until it is done.
+Jobs that arrive meanwhile wait for it if it took every core.
 
 With `cpus = 1` or `2` jobs run one after another. That is enough for one
 person who is in no hurry, and uses the least memory.

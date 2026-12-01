@@ -326,7 +326,7 @@ function capacityCards(data) {
                  { key: 'timed_out', label: 'Time limit', cls: 's3' }, { key: 'failed', label: 'Server error', cls: 's4' }] })),
 
     card(`CPU cores in use, per day${workers ? ` (of ${fmt(workers)})` : ''}`, { name: 'workers', rows: c.load },
-      h('p.hint', 'Sampled every minute: the most cores the server had in use at once, the average, and the longest queue of waiting jobs. Cores are counted as the server measures them, four times a second, for its jobs and for the process that answers requests.'),
+      h('p.hint', 'Sampled every minute: the most cores the server had in use at once, the average, and the longest queue of waiting jobs. A core counts as in use while it is reserved for a running job.'),
       lineChart({ rows: c.load, x: 'day', label: dayName, format: v => fmt(v, 1),
         series: [{ key: 'busy_max', label: 'Most cores in use at once' }, { key: 'busy', label: 'Average in use', cls: 's3' }, { key: 'queue_max', label: 'Longest queue', cls: 's2' }] })),
 

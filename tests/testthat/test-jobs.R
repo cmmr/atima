@@ -39,7 +39,7 @@ error_of <- function (promise, ...) {
 
 # Wait until every worker is free, every core is back in the budget and
 # nothing is queued.
-pool_idle <- function () wait_until(function () pool$busy == 0L && pool$job_cores == 0L && length(pool$jobs) == 0L)
+pool_idle <- function () wait_until(function () pool$busy == 0L && pool$used == 0L && length(pool$jobs) == 0L)
 
 # The process ids of the pool's workers. A worker that has only just
 # connected, or is still unwinding a job that was stopped, may not answer a

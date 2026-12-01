@@ -130,12 +130,11 @@ Everything that reads a BIOM file or calls rbiom runs in the worker
 processes, so the server keeps answering while a plot is drawn. One of
 the `cpus` cores is kept for the process that answers requests, and there
 is a worker process for each of the others (but no more than one for
-every 2 GB of memory), so with `cpus = 8` seven jobs run at the same time.
-Most of rbiom runs on one core. A job that computes distances between
-samples (the beta diversity functions) is told it may use the cores that
-are free when it starts; atima then measures what each worker really
-uses, four times a second, and gives the cores a job has stopped using to
-the next one. A job that runs past `time_limit` is stopped; a local install has
+every 2 GB of memory), so with `cpus = 8` up to seven jobs run at the
+same time. Most jobs are given one core. A job that computes distances
+between samples (the beta diversity functions) is told it may use the
+cores that are free when it starts, and they are reserved for it until
+it ends. A job that runs past `time_limit` is stopped; a local install has
 no time limit unless you set one, so an analysis that a shared server stops
 can be run to its end on your own computer. When the server is
 interrupted it cancels running jobs, stops the workers and closes the

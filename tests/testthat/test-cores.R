@@ -1,11 +1,12 @@
 # CPU cores: the pool's budget, what a job is told it may use, what the pool
-# counts as in use (measured, not assumed), and how many workers to start.
+# counts as reserved (what it has handed out, until the job's worker is free
+# again), and how many workers to start.
 #
-# The rules are tested on a pool that has no workers, with processor times
-# that the test makes up. One real pool of three workers and four cores, one
-# of them the web server's, shows that the rules hold with real processes.
-# A job that calls `list` in the worker returns its own arguments, the
-# context among them, so it shows what the worker was told it may use.
+# The arithmetic is tested on a pool that has no workers. One real pool of
+# three workers and four cores, one of them the web server's, shows that the
+# rules hold with real processes. A job that calls `list` in the worker
+# returns its own arguments, the context among them, so it shows what the
+# worker was told it may use.
 
 
 quiet <- function (promise) {
@@ -17,29 +18,18 @@ quiet <- function (promise) {
 paper_pool <- function (cores = 8L, server = 0L, most = 1) {
   p <- new.env()
   p$cores <- cores; p$server <- server; p$most <- most
-  p$queue <- character(0); p$held <- list(); p$job_cores <- 0L; p$main_rate <- 0
+  p$queue <- character(0); p$held <- list()
   p$used  <- 0L; p$peak_used <- 0L; p$peak_queue <- 0L
-  p$main  <- list(pid = 1L)
-  p$cpu   <- c(`1` = 0)                       # processor seconds so far, by process id
-  p$cpu_time <- function (pid) unname(p$cpu[as.character(pid)])
   p
 }
 
-# Give a paper pool a job that has a worker: its grant and its process.
-paper_job <- function (p, id, cpus, pid, at) {
+# Give a paper pool a job that has a worker and was granted `cpus` cores.
+paper_job <- function (p, id, cpus) {
   j <- new.env()
-  j$id <- id; j$cpus <- as.integer(cpus); j$pid <- pid; j$started_at <- at; j$marker <- tempfile()
+  j$id <- id; j$cpus <- as.integer(cpus)
   p$held[[id]] <- j
-  p$cpu[as.character(pid)] <- 0
   pool_account(p)
   j
-}
-
-# Let `seconds` pass in which each process used so many cores, then measure.
-pass <- function (p, at, seconds, cores) {
-  for (pid in names(cores)) p$cpu[pid] <- p$cpu[pid] + cores[[pid]] * seconds
-  pool_sample(p, at + seconds)
-  at + seconds
 }
 
 
@@ -47,7 +37,7 @@ test_that("a job is told it may use its share of the free cores, never less than
 
   p <- paper_pool(cores = 8L)
 
-  expect_identical(pool_free(p), 8)
+  expect_identical(pool_free(p), 8L)
   expect_identical(pool_grant(p, 1), 1L)
   expect_identical(pool_grant(p, Inf), 8L)
   expect_identical(pool_grant(p, 3), 3L)
@@ -60,21 +50,21 @@ test_that("a job is told it may use its share of the free cores, never less than
   expect_identical(pool_grant(p, 1), 1L)
 
   # More waiting than cores free: one core, not none.
-  p$job_cores <- 6L
+  p$used <- 6L
   expect_identical(pool_grant(p, Inf), 1L)
   p$queue <- character(0)
   expect_identical(pool_grant(p, Inf), 2L)
-  p$job_cores <- 8L
+  p$used <- 8L
   expect_identical(pool_grant(p, Inf), 1L)
 
   # A shared server gives one job at most half of what is free, so that the
   # next to arrive finds cores too.
   shared <- paper_pool(cores = 32L, server = 1L, most = 0.5)
-  expect_identical(pool_free(shared), 31)
+  expect_identical(pool_free(shared), 31L)
   expect_identical(pool_grant(shared, Inf), 16L)
-  shared$job_cores <- 16L
+  shared$used <- 16L
   expect_identical(pool_grant(shared, Inf), 8L)
-  shared$job_cores <- 30L
+  shared$used <- 30L
   expect_identical(pool_grant(shared, Inf), 1L)
   expect_identical(pool_grant(shared, 1), 1L)
 })
@@ -82,131 +72,40 @@ test_that("a job is told it may use its share of the free cores, never less than
 
 test_that("the web server's process is part of the budget", {
 
-  # One core is kept for it, whether or not it is using it.
+  # One core is kept for it. It is not a job's, so it is not counted as
+  # reserved for one.
   p <- paper_pool(cores = 4L, server = 1L)
-  expect_identical(pool_free(p), 3)
+  expect_identical(pool_free(p), 3L)
   expect_identical(pool_grant(p, Inf), 3L)
   expect_identical(p$used, 0L)
 
-  # When it is measured to use more than that, it counts for more.
-  at <- as.POSIXct("2026-01-01 00:00:00", tz = "UTC")
-  at <- pass(p, at, 0.25, c(`1` = 0))
-  at <- pass(p, at, 0.25, c(`1` = 2.2))
-  expect_equal(p$main_rate, 2.2)
-  expect_identical(pool_free(p), 2)
-  expect_identical(p$used, 2L)
-
-  at <- pass(p, at, 0.25, c(`1` = 0.1))
-  expect_identical(pool_free(p), 3)
-  expect_identical(p$used, 0L)
-
   # Without a core of its own, on a computer with one.
-  expect_identical(pool_free(paper_pool(cores = 1L)), 1)
+  expect_identical(pool_free(paper_pool(cores = 1L)), 1L)
 })
 
 
-test_that("a job counts for its grant for a second, then for what it is seen to use", {
+test_that("the cores a job was given are reserved for as long as it has a worker", {
 
-  p  <- paper_pool(cores = 8L)
-  t0 <- as.POSIXct("2026-01-01 00:00:00", tz = "UTC")
-  j  <- paper_job(p, "1", cpus = 5, pid = 11L, at = t0)
+  p <- paper_pool(cores = 8L)
+  j <- paper_job(p, "1", cpus = 5)
 
-  expect_identical(c(p$job_cores, p$used), c(5L, 5L))
-  expect_identical(pool_free(p), 3)
+  expect_identical(p$used, 5L)
+  expect_identical(pool_free(p), 3L)
+  expect_identical(pool_grant(p, Inf), 3L)
 
-  # It starts on one core, reading its data and checking its arguments, and
-  # its parallel step takes a moment to get going. The cores it was told it
-  # may use are its own meanwhile.
-  at <- pass(p, t0, 0.25, c(`11` = 0))        # the first reading: nothing to compare with yet
-  at <- pass(p, at, 0.25, c(`11` = 1))
-  expect_identical(job_cores(j), 5L)
-  at <- pass(p, at, 0.25, c(`11` = 1.5))
-  expect_identical(job_cores(j), 5L)
+  k <- paper_job(p, "2", cpus = 1)
+  expect_identical(p$used, 6L)
+  expect_identical(pool_free(p), 2L)
 
-  # The parallel step goes on past the first second: counted as measured.
-  at <- pass(p, at, 0.25, c(`11` = 4.9))
-  at <- pass(p, at, 0.25, c(`11` = 4.2))
-  expect_identical(job_cores(j), 5L)
-  at <- pass(p, at, 0.25, c(`11` = 4.2))
-  expect_identical(job_cores(j), 4L)
-  expect_identical(pool_free(p), 4)
-  at <- pass(p, at, 0.25, c(`11` = 3.3))          # part of a core counts as a core
-  at <- pass(p, at, 0.25, c(`11` = 3.3))
-  expect_identical(job_cores(j), 4L)
+  # Nothing but the end of the job gives them back.
+  pool_account(p)
+  expect_identical(p$used, 6L)
 
-  # Back on one core. The last two readings count, so one more passes
-  # before the cores are free.
-  at <- pass(p, at, 0.25, c(`11` = 1.1))
-  expect_identical(job_cores(j), 4L)
-  at <- pass(p, at, 0.25, c(`11` = 1.1))
-  expect_identical(job_cores(j), 1L)
-  expect_identical(p$job_cores, 1L)
-  expect_identical(pool_free(p), 7)
-  expect_identical(p$peak_used, 5L)
-
-  # A job that is waiting for a disk still counts for a core.
-  at <- pass(p, at, 0.25, c(`11` = 0))
-  at <- pass(p, at, 0.25, c(`11` = 0))
-  expect_identical(job_cores(j), 1L)
-})
-
-
-test_that("a job that never computes in parallel gives its cores up after a second", {
-
-  p  <- paper_pool(cores = 8L)
-  t0 <- as.POSIXct("2026-01-01 00:00:00", tz = "UTC")
-  j  <- paper_job(p, "1", cpus = 8, pid = 11L, at = t0)
-
-  at <- t0
-  for (i in 1:3) at <- pass(p, at, 0.25, c(`11` = 1))
-  expect_identical(job_cores(j), 8L)          # 0.75 seconds so far
-
-  at <- pass(p, at, 0.25, c(`11` = 1))
-  expect_identical(job_cores(j), 1L)
-  expect_identical(pool_free(p), 7)
-
-  # A one-core job is one core from the start, and stays one.
-  k <- paper_job(p, "2", cpus = 1, pid = 12L, at = at)
-  expect_identical(job_cores(k), 1L)
-  at <- pass(p, at, 0.25, c(`11` = 1, `12` = 1))
-  at <- pass(p, at, 0.25, c(`11` = 1, `12` = 1))
-  expect_identical(c(p$job_cores, p$used), c(2L, 2L))
-})
-
-
-test_that("threads a job was not told it may use are counted all the same", {
-
-  # A linear algebra library that starts a thread per core behind a job
-  # that was granted one core.
-  p  <- paper_pool(cores = 8L)
-  t0 <- as.POSIXct("2026-01-01 00:00:00", tz = "UTC")
-  j  <- paper_job(p, "1", cpus = 1, pid = 11L, at = t0)
-
-  at <- pass(p, t0, 0.25, c(`11` = 0))
-  at <- pass(p, at, 0.25, c(`11` = 5.6))
-  expect_identical(job_cores(j), 6L)
-  expect_identical(pool_free(p), 2)
-
-  # A process that is gone, or cannot be read, changes nothing.
-  p$cpu_time <- function (pid) NA_real_
-  pool_sample(p, at + 0.25)
-  expect_identical(job_cores(j), 6L)
-})
-
-
-test_that("processor time is read from the operating system", {
-
-  before <- process_cpu_time(Sys.getpid())
-  expect_true(is.numeric(before) && before > 0)
-
-  until <- Sys.time() + 0.6
-  while (Sys.time() < until) sqrt(runif(1000))
-
-  used <- process_cpu_time(Sys.getpid()) - before
-  expect_gt(used, 0.3)
-  expect_lt(used, 2)
-
-  expect_identical(process_cpu_time(-5L), NA_real_)
+  p$held[["1"]] <- NULL
+  pool_account(p)
+  expect_identical(p$used, 1L)
+  expect_identical(pool_free(p), 7L)
+  expect_identical(p$peak_used, 6L)
 })
 
 
@@ -224,7 +123,7 @@ sleeper <- function (seconds = 30, ...) quiet(pool_submit(pool, "eval", list(exp
 # The pool's record of the job it was given last.
 newest <- function () pool$jobs[[as.character(pool$next_id)]]
 
-pool_idle <- function () wait_until(function () pool$busy == 0L && pool$job_cores == 0L && length(pool$held) == 0L && length(pool$jobs) == 0L)
+pool_idle <- function () wait_until(function () pool$busy == 0L && pool$used == 0L && length(pool$held) == 0L && length(pool$jobs) == 0L)
 
 status_of <- function (promise) await(promise)$error$status
 
@@ -241,7 +140,7 @@ test_that("a worker is told what it may use: all that is free, or one core", {
 
   # A job that holds a core leaves two.
   held <- sleeper(session_id = 50L)
-  expect_identical(pool$job_cores, 1L)
+  expect_identical(pool$used, 1L)
   expect_identical(cores(told(cpus = Inf)), 2L)
 
   pool_cancel_session(pool, 50L)
@@ -250,30 +149,30 @@ test_that("a worker is told what it may use: all that is free, or one core", {
 })
 
 
-test_that("cores a job was granted and does not use go to the jobs behind it", {
+test_that("a job keeps the cores it was given until it ends, whatever it uses", {
 
   # A job that may use every core, and uses none of them: it sleeps.
-  first <- sleeper(seconds = 4, cpus = Inf)
+  first <- sleeper(seconds = 3, cpus = Inf)
   hog   <- newest()
   expect_identical(hog$cpus, 3L)
-  expect_identical(pool$job_cores, 3L)
+  expect_identical(pool$used, 3L)
 
   # The next two wait: there is a worker for each, but no core.
-  started <- Sys.time()
   a <- told(cpus = Inf)
   b <- told(cpus = Inf)
   expect_length(pool$queue, 2L)
   expect_identical(pool$busy, 1L)
 
-  # Within a second or so the pool has measured the first job, counts it as
-  # one core, and starts the others on a core each, long before it ends.
-  expect_identical(c(cores(a), cores(b)), c(1L, 1L))
-  expect_lt(as.numeric(difftime(Sys.time(), started, units = "secs")), 3)
+  # They are still waiting well into the first job.
+  expect_false(wait_until(function () length(pool$queue) < 2L, seconds = 1.5))
   expect_identical(hog$state, "running")
-  expect_identical(job_cores(hog), 1L)
-  expect_lte(pool$peak_used, 4L)
+  expect_identical(c(pool$used, pool$busy), c(3L, 1L))
 
+  # When it ends its three cores are shared out: one to the job at the head
+  # of the queue, which has another behind it, and the other two to that one.
   expect_null(await(first)$error)
+  expect_identical(c(cores(a), cores(b)), c(1L, 2L))
+  expect_identical(pool$peak_used, 3L)
   expect_true(pool_idle())
 })
 
@@ -282,7 +181,7 @@ test_that("a job that could use many cores is not starved by one-core jobs, nor 
 
   # Every worker is busy with a one-core job.
   busy <- lapply(1:3, function (i) sleeper(session_id = 100L + i))
-  expect_identical(c(pool$busy, pool$job_cores), c(3L, 3L))
+  expect_identical(c(pool$busy, pool$used), c(3L, 3L))
 
   # Behind them: a job that could use every core, then two that want one.
   big     <- sleeper(session_id = 200L, cpus = Inf)
@@ -310,14 +209,14 @@ test_that("a job that could use many cores is not starved by one-core jobs, nor 
 })
 
 
-test_that("a job's cores stop counting however it ends", {
+test_that("a job's cores are given back however it ends", {
 
   log_file <- withr::local_tempfile()
   withr::local_options(atima.log = log_file)
 
   ends <- function (expr, ...) {
     promise <- quiet(pool_submit(pool, "eval", list(expr = expr), cpus = Inf, ...))
-    expect_identical(pool$job_cores, 3L)
+    expect_identical(pool$used, 3L)
     result <- await(promise)
     expect_true(pool_idle())
     expect_identical(pool$used, 0L)
@@ -344,8 +243,8 @@ test_that("a job's cores stop counting however it ends", {
   expect_match(conditionMessage(ends(quote(quit(save = "no")))$error), "stopped unexpectedly")
   expect_true(wait_until(function () mirai::status(.compute = pool$profile)$connections == 3L))
 
-  # It ignores the interrupt, so its worker is ended. It counts until then:
-  # it may still be computing.
+  # It ignores the interrupt, so its worker is ended. Its core is reserved
+  # until then: it may still be computing.
   deaf <- if (.Platform$OS.type == "windows") {
     quote(suspendInterrupts({ until <- Sys.time() + 30; while (Sys.time() < until) Sys.sleep(0.2) }))
   } else {
@@ -355,15 +254,12 @@ test_that("a job's cores stop counting however it ends", {
   expect_true(wait_until(function () length(list.files(pool$marker_dir)) == 1L))
   pool_cancel_session(pool, 301L)
   expect_identical(status_of(stuck), 409L)
-  expect_identical(pool$job_cores, 1L)
+  expect_identical(pool$used, 1L)
   expect_true(pool_idle())
   expect_true(wait_until(function () mirai::status(.compute = pool$profile)$connections == 3L))
 
   events <- vapply(readLines(log_file), function (line) jsonlite::fromJSON(line)$event, "")
   expect_true(all(c("job_timeout", "worker_lost", "worker_killed") %in% events))
-
-  # The timer that measures stops when there is nothing to measure.
-  expect_true(wait_until(function () !pool$watching))
 })
 
 
@@ -373,7 +269,7 @@ test_that("what a job can use is read from rbiom", {
   for (fn in c("bdiv_ord_plot", "bdiv_boxplot", "bdiv_corrplot", "bdiv_heatmap", "bdiv_stats", "bdiv_clusters", "bdiv_distmat"))
     expect_identical(rbiom_cpus(fn), Inf, info = fn)
 
-  # Functions that take `cpus` and gain nothing from it, or do not take it.
+  # Functions that take `cpus` and do not compute distances, or do not take it.
   for (fn in c("adiv_boxplot", "rarefy", "rare_multiplot", "write_xlsx", "taxa_boxplot", "taxa_clusters", "no_such_function"))
     expect_identical(rbiom_cpus(fn), 1L, info = fn)
   expect_identical(rbiom_cpus(), 1L)
