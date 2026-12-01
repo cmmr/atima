@@ -164,10 +164,11 @@ no more than one for every 2 GB of your computer's memory. So the page
 stays quick while a slow figure is drawn: lists and tables do not wait
 behind it.
 
-Most jobs are given one core. The exception is a beta diversity figure or
-table, which needs the distances between samples: that job is given all
-the cores that are free when it starts, and keeps them until it is done.
-Jobs that arrive meanwhile wait for it if it took every core.
+Most figures, statistics and tables are computed by rbiom functions that
+can use several cores. Such a job is given all the cores that are free
+when it starts, and keeps them until it is done. Jobs that arrive
+meanwhile wait for it if it took every core. Other jobs, such as uploads
+and edits, have one core.
 
 With `cpus = 1` or `2` jobs run one after another. That is enough for one
 person who is in no hurry, and uses the least memory.

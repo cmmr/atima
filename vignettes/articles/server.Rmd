@@ -622,10 +622,10 @@ CPU: `ATIMA_CPUS` is the number of cores the server may use, and defaults
 to all the container has (atima reads a CPU limit you set with Docker).
 One core is kept for the process that answers requests, and there is a
 worker for each of the others, so a server with 8 cores runs up to 7 jobs
-at the same time. Most jobs are given one core. A job that computes
-distances between samples (the beta diversity plots and statistics) is
-told it may use up to half of the cores that are free when it starts, or
-its share of them if other jobs are waiting. Those cores are reserved for
+at the same time. A job that calls an rbiom function with a `cpus`
+argument (most plots, statistics and tables) is told it may use up to
+half of the cores that are free when it starts, or its share of them if
+other jobs are waiting; every other job has one core. Those cores are reserved for
 the job until it ends, and only then are they free for other jobs. A job
 never waits for more than one core.
 

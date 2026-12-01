@@ -341,14 +341,14 @@ each of the others, but no more than one for every 2 GB of the
 computer's memory, since each is an R session with 'rbiom' loaded. So
 with \code{cpus = 8}, seven jobs can run at the same time.
 
-Most jobs are given one core. A job that calls one of the 'rbiom'
-functions that compute distances between samples is told, through that
-function's \code{cpus} argument, that it may use the cores that are free
-when it starts: all of them with \code{auth = "none"}, half of them on a
+A job that calls an 'rbiom' function with a \code{cpus} argument (most plots,
+statistics and tables, and some exports) is told, through that
+argument, that it may use the cores that are free when it starts: all of them with \code{auth = "none"}, half of them on a
 shared server so that the next job finds some free, and its share of
 them when other jobs are waiting too. Those cores are reserved for the
 job until it ends; atima counts what it has handed out and does not
-measure what a job uses. A new job starts as soon as a worker and one
+measure what a job uses. Every other job (uploads, edits, the plots of
+taxa that take no \code{cpus}) has one core. A new job starts as soon as a worker and one
 core are free, in the order the jobs arrived, and is never made to wait
 for more than one core.
 

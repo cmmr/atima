@@ -82,22 +82,18 @@ waiting <- function (start, finish) {
 #______________________________________________________________________________
 #' The most cores a job that calls these rbiom functions can use.
 #'
-#' rbiom says which of its functions run something in parallel: they take a
-#' `cpus` argument. Of those, the ones worth more than one core are the
-#' ones that compute distances between samples, which also take `bdiv`;
-#' the others (alpha diversity, rarefying, the rarefaction plots, the Excel
-#' export) were measured to take the same time on one core as on many, or
-#' within a second of it. Both are read from the installed rbiom each time,
-#' never from a list kept here.
+#' rbiom says which of its functions compute in parallel: they take a
+#' `cpus` argument, and use that many cores for the whole call. That is
+#' read from the installed rbiom each time, never from a list kept here.
 #'
 #' @param ...  Names of exported rbiom functions.
-#' @return `Inf` if any of them takes `cpus` and `bdiv` (the job can use as
-#'         many cores as there are), else `1L`.
+#' @return `Inf` if any of them takes `cpus` (the job can use as many cores
+#'         as there are), else `1L`.
 #' @noRd
 rbiom_cpus <- function (...) {
   for (fn in c(...)) {
     args <- tryCatch(names(formals(base::getExportedValue("rbiom", fn))), error = function (e) NULL)
-    if (all(c("cpus", "bdiv") %in% args)) return (Inf)
+    if ("cpus" %in% args) return (Inf)
   }
   1L
 }
@@ -108,7 +104,12 @@ rbiom_cpus <- function (...) {
 #' @param what  What is exported; see `api_export()`.
 #' @noRd
 export_cpus <- function (what) {
-  if (identical(what, "beta")) rbiom_cpus("bdiv_distmat") else 1L
+  switch(
+    EXPR = if (is_scalar_character(what)) what else "",
+    alpha = rbiom_cpus("adiv_matrix"),
+    beta  = rbiom_cpus("bdiv_distmat"),
+    xlsx  = rbiom_cpus("write_xlsx"),
+    1L )
 }
 
 

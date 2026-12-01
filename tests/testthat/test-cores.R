@@ -265,12 +265,12 @@ test_that("a job's cores are given back however it ends", {
 
 test_that("what a job can use is read from rbiom", {
 
-  # Functions that compute distances between samples, in parallel.
-  for (fn in c("bdiv_ord_plot", "bdiv_boxplot", "bdiv_corrplot", "bdiv_heatmap", "bdiv_stats", "bdiv_clusters", "bdiv_distmat"))
+  # Functions that take `cpus`.
+  for (fn in c("bdiv_ord_plot", "bdiv_boxplot", "bdiv_heatmap", "bdiv_stats", "bdiv_clusters", "bdiv_distmat", "adiv_boxplot", "rarefy", "write_xlsx"))
     expect_identical(rbiom_cpus(fn), Inf, info = fn)
 
-  # Functions that take `cpus` and do not compute distances, or do not take it.
-  for (fn in c("adiv_boxplot", "rarefy", "rare_multiplot", "write_xlsx", "taxa_boxplot", "taxa_clusters", "no_such_function"))
+  # Functions that do not, and names that are no function of rbiom's.
+  for (fn in c("taxa_stacked", "taxa_clusters", "no_such_function"))
     expect_identical(rbiom_cpus(fn), 1L, info = fn)
   expect_identical(rbiom_cpus(), 1L)
 
@@ -282,15 +282,17 @@ test_that("what a job can use is read from rbiom", {
   # arguments say, whatever rbiom is installed.
   for (fn in names(rbiom_schema())) {
     args <- names(formals(getExportedValue("rbiom", fn)))
-    expect_identical(rbiom_cpus(fn), if (all(c("cpus", "bdiv") %in% args)) Inf else 1L, info = fn)
+    expect_identical(rbiom_cpus(fn), if ("cpus" %in% args) Inf else 1L, info = fn)
   }
 
-  # An export of distances is the one export that computes any.
+  # An export can use what the rbiom function behind it can.
+  expect_identical(export_cpus("beta"),  rbiom_cpus("bdiv_distmat"))
+  expect_identical(export_cpus("alpha"), rbiom_cpus("adiv_matrix"))
+  expect_identical(export_cpus("xlsx"),  rbiom_cpus("write_xlsx"))
   expect_identical(export_cpus("beta"), Inf)
-  expect_identical(export_cpus("alpha"), 1L)
-  expect_identical(export_cpus("xlsx"), 1L)
   expect_identical(export_cpus("metadata"), 1L)
   expect_identical(export_cpus("original"), 1L)
+  expect_identical(export_cpus(NULL), 1L)
 
   # The worker passes its grant to exactly the functions that take `cpus`.
   ctx <- list(cpus = 3L)
@@ -313,7 +315,7 @@ test_that("handlers state what their jobs can use", {
   local_mocked_bindings(biom_path = function (REQ, id) paste0("file-", id), known_summary = function (REQ) NULL)
 
   expect_identical(api_plot(REQ, "bdiv_ord_plot", list(bdiv = "bray"), 1183)$cpus, Inf)
-  expect_identical(api_plot(REQ, "adiv_boxplot", list(), 1183)$cpus, 1L)
+  expect_identical(api_plot(REQ, "adiv_boxplot", list(), 1183)$cpus, Inf)
   expect_identical(api_plot(REQ, "taxa_stacked", list(), 1183)$cpus, 1L)
   expect_identical(api_rarefy(REQ, 1000)$cpus, 1L)
   expect_identical(api_add_clusters(REQ, "bdiv_clusters", "k")$cpus, Inf)
