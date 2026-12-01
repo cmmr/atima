@@ -374,9 +374,9 @@ What the numbers say:
 - **One BLAS thread still helps at 30 people**, although rbiom now limits
   the library in the calls that are given cores: 30% more jobs done, the
   median wait down from 12 to 8 seconds, the 95th percentile from 60 to
-  39. The functions that take no `cpus` are not limited by rbiom. `top`
-  showed every worker at one core or less with the defaults, so the gain
-  is not from fewer cores being used at once.
+  39. The functions that take no `cpus` are not limited by rbiom. (One
+  look at `top` during the run with the defaults showed seven workers
+  at one core each.)
 - **A hundred such people fill the queue**: two thirds of their jobs were
   answered 503, and it made no difference how the library was set. The
   page still loaded, in 6.4 seconds for 19 of 20, and the probe's 99th
@@ -384,4 +384,7 @@ What the numbers say:
 - Ten sign-ins at once through a provider that waits 2 seconds: 4.9
   seconds at the median in every run, the probe answered within 0.7.
 - In both 100-person runs one probe request was answered 500, 2 seconds
-  after the flood of 40 exports met the full queue. Not yet explained.
+  after the flood of 40 exports met the full queue. Not explained: the
+  same run on the desktop above did not show it, and the server's log
+  was not kept. `run-series.sh` now saves the server's error lines
+  beside each run's results.

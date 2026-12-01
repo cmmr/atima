@@ -45,6 +45,8 @@ for cpus in $cpus_list; do
     $shared run --rm -T loadtest --users "$users" --minutes "$minutes" --think "$think" --flood 40 --signins 10 \
       --label "shared-c$cpus-u$users-think$think$tag" --note "$note; cpus=$cpus mock_delay=$MOCK_DELAY" 2>&1 | grep -v "Container"
     $shared logs atima 2>/dev/null | grep -c '"event":"job_timeout"' | sed 's/^/jobs stopped at the time limit: /'
+    # The server's own account of anything that went wrong, kept with the results.
+    $shared logs --no-log-prefix atima 2>/dev/null | grep -E '"level":"error"|"status":500'       > "loadtest/results/$(date -u +%Y%m%dT%H%M%SZ)-shared-c$cpus-u$users-think$think$tag.errors.jsonl"
     $shared down --volumes >/dev/null 2>&1
   done
 
