@@ -1,0 +1,43 @@
+{
+  "label": "local-c8-agents-blas1",
+  "started_utc": "2026-12-01T21:56:04Z",
+  "seconds": 37,
+  "options": {
+    "base": "http://127.0.0.1:8080",
+    "mode": "local",
+    "users": 0,
+    "minutes": 0,
+    "think": 5,
+    "flood": 40,
+    "agents": 2,
+    "calls": 6,
+    "rounds": 5,
+    "signins": 10,
+    "issuer": "",
+    "label": "local-c8-agents-blas1",
+    "out": "/loadtest/results",
+    "note": "; cpus=8",
+    "seed": 1
+  },
+  "static_files": 34,
+  "requests": 60,
+  "summary": [
+    {
+      "phase": "agents",
+      "request": "mcp make_plot",
+      "n": 60,
+      "ok": 60,
+      "other": "",
+      "p50_s": 3.774,
+      "p90_s": 11.54,
+      "p95_s": 11.58,
+      "p99_s": 13.195,
+      "max_s": 13.465,
+      "wait_p50_s": 1.622,
+      "wait_p95_s": 2.506,
+      "wait_max_s": 6.494,
+      "run_p50_s": 1.983,
+      "run_p95_s": 4.434
+    }
+  ]
+}

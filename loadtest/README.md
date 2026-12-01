@@ -326,3 +326,62 @@ the permutation test and the ordination itself run on one core. That is
 why atima gives more than one core only to the functions that compute
 distances, and counts what a job is measured to use, not what it was
 given.
+
+
+## Results on an eight-core server, 1 December 2026
+
+The first runs on a server instead of a desktop, and the first with the
+version that reserves the cores a job is given (see the note at the top of
+the section above). Files: `results/20261201T*`.
+
+**Hardware and software.** A virtual machine with 8 cores of an Intel Xeon
+E5-2670 v2 (2.5 GHz, a processor from 2013) and 188 GB of memory, Ubuntu
+20.04 (kernel 5.4), Docker Engine 28.1. The atima image was built with
+R 4.5 on Ubuntu 24.04 (the R 4.6 image does not build on a kernel this
+old), with rbiom 4.0.0 at commit 14bd807, which runs the linear algebra
+library on one thread inside any call that is given fewer cores than the
+machine has. `ATIMA_CPUS` was 8: one core for the web server's process
+and seven workers. The server, Caddy, the mock sign-in provider and the
+load generator ran on that machine, and so did a second, idle atima
+server. Time limit 60 seconds; three minutes of browsing per run; each
+run on a new, empty server. "One BLAS thread" means the server was
+started with `OPENBLAS_NUM_THREADS=1` and `OMP_NUM_THREADS=1`
+(`BLAS1=1`). Times in seconds.
+
+| Run | People | Jobs | Done | Busy (503) | Time limit (504) | Response: median | 95th pct. | Wait: median | 95th pct. | Page load: 95th pct. | Probe: 99th pct. |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| Defaults        |  30 | 192 | 170 |   0 | 22 | 13.5 | 62.2 | 12.1 | 60.2 | 0.79 | 0.42 |
+| One BLAS thread |  30 | 238 | 222 |   0 | 16 |  9.3 | 40.1 |  7.6 | 38.5 | 0.75 | 0.26 |
+| Defaults        | 100 | 764 | 235 | 508 | 21 | 54.9 | 81.6 | 53.1 | 79.6 | 6.40 | 3.29 |
+| One BLAS thread | 100 | 791 | 263 | 503 | 25 | 57.4 | 90.9 | 55.1 | 89.8 | 6.72 | 3.35 |
+
+AI apps (two apps, six `make_plot` calls at once, five rounds, a server
+without accounts): all 60 calls succeeded in both settings; median
+response 3.8 s, 95th percentile 11.4 and 11.6 s.
+
+What the numbers say:
+
+- **The permutation tests on 1,006 samples did not finish within 60
+  seconds on this processor, in any run.** Every job stopped at the time
+  limit was a `bdiv_ord_plot` or `bdiv_boxplot` with 999 permutations on
+  the larger example, and none of those succeeded; the same plots on 50
+  samples ran for about 2 seconds. On the desktop above they took 30 to
+  46 seconds. Each one holds a worker for the whole minute before it is
+  stopped, which is most of what the other jobs waited for.
+- **Thirty people clicking every five seconds are more than these eight
+  cores serve promptly.** Nobody was turned away, but half the jobs
+  waited 12 seconds or more.
+- **One BLAS thread still helps at 30 people**, although rbiom now limits
+  the library in the calls that are given cores: 30% more jobs done, the
+  median wait down from 12 to 8 seconds, the 95th percentile from 60 to
+  39. The functions that take no `cpus` are not limited by rbiom. `top`
+  showed every worker at one core or less with the defaults, so the gain
+  is not from fewer cores being used at once.
+- **A hundred such people fill the queue**: two thirds of their jobs were
+  answered 503, and it made no difference how the library was set. The
+  page still loaded, in 6.4 seconds for 19 of 20, and the probe's 99th
+  percentile was 3.3 seconds, so the web server's process was slowed too.
+- Ten sign-ins at once through a provider that waits 2 seconds: 4.9
+  seconds at the median in every run, the probe answered within 0.7.
+- In both 100-person runs one probe request was answered 500, 2 seconds
+  after the flood of 40 exports met the full queue. Not yet explained.
