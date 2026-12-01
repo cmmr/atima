@@ -920,7 +920,21 @@ it to that step's list instead of fixing it now.
   memory (four, if the memory cannot be read). `ATIMA_WORKERS` and
   `ATIMA_MAX_CPUS` are no longer read; `run()` says so at start-up if
   either is set.
-- **Cores in use are measured, not assumed (step 15).** Daniel's
+- **Cores are reserved, not measured (step 15, changed 2026-12-01).**
+  Daniel, 2026-12-01: undo the measuring of the next entry. He is
+  changing rbiom and ecodive so that any function that takes `cpus`
+  uses that many cores for the whole call; atima is to count the
+  reservations it hands out through `cpus` and take all of them as
+  busy until the function returns. So the cores a job is granted are
+  reserved until its worker is released, nothing reads processor time,
+  and the web server's process counts for the one core kept for it and
+  no more. 'ps' stays in `Imports` for the computer's memory
+  (`system_memory()`). Not changed, and for Daniel to decide: several
+  cores still go only to functions that take both `cpus` and `bdiv`
+  (`rbiom_cpus()`); once every rbiom function that takes `cpus` uses
+  them, dropping the `bdiv` condition is a one-line change.
+- **Superseded on 2026-12-01 by the entry above: cores in use are
+  measured, not assumed (step 15).** Daniel's
   design, 2026-11-15: instead of counting what jobs were granted, the
   pool reads from the operating system how much processor time each
   busy worker has used (package 'ps', a new import), four times a
@@ -4081,6 +4095,48 @@ here.
   time (curl prints "Initiating curl with CURL_SSL_BACKEND: openssl"
   into the check of dependencies in R code).
 
+**Changed (2026-12-01): reservations instead of measuring.** At
+Daniel's request (decision log, "Cores are reserved, not measured").
+What is said above about measuring, "How the pool works now", "Checked
+on both systems" and the load test describes the version of
+2026-11-15, not the code as it is.
+
+- **How the pool works now** (`R/jobs.R`). `pool_grant()`,
+  `pool_dispatch()`, the order of jobs and the rule that no job waits
+  for more than one core are as before. `pool$held` is the jobs that
+  have a worker; `pool_account()` sets `pool$used` to the sum of their
+  grants; `pool_free()` is `cores - server - used`. A grant is given
+  back in `worker_released()` and nowhere else, so a job that was told
+  to stop keeps its cores until it has stopped. Removed:
+  `pool_sample()`, `pool_watch()`, `job_cores()`, `process_cpu_time()`,
+  `grant_hold`, the `interval` argument of `pool_start()`, and the
+  pool's fields `job_cores`, `main_rate`, `watching`, `cpu_time` and
+  `main`.
+- **Usage monitoring** records `pool$used` and `pool$peak_used` as
+  before; they are now cores reserved for running jobs. The core kept
+  for the web server is part of the total shown ("of 6") and is never
+  counted as in use, so the most the card can show is one less than the
+  total.
+- **What follows from it.** A beta diversity job on a local install is
+  given every free core and keeps them until it ends, so another job
+  sent meanwhile waits for it (before, it waited about a second). On a
+  shared server the first such job takes half the free cores for its
+  whole run; with rbiom as installed today (4.0.0, ecodive 2.4.0) a
+  PERMANOVA on 1,006 samples holds them for half a minute and uses one.
+  That is right once rbiom uses what it is given, and costs throughput
+  until then.
+- **Threads behind a grant are no longer seen.** If the linear algebra
+  library starts threads beyond `cpus`, the server uses more than its
+  budget and atima does not know. The server article says so and keeps
+  the advice to set `OPENBLAS_NUM_THREADS=1` unless rbiom limits them.
+- **Not verified.** The load test was not run again; the figures in
+  `loadtest/README.md` are the measuring version's, and a note there
+  says so. Nothing was run in the container or with the rbiom Daniel
+  is changing.
+- `devtools::test()`: 14,110 tests pass. `R CMD check --no-manual
+  --as-cran` (Windows): 0 errors, 0 warnings, and the machine's usual
+  1 note.
+
 ## Steps 15A to 15I: what users of similar tools ask for
 
 Added on 2026-11-15, from a review of similar websites and their issue
@@ -4535,6 +4591,12 @@ in git or a commit.
     which 251 GB allows (the rule is one worker per 2 GB).
     `ATIMA_WORKERS` and `ATIMA_MAX_CPUS` do nothing any more; take them
     out of any `.env` that has them.
+  - Since 2026-12-01 atima counts the cores it hands out and measures
+    nothing (decision log, "Cores are reserved, not measured"). So the
+    budget holds only if rbiom keeps to `cpus`; check with `top` that a
+    busy server stays within `ATIMA_CPUS`, and that the rbiom installed
+    there is the one in which `cpus` is used for the whole call. The
+    load test has not been run with this version on any machine.
   - Until rbiom bounds linear algebra threads by `cpus`, start the
     server with `OPENBLAS_NUM_THREADS=1` (and `OMP_NUM_THREADS=1`).
     `deploy/compose.yaml` does not pass those through; a compose
@@ -4547,8 +4609,8 @@ in git or a commit.
     Things to look at: whether permutation tests on 1,006 samples stay
     under the time limit when many run at once; the probe's 99th
     percentile (the main process has a core of its own now); how often
-    a one-core job waits for a parallel step (`queue` in
-    `Server-Timing`); and the Usage page's "CPU cores in use" card
+    a one-core job waits behind a job that holds several cores (`queue`
+    in `Server-Timing`); and the Usage page's "CPU cores in use" card
     against `top`.
   - On a shared server a job is told it may use at most half the free
     cores (`most = 0.5`, set in `run()`); with 31 that is 16, then 8,
