@@ -4,6 +4,9 @@ Working document for bringing atima to a publishable state. Each step below is
 done in its own Claude Code session, one at a time, in order. Delete this file
 at release (step 18).
 
+> **2026-12-03:** steps 16 to 18 wait for the revamp in
+> [REVAMP.md](REVAMP.md), which rebuilds atima on mieco before the release.
+
 ## How each step runs
 
 1. Read this whole file first, then the code the step names.

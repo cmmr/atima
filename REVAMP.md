@@ -1,7 +1,8 @@
 # atima revamp: mieco as the engine
 
 Design for rebuilding what sits between an uploaded file and a figure.
-Draft of 2026-12-03, for Daniel's review. Nothing here is built yet.
+Approved by Daniel on 2026-12-03. The build order and its status are at
+the end.
 
 This replaces steps 16 to 18 of `RENOVATION.md` until the revamp is done:
 the release waits for it, and the trial server
@@ -26,6 +27,20 @@ not change.
   is built.
 - **Nothing on the trial server is carried over.** Projects from atima 2
   are imported into the revamped version, as planned in step 8.
+- **Names:** "Guided Analysis" and "Explore".
+- **The transformation is a control of the page**, not part of the shared
+  preparation.
+- **Depth-sensitive metrics without rarefying warn**; they are not
+  disabled.
+- **The first release has all 36 pages.**
+- **Pages with no mieco function are dropped**, and so is a filter of
+  features by prevalence or abundance (the list is under "Dropped").
+- **svglite** is a new dependency.
+- **The visit log** ("what else was tried") is in the Report by default.
+- **Git.** Commits go straight to `main` and are pushed as the work goes
+  (Daniel, 2026-12-03, for the revamp: this replaces `RENOVATION.md`'s
+  "ask before every push"). One session supervises; the sessions it
+  starts take turns to merge and push.
 
 
 ## The idea
@@ -254,21 +269,19 @@ with the reason.
 36 pages. Left for later, because each needs a second table that a
 project doesn't have yet: `diablo()`, `cross_assoc()`, `procrustes()`.
 
-### Pages atima has today with no mieco function found
+### Dropped
 
-Searched by name in mieco's exports; to be confirmed in step R1, and then
-either added to mieco or dropped.
+Pages of atima 5.0 that have no mieco function, and are not rebuilt:
 
-| Today | Nearest in mieco |
+| Page | Nearest in mieco |
 |---|---|
-| Beta diversity box plot (distances within and between groups) | none found; `beta_div()` results draw only a heat map |
+| Beta diversity box plot (distances within and between groups) | none; `beta_div()` results draw a heat map |
 | Clusters (k-means or PAM of samples, by taxa or by distance) | Community types, which is narrower |
-| Top taxa table | none found |
-| Taxa abundance box plot (one taxon across groups) | none found; DA results draw volcano, effect, MA, forest and rank |
+| Top taxa table | none |
+| Taxa abundance box plot (one taxon across groups) | none; DA results draw volcano, effect, MA, forest and rank |
 | Taxa and beta diversity correlation plots | `alpha_cor()` covers alpha only |
 
-Also not found: a filter of features by prevalence or abundance, as a
-preparation step.
+There is no filter of features by prevalence or abundance either.
 
 
 ## Upload
@@ -338,42 +351,35 @@ preparation's depth, and shows the confirmation screen when first opened.
 
 ## Build order
 
-Each step is a session, as in `RENOVATION.md`.
+Each step is a session started by the supervising session, which merges
+and pushes its work to `main` when the step's tests pass.
 
-| # | Step | Depends on |
-|---|---|---|
-| R1 | Confirm the inventory against mieco; settle the pages with no equivalent; settle the open decisions below | |
-| R2 | **The slice.** Page registry, chain runner, devices, cache, the one page type in the browser; migration 009; upload confirmation; preparation line; the Ordination page, end to end | R1 |
-| R3 | Alpha diversity, Beta diversity, Composition, Data check | R2 |
-| R4 | Differential abundance | R2 |
-| R5 | Longitudinal, Associations, Prediction, Ecology, Planning | R2 |
-| R6 | Methods, R code, downloads, the Report, the visit log | R3, R4 |
-| R7 | Guided Analysis | R6; mieco's `tier` and `use_when` |
-| R8 | MCP tools, legacy import, articles, load test, the server | R7 |
+| # | Step | Depends on | Status |
+|---|---|---|---|
+| R1 | Design and decisions | | done (2026-12-03) |
+| R2 | **The slice.** Page registry, chain runner, devices, cache, the one page type in the browser; migration 009; upload confirmation; preparation line; the Ordination page, end to end | R1 | not started |
+| R3 | Alpha diversity, Beta diversity, Composition, Data check | R2 | not started |
+| R4 | Differential abundance | R2 | not started |
+| R5 | Longitudinal, Associations, Prediction, Ecology, Planning | R2 | not started |
+| R6 | Methods, R code, downloads, the Report, the visit log | R3, R4 | not started |
+| R7 | Guided Analysis | R6; mieco's `tier` and `use_when` | not started |
+| R8 | MCP tools, legacy import, articles, load test, the server | R7 | not started |
 
 R3, R4 and R5 can run at the same time.
 
-### Wanted from mieco
+Each step ends by updating its row, and by adding under "Notes from the
+steps" what the next step needs to know.
 
-- The open items of its schema session: an integer-counts mark on every
-  function, plain-text descriptions, rules between arguments, `tier` and
-  `use_when`.
-- Whatever R1 decides for the pages with no equivalent.
-- R code from a result's `history`, if mieco is to own it (atima can
-  write it otherwise).
+### mieco
+
+Built against `cmmr/mieco` `main`. At `9f57dca` (2026-12-03) the schema
+has what the design uses: `count_values` on every function (`counts`,
+`proportions`, `abundances`, or `method` where the chosen method
+decides), plain-text descriptions, and rules between arguments for 56
+functions. Still to come: `tier` and `use_when`, which only R7 needs.
+atima writes the R code from a result's `history` itself.
 
 
-## Decisions for Daniel
+## Notes from the steps
 
-1. **Names.** "Guided Analysis" and "Explore"?
-2. **Transformation as a page control**, not part of the shared
-   preparation? (Recommended, because it is tied to the metric.)
-3. **Depth-sensitive metrics without rarefying:** warn, or disable?
-   (Recommended: warn.)
-4. **First release's pages:** all 36, or hold Ecology and Planning for a
-   later release?
-5. **Pages with no mieco function:** add to mieco, or drop? One answer
-   each for the five in the table, and for the feature filter.
-6. **svglite** as a new dependency?
-7. **The visit log** ("what else was tried") in the Report: on by
-   default?
+(none yet)
