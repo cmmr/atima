@@ -1,0 +1,379 @@
+# atima revamp: mieco as the engine
+
+Design for rebuilding what sits between an uploaded file and a figure.
+Draft of 2026-12-03, for Daniel's review. Nothing here is built yet.
+
+This replaces steps 16 to 18 of `RENOVATION.md` until the revamp is done:
+the release waits for it, and the trial server
+(`atima-dev.research.bcm.edu`) will be replaced by it. `RENOVATION.md`'s
+decision log and conventions still apply to everything this file does
+not change.
+
+
+## Decided (Daniel, 2026-12-03)
+
+- **mieco replaces rbiom as the engine.** rbiom stays for files only:
+  reading uploads, writing downloads, the HDF5 project store, and the
+  conversion of legacy projects.
+- **Figures are mieco's own**, drawn with base graphics on a device atima
+  opens. ggplot2 leaves the Imports.
+- **Provenance is mieco's `history`**, and the Methods text is
+  `methods_text()`. rbiom's provenance tracking is not used.
+- **Not a page-by-page port.** The plot pages and their controls are
+  designed again from the start.
+- **Two modes**: Guided Analysis and Explore (below).
+- **The revamp comes before the release.** `main` may be broken while it
+  is built.
+- **Nothing on the trial server is carried over.** Projects from atima 2
+  are imported into the revamped version, as planned in step 8.
+
+
+## The idea
+
+A user uploads a table and confirms what it is. From then on there are
+two ways in:
+
+- **Explore.** Any analysis page, with its controls. This is the default,
+  because looking at one's data is what atima is for.
+- **Guided Analysis.** A button. It asks what the user wants to learn,
+  then walks through a preset sequence of the same pages with the
+  controls filled in and a few sentences on what each result says.
+
+Both modes run on three things a project knows about itself:
+
+| | What | Where it comes from |
+|---|---|---|
+| **Data type** | whole-number counts, proportions, or other abundances | detected at upload, confirmed by the user |
+| **Roles** | what the metadata columns are: group, subject, time, batch, control, ... | guessed at upload, confirmed or skipped |
+| **Preparation** | which samples, which rank, rarefied or not | chosen once, shared by every page |
+
+
+## What stays and what goes
+
+**Stays as it is:** the router, sign-in, sessions and permissions, the
+job queue and worker pool, storage and cleanup, collections and sharing,
+usage monitoring, the MCP transport and OAuth, legacy import's reading of
+old databases, and the browser's schema-driven widgets (`controls.js`,
+`widgets.js`, `schema.js`).
+
+**Rebuilt:**
+
+| File | Today | After |
+|---|---|---|
+| `R/schema.R` | exposes 23 rbiom functions from `rbiom::fn_schema()` | serves the page registry, with controls from `mieco_schema()` |
+| `R/worker-plot.R`, `R/worker-stats.R`, `R/fn-table.R`, `R/plot.r` | call one rbiom function, save a ggplot | run a page's chain of mieco calls, draw on a device |
+| `R/methods-text.R` | rbiom's `$methods` | `methods_text()` of the result |
+| `R/biom-data.R`, `R/projects.r`, `R/import.R` | a project is three files (original, full, rarefied) and a depth | a project is one file and its state (below) |
+| `R/mcp-tools.R` | `make_plot`, `run_stats`, `describe_function` | the same tools over pages |
+| `inst/www/js/pages/plot.js`, `table.js`, `clusters.js`, `guides.js` | one page type per rbiom use | one page type for every analysis; notes from mieco's `use_when` |
+| `inst/sql/` | `full_bf_id`, `rare_bf_id`, `median_depth` | migration 009: one stored file, a `state` JSON column |
+
+`DESCRIPTION` gains `mieco` and `svglite`, and loses `ggplot2`.
+
+
+## Project state
+
+Stored with the project as JSON, and edited through one route
+(`POST /api/project/state`):
+
+```json
+{
+  "data_type": "counts",
+  "roles": {
+    "group":     ["status"],
+    "subject":   "patient_id",
+    "time":      "day",
+    "batch":     "run",
+    "control":   { "column": "sample_type", "levels": ["blank"] },
+    "covariates": ["age", "sex"]
+  },
+  "columns": { "status": "categorical", "age": "numeric", "barcode": "ignore" },
+  "preparation": {
+    "samples": { "sample_type": ["stool"] },
+    "rank":    "Genus",
+    "depth":   { "route": "rarefy", "depth": 5000, "seed": 0 }
+  }
+}
+```
+
+### Data type
+
+| Type | Detected by | Consequence |
+|---|---|---|
+| `counts` | every value a whole number | everything is offered |
+| `proportions` | not whole; each sample sums to 1 or 100 | no rarefying; methods whose `input` is `counts` are shown disabled, with the reason |
+| `abundances` | anything else that is non-negative | as `proportions`, and methods that are not scale-invariant say so |
+
+The step that scales relative abundances up to whole numbers
+(`rbiom::biom_inflate()`) is removed.
+
+### Roles
+
+| Role | What it switches on |
+|---|---|
+| `group` (one or more) | the default grouping of every page; the comparison of a Guided Analysis |
+| `subject` | paired and repeated-measures tests (`random`, `blocked` in mieco's registries); the Longitudinal pages |
+| `time` | the Longitudinal pages; trend tests |
+| `batch` | a confounding check against `group`; the Batch effects page |
+| `control` | the Contaminants page; controls are left out of other pages by default |
+| `covariates` | offered first wherever a model takes them |
+| `concentration`, `load` | frequency-based `decontam()`; absolute abundance (`qmp_scale()`) |
+| `latitude`, `longitude` | the Spatial pages |
+| `source` / `sink` | the Source tracking page |
+
+Guessing at upload: a column's class from its values; `subject` from a
+categorical column whose values repeat across samples and whose name
+looks like one; `control` from levels such as "blank" or "negative";
+coordinates from their names. Every guess is shown and can be changed or
+cleared. A page that needs a role nobody set asks for it there.
+
+### Preparation
+
+Shared by every page of the project, and shown on every page as one line
+("Genus · stool samples · rarefied to 5,000") that opens to edit.
+
+1. **Samples**: a subset by metadata values.
+2. **Rank**: `count_rollup()` to a taxonomic rank, or the features as
+   uploaded.
+3. **Depth**: `rarefy` (a depth and a seed) or `as is`.
+
+The transformation (`norm`: relative abundance, clr, rclr, ...) is **not**
+part of the preparation. It belongs with the metric or method that uses
+it, so it is a control of the page.
+
+Rules:
+
+- A page uses the shared preparation unless it can't. When it can't, it
+  says what it is using instead and why, in the preparation line:
+  "Differential abundance models sequencing depth itself, so it uses the
+  counts before rarefying."
+- A page may override the preparation for itself. The override is
+  marked on the line, and the Methods text states it (mieco's `history`
+  records what ran).
+- With `as is`, metrics that are sensitive to depth carry a warning; they
+  are not disabled.
+- An option that the data type or another choice rules out is shown
+  disabled with the reason, never hidden.
+- mieco refuses a second transformation of an already transformed table
+  (`mieco_norm_error`); atima shows that message as it is.
+
+The rarefied table is a cached intermediate, not a stored file.
+
+
+## Pages
+
+A page is one kind of result and the ways to draw it, not one mieco
+function. Its definition is data, in one registry (`R/pages.R`):
+
+```r
+ordination = list(
+  area  = 'beta',  label = 'Ordination',
+  needs = list(roles = character(0), input = 'any'),
+  chain = list(
+    dist = step('beta_div'),                 # method chosen by `metric`
+    ord  = step('dist_ord', dm = 'dist'),    # or count_ord, by `method`
+    test = step('dist_test', dm = 'dist', optional = TRUE) ),
+  result = 'ord',                            # what is drawn and tabled
+  wired  = list(groups = role('group')) )    # defaults taken from roles
+```
+
+- **Controls** are, for each step of the chain, the parameters
+  `mieco_schema()` gives for the chosen method, without the R-only ones
+  and with the wired ones defaulted from the roles. Choices carry the
+  registry's columns (`input`, `tree`, `tier`, `use_when`, `citation`),
+  which is how the page disables, sorts and explains them.
+- **Plots** are the result's own list (`attr(x, ".mieco")$plots`): the
+  page offers a tab for each, and calls that `plot_*()` function.
+- **A request** names the page and gives the arguments of each step.
+  Each step's arguments go through `mieco_check()` before a job is
+  queued; rules between arguments come from the schema.
+- **A response** has the figure, the result as a table
+  (`as.data.frame()`), the Methods text (`methods_text()`), the R code
+  (written from `history`), and warnings.
+- **Caching** is by step: the prepared table, the distances and the
+  fitted result are each stored under a hash of the project file, the
+  preparation and the step's arguments, so a change of colour redraws
+  without recomputing, and pages share distances.
+
+### Figures
+
+- The worker opens the device and calls the `plot_*()` function:
+  `ragg::agg_png()` for the screen, `svglite::svglite()` for SVG,
+  `grDevices::cairo_pdf()` for PDF.
+- A base plot is not an object. A change of size, font or colour is a new
+  call on the cached result.
+- The browser sends the figure's size; each page has a default aspect.
+- One font, set the same way on all three devices, so a download matches
+  the screen.
+
+### Inventory (Explore, first release)
+
+From mieco's topics registry at `e688b3a`. "Needs" is what must be true of
+the project for the page to be offered; other pages are listed disabled
+with the reason.
+
+| Area | Page | mieco | Needs |
+|---|---|---|---|
+| **Data check** | Reads and rarefaction | `rarefaction_curve()` | counts |
+| | Zeros | `zero_pattern()` | |
+| | Contaminants | `decontam()`, `decontam_not()` | `control` or `concentration` |
+| | Batch effects | `batch_correct()` (5 methods) | `batch` |
+| **Composition** | Stacked bars | `plot_composition()` | |
+| | Heat map | `plot_abundance()` | |
+| | Core features | `core_features()`, `core_abundance()` | |
+| | Shared features | `shared_features()` (Venn, UpSet) | `group` |
+| | Community types | `enterotype()`, `dmm()`, `valencia()` | |
+| | Ternary | `plot_ternary()` | a group of 3 levels |
+| **Alpha diversity** | Compare | `alpha_div()` (37 metrics) + `alpha_test()` (5 tests) | |
+| | Richness estimates | `hill_extrapolation()`, `hill_standardize()`, `species_accumulation()`, `species_pool()` | counts |
+| **Beta diversity** | Ordination | `beta_div()` (60 metrics) + `dist_ord()` (11) or `count_ord()` (11) | |
+| | Distances | `beta_div()` + `plot_heatmap()` | |
+| | Group tests | `dist_test()`: PERMANOVA, PERMDISP, ANOSIM, MRPP, MiRKAT | `group` |
+| | What explains it | `envfit()`, `varpart()`, `forward_select()`, `bioenv()` | numeric or categorical columns |
+| | Turnover and nestedness | `beta_partition()` | |
+| | What drives the difference | `simper()` | `group` |
+| | Matrix correlation | `mantel()`, `mantel_partial()`, `mantel_regression()` | |
+| **Differential abundance** | Test | `da_test()` (23 tests), ANCOM-BC's post-hoc tests | `group` or a model |
+| | Sensitivity | `da_sensitivity()` | |
+| | Log ratios | `log_ratio()`, `balance()` | |
+| **Longitudinal** | Volatility | `volatility()`, `first_differences()`, `first_distances()` | `subject`, `time` |
+| | Feature volatility | `feature_volatility()` | `subject`, `time` |
+| | Response curves | `principal_response_curves()` | `time`, `group` |
+| **Associations** | Network | `feature_assoc()` (9 methods) + `assoc_network()` | |
+| | Pairs | `assoc_pairs()` | |
+| | Network properties | robustness, vulnerability, cohesion, compare, diff | |
+| **Prediction** | Random forest | `random_forest()` | `group` or a numeric column |
+| | Log-ratio signature | `coda_lasso()`, `coda_lasso_pairwise()` | |
+| **Ecology** | Assembly | `neutral_model()`, `assembly_processes()`, `mpd_ses()`, `mntd_ses()` | a tree for some |
+| | Niche breadth | `niche_breadth()`, `niche_breadth_test()` | |
+| | Nestedness | `nodf()`, `nodf_test()` | |
+| | Spatial | `moran_i()`, `dbmem()`, `mantel_correlogram()` | coordinates |
+| | Source tracking | `sourcetracker()` | `source` / `sink` |
+| **Planning** | Power | `alpha_power()`, `permanova_power()`, `composition_power()` | |
+
+36 pages. Left for later, because each needs a second table that a
+project doesn't have yet: `diablo()`, `cross_assoc()`, `procrustes()`.
+
+### Pages atima has today with no mieco function found
+
+Searched by name in mieco's exports; to be confirmed in step R1, and then
+either added to mieco or dropped.
+
+| Today | Nearest in mieco |
+|---|---|
+| Beta diversity box plot (distances within and between groups) | none found; `beta_div()` results draw only a heat map |
+| Clusters (k-means or PAM of samples, by taxa or by distance) | Community types, which is narrower |
+| Top taxa table | none found |
+| Taxa abundance box plot (one taxon across groups) | none found; DA results draw volcano, effect, MA, forest and rank |
+| Taxa and beta diversity correlation plots | `alpha_cor()` covers alpha only |
+
+Also not found: a filter of features by prevalence or abundance, as a
+preparation step.
+
+
+## Upload
+
+1. The file is read by rbiom, as today.
+2. atima detects the data type and guesses the roles.
+3. **One confirmation screen**: "This looks like whole-number counts from
+   212 samples. These are your sample groups: ..." Each line can be
+   changed. "Skip for now" is always there.
+4. The project opens on Explore, at the Data check area, with the Guided
+   Analysis button beside it.
+
+
+## Guided Analysis
+
+A workflow is data (`inst/workflows/*.json`), not code:
+
+```json
+{
+  "id": "two-groups",
+  "title": "Compare two groups",
+  "asks": [ { "id": "group", "role": "group", "text": "Which groups are you comparing?" } ],
+  "requires": { "roles": ["group"] },
+  "steps": [
+    { "page": "reads",      "say": "Check that no group was sequenced more shallowly than the other." },
+    { "page": "alpha",      "preset": { "metric": ["observed", "shannon"] }, "say": "..." },
+    { "page": "ordination", "preset": { "metric": "robust_aitchison", "method": "pcoa" }, "say": "..." },
+    { "page": "group-tests","preset": { "test": ["permanova", "permdisp"] }, "say": "..." },
+    { "page": "da-test",    "preset": { "test": "linda" }, "say": "..." }
+  ]
+}
+```
+
+- The questions are about intent only; the data type and roles are
+  already known. A workflow whose `requires` the project doesn't meet is
+  listed with what is missing.
+- Each step is an Explore page with its controls preset. "Open in
+  Explore" on any step leaves the workflow with those settings.
+- Presets take the methods mieco marks `tier = recommended` for the
+  project's data type and design, so a preset is never a method the data
+  can't use.
+- Steps whose results the user keeps go into the **Report**: figures,
+  the Methods paragraph, references, tables, and the R script.
+- Every page visited with a project, guided or not, is logged with its
+  settings, so the Report can say what else was tried.
+
+First workflows, from mieco's guide outlines
+(`vignettes/articles/_guide_*.Rmd`): compare groups, repeated measures
+over time, low-biomass samples with controls, environmental gradient,
+what predicts an outcome.
+
+
+## MCP
+
+The same page registry. `describe_function` becomes `describe_page`;
+`make_plot` and `run_stats` become `run_page`; `describe_project` gains
+the project's state. An AI app then sees the same disabled-with-reason
+choices and `use_when` notes a person does.
+
+
+## Legacy import
+
+Unchanged up to the converted file. An imported project then gets a
+detected data type, guessed roles, and its old rarefaction depth as its
+preparation's depth, and shows the confirmation screen when first opened.
+
+
+## Build order
+
+Each step is a session, as in `RENOVATION.md`.
+
+| # | Step | Depends on |
+|---|---|---|
+| R1 | Confirm the inventory against mieco; settle the pages with no equivalent; settle the open decisions below | |
+| R2 | **The slice.** Page registry, chain runner, devices, cache, the one page type in the browser; migration 009; upload confirmation; preparation line; the Ordination page, end to end | R1 |
+| R3 | Alpha diversity, Beta diversity, Composition, Data check | R2 |
+| R4 | Differential abundance | R2 |
+| R5 | Longitudinal, Associations, Prediction, Ecology, Planning | R2 |
+| R6 | Methods, R code, downloads, the Report, the visit log | R3, R4 |
+| R7 | Guided Analysis | R6; mieco's `tier` and `use_when` |
+| R8 | MCP tools, legacy import, articles, load test, the server | R7 |
+
+R3, R4 and R5 can run at the same time.
+
+### Wanted from mieco
+
+- The open items of its schema session: an integer-counts mark on every
+  function, plain-text descriptions, rules between arguments, `tier` and
+  `use_when`.
+- Whatever R1 decides for the pages with no equivalent.
+- R code from a result's `history`, if mieco is to own it (atima can
+  write it otherwise).
+
+
+## Decisions for Daniel
+
+1. **Names.** "Guided Analysis" and "Explore"?
+2. **Transformation as a page control**, not part of the shared
+   preparation? (Recommended, because it is tied to the metric.)
+3. **Depth-sensitive metrics without rarefying:** warn, or disable?
+   (Recommended: warn.)
+4. **First release's pages:** all 36, or hold Ecology and Planning for a
+   later release?
+5. **Pages with no mieco function:** add to mieco, or drop? One answer
+   each for the five in the table, and for the feature filter.
+6. **svglite** as a new dependency?
+7. **The visit log** ("what else was tried") in the Report: on by
+   default?
