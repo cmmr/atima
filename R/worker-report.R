@@ -75,6 +75,8 @@ work_report <- function (ctx, file, out_dir, items, what, tried = NULL, project 
   }
 
   if (what == "docx") {
+    if (!pandoc::pandoc_available())
+      stop_user("Word documents are made by pandoc, which this server does not have. Download the page (HTML) instead.")
     src  <- file.path(out_dir, paste0(tag, "-", base, "-docx.html"))
     name <- paste0(tag, "-", base, ".docx")
     write_text(html, src)

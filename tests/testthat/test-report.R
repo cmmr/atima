@@ -253,6 +253,7 @@ test_that("the Report downloads: a page that stands alone, a zip of everything, 
   env <- r5_eval_code(op, paste(readLines(file.path(dir, "report.R")), collapse = "\n"))
   expect_true(all(c("test", "ord", "alpha") %in% ls(env)))
 
+  skip_if_not(pandoc::pandoc_available(), "no pandoc")
   docx <- get("docx")
   expect_match(docx$filename, "\\.docx$")
   expect_true("word/document.xml" %in% zip::zip_list(docx$path)$filename)
