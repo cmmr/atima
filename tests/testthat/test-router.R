@@ -6,7 +6,7 @@
 valid_args <- list(
   "POST /api/project/upload"           = list(biom_file = list(filename = "study.biom", value = as.raw(1:10))),
   "POST /api/project/upload_component" = list(component = "metadata", component_file = list(filename = "md.csv", value = as.raw(1:10))),
-  "POST /api/project/rarefy"           = list(depth = 1000),
+  "POST /api/project/state"            = list(state = list(confirmed = TRUE)),
   "POST /api/project/save"             = list(title = "My study", description = "<p>About</p>"),
   "POST /api/project/save_as"          = list(title = "My study", description = "<p>About</p>"),
   "POST /api/project/publish"          = list(is_public = TRUE),
@@ -29,13 +29,12 @@ valid_args <- list(
   "POST /api/metadata/change_class"    = list(col_num = 2),
   "POST /api/metadata/level_order"     = list(field = "Sex", levels = list("Male", "Female")),
   "POST /api/metadata/colors"          = list(field = "Sex", colors = list(Male = "#4682B4", Female = "tomato")),
-  "POST /api/metadata/add_clusters"    = list(cluster_fn = "taxa_clusters", name = "Taxa cluster"),
-  "POST /api/plot"                     = list(plot_fn = "adiv_boxplot", plot_args = list(x = "Sex"), depth = 1000),
-  "POST /api/table"                    = list(table_fn = "taxa_top", table_args = list(n = 3), depth = 1000),
+  "POST /api/page/schema"              = list(page = "ordination"),
+  "POST /api/page/run"                 = list(page = "ordination", request = list(steps = list(dist = list(metric = "jaccard")))),
   "POST /mcp"                          = list(body = charToRaw('{"jsonrpc":"2.0"}'), headers = c("mcp-method" = "tools/list")),
   "POST /oauth/approve"                = list(request = strrep("a", 43), csrf = strrep("b", 43), decision = "connect"),
   "POST /api/upload"                   = list(ticket = paste0("atu_", strrep("a", 40)), file = list(filename = "study.biom", value = as.raw(1:10))),
-  "GET /unsaved/:session_key/:file"    = list(session_key = "12abcDEF", file = "rare.json"),
+  "GET /unsaved/:session_key/:file"    = list(session_key = "12abcDEF", file = "full.json"),
   "GET /:access_key/:file"             = list(access_key = "hmp50", file = "full.tab.gz"),
   "GET /:access_key"                   = list(access_key = "hmp50") )
 
@@ -203,9 +202,9 @@ test_that("match_route finds routes and path parameters", {
   expect_identical(m$route$handler, "api_save")
   expect_identical(m$params, structure(list(), names = character(0)))
 
-  m <- match_route("GET", "/hmp50/rare.json.gz")
+  m <- match_route("GET", "/hmp50/full.json.gz")
   expect_identical(m$route$handler, "download_project_biom")
-  expect_identical(m$params, list(access_key = "hmp50", file = "rare.json.gz"))
+  expect_identical(m$params, list(access_key = "hmp50", file = "full.json.gz"))
 
   # A literal segment wins over a parameter.
   m <- match_route("GET", "/unsaved/12abc/full.tab")
@@ -231,7 +230,7 @@ test_that("match_route answers 404 and 405", {
   expect_identical(status("POST", "/"),                      405L)
   expect_identical(status("POST", NULL),                     404L)
   expect_identical(status("GET",  "/a/b/c/d"),               404L)
-  expect_identical(status("POST", "/hmp50/rare.json"),       404L)
+  expect_identical(status("POST", "/hmp50/full.json"),       404L)
   expect_identical(status("GET",  "/api/project/save"),      405L)
 
   # Old-style names are not routes any more.
@@ -329,36 +328,33 @@ test_that("every route refuses arguments of the wrong type", {
 
 test_that("validate_args refuses unnamed and repeated arguments", {
 
-  r <- match_route("POST", "/api/project/rarefy")$route
+  r <- match_route("POST", "/api/metadata/change_class")$route
 
-  expect_error(validate_args(r, list(1000)),                     "must be named",   class = "atima_http_error")
-  expect_error(validate_args(r, list(depth = 1000, 5)),          "must be named",   class = "atima_http_error")
-  expect_error(validate_args(r, list(depth = 1000, depth = 50)), "was given twice", class = "atima_http_error")
+  expect_error(validate_args(r, list(2)),                     "must be named",   class = "atima_http_error")
+  expect_error(validate_args(r, list(col_num = 2, 5)),        "must be named",   class = "atima_http_error")
+  expect_error(validate_args(r, list(col_num = 2, col_num = 3)), "was given twice", class = "atima_http_error")
 })
 
 
 test_that("validate_args returns cleaned values and fills in defaults", {
 
   r <- match_route("POST", "/api/project/export")$route
-  expect_identical(
-    validate_args(r, list(what = "taxa", rank = "Genus")),
-    list(what = "taxa", sample_set = "full", format = "json", method = "bray", rank = "Genus") )
-  expect_identical(validate_args(r, list(what = "taxa"))$rank, ".otu")
-  expect_identical(validate_args(r, list(what = "taxa", rank = "OTU"))$rank, ".otu")
+  expect_identical(validate_args(r, list(what = "biom")), list(what = "biom", format = "json"))
+  expect_identical(validate_args(r, list(what = "biom", format = "tab")), list(what = "biom", format = "tab"))
 
   r <- match_route("POST", "/api/project/save")$route
   expect_identical(
     validate_args(r, list(description = " <p>x</p> ", title = "  My study ")),
     list(title = "My study", description = "<p>x</p>") )
 
-  # Optional arguments with no default are left out, so the handler's own
-  # default applies.
-  r <- match_route("POST", "/api/plot")$route
-  args <- validate_args(r, list(plot_fn = "taxa_heatmap", plot_args = list(), depth = "250"))
-  expect_identical(names(args), c("plot_fn", "plot_args", "depth", "save_args", "attrs"))
-  expect_identical(args$save_args, list(device = "png", width = 400, height = 300, units = "px", dpi = 100, scale = 1))
-  expect_identical(args$depth, 250L)
-  expect_identical(args$attrs, FALSE)
+  # A default is filled in; a page request is checked against the open
+  # project's summary when there is one, and passed on raw for the worker
+  # to check when there is not.
+  r <- match_route("POST", "/api/page/run")$route
+  args <- validate_args(r, list(page = "ordination", request = list()))
+  expect_identical(names(args), c("page", "request", "image"))
+  expect_identical(args$image, check_image(list()))
+  expect_identical(args$request, list(raw = list()))
 })
 
 
@@ -439,24 +435,13 @@ test_that("allow-lists in the route table are enforced", {
   refused <- function (path, args, info = NULL)
     expect_error(check(path, args), "is not one of the allowed values", class = "atima_http_error", info = info)
 
-  # Plot functions: nothing but the listed rbiom plots can be named.
-  plot <- valid_args[["POST /api/plot"]]
-  for (plot_fn in c("system", "write_biom", "adiv_boxplot; q()", "ggsave", "", "ADIV_BOXPLOT", "rbiom::adiv_boxplot"))
-    refused("/api/plot", utils::modifyList(plot, list(plot_fn = plot_fn)), plot_fn)
-  for (plot_fn in c("adiv_boxplot", "bdiv_ord_plot", "rare_multiplot", "taxa_heatmap", "taxa_forest", "bdiv_corrplot", "rare_stacked"))
-    expect_no_error(check("/api/plot", list(plot_fn = plot_fn, plot_args = list(), depth = 1000)))
-
-  # Each allowed plot function is one rbiom really exports.
-  plot_fns <- environment(match_route("POST", "/api/plot")$route$args$plot_fn$check)$choices
-  expect_true(all(plot_fns %in% getNamespaceExports("rbiom")))
-
-  # Table functions: only those whose table is the result, not a plot or a
-  # statistics function.
-  table <- valid_args[["POST /api/table"]]
-  for (table_fn in c("system", "write_biom", "taxa_upset", "taxa_stats", "taxa_table", "", "TAXA_TOP"))
-    refused("/api/table", utils::modifyList(table, list(table_fn = table_fn)), table_fn)
-  for (table_fn in c("taxa_top", "taxa_shared"))
-    expect_no_error(check("/api/table", list(table_fn = table_fn, depth = 1000)))
+  # Pages: only those the registry has built, by their exact id.
+  unbuilt <- setdiff(names(page_registry()), built_pages())
+  for (page in c("system", "pcoa", "", "ORDINATION", "ordination; q()", unbuilt[1:3])) {
+    refused("/api/page/run", list(page = page, request = list()), page)
+    refused("/api/page/schema", list(page = page), page)
+  }
+  expect_no_error(check("/api/page/run", list(page = "ordination", request = list())))
 
   # Upload components
   upload <- valid_args[["POST /api/project/upload_component"]]
@@ -467,7 +452,8 @@ test_that("allow-lists in the route table are enforced", {
   for (what in c("exe", "../../etc/passwd", "Biom", "sequences"))
     refused("/api/project/export", list(what = what), what)
   refused("/api/project/export", list(what = "biom", format = "exe"))
-  refused("/api/project/export", list(what = "alpha", sample_set = "all"))
+  for (what in c("alpha", "beta", "taxa", "original"))
+    refused("/api/project/export", list(what = what), what)
   for (method in c("nosuch", "Bray", "bray; q()", "", "../etc"))
     refused("/api/project/export", list(what = "beta", method = method), method)
   for (rank in list("", strrep("a", 101), c("Genus", "Phylum"), 3))
@@ -492,13 +478,15 @@ test_that("download file names and keys are restricted", {
     validate_args(m$route, m$params)
   }
 
-  for (path in c("/hmp50/rare.json", "/hmp50/full.tab.gz", "/hmp50/rare.hdf5", "/my-study/full.json.bz2", "/unsaved/12abc/rare.tab"))
+  for (path in c("/hmp50/full.json", "/hmp50/full.tab.gz", "/hmp50/full.hdf5", "/my-study/full.json.bz2", "/unsaved/12abc/full.tab"))
     expect_no_error(check(path))
 
+  # The rarefied file went with the rbiom engine: a page rarefies as it runs.
   for (path in c(
-      "/hmp50/rare.exe", "/hmp50/orig.json", "/hmp50/rare.json.zip", "/hmp50/rare", "/hmp50/RARE.json",
-      "/hm/rare.json", "/-hmp50/rare.json", "/hmp50-/rare.json", "/hmp_50/rare.json", "/hmp50%2F../rare.json",
-      "/unsaved/12-abc/rare.json", "/unsaved/12abc/rare.exe" ))
+      "/hmp50/rare.json", "/hmp50/rare.hdf5", "/unsaved/12abc/rare.tab",
+      "/hmp50/full.exe", "/hmp50/orig.json", "/hmp50/full.json.zip", "/hmp50/full", "/hmp50/FULL.json",
+      "/hm/full.json", "/-hmp50/full.json", "/hmp50-/full.json", "/hmp_50/full.json", "/hmp50%2F../full.json",
+      "/unsaved/12-abc/full.json", "/unsaved/12abc/full.exe" ))
     expect_error(check(path), class = "atima_http_error", info = path)
 })
 
@@ -692,13 +680,13 @@ test_that("handle_request parses JSON, form and multipart bodies", {
   session <- setup$sessions$editor
   send    <- function (...) handle_request(fake_request(..., session = session), setup$app)
 
-  resp <- send("POST", "/api/project/rarefy", list(depth = 500))
+  resp <- send("POST", "/api/metadata/change_class", list(col_num = 5))
   expect_identical(resp$status, 200L)
-  expect_identical(seen, list(depth = 500L))
+  expect_identical(seen, list(col_num = 5L))
 
-  resp <- send("POST", "/api/project/rarefy", charToRaw("depth=750"), content_type = "application/x-www-form-urlencoded")
+  resp <- send("POST", "/api/metadata/change_class", charToRaw("col_num=7"), content_type = "application/x-www-form-urlencoded")
   expect_identical(resp$status, 200L)
-  expect_identical(seen, list(depth = 750L))
+  expect_identical(seen, list(col_num = 7L))
 
   # An empty body is no arguments.
   resp <- send("POST", "/api/session/heartbeat", NULL)
@@ -723,15 +711,15 @@ test_that("handle_request answers 400 to bodies it cannot read", {
   session <- setup$sessions$editor
 
   status <- function (body, content_type = "application/json")
-    handle_request(fake_request("POST", "/api/project/rarefy", body, session, content_type = content_type), setup$app)$status
+    handle_request(fake_request("POST", "/api/metadata/change_class", body, session, content_type = content_type), setup$app)$status
 
   expect_identical(status(charToRaw("{not json")), 400L)
   expect_identical(status(charToRaw("[1000]")), 400L)
   expect_identical(status(charToRaw("1000")), 400L)
   expect_identical(status(charToRaw("null")), 400L)
-  expect_identical(status(charToRaw("depth=1000"), "text/plain"), 400L)
-  expect_identical(status(charToRaw("depth=1000"), NULL), 400L)
-  expect_identical(status(list(depth = "deep")), 400L)
+  expect_identical(status(charToRaw("col_num=2"), "text/plain"), 400L)
+  expect_identical(status(charToRaw("col_num=2"), NULL), 400L)
+  expect_identical(status(list(col_num = "second")), 400L)
 })
 
 

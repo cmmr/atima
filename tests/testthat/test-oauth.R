@@ -194,7 +194,7 @@ test_that("an app is connected for reading, used, refreshed and disconnected", {
   expect_true(is.na(grant$used_utc))
 
 
-  # The token works at /mcp. The tool list is the six that read, and says
+  # The token works at /mcp. The tool list is the three that read, and says
   # that it is this caller's own.
   resp   <- handle_request(mcp_as(tokens$access_token, "tools/list"), s$app)
   result <- response_json(resp)$result
@@ -202,7 +202,7 @@ test_that("an app is connected for reading, used, refreshed and disconnected", {
   expect_identical(result$cacheScope, "private")
   expect_identical(
     vapply(result$tools, function (t) t$name, character(1)),
-    c("list_projects", "describe_project", "describe_function", "run_stats", "make_plot", "export") )
+    c("list_projects", "describe_project", "export") )
 
   expect_identical(response_json(handle_request(mcp_as(tokens$access_token, "server/discover"), s$app))$result$cacheScope, "public")
 
