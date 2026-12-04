@@ -1,0 +1,101 @@
+{
+  "id": "repeated-measures",
+  "order": 2,
+  "title": "Follow subjects over time",
+  "question": "How does each subject's microbiome change over time, and do groups change differently?",
+  "description": "For studies that sampled the same individuals (people, animals, plants or sites) more than once. It follows diversity and composition over time for each subject, tests whether they change with time while allowing for samples of one subject being alike, and, when the subjects belong to groups such as treatment arms, whether the groups change differently. You end up with volatility charts, a model of diversity over time, an ordination with a test of time, response curves for the groups and, if you want, the taxa that change most.",
+  "requires": {
+    "columns": [
+      { "class": "categorical", "min_levels": 2, "repeated": true,
+        "says": "a column that names the individual each sample came from, with several samples per individual" },
+      { "class": "any", "says": "a column that says when each sample was taken" }
+    ]
+  },
+  "asks": [
+    { "id": "subject", "kind": "role", "role": "subject",
+      "text": "Which column names the individual each sample came from?",
+      "help": "A person, animal, plant or site that was sampled several times. It becomes the project's subject." },
+    { "id": "time", "kind": "role", "role": "time",
+      "text": "Which column says when each sample was taken?",
+      "help": "Days, weeks or visit numbers work best as numbers; categories are taken in their order." },
+    { "id": "group", "kind": "role", "role": "group", "optional": true,
+      "text": "Do the subjects belong to groups you want to compare, such as treatment arms? If so, which column?",
+      "help": "Choose None to follow all subjects together. Each subject should stay in one group throughout." },
+    { "id": "taxa", "kind": "choice",
+      "text": "Do you also want to find the taxa that change the most over time?",
+      "help": "This trains a random forest on the taxa, which takes a little longer.",
+      "choices": [ { "id": "yes", "label": "Yes, find them" }, { "id": "no", "label": "No" } ],
+      "default": "yes" }
+  ],
+  "steps": [
+    {
+      "page": "volatility",
+      "title": "How does diversity change over time?",
+      "say": "Each thin line follows one subject's Shannon diversity from one sample to the next, and the thick line is the average at each time. Look for a trend that most subjects share, and for subjects whose diversity jumps around much more than the rest. When the subjects are in groups, compare the groups' average lines.",
+      "preset": {
+        "steps": { "alpha": { "metric": "shannon" } },
+        "plot": { "step": "vol", "type": "volatility" }
+      }
+    },
+    {
+      "page": "volatility",
+      "title": "How fast does each community change?",
+      "say": "For each subject, this measures how different each sample's community is from the same subject's previous sample (Bray-Curtis dissimilarity, from 0 for identical to 1 for nothing shared). Large values mean the community turned over a lot between two visits. A subject whose values stay low has a stable microbiome; compare the spread of the boxes from one time to the next.",
+      "preset": {
+        "steps": {
+          "alpha": { "metric": "shannon" },
+          "dist": { "metric": "bray" },
+          "dists": true
+        },
+        "plot": { "step": "dists", "type": "box" }
+      }
+    },
+    {
+      "page": "alpha",
+      "title": "Does diversity follow time?",
+      "say": "A linear mixed model asks whether Shannon diversity rises or falls with time, and with the groups if there are any, while giving each subject a baseline of its own. That allowance matters, because samples of one subject are more alike than samples of different subjects, and ignoring it makes results look more certain than they are. Read the row for time in the table: its p-value says whether the trend is larger than chance.",
+      "preset": {
+        "steps": {
+          "alpha": { "metric": "shannon" },
+          "test": {
+            "test": "alpha_lm",
+            "formula": { "model": [ { "answer": "time" }, { "answer": "group" } ], "random": { "answer": "subject" } }
+          }
+        }
+      }
+    },
+    {
+      "page": "ordination",
+      "title": "Does the composition move with time?",
+      "say": "Each point is a sample, coloured by time and placed so that similar communities lie close together. If the colours run from one side to the other, the community changes steadily over time. The PERMANOVA in the Table tab tests time, shuffling the samples only within each subject, so that differences between subjects are not mistaken for change over time.",
+      "preset": {
+        "steps": {
+          "dist": { "metric": "bray" },
+          "ord": { "method": "pcoa" },
+          "test": { "test": "permanova", "groups": { "answer": "time" }, "strata": { "answer": "subject" } }
+        },
+        "plot": { "step": "ord", "type": "scatter", "args": { "groups": { "answer": "time" } } }
+      }
+    },
+    {
+      "page": "response-curves",
+      "title": "Do the groups change differently?",
+      "when": { "answers": { "group": "set" } },
+      "say": "Principal response curves draw each group's community over time as its distance from the first group, which is the reference. Curves that move apart mean the groups' communities diverge over time; curves that stay together mean they change alike. The bars at the side show which taxa follow the curves most strongly, and the test in the Table tab says whether the groups differ over time by more than chance.",
+      "preset": {
+        "steps": { "prc": {} },
+        "preparation": { "rank": [ "Genus", "Family", "Order" ] }
+      }
+    },
+    {
+      "page": "feature-volatility",
+      "title": "Which taxa change the most?",
+      "when": { "answers": { "taxa": "yes" } },
+      "say": "A random forest learns to tell the time of a sample from its genera, and ranks the genera by how much they help. The chart follows the most important ones over time for each subject. These are the genera whose abundance changes most consistently with time; they are worth a closer look, not proof that time causes the change.",
+      "preset": {
+        "steps": { "fv": {} },
+        "preparation": { "rank": [ "Genus", "Family", "Order" ] }
+      }
+    }
+  ]
+}

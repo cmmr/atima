@@ -1,0 +1,74 @@
+{
+  "id": "gradient",
+  "order": 4,
+  "title": "Follow an environmental gradient",
+  "question": "Does the community change along a measured variable, and which variables matter most?",
+  "description": "For samples along a measured gradient, such as pH, temperature, depth, salinity, latitude or age. It asks whether diversity rises or falls along the gradient, draws the samples with their main axis of variation aligned to it, tests whether communities that are far apart on the gradient are also far apart in composition, and ranks all the measured variables by how much of the composition they explain. You end up with a regression of diversity, a constrained ordination, a Mantel test and the fitted variables, each with its Methods paragraph and R code.",
+  "requires": {
+    "columns": [
+      { "class": "numeric", "says": "a numeric column that measures the gradient",
+        "how": "Add the measurement to the sample metadata (Dataset, Metadata, Replace), or on the Roles page read the column as numbers rather than categories." }
+    ]
+  },
+  "asks": [
+    { "id": "gradient", "kind": "column", "class": "numeric",
+      "text": "Which numeric column is the gradient you want to follow?",
+      "help": "One measured number per sample, such as pH, temperature, depth or age." },
+    { "id": "block", "kind": "column", "class": "categorical", "optional": true,
+      "text": "Were the samples taken in sites or plots that should be kept together in the tests? If so, which column?",
+      "help": "The permutation tests then shuffle samples only within each site. Choose None if every sample stands on its own." }
+  ],
+  "steps": [
+    {
+      "page": "alpha",
+      "title": "Does diversity follow the gradient?",
+      "say": "Each point is a sample: its Shannon diversity against its place on the gradient, with a fitted line. The linear model in the Table tab says how much diversity changes for each unit of the gradient and whether that slope is larger than chance. A curve rather than a line, such as diversity peaking in the middle, will show as points that bend away from the line.",
+      "preset": {
+        "steps": {
+          "alpha": { "metric": "shannon" },
+          "test": { "test": "alpha_lm", "groups": { "answer": "gradient" } }
+        },
+        "plot": { "step": "test", "type": "scatter" }
+      }
+    },
+    {
+      "page": "ordination",
+      "title": "How the composition lines up with the gradient",
+      "say": "This ordination is constrained: its first axis is the part of the differences between communities that the gradient explains (distance-based redundancy analysis on Bray-Curtis dissimilarity). Points are coloured by the gradient, so a smooth change of colour along the first axis means composition follows the gradient. The percentage on that axis is the share of the variation the gradient explains.",
+      "preset": {
+        "steps": {
+          "dist": { "metric": "bray" },
+          "ord": { "method": "dbrda", "groups": { "answer": "gradient" } },
+          "test": false
+        },
+        "plot": { "step": "ord", "type": "scatter", "args": { "groups": { "answer": "gradient" } } }
+      }
+    },
+    {
+      "page": "mantel",
+      "title": "Do distances on the gradient match the composition?",
+      "say": "The Mantel test correlates two sets of distances: how far apart each pair of samples is on the gradient, and how different their communities are. A positive correlation (Mantel r) with a small p-value means communities change steadily along the gradient. The histogram shows the correlations found when the samples are shuffled, with the real one marked.",
+      "preset": {
+        "steps": {
+          "dist": { "metric": "bray" },
+          "test": { "test": "mantel", "groups": { "answer": "gradient" }, "strata": { "answer": "block" } }
+        },
+        "plot": { "step": "test", "type": "null" }
+      }
+    },
+    {
+      "page": "explains",
+      "title": "Which measured variables explain the composition?",
+      "say": "Every column of the metadata is fitted onto an ordination of the samples: arrows for numbers, points for categories, longer arrows for a closer fit. Forward selection then adds variables one at a time while each still explains a significant share of the differences between communities. Variables that are measured together often overlap, so a variable left out may matter as much as one that was kept.",
+      "preset": {
+        "steps": {
+          "dist": { "metric": "bray" },
+          "ord": { "method": "pcoa" },
+          "fit": { "strata": { "answer": "block" } },
+          "select": { "strata": { "answer": "block" } }
+        },
+        "plot": { "step": "fit", "type": "envfit" }
+      }
+    }
+  ]
+}

@@ -1,0 +1,77 @@
+{
+  "id": "predict-outcome",
+  "order": 5,
+  "title": "Predict an outcome from the microbiome",
+  "question": "Can the microbiome tell samples apart by an outcome, and which taxa carry the signal?",
+  "description": "For an outcome measured on every sample, such as case or control, a disease status, or a number like body mass index. It trains a random forest to predict the outcome from the genera, measures how well it does on samples it was not trained on, ranks the genera it relies on, and, if you want, finds a short signature of genus ratios that predicts the outcome. You end up with the accuracy of the prediction, the important genera and the signature, each with its Methods paragraph and R code.",
+  "requires": {
+    "columns": [
+      { "class": "any", "says": "a column with the outcome to predict" }
+    ]
+  },
+  "asks": [
+    { "id": "outcome", "kind": "column", "class": "any",
+      "text": "Which column is the outcome you want to predict?",
+      "help": "Categories such as case or control, or a number such as body mass index." },
+    { "id": "signature", "kind": "choice",
+      "text": "Do you also want a short signature of genus ratios that predicts the outcome?",
+      "help": "A handful of ratios between genera is easier to report and to test again than a whole forest.",
+      "choices": [ { "id": "yes", "label": "Yes, find a signature" }, { "id": "no", "label": "No" } ],
+      "default": "yes" }
+  ],
+  "steps": [
+    {
+      "page": "stacked-bars",
+      "title": "What do the samples of each outcome hold?",
+      "when": { "answers": { "outcome": "categorical" } },
+      "say": "Each bar is one sample, split into its most abundant genera, with the samples of each outcome side by side. Look for genera that are common in one outcome and rare in the other. A difference you can see here is a good sign that a model will find it too.",
+      "preset": {
+        "steps": { "bars": { "groups": { "answer": "outcome" } } },
+        "preparation": { "rank": [ "Genus", "Family", "Order" ] }
+      }
+    },
+    {
+      "page": "random-forest",
+      "title": "How well does the microbiome predict the outcome?",
+      "when": { "answers": { "outcome": "categorical" } },
+      "say": "A random forest learned to tell the outcomes apart from the genera, and was tested on samples it had not seen (five-fold cross-validation). The ROC curve shows how well it ranks the samples: the area under the curve (AUC) is 0.5 for guessing and 1 for a perfect prediction. An AUC above about 0.7 says the microbiome carries real information about the outcome.",
+      "preset": {
+        "steps": { "rf": { "y": { "answer": "outcome" } } },
+        "plot": { "step": "rf", "type": "roc" },
+        "preparation": { "rank": [ "Genus", "Family", "Order" ] }
+      }
+    },
+    {
+      "page": "random-forest",
+      "title": "How well does the microbiome predict the outcome?",
+      "when": { "answers": { "outcome": "numeric" } },
+      "say": "A random forest learned to predict the outcome from the genera, and was tested on samples it had not seen (five-fold cross-validation). Each point is a sample: its predicted value against its real one, so points close to the diagonal mean good predictions. The Table tab gives the share of the outcome's variation that the forest explains on unseen samples.",
+      "preset": {
+        "steps": { "rf": { "y": { "answer": "outcome" } } },
+        "plot": { "step": "rf", "type": "scatter" },
+        "preparation": { "rank": [ "Genus", "Family", "Order" ] }
+      }
+    },
+    {
+      "page": "random-forest",
+      "title": "Which genera does the prediction rely on?",
+      "say": "The bars rank the genera by how much the forest relied on them. These genera are the ones that carry the signal, but a high rank does not say in which direction a genus changes, or that it causes the outcome. Look them up in the stacked bars or test them with differential abundance to see the direction.",
+      "preset": {
+        "steps": { "rf": { "y": { "answer": "outcome" } } },
+        "plot": { "step": "rf", "type": "bar" },
+        "preparation": { "rank": [ "Genus", "Family", "Order" ] }
+      }
+    },
+    {
+      "page": "coda-lasso",
+      "title": "A short signature of genus ratios",
+      "when": { "answers": { "signature": "yes", "outcome": ["binary", "numeric"] } },
+      "say": "This finds a few genera whose balance, the abundance of one set relative to another, predicts the outcome best, using penalised regression on log ratios. The figure shows the genera in the signature: those on one side push the prediction up and those on the other push it down. A signature is easy to report and to test again in new samples, which is its strength over the forest.",
+      "preset": {
+        "steps": { "lasso": { "y": { "answer": "outcome" } } },
+        "plot": { "step": "lasso", "type": "signature" },
+        "preparation": { "rank": [ "Genus", "Family", "Order" ] }
+      }
+    }
+  ]
+}

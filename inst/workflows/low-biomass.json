@@ -1,0 +1,93 @@
+{
+  "id": "low-biomass",
+  "order": 3,
+  "title": "Check low-biomass samples against controls",
+  "question": "Which taxa in my samples are contaminants from reagents or the lab, and what is left?",
+  "description": "For samples with little microbial DNA, such as skin, tissue, blood, air or clean surfaces, sequenced together with negative controls (blanks). It finds the taxa that look like contamination, by how common they are in the controls and, if the DNA was quantified, by how their share rises as the DNA concentration falls. You end up with the list of likely contaminants and the scores behind it, and a first look at diversity and composition of the real samples. atima does not yet take the contaminants out of the other pages: use the list to judge which results to trust.",
+  "requires": {
+    "columns": [
+      { "class": "categorical", "min_levels": 2, "says": "a column that tells the negative controls (blanks) apart from the samples",
+        "how": "Add a column to the sample metadata (Dataset, Metadata, Replace) with a value such as \"blank\" for each negative control and \"sample\" for the rest." }
+    ]
+  },
+  "asks": [
+    { "id": "control", "kind": "role", "role": "control",
+      "text": "Which column marks the negative controls, and which of its values are the controls?",
+      "help": "Blanks, extraction controls or no-template PCR controls: samples that should hold no DNA at all." },
+    { "id": "concentration", "kind": "role", "role": "concentration", "optional": true,
+      "text": "Was the DNA concentration of each sample measured? If so, which column holds it?",
+      "help": "Contaminants make up a larger share of samples with less DNA, which this uses as a second test. Choose None if it was not measured." },
+    { "id": "batch", "kind": "role", "role": "batch", "optional": true,
+      "text": "Were the samples processed in several batches? If so, which column?",
+      "help": "For example extraction kits, plates or sequencing runs, which can bring contaminants of their own." },
+    { "id": "group", "kind": "role", "role": "group", "optional": true,
+      "text": "Which column holds the groups you want to compare among the real samples?",
+      "help": "Choose None to look at the samples together." },
+    { "id": "very_low", "kind": "choice",
+      "text": "Do you expect most of the reads of your samples to come from contamination?",
+      "help": "In very low-biomass samples the real taxa can be the minority, and a different test that looks for them fits better.",
+      "choices": [ { "id": "no", "label": "No, or I do not know" }, { "id": "yes", "label": "Yes, the samples are very low in biomass" } ],
+      "default": "no" }
+  ],
+  "steps": [
+    {
+      "page": "contaminants",
+      "title": "Which taxa look like contaminants?",
+      "say": "Each taxon gets a score from decontam: low scores mean the taxon behaves like a contaminant, being as common or more common in the controls than in the samples, or more abundant where there is less DNA. The histogram shows how the scores fall; taxa below the threshold (0.1) are called contaminants, and a clear dip in the histogram is a good place for the threshold. The Table tab lists every taxon with its score.",
+      "preset": {
+        "steps": { "contaminants": { "method": "auto" } },
+        "plot": { "step": "contaminants", "type": "histogram" }
+      }
+    },
+    {
+      "page": "contaminants",
+      "title": "How the contaminants show themselves",
+      "say": "Each point is a taxon: how often it is found in the controls against how often in the samples (or, with DNA concentrations, how its share changes with the concentration). Contaminants sit where the controls hold them as often as the samples do. A taxon you expect to be real that falls among the contaminants deserves a second look before you trust either call.",
+      "preset": {
+        "steps": { "contaminants": { "method": "auto" } },
+        "plot": { "step": "contaminants", "type": "scatter" }
+      }
+    },
+    {
+      "page": "contaminants",
+      "title": "Which taxa are surely real?",
+      "when": { "answers": { "very_low": "yes" } },
+      "say": "When contamination may be most of the reads, it is safer to ask which taxa are surely not contaminants. This test finds the taxa that are much more common in the samples than in the controls; the scores read the other way round, so high scores mean surely real. Base your conclusions on these taxa.",
+      "preset": {
+        "steps": { "contaminants": { "method": "auto" }, "noncontaminants": true },
+        "plot": { "step": "noncontaminants", "type": "histogram" }
+      }
+    },
+    {
+      "page": "stacked-bars",
+      "title": "What do the real samples hold?",
+      "say": "Each bar is one of the real samples (the controls are left out), split into its most abundant genera. Compare the genera you see here with the list of contaminants: a sample dominated by contaminant genera tells you little about its own microbes. Samples with very few reads are the most likely to be such samples.",
+      "preset": {
+        "steps": { "bars": {} },
+        "preparation": { "rank": [ "Genus", "Family", "Order" ] }
+      }
+    },
+    {
+      "page": "alpha",
+      "title": "Do the groups differ in diversity?",
+      "when": { "answers": { "group": "set" } },
+      "say": "The Shannon diversity of the real samples, by group, with a test of whether the groups differ by more than chance. Contaminants add taxa to samples with little DNA of their own, so a group with less biomass can look more diverse for that reason alone. Keep that in mind before reading a difference as biology.",
+      "preset": {
+        "steps": {
+          "alpha": { "metric": "shannon" },
+          "test": { "test": [ { "value": "alpha_wilcoxon", "when": { "groups": "two" } }, "alpha_kruskal" ] }
+        }
+      }
+    },
+    {
+      "page": "ordination",
+      "title": "Do the samples cluster by group?",
+      "when": { "answers": { "group": "set" } },
+      "say": "Each point is a real sample, placed so that similar communities lie close together and coloured by group. In low-biomass studies, samples often cluster by batch or by how much DNA they had rather than by group, which points to contamination. If you gave a batch column, colour the points by it in the plot's controls on the right and compare.",
+      "preset": {
+        "steps": { "dist": { "metric": "bray" }, "ord": { "method": "pcoa" }, "test": false },
+        "plot": { "step": "ord", "type": "scatter" }
+      }
+    }
+  ]
+}

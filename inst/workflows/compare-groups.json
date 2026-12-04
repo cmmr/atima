@@ -1,0 +1,103 @@
+{
+  "id": "compare-groups",
+  "order": 1,
+  "title": "Compare groups of samples",
+  "question": "Do my groups of samples differ in their microbiome, and how?",
+  "description": "For samples that fall into groups, such as treated and untreated, cases and controls, or body sites. It checks that the samples were sequenced deeply enough, shows what the groups are made of, then tests whether they differ in diversity and in overall composition, and, if you want, which taxa differ. You end up with a box plot and test of diversity, an ordination of the samples, PERMANOVA with its check of spread, and a list of the taxa that differ, each with its Methods paragraph and R code, ready to keep for the Report.",
+  "requires": {
+    "columns": [
+      { "class": "categorical", "min_levels": 2, "says": "a column that puts the samples into two or more groups",
+        "how": "Add such a column to the sample metadata (Dataset, Metadata, Replace), or on the Roles page read a column as categories rather than numbers or ignored." }
+    ]
+  },
+  "asks": [
+    { "id": "group", "kind": "role", "role": "group",
+      "text": "Which column says which group each sample is in?",
+      "help": "For example a treatment, a disease status or a body site. It becomes the project's sample groups, which every page uses." },
+    { "id": "subject", "kind": "role", "role": "subject", "optional": true,
+      "text": "Were some individuals sampled more than once? If so, which column names the individual?",
+      "help": "Choose None if every sample comes from a different individual. With a subject, the tests allow for samples of one individual being alike." },
+    { "id": "taxa", "kind": "choice",
+      "text": "Do you also want to know which taxa differ between the groups?",
+      "help": "This tests every taxon on its own, which takes longer and is best read as a list of candidates.",
+      "choices": [ { "id": "yes", "label": "Yes, test each taxon" }, { "id": "no", "label": "No, the overall picture is enough" } ],
+      "default": "yes" }
+  ],
+  "steps": [
+    {
+      "page": "reads",
+      "title": "Were the samples sequenced deeply enough?",
+      "say": "Each curve follows one sample: how many different taxa are found as more and more of its reads are counted. A curve that flattens out means the sample was sequenced deeply enough to see most of what it holds. Check that no group's curves stop much earlier or lower than the others, because then later differences could come from sequencing depth rather than from biology.",
+      "preset": {
+        "steps": { "rarefaction": { "metric": "observed" } },
+        "plot": { "step": "rarefaction", "type": "curve" }
+      }
+    },
+    {
+      "page": "stacked-bars",
+      "title": "What are the groups made of?",
+      "say": "Each bar is one sample, split into its most abundant genera, with the samples of each group side by side. Look for taxa that are common in one group and rare in another, and for samples that look unlike the rest of their group. This is a description, not a test: the next steps ask whether the differences are larger than chance.",
+      "preset": {
+        "steps": { "bars": {} },
+        "preparation": { "rank": [ "Genus", "Family", "Order" ] }
+      }
+    },
+    {
+      "page": "alpha",
+      "title": "Do the groups differ in diversity?",
+      "say": "Alpha diversity is how many different taxa a sample holds and how evenly its reads are spread among them; the Shannon index combines both. The box plot shows each group's values, and the test says whether the groups differ by more than chance would explain (a p-value below 0.05 is the usual threshold). Lower diversity in one group is common after antibiotics or in disease, but it does not say which taxa changed.",
+      "preset": {
+        "steps": {
+          "alpha": { "metric": "shannon" },
+          "test": {
+            "test": [
+              { "value": "alpha_lm", "when": { "answers": { "subject": "set" } } },
+              { "value": "alpha_wilcoxon", "when": { "groups": "two" } },
+              "alpha_kruskal"
+            ],
+            "formula": { "model": [ { "answer": "group" } ], "random": { "answer": "subject" } }
+          }
+        }
+      }
+    },
+    {
+      "page": "ordination",
+      "title": "Do the samples cluster by group?",
+      "say": "Each point is a sample, placed so that samples with similar communities lie close together (Bray-Curtis dissimilarity, drawn by principal coordinates analysis). If the groups form separate clouds, their communities differ; if the clouds lie on top of each other, they may not. The percentage on each axis says how much of the variation it shows, so two axes can hide part of the picture.",
+      "preset": {
+        "steps": {
+          "dist": { "metric": "bray" },
+          "ord": { "method": "pcoa" },
+          "test": false
+        },
+        "plot": { "step": "ord", "type": "scatter" }
+      }
+    },
+    {
+      "page": "group-tests",
+      "title": "Is the difference in composition real?",
+      "say": "PERMANOVA tests whether the groups' communities differ more than you would expect if the group labels were shuffled at random; the figure shows those shuffled results with the real one marked. PERMDISP, run beside it, tests whether one group is simply more variable than another. If PERMANOVA is significant and PERMDISP is not, the groups differ in what they hold; if both are, part of the difference may be in variability alone.",
+      "preset": {
+        "steps": {
+          "dist": { "metric": "bray" },
+          "test": { "test": "permanova", "strata": { "answer": "subject" } },
+          "disp": true
+        }
+      }
+    },
+    {
+      "page": "da-test",
+      "title": "Which taxa differ between the groups?",
+      "when": { "answers": { "taxa": "yes" } },
+      "say": "This tests each genus in turn for a difference in abundance between the groups, with a method that allows for the counts being proportions of each sample. In the volcano plot, genera far to the left or right changed the most and those high up are the most certain; those marked significant passed the correction for testing many genera at once. Methods can disagree, so treat a genus found here as a candidate to confirm, especially when its change is small.",
+      "preset": {
+        "steps": {
+          "test": {
+            "test": [ "linda", "ancombc2", "maaslin2", "da_wilcoxon" ]
+          }
+        },
+        "preparation": { "rank": [ "Genus", "Family", "Order" ] }
+      }
+    }
+  ]
+}
