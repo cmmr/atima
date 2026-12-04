@@ -241,8 +241,9 @@ read_upload <- function (infile, clean) {
 
   first <- import_try(as_rbiom(infile))
 
+  # A file atima wrote keeps the order of its categorical fields' levels.
   if (is.null(first[['error']]))
-    return (list(biom = first[['value']], notes = import_notes(first[['warnings']], clean)))
+    return (list(biom = read_levels(first[['value']], infile), notes = import_notes(first[['warnings']], clean)))
 
   # Only a complaint about the tree is worth a second reading.
   if (grepl("tree", conditionMessage(first[['error']]), ignore.case = TRUE)) {

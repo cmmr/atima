@@ -113,13 +113,14 @@ test_that("two workers run two jobs at the same time, and more jobs wait their t
 })
 
 
-test_that("the rbiom core limit is pinned in the worker", {
+test_that("the core limit is pinned in the worker, and mieco's plot notes are off", {
 
-  cores <- value_of(submit(quote({
+  out <- value_of(submit(quote({
     asNamespace("atima")$worker_init(list(cache_dir = tempdir(), cache_size = 1e6, cpus = 1L))
-    c(parallelly::availableCores(), getOption("rbiom.cache_size"))
+    list(parallelly::availableCores(), getOption("mieco.plot_note"))
   })))
-  expect_identical(unname(cores), c(1, 5e5))
+  expect_identical(unname(out[[1]]), 1L)
+  expect_false(out[[2]])
 })
 
 

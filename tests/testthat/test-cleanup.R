@@ -146,12 +146,12 @@ test_that("rule 5: file rows that nothing refers to are deleted", {
   ada <- add_test_user(DB, "Ada")
 
   project <- add_test_project(DB, ada)$project_id
-  in_use  <- db_query(DB, "SELECT orig_bf_id FROM projects WHERE project_id = ?", "T1", list(project))
+  in_use  <- db_query(DB, "SELECT bf_id FROM projects WHERE project_id = ?", "T1", list(project))
 
-  # A draft that points at a file of its own (a new rarefaction, say).
+  # A draft that points at a file of its own (new metadata, say).
   in_draft <- add_test_biom_file(DB)
   session  <- add_test_session(DB, ada, project)
-  db_query(DB, "UPDATE drafts SET rare_bf_id = ?", "T2", list(in_draft))
+  db_query(DB, "UPDATE drafts SET bf_id = ?", "T2", list(in_draft))
 
   add_test_biom_file(DB)
   add_test_biom_file(DB)
@@ -251,8 +251,8 @@ test_that("a full cleanup removes an expired guest's upload and keeps everything
   files_dir <- file.path(REQ$CONFIG$data_dir, "files")
   post      <- function (session, path, args) handle_request(fake_request("POST", path, args, session), app)
 
-  # A guest opens the default project, rarefies it (an unsaved draft with a
-  # file of its own), and uploads a project.
+  # A guest opens the default project, uploads a project and changes the
+  # order of a field's values (an unsaved draft with a file of its own).
   resp    <- handle_request(fake_request("POST", "/api/session/init", list()), app)
   session <- list(
     auth_token  = sub("^auth_token=([A-Za-z0-9]+);.*$", "\\1", resp$headers[['Set-Cookie']]),
@@ -263,9 +263,9 @@ test_that("a full cleanup removes an expired guest's upload and keeps everything
   form   <- multipart_body(list(biom_file = list(filename = "mine.biom", value = read_file_raw(upload))))
   resp   <- handle_request(fake_request("POST", "/api/project/upload", form$body, session, content_type = form$content_type), app)
   expect_identical(resp$status, 200L)
-  expect_identical(post(session, "/api/project/rarefy", list(depth = 1000))$status, 200L)
+  expect_identical(post(session, "/api/metadata/level_order", list(field = "Sex", levels = list("Male", "Female")))$status, 200L)
 
-  seeded_files <- db_query(DB, "SELECT file FROM biom_files JOIN projects ON biom_file_id IN (orig_bf_id, full_bf_id, rare_bf_id) WHERE public_key IS NOT NULL", "T1")
+  seeded_files <- db_query(DB, "SELECT file FROM biom_files JOIN projects ON biom_file_id = bf_id WHERE public_key IS NOT NULL", "T1")
 
   # Right away, nothing that is in use is removed: only the draft the
   # session left when it switched to its upload.

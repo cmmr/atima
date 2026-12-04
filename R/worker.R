@@ -96,7 +96,65 @@ with_cpus <- function (ctx, fn, args) {
 #' @noRd
 read_biom <- function (ctx, file) {
   key <- paste0("biom_", sub("\\.biom$", "", basename(file)))
-  with_cache(worker_cache(ctx), key, as_rbiom(biom = file))
+  with_cache(worker_cache(ctx), key, read_levels(as_rbiom(biom = file), file))
+}
+
+
+#______________________________________________________________________________
+#' The order of each categorical field's levels, kept in an HDF5 BIOM file
+#' as one attribute of its root, `atima-levels`, holding JSON:
+#' `{"<field>": ["<level>", ...], ...}`. rbiom 3.1.0 writes a factor's
+#' values but not its levels, and reads every categorical field back in
+#' alphabetical order; `work_level_order()` needs the order kept. Like the
+#' group colours (`R/colors.R`), it goes wherever the file goes.
+#' @noRd
+levels_attr <- "atima-levels"
+
+
+#' Write the order of the levels of `biom`'s factor fields into the HDF5
+#' file at `path`. Nothing is written into a file that is not HDF5.
+#' @noRd
+write_levels <- function (path, biom) {
+
+  md <- biom$metadata
+  md <- md[, setdiff(colnames(md), ".sample"), drop = FALSE]
+  lv <- lapply(Filter(is.factor, as.list(md)), levels)
+  if (length(lv) == 0 || !is_hdf5_file(path)) return (invisible(FALSE))
+
+  h5_write(I(enc2utf8(as.character(toJSON(lv)))), path, name = "/", attr = levels_attr)
+  invisible(TRUE)
+}
+
+
+#' Put the levels of `biom`'s categorical fields in the order the file at
+#' `path` keeps, as `write_levels()` wrote it. Values the kept order does
+#' not have follow it, sorted; an order that is not a list of names is
+#' ignored.
+#' @return `biom`.
+#' @noRd
+read_levels <- function (biom, path) {
+
+  if (!is_hdf5_file(path)) return (biom)
+
+  json <- tryCatch(
+    expr  = if (levels_attr %in% h5_attr_names(path, "/")) h5_read(path, "/", attr = levels_attr),
+    error = function (e) NULL )
+  if (!is_scalar_character(json) || is.na(json)) return (biom)
+
+  kept <- tryCatch(fromJSON(json, simplifyVector = FALSE), error = function (e) NULL)
+  if (!is.list(kept) || is.null(names(kept))) return (biom)
+
+  md <- biom$metadata
+  for (field in intersect(names(kept), setdiff(colnames(md), ".sample"))) {
+    values <- md[[field]]
+    if (!(is.factor(values) || is.character(values))) next
+    order  <- unique(as.character(unlist(kept[[field]])))
+    values <- as.character(values)
+    md[[field]] <- factor(values, levels = c(order, setdiff(sort(unique(values[!is.na(values)])), order)))
+  }
+  biom$metadata <- md
+
+  biom
 }
 
 
@@ -104,8 +162,8 @@ read_biom <- function (ctx, file) {
 #' Write an rbiom object into the file store.
 #'
 #' Stored files are BIOM 2.1 (HDF5), which has a place for the group
-#' colours (`R/colors.R`) and, with an rbiom that writes it, for the order
-#' of a categorical field's levels (rbiom 3.1.0 does not). A project whose
+#' colours (`R/colors.R`) and for the order of a categorical field's levels
+#' (`write_levels()`). A project whose
 #' metadata has a
 #' field name HDF5 cannot hold (see `hdf5_problem()`) is stored as
 #' bzip2-compressed JSON instead, as every project was before atima 6.
@@ -129,6 +187,7 @@ store_biom <- function (ctx, biom, colors) {
 
   write_biom(biom, file = tfile, format = if (hdf5) "hdf5" else "json")
   write_colors(tfile, colors)
+  write_levels(tfile, biom)
   entry <- store_file(ctx[['files_dir']], tfile)
 
   # It is likely to be read again soon.
@@ -489,7 +548,7 @@ work_export <- function (ctx, src, dest, what, format, title, description, depth
     taxonomy = write.csv(biom$taxonomy, tmp, row.names = FALSE),
     tree     = write_tree(biom$tree, tmp),
     biom     = write_biom_colors(annotate_biom(biom, title, description), tmp, format, read_colors(src)),
-    xlsx     = export_xlsx(annotate_biom(biom, title, description), tmp, depth, ctx[['cpus']]),
+    xlsx     = export_xlsx(annotate_biom(biom, title, description), tmp, depth),
     qiime2   = export_zip(biom, tmp, what, title),
     mothur   = export_zip(biom, tmp, what, title),
     phyloseq = saveRDS(convert_to_phyloseq(biom), tmp) )))
@@ -517,6 +576,7 @@ export_zip <- function (biom, file, kind, title) {
   prefix <- paste0(kind, "_")
   writer <- if (kind == "qiime2") write_qiime2 else write_mothur
   writer(biom, dir, prefix)
+  if (kind == "mothur") mothur_taxonomy_names(dir, prefix)
 
   writeLines(
     text     = export_readme(kind, title, prefix, list.files(dir)),
@@ -525,6 +585,29 @@ export_zip <- function (biom, file, kind, title) {
 
   # The files alone, without the directory they were written in.
   zip::zip(file, list.files(dir), root = dir, mode = "cherry-pick")
+}
+
+
+#' rbiom 3.1.0 numbers the OTUs of a mothur taxonomy file (1, 2, ...)
+#' where the count table names them, and leaves out the semicolon mothur
+#' ends each taxonomy with. The rows are in the count table's order, so
+#' the names are taken from there.
+#' @noRd
+mothur_taxonomy_names <- function (dir, prefix) {
+
+  tax_file    <- file.path(dir, paste0(prefix, "taxonomy.tsv"))
+  counts_file <- file.path(dir, paste0(prefix, "counts.tsv"))
+  if (!file.exists(tax_file) || !file.exists(counts_file)) return (invisible())
+
+  read <- function (f) utils::read.delim(f, check.names = FALSE, colClasses = "character", quote = "", na.strings = character(0))
+  tax  <- read(tax_file)
+  otus <- read(counts_file)[[1]]
+  if (nrow(tax) != length(otus) || !all(tax[['OTU']] == as.character(seq_along(otus)))) return (invisible())
+
+  tax[['OTU']]      <- otus
+  tax[['Taxonomy']] <- ifelse(endsWith(tax[['Taxonomy']], ";"), tax[['Taxonomy']], paste0(tax[['Taxonomy']], ";"))
+  utils::write.table(tax, tax_file, sep = "\t", quote = FALSE, row.names = FALSE, fileEncoding = "UTF-8")
+  invisible()
 }
 
 
@@ -586,16 +669,16 @@ export_readme <- function (kind, title, prefix, files) {
 #' Write a project as an Excel workbook: counts, rarefied counts, metadata,
 #' alpha diversity, taxonomy, and abundances at each rank.
 #' @param file   The file to write. It need not end in `.xlsx`.
-#' @param depth  The rarefaction depth for the rarefied sheets.
-#' @param cpus   CPU cores to use.
+#' @param depth  The rarefaction depth for the rarefied sheets, or `NULL`
+#'               for none.
 #' @noRd
-export_xlsx <- function (biom, file, depth, cpus = 1L) {
+export_xlsx <- function (biom, file, depth) {
 
   # openxlsx picks the format from the file's extension.
   xlsx <- tempfile(fileext = ".xlsx")
   on.exit(unlink(xlsx), add = TRUE)
 
-  write_xlsx(biom, xlsx, depth = depth, cpus = cpus)
+  write_xlsx(biom, xlsx, depth = depth)
   file.copy(xlsx, file, overwrite = TRUE)
 }
 
@@ -642,6 +725,7 @@ work_download <- function (ctx, src, dir, file, title, description) {
 write_biom_colors <- function (biom, path, format, colors) {
   write_biom(biom, path, format = format)
   write_colors(path, colors)
+  write_levels(path, biom)
 }
 
 
@@ -722,9 +806,7 @@ as_categories <- function (values) {
 #' Set the order of a categorical metadata field's levels. Every figure
 #' follows it: the groups along an axis, in a legend, in facets.
 #'
-#' The order is kept only where the stored file can keep it: rbiom 3.1.0
-#' writes HDF5 files without it, so for now the order holds until the file
-#' is read again.
+#' The order is kept in the stored HDF5 file (`write_levels()`).
 #'
 #' @param field   The field's name.
 #' @param levels  The levels in the order wanted. Levels left out follow

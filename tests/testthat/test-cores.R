@@ -263,46 +263,22 @@ test_that("a job's cores are given back however it ends", {
 })
 
 
-test_that("what a job can use is read from rbiom", {
-
-  # Functions that take `cpus`.
-  for (fn in c("bdiv_ord_plot", "bdiv_boxplot", "bdiv_heatmap", "bdiv_stats", "bdiv_clusters", "bdiv_distmat", "adiv_boxplot", "rarefy", "write_xlsx"))
-    expect_identical(rbiom_cpus(fn), Inf, info = fn)
-
-  # Functions that do not, and names that are no function of rbiom's.
-  for (fn in c("taxa_stacked", "taxa_clusters", "no_such_function"))
-    expect_identical(rbiom_cpus(fn), 1L, info = fn)
-  expect_identical(rbiom_cpus(), 1L)
-
-  # A job that calls several: any of them.
-  expect_identical(rbiom_cpus("taxa_clusters", "bdiv_clusters"), Inf)
-  expect_identical(rbiom_cpus("taxa_clusters", NULL), 1L)
-
-  # For every function the app offers, it is what the function's own
-  # arguments say, whatever rbiom is installed.
-  for (fn in names(rbiom_schema())) {
-    args <- names(formals(getExportedValue("rbiom", fn)))
-    expect_identical(rbiom_cpus(fn), if ("cpus" %in% args) Inf else 1L, info = fn)
-  }
-
-  # An export can use what the rbiom function behind it can.
-  expect_identical(export_cpus("beta"),  rbiom_cpus("bdiv_distmat"))
-  expect_identical(export_cpus("alpha"), rbiom_cpus("adiv_matrix"))
-  expect_identical(export_cpus("xlsx"),  rbiom_cpus("write_xlsx"))
-  expect_identical(export_cpus("beta"), Inf)
-  expect_identical(export_cpus("metadata"), 1L)
-  expect_identical(export_cpus("original"), 1L)
-  expect_identical(export_cpus(NULL), 1L)
+test_that("a job says what it can use, and the worker passes its grant on", {
 
   # The worker passes its grant to exactly the functions that take `cpus`.
   ctx <- list(cpus = 3L)
   expect_identical(with_cpus(ctx, function (x, cpus) cpus, list(x = 1)), 3L)
   expect_identical(with_cpus(ctx, function (x) x, list(x = 1)), 1)
 
+  # mieco's functions that do much work take `cpus`. The chain runner calls
+  # the method a selector chose (pcoa, permanova), not the selector itself.
+  for (fn in c("beta_div", "rarefy", "count_rollup", "pcoa", "permanova"))
+    expect_true("cpus" %in% names(formals(getExportedValue("mieco", fn))), info = fn)
+
   # A job says what it can use.
-  expect_identical(job("work_plot", cpus = Inf)$cpus, Inf)
+  expect_identical(job("work_page", cpus = Inf)$cpus, Inf)
   expect_identical(job("work_summary")$cpus, 1L)
-  expect_error(job("work_plot", cpus = 0))
+  expect_error(job("work_page", cpus = 0))
 })
 
 
@@ -310,20 +286,16 @@ test_that("handlers state what their jobs can use", {
 
   s   <- local_open_project()
   REQ <- s$REQ
-  REQ$SESSION <- list(full_bf_id = 1L, rare_bf_id = 2L, server_temp = tempdir(), client_temp = "/tmp/x")
+  REQ$SESSION <- list(bf_id = 1L, server_temp = tempdir(), client_temp = "/tmp/x", draft_key = "unsaved/x", state = "{}")
 
   local_mocked_bindings(biom_path = function (REQ, id) paste0("file-", id), known_summary = function (REQ) NULL)
 
-  expect_identical(api_plot(REQ, "bdiv_ord_plot", list(bdiv = "bray"), 1183)$cpus, Inf)
-  expect_identical(api_plot(REQ, "adiv_boxplot", list(), 1183)$cpus, Inf)
-  expect_identical(api_plot(REQ, "taxa_stacked", list(), 1183)$cpus, 1L)
-  expect_identical(api_rarefy(REQ, 1000)$cpus, 1L)
-  expect_identical(api_add_clusters(REQ, "bdiv_clusters", "k")$cpus, Inf)
-  expect_identical(api_add_clusters(REQ, "taxa_clusters", "k")$cpus, 1L)
+  # A page may use every core it is given; a table of the metadata, one.
+  expect_identical(api_page_run(REQ, "ordination", list(raw = list()))$cpus, Inf)
   expect_identical(api_metadata_thead(REQ)$cpus, 1L)
 
   # Run in this process, as most tests do, a job has one core.
-  expect_identical(api_plot(REQ, "bdiv_ord_plot", list(bdiv = "bray"), 1183)$args$ctx$cpus, 1L)
+  expect_identical(api_page_run(REQ, "ordination", list(raw = list()))$args$ctx$cpus, 1L)
 })
 
 

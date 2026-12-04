@@ -118,7 +118,8 @@ test_that("files stored by atima 5.0.x are adopted into the new layout", {
 
   project <- db_insert(
     DB, "projects", "T2", title = "Old project",
-    orig_bf_id = a, full_bf_id = b, rare_bf_id = c, access_key = "oldproject" )
+    bf_id = b, access_key = "oldproject" )
+  other <- db_insert(DB, "projects", "T2", title = "Other project", bf_id = c, access_key = "otherproject")
 
   expect_identical(storage_adopt_legacy(DB, files_dir), 3L)
 
@@ -132,9 +133,8 @@ test_that("files stored by atima 5.0.x are adopted into the new layout", {
   expect_identical(rows$file[1:2], paste0(rows$hash[1:2], ".biom"))
   expect_true(all(file.exists(file.path(files_dir, rows$file[1:2]))))
 
-  expect_identical(
-    db_query(DB, "SELECT orig_bf_id, full_bf_id, rare_bf_id FROM projects WHERE project_id = ?", "T4", list(project)),
-    list(orig_bf_id = a, full_bf_id = a, rare_bf_id = c) )
+  expect_identical(db_query(DB, "SELECT bf_id FROM projects WHERE project_id = ?", "T4", list(project)), a)
+  expect_identical(db_query(DB, "SELECT bf_id FROM projects WHERE project_id = ?", "T4", list(other)), c)
 
   # Running it again changes nothing.
   expect_identical(storage_adopt_legacy(DB, files_dir), 0L)
@@ -164,6 +164,17 @@ test_that("projects are stored as HDF5, which keeps the order of levels, and JSO
   expect_equal(read$counts, biom$counts)
   expect_identical(read$id, biom$id)
   expect_setequal(read$tree$tip.label, biom$tree$tip.label)
+
+  # rbiom does not keep the order itself: atima's own attribute does.
+  expect_true(levels_attr %in% h5lite::h5_attr_names(file.path(ctx$files_dir, entry$file), "/"))
+  plain <- withr::local_tempfile(fileext = ".h5")
+  rbiom::write_biom(biom, plain, format = "hdf5")
+  expect_identical(levels(read_levels(rbiom::read_biom(plain), plain)$metadata$`Body Site`), sort(levels(md$`Body Site`)))
+
+  # A downloaded file keeps it too, and an upload of it takes it back.
+  down <- withr::local_tempfile(fileext = ".h5")
+  write_biom_colors(biom, down, "hdf5", list())
+  expect_identical(levels(read_upload(down, identity)$biom$metadata$`Body Site`), levels(md$`Body Site`))
 
   # A file atima 5 stored: bzip2-compressed JSON, under the same kind of name.
   json <- withr::local_tempfile(fileext = ".json.bz2")

@@ -132,9 +132,9 @@ test_that("validation and permission failures are short messages with an id", {
   cases <- list(
     list(req = fake_request("POST", "/api/no/such/route"),                                    status = 404L),
     list(req = fake_request("POST", "/api/session/heartbeat"),                                status = 401L),
-    list(req = fake_request("POST", "/api/project/rarefy", list(depth = -1), session),        status = 400L),
+    list(req = fake_request("POST", "/api/project/state", list(state = list(colour = 1)), session), status = 400L),
     list(req = fake_request("POST", "/api/project/save", list(), session),                    status = 403L),
-    list(req = fake_request("POST", "/api/plot", list(plot_fn = "system", plot_args = list(), depth = 10), session), status = 400L) )
+    list(req = fake_request("POST", "/api/page/run", list(page = "system"), session),         status = 400L) )
 
   for (case in cases) {
     resp <- handle_request(case$req, app)
@@ -159,7 +159,7 @@ test_that("every request is logged with its route, status and user", {
   session <- add_test_session(setup_req$DB, ada, project)
 
   key <- db_query(setup_req$DB, "SELECT access_key FROM projects", "T1")
-  handle_request(fake_request("GET", paste0("/", key, "/rare.json")), test_app(setup_req))
+  handle_request(fake_request("GET", paste0("/", key, "/full.json")), test_app(setup_req))
   handle_request(fake_request("POST", "/api/session/heartbeat", list(), session), test_app(setup_req))
 
   entries <- Filter(function (e) e$event == "request", read_log())

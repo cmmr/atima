@@ -186,7 +186,7 @@ test_that("an editor who has signed in can publish and unpublish the open projec
   admin  <- add_test_user(DB, "Adam Admin", is_admin = TRUE)
 
   pid <- add_test_project(DB, editor, "My study")$project_id
-  db_query(DB, "UPDATE projects SET full_bf_id = p.full_bf_id, rare_bf_id = p.rare_bf_id FROM (SELECT full_bf_id, rare_bf_id FROM projects WHERE public_key = 'hmp50') AS p WHERE project_id = ?", "T0", list(pid))
+  db_query(DB, "UPDATE projects SET bf_id = p.bf_id FROM (SELECT bf_id FROM projects WHERE public_key = 'hmp50') AS p WHERE project_id = ?", "T0", list(pid))
   db_insert(DB, "permissions", "T1", user_id = viewer, project_id = pid, is_editor = FALSE)
 
   public  <- create_collection(DB, NULL, NULL, "Examples")
@@ -220,7 +220,7 @@ test_that("an editor who has signed in can publish and unpublish the open projec
   # Everyone can read it now, by its public key; administrators can change it.
   expect_identical(project_access(DB, pid, NULL),  "viewer")
   expect_identical(project_access(DB, pid, admin), "editor")
-  expect_identical(handle_request(fake_request("GET", "/my-study/rare.json"), app)$status, 200L)
+  expect_identical(handle_request(fake_request("GET", "/my-study/full.json"), app)$status, 200L)
 
   # Publishing again without a key keeps the key.
   expect_identical(post(editor, list(is_public = TRUE))$status, 200L)
@@ -233,8 +233,8 @@ test_that("an editor who has signed in can publish and unpublish the open projec
   expect_identical(project_access(DB, pid, NULL),   "none")
   expect_identical(project_access(DB, pid, admin),  "none")
   expect_identical(project_access(DB, pid, viewer), "viewer")
-  expect_identical(handle_request(fake_request("GET", "/my-study/rare.json"), app)$status, 404L)
-  expect_identical(handle_request(fake_request("GET", paste0("/", private_key, "/rare.json")), app)$status, 200L)
+  expect_identical(handle_request(fake_request("GET", "/my-study/full.json"), app)$status, 404L)
+  expect_identical(handle_request(fake_request("GET", paste0("/", private_key, "/full.json")), app)$status, 200L)
 })
 
 
@@ -273,17 +273,17 @@ test_that("BIOM files can be downloaded by project key", {
   REQ <- local_seeded_req()
   app <- test_app(REQ)
 
-  resp <- handle_request(fake_request("GET", "/hmp50/rare.json"), app)
+  resp <- handle_request(fake_request("GET", "/hmp50/full.json"), app)
   expect_identical(resp$status, 200L)
   expect_match(resp$headers[['Content-Type']], "application/json")
-  expect_identical(resp$headers[['Content-Disposition']], 'attachment; filename="rare.json"')
+  expect_identical(resp$headers[['Content-Disposition']], 'attachment; filename="full.json"')
   expect_type(resp$body, "raw")
 
   # What comes back is the project, readable by rbiom.
   file <- withr::local_tempfile(fileext = ".json")
   writeBin(resp$body, file)
   biom <- rbiom::as_rbiom(file)
-  expect_identical(biom$n_samples, rbiom::rarefy(rbiom::hmp50)$n_samples)
+  expect_identical(biom$n_samples, rbiom::hmp50$n_samples)
 
   # Other formats and compression.
   resp <- handle_request(fake_request("GET", "/hmp50/full.tab.gz"), app)
@@ -291,14 +291,16 @@ test_that("BIOM files can be downloaded by project key", {
   expect_identical(resp$headers[['Content-Type']], "application/gzip")
   expect_identical(resp$body[1:2], as.raw(c(0x1f, 0x8b)))
 
-  expect_identical(handle_request(fake_request("GET", "/nosuchkey/rare.json"), app)$status, 404L)
-  expect_identical(handle_request(fake_request("GET", "/hmp50/rare.exe"), app)$status, 400L)
+  expect_identical(handle_request(fake_request("GET", "/nosuchkey/full.json"), app)$status, 404L)
+  expect_identical(handle_request(fake_request("GET", "/hmp50/full.exe"), app)$status, 400L)
+  # The rarefied file is gone: a page rarefies as it runs.
+  expect_identical(handle_request(fake_request("GET", "/hmp50/rare.json"), app)$status, 400L)
 
   # A key is matched exactly: no prefix, no other case, no SQL wildcard.
   key <- db_query(REQ$DB, "SELECT access_key FROM projects WHERE public_key = 'hmp50'", "T1")
-  expect_identical(handle_request(fake_request("GET", paste0("/", key, "/rare.json")), app)$status, 200L)
+  expect_identical(handle_request(fake_request("GET", paste0("/", key, "/full.json")), app)$status, 200L)
   for (wrong in c(substr(key, 1, 11), toupper(key), "HMP50", "hmp5", "hmp%", "____"))
-    expect_true(handle_request(fake_request("GET", paste0("/", wrong, "/rare.json")), app)$status %in% c(400L, 404L), info = wrong)
+    expect_true(handle_request(fake_request("GET", paste0("/", wrong, "/full.json")), app)$status %in% c(400L, 404L), info = wrong)
 })
 
 

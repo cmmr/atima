@@ -37,22 +37,20 @@ test_that("the exports a server offers are those it has the packages for", {
 
   local_mocked_bindings(has_package = function (pkg) !any(as.character(unlist(pkg)) %in% "phyloseq"))
   expect_identical(export_choices(), setdiff(export_whats, "phyloseq"))
-  expect_false("phyloseq" %in% unlist(fromJSON(browser_schema_json(), simplifyVector = FALSE)$exports))
+  expect_false("phyloseq" %in% unlist(api_schema(NULL)$exports))
   forget()
 
   local_mocked_bindings(has_package = function (pkg) !any(as.character(unlist(pkg)) %in% c("zip", "openxlsx")))
   expect_identical(export_choices(), setdiff(export_whats, c("xlsx", "qiime2", "mothur")))
 
   # The browser is told, and so is an AI app.
-  expect_identical(
-    unlist(fromJSON(browser_schema_json(), simplifyVector = FALSE)$exports),
-    setdiff(export_whats, c("xlsx", "qiime2", "mothur")) )
+  expect_identical(unlist(api_schema(NULL)$exports), setdiff(export_whats, c("xlsx", "qiime2", "mothur")))
 
   tools <- mcp_tool_table()
   names(tools) <- vapply(tools, function (t) t[['name']], character(1))
   expect_identical(
     unlist(tool_definition(tools[["export"]])$inputSchema$properties$what$enum),
-    c("biom", "metadata", "taxonomy", "tree", "alpha", "beta", "taxa", "phyloseq") )
+    setdiff(export_whats, c("xlsx", "qiime2", "mothur")) )
 })
 
 
@@ -87,11 +85,10 @@ test_that("a project is exported for QIIME 2 as a zip of files that read back", 
   s      <- local_open_project()
   export <- local_export(s)
 
-  full <- db_query(s$DB, "SELECT full_bf_id FROM projects WHERE public_key = 'hmp50'", "T1")
-  rare <- db_query(s$DB, "SELECT rare_bf_id FROM projects WHERE public_key = 'hmp50'", "T2")
+  bf  <- db_query(s$DB, "SELECT bf_id FROM projects WHERE public_key = 'hmp50'", "T1")
 
   out <- export(what = "qiime2")
-  expect_identical(out$url, sprintf("/tmp/%s/%i/qiime2_full_%i.zip", s$session$session_key, full, full))
+  expect_identical(out$url, sprintf("/tmp/%s/%i/qiime2_%i.zip", s$session$session_key, bf, bf))
 
   # A zip file, with the files at its top level.
   expect_identical(readBin(out$file, "raw", 4), as.raw(c(0x50, 0x4b, 0x03, 0x04)))
@@ -128,17 +125,10 @@ test_that("a project is exported for QIIME 2 as a zip of files that read back", 
     expect_true(any(startsWith(readme, file)), info = file)
   expect_identical(sum(grepl("qiime tools import", readme, fixed = TRUE)), 3L)
 
-  # Rarefied: every sample at the project's depth.
-  out <- export(what = "qiime2", sample_set = "rare")
-  expect_identical(out$url, sprintf("/tmp/%s/%i/qiime2_rare_%i.zip", s$session$session_key, rare, rare))
-  counts <- rbiom::read_biom(file.path(local_unzip(out$file), "qiime2_counts.tsv"))
-  expect_true(all(rbiom::sample_sums(counts) == 1183))
-  expect_identical(counts$n_samples, 49L)
-
   # Nothing half-written is left, and a second request needs no worker.
   expect_length(list.files(s$temp, pattern = "\\.tmp$", recursive = TRUE), 0)
   local_mocked_bindings(worker_run = function (...) stop("a worker was used"))
-  expect_identical(export(what = "qiime2")$url, sprintf("/tmp/%s/%i/qiime2_full_%i.zip", s$session$session_key, full, full))
+  expect_identical(export(what = "qiime2")$url, sprintf("/tmp/%s/%i/qiime2_%i.zip", s$session$session_key, bf, bf))
 })
 
 
@@ -148,10 +138,10 @@ test_that("a project is exported for mothur as a zip of files that read back", {
 
   s      <- local_open_project()
   export <- local_export(s)
-  full   <- db_query(s$DB, "SELECT full_bf_id FROM projects WHERE public_key = 'hmp50'", "T1")
+  bf     <- db_query(s$DB, "SELECT bf_id FROM projects WHERE public_key = 'hmp50'", "T1")
 
   out <- export(what = "mothur")
-  expect_identical(out$url, sprintf("/tmp/%s/%i/mothur_full_%i.zip", s$session$session_key, full, full))
+  expect_identical(out$url, sprintf("/tmp/%s/%i/mothur_%i.zip", s$session$session_key, bf, bf))
 
   dir <- local_unzip(out$file)
   expect_setequal(list.files(dir, recursive = TRUE), paste0("mothur_", c(
@@ -231,27 +221,50 @@ test_that("a project is exported as a phyloseq object", {
 
   s      <- local_open_project()
   export <- local_export(s)
-  rare   <- db_query(s$DB, "SELECT rare_bf_id FROM projects WHERE public_key = 'hmp50'", "T1")
+  bf     <- db_query(s$DB, "SELECT bf_id FROM projects WHERE public_key = 'hmp50'", "T1")
 
-  out <- export(what = "phyloseq", sample_set = "rare")
-  expect_identical(out$url, sprintf("/tmp/%s/%i/phyloseq_rare_%i.rds", s$session$session_key, rare, rare))
+  out <- export(what = "phyloseq")
+  expect_identical(out$url, sprintf("/tmp/%s/%i/phyloseq_%i.rds", s$session$session_key, bf, bf))
 
   physeq <- readRDS(out$file)
   expect_s4_class(physeq, "phyloseq")
 
-  want <- rbiom::rarefy(rbiom::hmp50, depth = 1183)
+  want <- rbiom::hmp50
   expect_identical(phyloseq::nsamples(physeq), want$n_samples)
   expect_identical(phyloseq::ntaxa(physeq), want$n_otus)
-  expect_true(all(phyloseq::sample_sums(physeq) == 1183))
   expect_identical(phyloseq::rank_names(physeq), setdiff(want$ranks, ".otu"))
   expect_identical(phyloseq::sample_variables(physeq), setdiff(want$fields, ".sample"))
   expect_setequal(phyloseq::phy_tree(physeq)$tip.label, want$otus)
 
-  # All reads, by default.
-  physeq <- readRDS(export(what = "phyloseq")$file)
-  got    <- as(phyloseq::otu_table(physeq), "matrix")
-  expect_identical(got[order(rownames(got)), order(colnames(got))], counts_of(rbiom::hmp50))
+  got <- as(phyloseq::otu_table(physeq), "matrix")
+  expect_identical(got[order(rownames(got)), order(colnames(got))], counts_of(want))
 
+  expect_length(list.files(s$temp, pattern = "\\.tmp$", recursive = TRUE), 0)
+})
+
+
+test_that("a project is exported as an Excel workbook, rarefied as its state says", {
+
+  skip_if_not_installed("openxlsx")
+
+  s      <- local_open_project()
+  export <- local_export(s)
+  bf     <- db_query(s$DB, "SELECT bf_id FROM projects WHERE public_key = 'hmp50'", "T1")
+
+  # Nothing confirmed for the saved project: rbiom's own depth.
+  out <- export(what = "xlsx")
+  expect_identical(out$url, sprintf("/tmp/%s/%i/xlsx_%i.xlsx", s$session$session_key, bf, bf))
+  sheets <- openxlsx::getSheetNames(out$file)
+  expect_true(all(c("Sample Metadata", "OTU Taxonomy", "Rarefied OTU Counts") %in% sheets))
+
+  # A saved state that rarefies: the rarefied sheets are at its depth.
+  DBI::dbExecute(s$DB, "UPDATE projects SET state = ? WHERE public_key = 'hmp50'",
+    params = list('{"confirmed":true,"preparation":{"depth":{"route":"rarefy","depth":1000,"seed":0}}}'))
+  out <- export(what = "xlsx")
+  expect_identical(out$url, sprintf("/tmp/%s/%i/xlsx_1000_%i.xlsx", s$session$session_key, bf, bf))
+  counts <- openxlsx::read.xlsx(out$file, sheet = "Rarefied OTU Counts")
+  sums   <- colSums(counts[, vapply(counts, is.numeric, logical(1)), drop = FALSE])
+  expect_true(all(sums == 1000))
   expect_length(list.files(s$temp, pattern = "\\.tmp$", recursive = TRUE), 0)
 })
 
@@ -263,17 +276,17 @@ test_that("the MCP export tool makes the same files", {
   mcp <- local_mcp()
 
   data <- mcp$call("export", list(project = "hmp50", what = "qiime2"))$structuredContent
-  expect_identical(data[c("what", "counts", "file")], list(what = "qiime2", counts = "all reads", file = "qiime2_full.zip"))
+  expect_identical(data[c("what", "file")], list(what = "qiime2", file = "qiime2.zip"))
   expect_true("qiime2_counts.tsv" %in% zip::zip_list(mcp_file(mcp, data$download_url))$filename)
 
-  data <- mcp$call("export", list(project = "hmp50", what = "mothur", rarefied = TRUE))$structuredContent
-  expect_identical(data[c("counts", "file")], list(counts = "rarefied", file = "mothur_rare.zip"))
+  data <- mcp$call("export", list(project = "hmp50", what = "mothur"))$structuredContent
+  expect_identical(data$file, "mothur.zip")
   counts <- utils::read.delim(file.path(local_unzip(mcp_file(mcp, data$download_url)), "mothur_counts.tsv"))
-  expect_true(all(colSums(counts[, -(1:2)]) == 1183))
+  expect_equal(sum(counts[, -(1:2)]), sum(rbiom::hmp50$counts))
 
   skip_if_not_installed("phyloseq")
 
   data <- mcp$call("export", list(project = "hmp50", what = "phyloseq"))$structuredContent
-  expect_identical(data$file, "phyloseq_full.rds")
+  expect_identical(data$file, "phyloseq.rds")
   expect_s4_class(readRDS(mcp_file(mcp, data$download_url)), "phyloseq")
 })

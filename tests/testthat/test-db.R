@@ -94,7 +94,8 @@ test_that("the schema has the public-project columns, delete rules and indexes",
   expect_identical(rule("permissions", "collection_id"),   "SET NULL")
   expect_identical(rule("permissions", "grantor_user_id"), "SET NULL")
   expect_identical(rule("drafts",      "project_id"),      "CASCADE")
-  expect_identical(rule("projects",    "full_bf_id"),      "RESTRICT")
+  expect_identical(rule("projects",    "bf_id"),           "RESTRICT")
+  expect_identical(rule("drafts",      "bf_id"),           "RESTRICT")
   expect_identical(rule("sessions",    "user_id"),         "SET NULL")
   expect_identical(rule("sessions",    "draft_id"),        "SET NULL")
   expect_identical(rule("collections", "user_id"),         "CASCADE")
@@ -103,7 +104,7 @@ test_that("the schema has the public-project columns, delete rules and indexes",
   for (table in names(schema)) {
     indexed <- sub(",.*$", "", schema[[table]]$indexes$columns)
     for (column in schema[[table]]$foreign_keys$from)
-      if (!column %in% c("orig_bf_id", "full_bf_id", "rare_bf_id"))
+      if (column != "bf_id")
         expect_true(column %in% indexed, info = paste(table, column))
   }
 })
@@ -663,4 +664,30 @@ test_that("the upgrade to version 5 repairs creation dates that were stored as n
 
   # The query that failed reads them now.
   expect_s3_class(db_query(DB, "SELECT created_utc FROM projects", "T1"), "POSIXct")
+})
+
+
+test_that("the upgrade to version 9 keeps each project's counts as uploaded, with an empty state", {
+
+  data_dir <- withr::local_tempdir(pattern = "atima_v8_")
+  DB       <- DBI::dbConnect(RSQLite::SQLite(), file.path(data_dir, "sqlite.db"))
+  withr::defer(DBI::dbDisconnect(DB))
+
+  db_migrate(DB, data_dir, db_migrations()[1:8, ])
+  expect_identical(db_version(DB), 8L)
+
+  run <- function (sql) DBI::dbExecute(DB, sql)
+  run("INSERT INTO biom_files (biom_file_id, file, hash) VALUES (1, 'orig.biom', 'a'), (2, 'full.biom', 'b'), (3, 'rare.biom', 'c')")
+  run("INSERT INTO projects (project_id, title, orig_bf_id, full_bf_id, rare_bf_id, access_key) VALUES (1, 'Study', 1, 2, 3, 'aaaaaaaaaaaa')")
+  run("INSERT INTO drafts (draft_id, project_id, full_bf_id, rare_bf_id) VALUES (1, 1, 2, 3)")
+
+  db_migrate(DB, data_dir)
+  expect_identical(db_version(DB), latest_version())
+
+  expect_identical(DBI::dbGetQuery(DB, "SELECT bf_id, state FROM projects"), data.frame(bf_id = 2L, state = "{}"))
+  expect_identical(DBI::dbGetQuery(DB, "SELECT bf_id, state FROM drafts"), data.frame(bf_id = 2L, state = "{}"))
+  expect_false(any(c("orig_bf_id", "full_bf_id", "rare_bf_id", "median_depth") %in% DBI::dbListFields(DB, "projects")))
+
+  # The files only the old columns named are now unused, for the cleanup to remove.
+  expect_identical(cleanup_biom_files(DB), 2L)
 })
