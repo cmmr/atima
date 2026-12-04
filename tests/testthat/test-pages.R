@@ -16,6 +16,11 @@ hmp50_state <- function (summary, ...) {
   utils::modifyList(state, list(...), keep.null = TRUE)
 }
 
+# The pages built so far in the areas Alpha and Beta diversity, and those
+# of any area that are not built yet.
+built_alpha_beta <- c("alpha", "richness", "distances", "group-tests", "explains", "turnover", "drivers", "mantel")
+unbuilt_pages    <- function () setdiff(names(page_registry()), built_pages())
+
 step_of  <- function (schema, name) Filter(function (s) s$name == name, schema$steps)[[1]]
 param_of <- function (step, name) Filter(function (p) p$name == name, step$params)[[1]]
 
@@ -27,7 +32,7 @@ test_that("the registry lists 36 pages in ten areas, with Ordination built", {
   expect_identical(unique(vapply(reg, `[[`, "", "area")), names(page_areas))
   expect_length(page_areas, 10L)
 
-  expect_identical(built_pages(), "ordination")
+  expect_true(all(c("ordination", built_alpha_beta) %in% built_pages()))
 
   # Every page names the mieco functions it calls, and they exist.
   exported <- getNamespaceExports("mieco")
@@ -53,7 +58,8 @@ test_that("the registry lists 36 pages in ten areas, with Ordination built", {
   beta <- Filter(function (a) a$id == "beta", areas)[[1]]
   ord  <- Filter(function (p) p$id == "ordination", beta$pages)[[1]]
   expect_true(as.logical(ord$built))
-  expect_false(any(vapply(unlist(lapply(areas, `[[`, "pages"), recursive = FALSE), function (p) p$id != "ordination" && isTRUE(as.logical(p$built)), logical(1))))
+  listed <- unlist(lapply(areas, `[[`, "pages"), recursive = FALSE)
+  expect_setequal(vapply(Filter(function (p) isTRUE(as.logical(p$built)), listed), function (p) as.character(p$id), ""), built_pages())
 
   # The schema route serves it, to anyone.
   REQ  <- local_test_req()
@@ -71,7 +77,7 @@ test_that("a page that is not built, or that a project cannot use, says why", {
   summary <- hmp50_summary()
   state   <- hmp50_state(summary)
 
-  expect_match(page_unmet(page_def("distances"), state), "not built")
+  expect_match(page_unmet(page("beta", "Example", fns = "beta_div"), state), "not built")
   expect_null(page_unmet(page_def("ordination"), state))
 
   # A page that needs a role, before it is set.
@@ -85,7 +91,8 @@ test_that("a page that is not built, or that a project cannot use, says why", {
   expect_match(page_unmet(def, state, tree = FALSE), "phylogenetic tree")
   expect_null(page_unmet(def, state, tree = TRUE))
 
-  schema <- page_schema("distances", summary, state)
+  skip_if(length(unbuilt_pages()) == 0, "every page is built")
+  schema <- page_schema(unbuilt_pages()[[1]], summary, state)
   expect_null(schema$steps)
   expect_match(schema$unmet, "not built")
 })
@@ -259,14 +266,16 @@ test_that("a request is checked with mieco_check() before a worker is used", {
   refused(list(preparation = list(depth = list(route = "rarefy", depth = 10^9))), "")
 
   # A page that is not built.
-  expect_error(check_page_request("distances", list(), summary, state), "not built")
+  if (length(unbuilt_pages()) > 0)
+    expect_error(check_page_request(unbuilt_pages()[[1]], list(), summary, state), "not built")
 
   # Through the route: 400 with the message, and no job.
   op <- local_open_project()
   resp <- op$post("/api/page/run", list(page = "ordination", request = list(steps = list(dist = list(metric = "no_such_metric")))))
   expect_identical(resp$status, 400L)
   expect_match(response_json(resp)$error$message, "^Argument 'request' ")
-  expect_identical(op$post("/api/page/run", list(page = "distances"))$status, 400L)
+  if (length(unbuilt_pages()) > 0)
+    expect_identical(op$post("/api/page/run", list(page = unbuilt_pages()[[1]]))$status, 400L)
 })
 
 
