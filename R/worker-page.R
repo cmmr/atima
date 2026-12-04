@@ -635,10 +635,11 @@ table_json <- function (name, title, df) {
 # The main process turns a run's answer into JSON, at roughly 50
 # microseconds a cell, and answers nobody else meanwhile: a distance matrix
 # of 1,000 samples (a million cells) held the server up for 50 seconds in
-# the load test. A wide table is therefore sent in part; its download has
-# every row.
+# the load test, and 20,000 cells take a second. A large table is
+# therefore sent in part (5,000 cells, a quarter of a second at most); its
+# download has every row.
 table_max_rows  <- 5000L
-table_max_cells <- 20000L
+table_max_cells <- 5000L
 
 #' How many of a table's rows are sent to the browser.
 #' @noRd

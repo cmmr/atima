@@ -254,11 +254,11 @@ test_that("a wide table is sent in part, so that its JSON is quick to make", {
   expect_identical(t$n_rows, unbox(1000L))
   expect_length(t$rows, table_max_cells %/% 1000L)
   expect_length(t$rows[[1]], 1000L)
-  expect_lt(system.time(jsonlite::toJSON(t, null = "null", digits = NA))[["elapsed"]], 5)
+  expect_lt(system.time(jsonlite::toJSON(t, null = "null", digits = NA))[["elapsed"]], 2)
 
-  # A long, narrow table: at most table_max_rows rows.
-  long <- data.frame(a = seq_len(9000), b = 1, c = "x")
-  expect_length(table_json("x", "x", long)$rows, table_max_rows)
+  # A long, narrow table: at most table_max_rows rows, and as many as fit.
+  expect_length(table_json("x", "x", data.frame(a = seq_len(9000)))$rows, min(table_max_rows, table_max_cells))
+  expect_length(table_json("x", "x", data.frame(a = seq_len(9000), b = 1, c = "x"))$rows, min(table_max_rows, table_max_cells %/% 3L))
 
   # And always one row at least.
   expect_identical(table_rows_sent(as.data.frame(matrix(0, 2, table_max_cells * 2))), 1L)
