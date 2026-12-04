@@ -15,7 +15,7 @@ test_that("Power gives the power of each study size, for alpha diversity, PERMAN
     preparation = list(rank = "Genus", depth = list(route = "rarefy", depth = 1000))))
 
   schema <- response_json(op$post("/api/page/schema", list(page = "power")))$page
-  ap     <- Filter(function (s) s$name == "alpha_power", schema$steps)[[1]]
+  ap     <- Filter(function (s) s$name == "power", schema$steps)[[1]]
   expect_identical(ap$selector, "test")
   test   <- Filter(function (p) p$name == "test", ap$params)[[1]]
   expect_identical(test$default, "alpha_lm")
@@ -24,13 +24,13 @@ test_that("Power gives the power of each study size, for alpha diversity, PERMAN
 
   body <- expect_page_works(op, "power")
   expect_identical(body$plot$type, "curve")
-  expect_match(body$code, "alpha_power <- alpha_power(alpha,", fixed = TRUE)
+  expect_match(body$code, "power    <- alpha_power(alpha,", fixed = TRUE)
 
   body <- expect_page_works(op, "power", list(steps = list(
-    alpha_power = list(test = "alpha_wilcoxon", n_draws = 100),
+    power = list(test = "alpha_wilcoxon", n_draws = 100),
     permanova   = list(n_draws = 50, permutations = 99),
     composition = list(n_draws = 100) )))
-  expect_identical(vapply(body$plots, `[[`, "", "step"), c("alpha_power", "permanova", "composition"))
+  expect_identical(vapply(body$plots, `[[`, "", "step"), c("power", "permanova", "composition"))
   expect_match(body$code, "permanova <- permanova_power(dist,", fixed = TRUE)
   expect_match(body$code, "composition <- composition_power(counts,", fixed = TRUE)
 })

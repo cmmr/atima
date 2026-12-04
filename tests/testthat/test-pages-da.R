@@ -443,7 +443,7 @@ test_that("Log ratios run on the demo data: of a ranking's ends, of chosen featu
   expect_match(body$code, "numerator = c(", fixed = TRUE)
   expect_match(body$code, "plot_log_ratio(ratio, groups = \"Body Site\", data = metadata)", fixed = TRUE)
   expect_match(body$methods$text, "LinDA")
-  expect_match(body$methods$text, "Log Ratio of Summed Abundances")
+  expect_match(body$methods$text, "the log ratio of the summed abundances of 5 features \\(the numerator\\)")
   env <- da_eval_code(op, body$code)
   shown <- suppressWarnings(vapply(tab$rows, function (r) as.numeric(r[[2]] %||% NA), 0))   # NA for a sum of 0
   expect_equal(unname(signif(as.numeric(env$ratio), 6)), shown, tolerance = 1e-6)

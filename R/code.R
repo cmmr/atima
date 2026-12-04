@@ -28,14 +28,20 @@
 #'                 metadata columns it is given, by argument (`check_plot()`).
 #' @param made     The columns made from the project's roles
 #'                 (`role_columns()`).
-#' @return A string.
+#' @return A string, with attribute `sections`: `list(head, prep, body)`,
+#'         the lines that read the file, those that prepare the table
+#'         from it, and those of the steps and the figure; a Report's
+#'         script (`report_code()`) reads the file once and prepares the
+#'         table again only when the next result's preparation differs.
 #' @noRd
 page_code <- function (file, prep, state, retyped, prepared, steps, plot, made = list()) {
 
-  lines <- c(
+  head <- c(
     "library(mieco)",
     "",
-    sprintf("biom     <- rbiom::read_biom(%s)", r_literal(file)),
+    sprintf("biom     <- rbiom::read_biom(%s)", r_literal(file)) )
+
+  lines <- c(
     "counts   <- Matrix::t(biom$counts)  # samples in rows",
     "metadata <- as.data.frame(biom$metadata)",
     "rownames(metadata) <- metadata$.sample",
@@ -76,15 +82,18 @@ page_code <- function (file, prep, state, retyped, prepared, steps, plot, made =
       sprintf("taxa     <- as.character(biom$taxonomy[[%s]][match(colnames(counts), biom$taxonomy$.otu)])", r_literal(prep[['rank']])),
       sprintf("taxa[is.na(taxa) | taxa == ''] <- %s", r_literal(feature_unclassified)) )
 
-  prep_lines <- history_lines(prepared, "counts", "counts", taxa = !is.null(prep[['rank']]))
-  if (length(prep_lines) > 0) {
-    lines <- c(lines, prep_lines)
+  # Each step of the preparation replaces `counts`; rarefying may leave
+  # samples out, and the metadata follows.
+  for (entry in prepared)
+    lines <- c(lines, history_lines(list(entry), "counts", "counts", taxa = !is.null(prep[['rank']])))
+  if (any(vapply(prepared, function (e) identical(e[['fn']], "rarefy"), logical(1))))
     lines <- c(lines, "metadata <- droplevels(metadata[rownames(counts), , drop = FALSE])")
-  }
+
+  prep_part <- lines
+  lines     <- character(0)
 
   # Columns made from the roles (`role_columns()`): a flag of the samples
   # that have one of the role's values, or those values and `NA`.
-  if (length(made) > 0) lines <- c(lines, "")
   for (name in names(made)) {
     m <- made[[name]]
     col <- sprintf("metadata[[%s]]", r_literal(m[['column']]))
@@ -97,7 +106,7 @@ page_code <- function (file, prep, state, retyped, prepared, steps, plot, made =
 
   # The steps. Each continues the history of one of its inputs (the base),
   # which is its first argument; the others are named.
-  if (length(steps) > 0) lines <- c(lines, "")
+  if (length(steps) > 0 && length(lines) > 0) lines <- c(lines, "")
   for (name in names(steps)) {
     s       <- steps[[name]]
     history <- attr(s[['result']], ".mieco")[['history']]
@@ -121,9 +130,15 @@ page_code <- function (file, prep, state, retyped, prepared, steps, plot, made =
     if (arg %in% names(args)) args[[arg]] <- structure(code, class = "r_code")
     else extra <- c(extra, paste(arg, "=", code))
   }
-  lines <- c(lines, "", call_line(plot[['fn']], plot[['step']], args, data = plot[['data']], extra = extra))
+  if (length(lines) > 0) lines <- c(lines, "")
+  body <- c(lines, call_line(plot[['fn']], plot[['step']], args, data = plot[['data']], extra = extra))
 
-  paste(lines, collapse = "\n")
+  # The tree, where a call takes it.
+  if (!any(grepl("tree = tree", body, fixed = TRUE)) && !any(grepl("tree = tree", prep_part, fixed = TRUE)))
+    prep_part <- prep_part[!startsWith(prep_part, "tree     <- ")]
+
+  sections <- list(head = head, prep = prep_part, body = body)
+  structure(paste(c(head, prep_part, "", body), collapse = "\n"), sections = sections)
 }
 
 
@@ -167,7 +182,8 @@ history_lines <- function (entries, input, output, taxa = FALSE, extra = charact
   for (i in seq_along(entries)) {
     e   <- entries[[i]]
     to  <- if (i == length(entries)) output else paste0(output, "_", i)
-    out <- c(out, sprintf("%s <- %s", format(to, width = 8), history_call(e, input, taxa, if (i == length(entries)) extra)))
+    lhs <- sprintf("%s <- ", format(to, width = 8))
+    out <- c(out, paste0(lhs, history_call(e, input, taxa, if (i == length(entries)) extra, prefix = nchar(lhs))))
     input <- to
   }
   out
@@ -176,7 +192,7 @@ history_lines <- function (entries, input, output, taxa = FALSE, extra = charact
 
 #' One history entry as a call.
 #' @noRd
-history_call <- function (entry, input, taxa = FALSE, extra = character(0)) {
+history_call <- function (entry, input, taxa = FALSE, extra = character(0), prefix = 0L) {
 
   args    <- entry[['args']] %||% list()
   omitted <- as.character(unlist(entry[['omitted']]))
@@ -186,7 +202,7 @@ history_call <- function (entry, input, taxa = FALSE, extra = character(0)) {
   if (identical(entry[['fn']], "count_rollup") && taxa && !"feature_groups" %in% names(args))
     extra <- c(extra, "feature_groups = taxa")
 
-  call_text(entry[['fn']], input, args, extra)
+  call_text(entry[['fn']], input, args, extra, prefix = prefix)
 }
 
 
@@ -198,15 +214,18 @@ call_line <- function (fn, input, args, data = FALSE, extra = character(0)) {
 }
 
 
-#' `fn(input, a = 1, b = "x", ...)`, wrapped at 80 characters.
+#' `fn(input, a = 1, b = "x", ...)`, wrapped at 80 characters, each
+#' argument under the first.
+#' @param prefix  How many characters precede the call on its line
+#'                (`"dist     <- "`).
 #' @noRd
-call_text <- function (fn, input, args, extra = character(0)) {
+call_text <- function (fn, input, args, extra = character(0), prefix = 0L) {
 
   parts <- c(input, vapply(names(args), function (n) paste(n, "=", r_literal(args[[n]])), character(1)), extra)
   one   <- sprintf("%s(%s)", fn, paste(parts, collapse = ", "))
-  if (nchar(one) <= 70) return (one)
+  if (prefix + nchar(one) <= 80) return (one)
 
-  indent <- strrep(" ", nchar(fn) + 12)
+  indent <- strrep(" ", prefix + nchar(fn) + 1)
   sprintf("%s(%s)", fn, paste(parts, collapse = paste0(",\n", indent)))
 }
 

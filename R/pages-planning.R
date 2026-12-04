@@ -19,11 +19,11 @@ pages_planning <- function () list(
     needs  = page_needs(roles = "group"),
     chain  = list(
       alpha       = step("alpha_div", defaults = list(metric = "shannon"), title = "Alpha diversity"),
-      alpha_power = step("alpha_power", x = "alpha", defaults = list(test = "alpha_lm"), title = "Power of an alpha diversity test"),
+      power       = step("alpha_power", x = "alpha", defaults = list(test = "alpha_lm"), title = "Power of an alpha diversity test"),
       dist        = step("beta_div", defaults = list(metric = "bray"), hide = c("pairs", "clust"), title = "Distances"),
       permanova   = step("permanova_power", dm = "dist", optional = TRUE, title = "Power of PERMANOVA"),
       composition = step("composition_power", optional = TRUE, title = "Power of a composition test") ),
-    result = "alpha_power",
-    draw   = c("alpha_power", "permanova", "composition"),
+    result = "power",
+    draw   = c("power", "permanova", "composition"),
     wired  = list(groups = role("group")),
     aspect = 1.4 ) )

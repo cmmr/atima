@@ -152,9 +152,10 @@ work_page <- function (ctx, file, out_dir, page, request, state, image, checked 
 
   n       <- list(start = prepared[['n_start']], kept = prepared[['n_kept']] %||% nrow(prepared[['counts']]), rarefied = nrow(prepared[['counts']]))
   methods <- page_methods(
-    results = methods_results(lapply(drawn, function (name) if (name %in% names(drawing)) drawing[[name]] else results[[name]])),
-    before  = prep_methods(prep, state, n),
-    after   = if (draws) sprintf("The figure was drawn with %s.", call_text(plot[['fn']], character(0), plot[['args']]))[[1]] )
+    results     = methods_results(lapply(drawn, function (name) if (name %in% names(drawing)) drawing[[name]] else results[[name]])),
+    preparation = prep_methods(prep, state, n, def = def, override = request[['preparation']],
+                               prepared = attr(prepared[['counts']], ".mieco")[['history']]),
+    figure      = if (draws) sprintf("The figure was drawn with %s.", methods_call(plot[['fn']], plot[['args']])) )
 
   ran  <- setdiff(names(results), names(drawing))
   code <- page_code(
@@ -176,7 +177,8 @@ work_page <- function (ctx, file, out_dir, page, request, state, image, checked 
     plots       = plots,
     tables      = tables,
     methods     = methods,
-    code        = code,
+    code        = as.character(code),
+    sections    = attr(code, "sections"),
     warnings    = unique(warnings),
     preparation = page_preparation_text(def, state, request[['preparation']]),
     data        = data )

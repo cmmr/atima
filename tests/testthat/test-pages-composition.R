@@ -155,7 +155,7 @@ test_that("Shared features runs, by default and with other settings", {
   op <- local_open_project()
   page_check_state(op, roles = list(group = list("Body Site")), preparation = list(rank = "Genus"))
 
-  body <- page_check(op, "shared", text = "Shared", code = "shared_features(counts, groups = \"Body Site\", data = metadata)")
+  body <- page_check(op, "shared", text = "features present in any sample of a group were compared between the groups of Body Site", code = "shared_features(counts, groups = \"Body Site\", data = metadata)")
   # Five groups: the result's own first plot, an UpSet plot, is drawn.
   expect_identical(unlist(body$plots[[1]]$types), c("upset", "venn"))
   expect_identical(body$plot$type, "upset")

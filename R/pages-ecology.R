@@ -50,10 +50,10 @@ list(
     area   = "ecology",
     label  = "Nestedness",
     chain  = list(
-      nodf = step("nodf", title = "Nestedness", table = ".row"),
+      nested = step("nodf", title = "Nestedness", table = ".row"),
       test = step("nodf_test", optional = TRUE, title = "Against a null model") ),
-    result = "nodf",
-    draw   = c("nodf", "test"),
+    result = "nested",
+    draw   = c("nested", "test"),
     aspect = 1.1 ),
 
   # Whether samples closer together are more alike: a Mantel correlogram of

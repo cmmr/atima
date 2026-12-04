@@ -97,7 +97,7 @@ test_that("Richness estimates: curves from the counts before rarefying, and the 
   expect_match(body$preparation, "before rarefying")
   expect_identical(body$tables[[1]]$columns[1:3], list("sample", "q", "observed"))
   expect_page_result(op, "richness", body, "curve",
-    words = c("extrapolated Hill"), refs = 1,
+    words = c("Hill numbers of order q = 0, 1 and 2 were interpolated and extrapolated"), refs = 3,
     calls = c("hill_extrapolation(counts", "plot_curve(curve"))
   expect_no_match(body$code, "rarefy(", fixed = TRUE)
   expect_page_formats(op, "richness")

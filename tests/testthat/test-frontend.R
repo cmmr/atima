@@ -473,7 +473,7 @@ test_that("the Methods paragraph cites ATIMA in the words of the 'How to cite' p
   wording <- gsub("${atima}",       as.character(utils::packageVersion("atima")), wording, fixed = TRUE)
   wording <- gsub("${SITES.atima}", "https://github.com/cmmr/atima",               wording, fixed = TRUE)
   expect_identical(atima_reference(), wording)
-  expect_true(atima_reference() %in% page_methods(list())$references)
+  expect_true(sub("([0-9]{4})", "\\1a", atima_reference()) %in% page_methods(list())$references)
   expect_match(page_methods(list())$text, "ATIMA", fixed = TRUE)
 
   expect_match(src, 'The "Methods" tab of every analysis page', fixed = TRUE)

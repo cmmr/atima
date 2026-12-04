@@ -111,16 +111,17 @@ test_that("the Methods paragraph says what atima did, what mieco did, and cites 
   methods <- response_json(resp)$methods
   text    <- methods$text
 
-  # The samples kept, which mieco never saw; then mieco's own sentences;
-  # the software; and ATIMA last.
+  # The samples kept and rarefying, which mieco never saw (and the page
+  # chose for itself); then mieco's own sentences; the software, cited,
+  # last.
   expect_match(text, paste0(
-    "^Only samples whose Body Site was 'Saliva' or 'Stool' were analysed\\. ",
-    "20 of the 50 samples were kept\\. ",
-    "1 sample had fewer than 1,183 reads and was left out by rarefying\\. Counts were rarefied" ))
+    "^Only samples whose Body Site was 'Saliva' or 'Stool' were analysed \\(20 of the 50 samples\\)\\. ",
+    "Each sample's counts were rarefied to 1,183 reads \\(rarefy\\(depth = 1183\\)\\), which left out 1 sample with fewer reads\\. ",
+    "This preparation was chosen for this analysis alone \\(the samples\\)\\. Dissimilarities" ))
   expect_match(text, "Bray-Curtis", fixed = TRUE)
   expect_match(text, "Permutational Multivariate Analysis of Variance", fixed = TRUE)
-  expect_match(text, sprintf("mieco (version %s)", utils::packageVersion("mieco")), fixed = TRUE)
-  expect_match(text, sprintf("The analyses were run through ATIMA %s \\(Smith [0-9]{4}\\), a web interface to mieco\\.$", utils::packageVersion("atima")))
+  expect_match(text, sprintf("Analyses were run in R %s \\(R Core Team [0-9]{4}\\) with the package mieco, version %s \\(Smith [0-9]{4}b\\), through ATIMA %s \\(Smith [0-9]{4}a\\), a web interface to mieco\\.$",
+    gsub(".", "\\.", paste(R.version$major, R.version$minor, sep = "."), fixed = TRUE), utils::packageVersion("mieco"), utils::packageVersion("atima")))
 
   # Nothing of the stored file: not its name, not a path on the server.
   expect_no_match(text, "\\.biom|\\.h5|hdf5|[\\\\]|/[a-z]")
@@ -130,12 +131,14 @@ test_that("the Methods paragraph says what atima did, what mieco did, and cites 
   expect_identical(refs, refs[order(tolower(refs), method = "radix")])
   expect_true(any(startsWith(refs, "Anderson, M. J. (2001).")))
   expect_true(any(startsWith(refs, "Bray, J. R., & Curtis, J. T. (1957).")))
-  expect_true(atima_reference() %in% refs)
+  expect_true(any(startsWith(refs, "R Core Team (")))
+  expect_true(any(grepl("^Smith DP \\([0-9]{4}b\\)\\. mieco: ", refs)))
+  expect_true(sub("([0-9]{4})", "\\1a", atima_reference()) %in% refs)
 
   # On all the samples, nothing is said about keeping some.
   text <- response_json(s$post("/api/page/run", list(page = "ordination", request = list())))$methods$text
-  expect_no_match(text, "Only samples|were kept")
-  expect_match(text, "^1 sample had fewer than 1,183 reads")
+  expect_no_match(text, "Only samples|were kept|leaving")
+  expect_match(text, "^Each sample's counts were rarefied to 1,183 reads")
 })
 
 
@@ -143,12 +146,23 @@ test_that("atima's own sentences name the samples kept, and a result without tex
 
   state <- list(roles = list())
   expect_identical(prep_methods(list(samples = list(Sex = "Male")), state, list(start = 50, kept = 25, rarefied = 25)),
-    c("Only samples whose Sex was 'Male' were analysed.", "25 of the 50 samples were kept."))
+    c("Only samples whose Sex was 'Male' were analysed (25 of the 50 samples).", "The counts were not rarefied."))
   expect_identical(prep_methods(list(depth = list(route = "rarefy", depth = 1500)), state, list(start = 50, kept = 50, rarefied = 47)),
-    "3 samples had fewer than 1,500 reads and were left out by rarefying.")
+    "Each sample's counts were rarefied to 1,500 reads (rarefy(depth = 1500)), which left out 3 samples with fewer reads.")
+  expect_identical(prep_methods(list(rank = "Genus", depth = list(route = "rarefy", depth = 1500)), state, list(start = 50, kept = 50, rarefied = 50),
+                                prepared = list(list(fn = "rarefy", args = list(depth = 1500, seed = 2)))),
+    c("The counts of the features were summed by Genus, features with none being pooled as 'Unclassified' (count_rollup()).",
+      "Each sample's counts were rarefied to 1,500 reads (rarefy(depth = 1500, seed = 2))."))
   state$roles$control <- list(column = "Type", levels = c("blank", "water"))
-  expect_identical(prep_methods(list(), state, list(start = 10, kept = 10, rarefied = 10)),
-    "Control samples (Type 'blank' or 'water') were left out.")
+  expect_identical(prep_methods(list(), state, list(start = 10, kept = 8, rarefied = 8)),
+    c("Control samples (Type 'blank' or 'water') were left out, leaving 8 of the 10 samples.", "The counts were not rarefied."))
+  expect_identical(prep_methods(list(samples = list(Sex = c("F", "M"))), state, list(start = 10, kept = 6, rarefied = 6))[[1]],
+    "Only samples whose Sex was 'F' or 'M' were analysed, and control samples (Type 'blank' or 'water') were left out, leaving 6 of the 10 samples.")
+  # A page that uses the counts before rarefying says why, where the
+  # project rarefies.
+  state$preparation <- list(depth = list(route = "rarefy", depth = 1000))
+  expect_identical(prep_methods(list(depth = list(route = "as_is")), list(roles = list(), preparation = state$preparation), list(start = 10, kept = 10, rarefied = 10), def = page_def("da-test")),
+    "Differential abundance models sequencing depth itself, so it uses the counts before rarefying.")
   expect_identical(words_or(c("a", "b", "c")), "a, b or c")
   expect_identical(words_or("a"), "a")
 
@@ -157,9 +171,9 @@ test_that("atima's own sentences name the samples kept, and a result without tex
     c("As in Smith et al. 2001.", "Then e.g. this.", "A. B. Jones said so."))
 
   # Something mieco has no text for gives none, without an error; repeats go.
-  m <- page_methods(list(list(a = 1), NULL), before = c("One.", "One."))
-  expect_match(m$text, "^One\\. The analyses were run through ATIMA")
-  expect_identical(m$references, atima_reference())
+  m <- page_methods(list(list(a = 1), NULL), preparation = c("One.", "One."))
+  expect_match(m$text, "^One\\. Analyses were run in R ")
+  expect_length(m$references, 3L)
 })
 
 
