@@ -276,6 +276,10 @@ label.inline { display: flex; align-items: center; gap: 7px; font-weight: 400; f
 .control.inactive > .control-row .control-help { color: var(--warn); }
 
 .control-more > * { margin: 1px 18px 5px 16px; }
+/* Sets of columns (varpart's `sets`): a label and a picker on each line. */
+.column-set { display: grid; grid-template-columns: 3.5em minmax(0, 1fr); align-items: center; gap: 0 6px; margin-bottom: 3px; }
+.column-set > .chips { grid-column: 2; }
+.column-set-label { font-size: 12px; color: var(--text-soft); }
 .control-row.sub { padding-left: 0; min-height: 26px; grid-template-columns: minmax(0, 45%) minmax(0, 1fr); }
 .control-row.sub .control-label { color: var(--text-soft); }
 .control-pair { display: flex; align-items: center; gap: 5px; }

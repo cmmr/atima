@@ -27,13 +27,14 @@ da_wired <- function () list(
   random = role("subject") )
 
 
-#' Why `da_sensitivity()` cannot run a method, from mieco's own description
-#' of it: a method with no pseudocount and no scale model, that models the
-#' counts (so its zeros cannot be replaced), has nothing to vary.
+#' Why `da_sensitivity()` cannot run a method, from mieco's rules for it:
+#' each setting it varies (`pseudocounts`, `zeros`, `scale_sds`) requires
+#' one of some tests, and a test none of them allows has nothing to vary.
 #' @noRd
 da_sensitivity_unavailable <- function (choice) {
-  m <- tryCatch(mieco::match_da_test(choice[['id']]), error = function (e) NULL)
-  if (is.null(m) || any(c("pseudocount", "scale_sd") %in% m[['params']]) || isTRUE(m[['zero_free_ok']])) return (NULL)
+  allowed <- unlist(lapply(mieco_entry("da_sensitivity")[['rules']], function (r)
+    lapply(r[['requires']], function (q) if (is.list(q) && identical(q[['param']], "test")) q[['is']] )))
+  if (length(allowed) == 0 || choice[['id']] %in% allowed) return (NULL)
   sprintf("%s has no pseudocount or scale model, and models the counts, so there is no setting to vary.", choice[['name']] %||% choice[['id']])
 }
 

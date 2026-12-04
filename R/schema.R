@@ -503,7 +503,7 @@ step_schema <- function (name, step, ctx, wired) {
 step_params <- function (step, fn, exclude = character(0)) {
   params <- offered_params(mieco_entry(fn)[['params']], c(step[['hide']], names(step[['fixed']]), exclude))
   params <- relabel_params(params, step[['labels']])
-  params <- rules_as_when(fn, params)
+  params <- rules_as_when(mieco_entry(fn)[['rules']], params)
   derived_params(step, params)
 }
 
@@ -537,23 +537,28 @@ with_defaults <- function (params, step, wired) {
 
 #' mieco's rules that forbid an argument when another has some value, as
 #' the conditions under which the argument has an effect (its `when`),
-#' which is what the browser reads. Only a rule of one condition can be
-#' turned around, and only on an argument whose other values are known: a
-#' logical, a choice, or one that is or is not `NULL`.
+#' which is what the browser reads (`holds()` in `js/schema.js`). Only a
+#' rule of one condition can be turned around, and only a condition the
+#' browser can read on a control of the same function: `is` becomes `not`
+#' and back (`is` of one logical value, the other), `not_null` becomes
+#' `is_null` and back.
+#' @param rules  mieco's rules: a function's (`mieco_entry(fn)$rules`), or a
+#'               kind of result's plot arguments' (`kinds[[k]]$rules`).
 #' @noRd
-rules_as_when <- function (fn, params) {
-  for (rule in mieco_entry(fn)[['rules']]) {
+rules_as_when <- function (rules, params) {
+  for (rule in rules) {
     if (is.null(rule[['forbids']]) || length(rule[['when']]) != 1) next
     cond <- rule[['when']][[1]]
-    on   <- params[[cond[['param']]]]
-    if (is.null(on)) next
-    is <- if (isTRUE(cond[['not_null']])) NA
-      else if (identical(on[['type']], "logical") && is.logical(cond[['is']]) && length(cond[['is']]) == 1) !cond[['is']]
-      else if (!is.null(on[['choices']]) && !is.list(on[['choices']])) setdiff(on[['choices']], cond[['is']])
-      else NULL
-    if (is.null(is) || length(is) == 0) next
+    if (is.null(params[[cond[['param']]]])) next
+    when <- if (is.logical(cond[['is']]) && length(cond[['is']]) == 1 && !is.na(cond[['is']]))
+                                                list(param = cond[['param']], is = !cond[['is']])
+      else if (!is.null(cond[['is']]))       list(param = cond[['param']], not = cond[['is']])
+      else if (!is.null(cond[['not']]))       list(param = cond[['param']], is = cond[['not']])
+      else if (isTRUE(cond[['not_null']]))    list(param = cond[['param']], is_null = TRUE)
+      else if (isTRUE(cond[['is_null']]))     list(param = cond[['param']], not_null = TRUE)
+    if (is.null(when)) next
     for (arg in intersect(as.character(rule[['forbids']]), names(params)))
-      params[[arg]][['when']] <- c(params[[arg]][['when']], list(list(param = cond[['param']], is = is)))
+      params[[arg]][['when']] <- c(params[[arg]][['when']], list(when))
   }
   params
 }
@@ -679,6 +684,7 @@ plot_schemas <- function (def, wired) {
       kind    <- intersect(unlist(returns[['kind']]), names(kinds))
       if (length(kind) == 0) next
       params <- offered_params(kinds[[kind[[1]]]][['args']])
+      params <- rules_as_when(c(mieco_entry(plot_fn)[['rules']], kinds[[kind[[1]]]][['rules']]), params)
       own    <- def[['plot_defaults']][[step]]
       for (arg in intersect(names(params), names(own))) params[[arg]][['default']] <- own[[arg]]
       for (arg in intersect(names(params), names(wired))) {
@@ -784,8 +790,12 @@ page_preparation <- function (def, state, override = NULL) {
 
 #______________________________________________________________________________
 #' What `mieco_check()` needs to know about a project: its columns (with
-#' the classes the user confirmed, and without those to ignore), its
-#' features at the preparation's rank, and its number of samples.
+#' the classes the user confirmed, and without those to ignore; a
+#' categorical column's levels among the samples the preparation keeps, so
+#' that mieco's rules on a number of levels, such as a ternary plot's three
+#' groups, count those), its features at the preparation's rank, the ranks
+#' of its taxonomy that can group those features (`taxonomy_ranks()`), and
+#' its number of samples.
 #' @param made  The columns a page makes from the roles (`role_columns()`):
 #'              a flag is a column of `FALSE` and `TRUE`.
 #' @noRd
@@ -801,7 +811,7 @@ check_data <- function (summary, state, made = list()) {
     if (identical(class, "ignore")) next
     columns[[name]] <- c(
       list(class = class),
-      if (identical(class, "categorical")) list(levels = as.character(unlist(f[['levels']] %||% list()))) )
+      if (identical(class, "categorical")) list(levels = kept_levels(name, f, state)) )
   }
   for (name in names(made))
     columns[[name]] <- list(class = "categorical", levels = if (identical(made[[name]][['made']], "flag")) c("FALSE", "TRUE") else made[[name]][['levels']])
@@ -811,7 +821,57 @@ check_data <- function (summary, state, made = list()) {
   list(
     columns   = columns,
     features  = as.character(unlist(summary[['taxa']][[rank]])),
+    ranks     = taxonomy_ranks(summary[['ranks']], rank),
     n_samples = as.integer(summary[['n_samples']] %||% NA) )
+}
+
+
+#' A categorical column's levels among the samples a preparation keeps: of
+#' those the preparation keeps by this column, and without the control
+#' samples' unless it keeps them. (Other columns' choices of samples are
+#' not known without the metadata; the worker's own check covers those.)
+#' @param field  The column's field of the summary.
+#' @noRd
+kept_levels <- function (name, field, state) {
+  levels <- as.character(unlist(field[['levels']] %||% list()))
+  keep   <- state[['preparation']][['samples']][[name]]
+  if (length(keep) > 0) levels <- intersect(levels, as.character(unlist(keep)))
+  control <- state[['roles']][['control']]
+  if (length(control) > 0 && identical(as.character(control[['column']]), name) && !identical(state[['preparation']][['controls']], "keep"))
+    levels <- setdiff(levels, as.character(unlist(control[['levels']])))
+  levels
+}
+
+
+#' The ranks of a project's taxonomy that group the features of a rank
+#' (`".otu"`, the features as uploaded): those coarser than it, in the
+#' taxonomy's order. They are what an argument of mieco's type `"rank"`
+#' (`feature_groups` of a composition plot) can be; `coarserRanks()` in
+#' `js/schema.js` is the browser's copy.
+#' @param ranks  The project's ranks (`summary$ranks`), `.otu` among them.
+#' @noRd
+taxonomy_ranks <- function (ranks, rank = ".otu") {
+  ranks <- setdiff(as.character(unlist(ranks)), ".otu")
+  if (is.null(rank) || identical(rank, ".otu")) return (ranks)
+  at <- match(rank, ranks)
+  if (is.na(at)) character(0) else ranks[seq_len(at - 1L)]
+}
+
+
+#' Each feature's group at a coarser rank of the taxonomy (`taxonomy_ranks()`),
+#' for an argument of mieco's type `"rank"`: mieco takes a rank's name only
+#' with a phyloseq, rbiom or SummarizedExperiment object, and atima gives
+#' the counts as a matrix. Features with no name at that rank, or pooled
+#' as unclassified at the preparation's rank, are `feature_unclassified`.
+#' @param taxonomy  The project's taxonomy (`.otu` and a column per rank).
+#' @param features  The features of the table drawn.
+#' @param rank      The rank to group them by.
+#' @param from      The rank the features are at (`NULL` for the OTUs).
+#' @noRd
+rank_groups <- function (taxonomy, features, rank, from = NULL) {
+  groups <- as.character(taxonomy[[rank]][match(features, as.character(taxonomy[[from %||% ".otu"]]))])
+  groups[is.na(groups) | !nzchar(groups)] <- feature_unclassified
+  groups
 }
 
 
@@ -971,6 +1031,13 @@ check_step <- function (step, given, wired, data, ctx, state = list()) {
   shown  <- offered
   design <- NULL
 
+  # A selector that also takes `NULL` (mieco's `null`), given as `NULL`:
+  # the function chooses for itself (`alpha_power()`'s test, from the
+  # groups), so no method of the registry is chosen here.
+  if (!is.null(sel) && !fns && sel %in% names(given) && is.null(given[[sel]]) &&
+      !is.null(Filter(function (p) identical(p[['name']], sel), params)[1][[1]][['null']]))
+    sel <- NULL
+
   if (!is.null(sel)) {
     if (!sel %in% names(given)) {
       mine <- if (!fns) Filter(function (p) identical(p[['name']], sel), params)
@@ -1022,7 +1089,7 @@ check_step <- function (step, given, wired, data, ctx, state = list()) {
 
   # Nor does a default from the roles apply where the other arguments rule
   # it out (`groups` of `hill_extrapolation()` without `incidence`).
-  args <- args[setdiff(names(args), intersect(wired_here, rules_forbid(fn, args)))]
+  args <- args[setdiff(names(args), intersect(wired_here, rules_forbid(fn, args, data)))]
 
   # What only the worker knows is checked with stand-ins, which are then
   # left out: arguments whose default is worked out from another step's
@@ -1038,7 +1105,7 @@ check_step <- function (step, given, wired, data, ctx, state = list()) {
   # An argument the page shows that mieco requires and that has no value,
   # and a setting mieco refuses, are what the controls still need: not an
   # error (`R/needs.R`).
-  missing <- setdiff(missing_required(c(fn, own), args, shown), c(names(stand), names(derive)))
+  missing <- setdiff(missing_required(c(fn, own), args, shown, data), c(names(stand), names(derive)))
 
   # A method that compares groups takes them as the wrapper's `groups`,
   # whatever the method itself calls them (`mantel()`'s `y`).
@@ -1069,23 +1136,57 @@ check_step <- function (step, given, wired, data, ctx, state = list()) {
 #' The arguments that mieco's rules between arguments forbid, given some
 #' arguments (and the defaults of the others).
 #' @noRd
-rules_forbid <- function (fn, args) {
-  entry   <- mieco_entry(fn)
-  value   <- function (name) {
-    if (name %in% names(args)) return (args[[name]])
-    for (p in entry[['params']]) if (identical(p[['name']], name)) return (p[['default']])
-    NULL
-  }
-  holds <- function (cond) {
-    v <- value(cond[['param']])
-    if (isTRUE(cond[['not_null']])) return (!is.null(v))
-    !is.null(v) && length(v) == 1 && any(vapply(as.list(cond[['is']]), function (x) identical(as.character(x), as.character(v)), logical(1)))
-  }
-  out <- character(0)
+rules_forbid <- function (fn, args, data = list()) {
+  entry <- mieco_entry(fn)
+  out   <- character(0)
   for (rule in entry[['rules']])
-    if (!is.null(rule[['forbids']]) && length(rule[['when']]) > 0 && all(vapply(rule[['when']], holds, logical(1))))
-      out <- c(out, as.character(rule[['forbids']]))
+    if (!is.null(rule[['forbids']]) && length(rule[['when']]) > 0 &&
+        all(vapply(rule[['when']], function (cond) cond_holds(cond, arg_value(entry, args, cond[['param']]), data), logical(1))))
+      out <- c(out, as.character(rule[['forbids']][vapply(rule[['forbids']], is.character, logical(1))]))
   unique(out)
+}
+
+
+#' An argument's value: the one given, else mieco's default.
+#' @param entry  mieco's description of the function.
+#' @noRd
+arg_value <- function (entry, args, name) {
+  if (name %in% names(args)) return (args[[name]])
+  for (p in entry[['params']]) if (identical(p[['name']], name)) return (p[['default']])
+  NULL
+}
+
+
+#' Does a condition of one of mieco's rules hold for a value? `is` (it is
+#' one of these), `not` (none of these), `not_null`, `is_null`, `n_levels`
+#' (a column, or values, with exactly that many levels), `max_levels`
+#' (numbers, or at most that many levels), or `min` and `max`. A column's
+#' levels are those `check_data()` gives; a column it does not describe as
+#' categorical is taken to hold, as `mieco_check()` takes it.
+#' @noRd
+cond_holds <- function (cond, v, data = list()) {
+  one    <- length(v) == 1 && !is.list(v)
+  n_lev  <- function () {
+    if (is_scalar_character(v)) {
+      col <- data[['columns']][[v]]
+      return (if (identical(col[['class']], "categorical")) length(col[['levels']]) else NA_integer_)
+    }
+    length(unique(v[!is.na(v)]))
+  }
+  within <- function (set) one && any(vapply(as.list(set), function (x) identical(as.character(x), as.character(v)), logical(1)))
+  if (isTRUE(cond[['is_null']]))  return (is.null(v))
+  if (isTRUE(cond[['not_null']])) return (!is.null(v))
+  if (!is.null(cond[['n_levels']]))   return (!is.null(v) && (is.na(n <- n_lev()) || n == cond[['n_levels']]))
+  if (!is.null(cond[['max_levels']])) return (is.null(v) || is.numeric(v) || is.na(n <- n_lev()) || n <= cond[['max_levels']])
+  if (!is.null(cond[['is']]))  return (within(cond[['is']]))
+  if (!is.null(cond[['not']])) return (!within(cond[['not']]))
+  if (!is.null(cond[['min']]) || !is.null(cond[['max']])) {
+    if (!one || !is.numeric(v)) return (FALSE)
+    lo <- cond[['min']]; hi <- cond[['max']]
+    return ((is.null(lo) || (if (isTRUE(cond[['exclusive_min']])) v > lo else v >= lo)) &&
+            (is.null(hi) || (if (isTRUE(cond[['exclusive_max']])) v < hi else v <= hi)))
+  }
+  TRUE
 }
 
 
@@ -1102,9 +1203,10 @@ rules_forbid <- function (fn, args) {
 #' @param plot   `list(step, type, args)`, any of them left out: the
 #'               result's default plot.
 #' @return `list(step, type, fn, kind, args, columns, chosen, note)`:
-#'         `columns`, by argument, the metadata columns the worker gives it
-#'         (`list(of, frame)`: a data frame of them, or one column's
-#'         values); `chosen` says whether the request named the type that is
+#'         `columns`, by argument, what the worker gives it from the
+#'         project: metadata columns (`list(of, frame)`: a data frame of
+#'         them, or one column's values), or each feature's group at a rank
+#'         of the taxonomy (`list(rank)`); `chosen` says whether the request named the type that is
 #'         drawn (else the worker draws the result's own first plot,
 #'         `result_plot()`); `note`, why another plot than the one named is
 #'         drawn.
@@ -1126,7 +1228,9 @@ check_plot <- function (def, steps, plot, wired, data, state = list()) {
     if (!is.null(plot[['type']]) && !identical(plot[['type']], type))
       stop("asks for a plot, '", log_truncate(as.character(plot[['type']]), 40L), "', that this result cannot have")
     if (length(plot[['args']]) > 0) stop("gives the plot arguments, which a drawing step takes as its own")
-    return (list(step = step, type = type, fn = steps[[step]][['fn']], kind = NULL, args = steps[[step]][['args']]))
+    args <- steps[[step]][['args']]
+    return (list(step = step, type = type, fn = steps[[step]][['fn']], kind = NULL, args = args,
+                 columns = rank_args(mieco_entry(steps[[step]][['fn']])[['params']], args)))
   }
 
   returns <- checked_returns(def[['chain']][[step]], steps[[step]])
@@ -1187,8 +1291,24 @@ check_plot <- function (def, steps, plot, wired, data, state = list()) {
     for (a in kinds[[kind]][['args']])
       if (identical(a[['type']], "samples") && is_scalar_character(args[[a[['name']]]]))
         columns[[a[['name']]]] <- list(of = args[[a[['name']]]], frame = FALSE)
+  columns <- c(columns, rank_args(kinds[[kind]][['args']], args))
 
   list(step = step, type = type, fn = plot_fn, kind = kind, args = args, columns = columns, chosen = chosen, note = note)
+}
+
+
+#' The arguments of mieco's type `"rank"` that name one (`feature_groups`
+#' of a composition plot), as `columns` of a checked plot: the worker gives
+#' each feature's group at that rank (`rank_groups()`), and the R code says
+#' how.
+#' @param params  mieco's descriptions of the plot's arguments.
+#' @noRd
+rank_args <- function (params, args) {
+  out <- list()
+  for (p in params)
+    if (identical(p[['type']], "rank") && is_scalar_character(args[[p[['name']]]]))
+      out[[p[['name']]]] <- list(rank = args[[p[['name']]]])
+  out
 }
 
 

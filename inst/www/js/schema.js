@@ -40,16 +40,32 @@ export function chosen(step, values) {
 }
 
 /**
+ * Does one of mieco's conditions hold for a value? `is` (a value, or a
+ * list of values any of which will do), `not` (none of these), `not_null`,
+ * `is_null`, or `min` and `max` (a number within them). A condition of
+ * another kind (on a column's levels) is left to the server's check.
+ */
+export function condHolds(c, v) {
+  const none = v === null || v === undefined;
+  if (c.not_null) return !none;
+  if (c.is_null) return none;
+  if (c.is !== undefined) return [].concat(c.is).some(x => same(x, v));
+  if (c.not !== undefined) return !(!none && [].concat(c.not).some(x => same(x, v)));
+  if (c.min !== undefined || c.max !== undefined) {
+    if (typeof v !== 'number') return false;
+    if (c.min !== undefined && (c.exclusive_min ? v <= c.min : v < c.min)) return false;
+    if (c.max !== undefined && (c.exclusive_max ? v >= c.max : v > c.max)) return false;
+    return true;
+  }
+  return true;
+}
+
+/**
  * Do a control's conditions hold? Each condition names another control of
- * the same step: `is` (a value, or a list of values any of which will do)
- * or `not_null`. All of them must hold.
+ * the same step (`condHolds()`). All of them must hold.
  */
 export function holds(p, value) {
-  return (p.when || []).every(c => {
-    const v = value(c.param);
-    if (c.not_null) return v !== null && v !== undefined;
-    return [].concat(c.is).some(x => same(x, v));
-  });
+  return (p.when || []).every(c => condHolds(c, value(c.param)));
 }
 
 /**
@@ -80,7 +96,15 @@ export function stepControls(step, values) {
 
 /** Why a control's conditions leave it without effect, in words. */
 export function whenText(p) {
-  const parts = (p.when || []).map(c => (c.not_null ? `${c.param} is set` : `${c.param} is ${[].concat(c.is).join(' or ')}`));
+  const words = c => {
+    if (c.not_null) return `${c.param} is set`;
+    if (c.is_null) return `${c.param} is not set`;
+    if (c.is !== undefined) return `${c.param} is ${[].concat(c.is).join(' or ')}`;
+    if (c.not !== undefined) return `${c.param} is not ${[].concat(c.not).join(' or ')}`;
+    const range = [c.min !== undefined ? `at least ${c.min}` : null, c.max !== undefined ? `at most ${c.max}` : null].filter(Boolean);
+    return range.length ? `${c.param} is ${range.join(' and ')}` : null;
+  };
+  const parts = (p.when || []).map(words).filter(Boolean);
   return parts.length ? `Only used when ${parts.join(' and ')}.` : '';
 }
 
@@ -207,6 +231,18 @@ export function columns(biom, cls = 'any') {
 }
 
 /**
+ * The ranks of the project's taxonomy that group the features of a rank
+ * (`.otu` for the features as uploaded): those coarser than it, as the
+ * server's check has them (`taxonomy_ranks()`).
+ */
+export function coarserRanks(biom, rank = '.otu') {
+  const ranks = ((biom && biom.ranks) || []).filter(r => r !== '.otu');
+  if (!rank || rank === '.otu') return ranks;
+  const at = ranks.indexOf(rank);
+  return at < 0 ? [] : ranks.slice(0, at);
+}
+
+/**
  * Settings that no longer suit the page or the project are dropped: values
  * of controls the schema does not have, choices it does not offer, columns
  * the project does not have.
@@ -216,6 +252,8 @@ export function prune(schema, st, biom) {
   const keep  = (p, v) => {
     if (p.type === 'samples' && typeof v === 'string') return names.has(v);
     if (p.type === 'columns' && Array.isArray(v)) return v.every(x => names.has(x));
+    if (p.type === 'column_sets' && v && typeof v === 'object')
+      return Object.values(v).every(set => [].concat(set).every(x => names.has(x)));
     if (p.type === 'choice' && p.choices && p.choices.length && typeof v === 'string') {
       const c = p.choices.find(x => choiceId(x) === v);
       return !!c && !c.disabled;

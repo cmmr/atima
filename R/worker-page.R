@@ -176,7 +176,8 @@ work_page_run <- function (ctx, file, out_dir, page, def, request, state, image,
   }
   fig   <- draw_page_plot(
     out_dir, keys[[step]], if (draws) drawing[[step]] else results[[step]], plot, metadata, image,
-    cache = if (draws) cache, cpus = if (draws) as.integer(ctx[['cpus']]) )
+    cache = if (draws) cache, cpus = if (draws) as.integer(ctx[['cpus']]),
+    taxonomy = list(table = prepared[['taxonomy']], rank = prep[['rank']]) )
   warnings <- c(warnings, fig[['warnings']])
   if (draws) results[[step]] <- fig[['value']]
 
@@ -202,7 +203,7 @@ work_page_run <- function (ctx, file, out_dir, page, def, request, state, image,
     retyped  = prepared[['retyped']],
     prepared = attr(prepared[['counts']], ".mieco")[['history']],
     made     = request[['made']],
-    steps    = lapply(stats::setNames(nm = ran), function (name) list(result = results[[name]], inputs = inputs[[name]])),
+    steps    = lapply(stats::setNames(nm = ran), function (name) list(result = results[[name]], inputs = inputs[[name]], args = request[['steps']][[name]][['args']])),
     plot     = list(
       fn = plot[['fn']], step = if (draws) unlist(inputs[[step]])[1] %||% "counts" else step, args = plot[['args']],
       data = plot_takes_data(plot), columns = plot[['columns']] ) )
@@ -227,8 +228,8 @@ work_page_run <- function (ctx, file, out_dir, page, def, request, state, image,
 #______________________________________________________________________________
 #' The table every step of a page starts from.
 #'
-#' @return `list(key, counts, metadata, tree, n_start, n_kept, retyped,
-#'         warnings)`:
+#' @return `list(key, counts, metadata, tree, taxonomy, n_start, n_kept,
+#'         retyped, warnings)`:
 #'         the
 #'         prepared counts (a matrix, samples in rows, carrying mieco's
 #'         history of what was done to them), the metadata of the samples
@@ -303,6 +304,7 @@ prepare_table <- function (ctx, file, state, prep) {
       counts   = counts,
       metadata = droplevels(metadata[rownames(counts), , drop = FALSE]),
       tree     = parts[['tree']],
+      taxonomy = parts[['taxonomy']],
       n_start  = n_start,
       n_kept   = n_kept,
       retyped  = retyped,
@@ -476,10 +478,13 @@ plot_takes_data <- function (plot) {
 #'               warnings, under the step's key, so that a figure that is
 #'               not drawn again still has its result.
 #' @param cpus   For a drawing step: the threads it may use.
+#' @param taxonomy  `list(table, rank)`: the project's taxonomy and the rank
+#'               the prepared features are at, for an argument given each
+#'               feature's group at a rank (`rank_args()`).
 #' @return `list(file, warnings, value)`: the file's name in `out_dir`, and,
 #'         with `cache`, what the plot function returned.
 #' @noRd
-draw_page_plot <- function (out_dir, key, result, plot, metadata, image, cache = NULL, cpus = NULL) {
+draw_page_plot <- function (out_dir, key, result, plot, metadata, image, cache = NULL, cpus = NULL, taxonomy = NULL) {
 
   name  <- paste0(hash_key("fig", list(key, plot, image, figure_font())), ".", image[['format']])
   path  <- file.path(out_dir, name)
@@ -497,7 +502,8 @@ draw_page_plot <- function (out_dir, key, result, plot, metadata, image, cache =
   if (plot_takes_data(plot)) args[['data']] <- metadata
   for (arg in names(plot[['columns']])) {
     cl          <- plot[['columns']][[arg]]
-    args[[arg]] <- if (isTRUE(cl[['frame']])) metadata[, cl[['of']], drop = FALSE] else metadata[[cl[['of']]]]
+    args[[arg]] <- if (!is.null(cl[['rank']])) rank_groups(taxonomy[['table']], colnames(result), cl[['rank']], taxonomy[['rank']])
+                   else if (isTRUE(cl[['frame']])) metadata[, cl[['of']], drop = FALSE] else metadata[[cl[['of']]]]
   }
   if (!is.null(cpus) && "cpus" %in% names(formals(fn))) args[['cpus']] <- cpus
 

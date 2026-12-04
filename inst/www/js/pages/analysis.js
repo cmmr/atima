@@ -225,6 +225,9 @@ export function show(container, id, settings = null, embed = null) {
   }
 
   let lastPlots = [];
+  // The choices of plot controls that are in the result drawn (mieco's
+  // `choices_in`), by step, from the last run.
+  let resultChoices = {};
 
   function showTab(key) { tab = key; drawTabs(lastPlots); }
 
@@ -240,7 +243,7 @@ export function show(container, id, settings = null, embed = null) {
   function drawControls() {
     const biom = store.get('biom');
     const rank = (st.preparation || (biom.state || {}).preparation || {}).rank || '.otu';
-    const env  = { biom, features: (biom.taxa || {})[rank] || [] };
+    const env  = { biom, features: (biom.taxa || {})[rank] || [], ranks: S.coarserRanks(biom, rank) };
 
     const steps = schema.steps.map(step => {
       const values = st.values[step.name] || {};
@@ -281,7 +284,8 @@ export function show(container, id, settings = null, embed = null) {
     const key = pl ? `${pl.step}/${pl.type}` : null;
     const plotBox = pl && pl.params.length
       ? h('div.step', { dataset: { step: '.plot' } }, h('div.step-head', h('h3', `Plot: ${plotName(pl.step, pl.type)}`)),
-          controlList(S.plotControls(pl, st.plotValues[key] || {}, plotMethod(pl.step)), st.plotValues[key] || {}, (name, v) => setPlotValue(key, name, v), env))
+          controlList(S.plotControls(pl, st.plotValues[key] || {}, plotMethod(pl.step)), st.plotValues[key] || {}, (name, v) => setPlotValue(key, name, v),
+            { ...env, choices: resultChoices[pl.step] || {} }))
       : null;
 
     fill(aside,
@@ -451,7 +455,10 @@ export function show(container, id, settings = null, embed = null) {
     const was = currentPlot();
     shown = { step: resp.plot.step, type: resp.plot.type };
     if (st.plot && (st.plot.step !== shown.step || st.plot.type !== shown.type)) { st = { ...st, plot: shown }; keep(); }
-    if (!was || was.step !== shown.step || was.type !== shown.type) drawControls();
+    const choices = Object.fromEntries((resp.plots || []).map(p => [p.step, p.choices || {}]));
+    const fresh   = !S.same(choices, resultChoices);
+    resultChoices = choices;
+    if (!was || was.step !== shown.step || was.type !== shown.type || fresh) drawControls();
 
     lastPlots = (resp.plots || []).flatMap(p => (p.types || []).map(type => ({ step: p.step, type, title: p.title })));
     img.alt = `${plotName(resp.plot.step, resp.plot.type)} of ${(lastPlots.find(p => p.step === resp.plot.step) || {}).title || schema.label}.`;

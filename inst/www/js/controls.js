@@ -52,6 +52,26 @@ export function controlRow({ id, label, help = null, reset = null }) {
 // browser cannot set.
 
 /** A native drop-down over options `{value, label, title, disabled, group}`. */
+// Choices that are in the result drawn (mieco's `choices_in`), once a run
+// has said what they are (`env.choices`): one, or several where mieco takes
+// several. `null` until then, and the control is the plain one.
+function fromResult(p, env, value, emit, id) {
+  const listed = p.choices_in && env.choices ? env.choices[p.name] : null;
+  if (!Array.isArray(listed) || !listed.length) return null;
+  const def = S.defaultOf(p);
+  if (p.max_n === 1) {
+    const opts = [{ value: def, label: describe(p, def), title: p.null ? noDot(p.null) : null }]
+      .concat(listed.filter(c => !S.same(c, def)).map(c => ({ value: c, label: String(c) })));
+    return dropdown(opts, value === UNSET ? def : value, v => emit(S.same(v, def) ? UNSET : v), id);
+  }
+  const el = picker({
+    id, multiple: true, placeholder: p.null ? noDot(p.null) : 'None',
+    options: listed.map(c => ({ value: c, label: String(c) })),
+    value: Array.isArray(value) ? value : (value === UNSET || value === null ? [] : [value]),
+    onchange: v => emit(v.length ? v : UNSET) });
+  return { inline: el, below: el.chips };
+}
+
 function dropdown(options, value, onchange, id) {
   const el = h('select', { id, onchange: () => onchange(options[el.selectedIndex].value) });
   let group = null, parent = el;
@@ -145,6 +165,8 @@ const editors = {
 
   // One number, or several where mieco takes several (no `max_n` of 1).
   number(p, env, value, emit, id) {
+    const listed = fromResult(p, env, value, emit, id);
+    if (listed) return listed;
     if (p.max_n === 1) return numberBox(p, value, emit, id, false);
     return numbersBox(p, value, emit, id, false);
   },
@@ -157,6 +179,8 @@ const editors = {
 
   string(p, env, value, emit, id) {
     const def = S.defaultOf(p);
+    const listed = fromResult(p, env, value, emit, id);
+    if (listed) return listed;
     return h('input', { id, type: 'text', value: typeof value === 'string' ? value : '',
       placeholder: def === null ? (p.null ? 'auto' : '') : String(def), title: p.note ? noDot(p.note) : null,
       oninput: e => { const v = e.target.value.trim(); emit(v === '' ? UNSET : v); } });
@@ -202,6 +226,40 @@ const editors = {
       value: Array.isArray(value) ? value : [],
       onchange: v => emit(v.length ? v : UNSET) });
     return { inline: el, below: el.chips };
+  },
+
+  // A rank of the project's taxonomy coarser than the page's (`env.ranks`).
+  rank(p, env, value, emit, id) {
+    const def  = S.defaultOf(p);
+    const opts = [{ value: null, label: describe(p, null), title: p.null ? noDot(p.null) : null }]
+      .concat((env.ranks || []).map(r => ({ value: r, label: r })));
+    return dropdown(opts, value === UNSET ? def : value, v => emit(S.same(v, def) ? UNSET : v), id);
+  },
+
+  // Named sets of metadata columns, one picker for each set (at most
+  // `max_n`); each set is named by its columns. A set left empty is not
+  // sent, and mieco says how many it needs.
+  column_sets(p, env, value, emit, id) {
+    const cols = S.columns(env.biom, p.class || 'any');
+    const sets = value && typeof value === 'object' && !Array.isArray(value) ? Object.values(value).map(s => [].concat(s)) : [];
+    while (sets.length < (p.max_n || 4)) sets.push([]);
+    const send = () => {
+      const out = {};
+      for (const s of sets.filter(x => x.length)) {
+        let name = s.join(' + ');
+        while (Object.prototype.hasOwnProperty.call(out, name)) name += '′';
+        out[name] = s;
+      }
+      emit(Object.keys(out).length ? out : UNSET);
+    };
+    const rows = sets.map((s, i) => {
+      const el = picker({
+        id: i === 0 ? id : newId('set'), multiple: true, placeholder: `Set ${i + 1}: none`, label: `Set ${i + 1}`,
+        options: cols.map(c => ({ value: c.name, label: c.name, note: c.cls })),
+        value: s, onchange: v => { sets[i] = v; send(); } });
+      return h('div.column-set', h('span.column-set-label', `Set ${i + 1}`), el, el.chips);
+    });
+    return { inline: h('span.hint', `${sets.filter(s => s.length).length} chosen`), below: h('div.column-sets', rows) };
   },
 
   // A model of the samples, as a formula over the columns.
@@ -257,6 +315,12 @@ export function selector(p, { value, set }) {
   const def    = S.defaultOf(p);
   const now    = value === UNSET ? def : value;
   const choice = groups.flatMap(g => g.choices).find(c => c.id === now);
+  // A selector that also takes NULL (mieco's `null`) offers it as one more
+  // choice, which mieco's note describes.
+  if (p.null !== undefined) {
+    const text = noDot(p.null).replace(/^Default:?\s*(\(NULL\):?)?\s*/, '');
+    opts.unshift({ value: null, label: text.length <= 18 ? text : 'Automatic', title: noDot(p.null) });
+  }
   const row    = controlRow({ id, label: p.label, help: `${noDot(p.desc)}.`,
     reset: value === UNSET ? null : { title: 'Back to the default', onclick: () => set(UNSET) } });
   row.body.append(dropdown(opts, now, v => set(v === def ? UNSET : v), id));

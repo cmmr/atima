@@ -355,6 +355,17 @@ test_that("settings that no longer suit the page or the project are dropped", {
   expect_identical(js$get("whenText({ when: [{ param: 'method', is: ['nmds', 'pcoa'] }] })"), "Only used when method is nmds or pcoa.")
   expect_true(js$get("holds({ when: [{ param: 'k', not_null: true }] }, () => 3)"))
   expect_false(js$get("holds({ when: [{ param: 'k', is: 'a' }] }, () => 'b')"))
+  # mieco's other conditions: not, is_null, and a range.
+  expect_identical(js$get("whenText({ when: [{ param: 'by', not: 'coverage' }, { param: 'k', is_null: true }] })"), "Only used when by is not coverage and k is not set.")
+  expect_true(js$get("holds({ when: [{ param: 'by', not: 'coverage' }] }, () => 'depth')"))
+  expect_false(js$get("holds({ when: [{ param: 'by', not: 'coverage' }] }, () => 'coverage')"))
+  expect_true(js$get("holds({ when: [{ param: 'k', is_null: true }] }, () => null)"))
+  expect_false(js$get("holds({ when: [{ param: 'k', max: 2 }] }, () => 3)"))
+
+  # The ranks a feature can be grouped by: those coarser than the
+  # preparation's.
+  expect_identical(js$get("coarserRanks({ ranks: ['.otu', 'Phylum', 'Family', 'Genus'] })"), c("Phylum", "Family", "Genus"))
+  expect_identical(js$get("coarserRanks({ ranks: ['.otu', 'Phylum', 'Family', 'Genus'] }, 'Family')"), "Phylum")
 })
 
 

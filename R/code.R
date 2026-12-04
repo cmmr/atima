@@ -20,12 +20,13 @@
 #' @param prepared The prepared table's history (`attr(, ".mieco")$history`
 #'                 of the counts), which is the start of every step's.
 #' @param steps    For each step that ran, in order, by name:
-#'                 `list(result, inputs)`, where `inputs` names, by
+#'                 `list(result, inputs, args)`, where `inputs` names, by
 #'                 argument, the step each input came from, or `"counts"`
-#'                 for the prepared table.
+#'                 for the prepared table, and `args` are the arguments
+#'                 atima gave it.
 #' @param plot     `list(fn, step, args, data, columns)`: the plot drawn;
-#'                 `step` is the name of what it draws; `columns` the
-#'                 metadata columns it is given, by argument (`check_plot()`).
+#'                 `step` is the name of what it draws; `columns` what it
+#'                 is given from the project, by argument (`check_plot()`).
 #' @param made     The columns made from the project's roles
 #'                 (`role_columns()`).
 #' @return A string, with attribute `sections`: `list(head, prep, body)`,
@@ -116,20 +117,37 @@ page_code <- function (file, prep, state, retyped, prepared, steps, plot, made =
     own     <- history_tail(history, if (is.null(base)) list() else starts[[base]])
     others  <- inputs[setdiff(names(inputs), base)]
     extra   <- vapply(names(others), function (arg) paste(arg, "=", others[[arg]]), character(1))
+    # An argument atima gave that mieco keeps no value of, since it is not
+    # small (`varpart()`'s `sets`, a list): it is written as atima gave it.
+    given   <- s[['args']] %||% list()
+    unkept  <- if (length(own) > 0) intersect(setdiff(as.character(unlist(own[[length(own)]][['omitted']])), c("counts", "data", "tree", names(inputs))), names(given))
+    extra   <- c(extra, vapply(unkept, function (arg) paste(arg, "=", r_literal(given[[arg]])), character(1)))
     lines   <- c(lines, history_lines(own, if (!is.null(base)) inputs[[base]], name, extra = unname(extra)))
   }
 
   # The figure. An argument given columns of the metadata is given them as
-  # the worker does: a data frame of them, or one column's values.
-  args  <- plot[['args']]
-  extra <- character(0)
+  # the worker does: a data frame of them, or one column's values. One
+  # given each feature's group at a rank of the taxonomy is given them as a
+  # vector, made first (`rank_groups()`).
+  args   <- plot[['args']]
+  extra  <- character(0)
+  groups <- character(0)
   for (arg in names(plot[['columns']])) {
     cl   <- plot[['columns']][[arg]]
-    code <- if (isTRUE(cl[['frame']])) sprintf("metadata[, %s, drop = FALSE]", r_literal(cl[['of']]))
-            else sprintf("metadata[[%s]]", r_literal(cl[['of']]))
+    if (!is.null(cl[['rank']])) {
+      groups <- c(groups,
+        sprintf("%s <- as.character(biom$taxonomy[[%s]][match(colnames(%s), biom$taxonomy[[%s]])])",
+          arg, r_literal(cl[['rank']]), plot[['step']], r_literal(prep[['rank']] %||% ".otu")),
+        sprintf("%s[is.na(%s) | %s == ''] <- %s", arg, arg, arg, r_literal(feature_unclassified)) )
+      code <- arg
+    }
+    else
+      code <- if (isTRUE(cl[['frame']])) sprintf("metadata[, %s, drop = FALSE]", r_literal(cl[['of']]))
+              else sprintf("metadata[[%s]]", r_literal(cl[['of']]))
     if (arg %in% names(args)) args[[arg]] <- structure(code, class = "r_code")
     else extra <- c(extra, paste(arg, "=", code))
   }
+  if (length(groups) > 0) lines <- c(lines, if (length(lines) > 0) "", groups)
   if (length(lines) > 0) lines <- c(lines, "")
   body <- c(lines, call_line(plot[['fn']], plot[['step']], args, data = plot[['data']], extra = extra))
 
@@ -238,6 +256,7 @@ r_literal <- function (x) {
   if (is.list(x)) {
     inner <- vapply(seq_along(x), function (i) {
       n <- names(x)[i]
+      if (!is.null(n) && nzchar(n) && !identical(make.names(n), n)) n <- paste0("`", gsub("([`\\\\])", "\\\\\\1", n), "`")
       paste0(if (!is.null(n) && nzchar(n)) paste0(n, " = "), r_literal(x[[i]]))
     }, character(1))
     return (sprintf("list(%s)", paste(inner, collapse = ", ")))
