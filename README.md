@@ -139,7 +139,8 @@ default is used if none is set.
 | `cache_size_mb` | `ATIMA_CACHE_SIZE_MB` | `100` | Upper limit for the cache of computed results, in MB. |
 | `max_upload_mb` | `ATIMA_MAX_UPLOAD_MB` | `50` | Largest upload accepted, in MB. |
 | `session_hours` | `ATIMA_SESSION_HOURS` | `24` | A browser tab not heard from for this long loses its session, unsaved changes and temporary files. |
-| `guest_days` | `ATIMA_GUEST_DAYS` | `30` | A guest who has not visited for this long is forgotten, with the projects only they could open. |
+| `guest_days` | `ATIMA_GUEST_DAYS` | `30` | A guest who has not visited for this long is forgotten, with the projects only they could open. An AI app's session is kept as long after its last use. |
+| `guests_per_hour` | `ATIMA_GUESTS_PER_HOUR` | `100` | With `auth = "oidc"`: the most guests that browsers and AI apps from one address may start in an hour. Raise it where many people share one address. |
 | `trash_days` | `ATIMA_TRASH_DAYS` | `30` | A deleted project is kept this long, and can be restored by its editors, before it is erased. |
 | `mcp_writes` | `ATIMA_MCP_WRITES` | `TRUE` | May AI apps change data (upload, edit, copy, share, publish, delete)? `FALSE` offers them reading and analysing only. |
 | `app_days` | `ATIMA_APP_DAYS` | `30` | With `auth = "oidc"`: a connected AI app stays connected until it has not been used for this long. |
