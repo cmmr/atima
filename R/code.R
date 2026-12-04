@@ -20,13 +20,15 @@
 #' @param prepared The prepared table's history (`attr(, ".mieco")$history`
 #'                 of the counts), which is the start of every step's.
 #' @param steps    For each step that ran, in order, by name:
-#'                 `list(result, input)`, where `input` is the name of the
-#'                 step it took its first argument from, or `NULL` for the
-#'                 prepared table.
+#'                 `list(result, inputs)`, where `inputs` names, by
+#'                 argument, the step each input came from, or `"counts"`
+#'                 for the prepared table.
 #' @param plot     `list(fn, step, args)`: the plot drawn.
+#' @param derived  Columns made from the project's roles
+#'                 (`role_columns()`).
 #' @return A string.
 #' @noRd
-page_code <- function (file, prep, state, retyped, prepared, steps, plot) {
+page_code <- function (file, prep, state, retyped, prepared, steps, plot, derived = list()) {
 
   lines <- c(
     "library(mieco)",
@@ -69,20 +71,52 @@ page_code <- function (file, prep, state, retyped, prepared, steps, plot) {
     lines <- c(lines, "metadata <- metadata[rownames(counts), , drop = FALSE]")
   }
 
-  # The steps.
+  # Columns made from the roles.
+  if (length(derived) > 0) lines <- c(lines, "")
+  for (name in names(derived))
+    lines <- c(lines, sprintf(
+      "metadata[[%s]] <- factor(ifelse(metadata[[%s]] %%in%% %s, as.character(metadata[[%s]]), NA), levels = %s)",
+      r_literal(name), r_literal(derived[[name]][['column']]), r_literal(derived[[name]][['levels']]),
+      r_literal(derived[[name]][['column']]), r_literal(derived[[name]][['levels']]) ))
+
+  # The steps. Each continues the history of one of its inputs (the base),
+  # which is its first argument; the others are named.
   lines <- c(lines, "")
   for (name in names(steps)) {
-    s     <- steps[[name]]
-    input <- s[['input']]
-    start <- if (is.null(input)) prepared else attr(steps[[input]][['result']], ".mieco")[['history']]
-    own   <- history_tail(attr(s[['result']], ".mieco")[['history']], start)
-    lines <- c(lines, history_lines(own, input %||% "counts", name))
+    s       <- steps[[name]]
+    history <- attr(s[['result']], ".mieco")[['history']]
+    inputs  <- s[['inputs']] %||% list()
+    starts  <- lapply(inputs, function (v) if (identical(v, "counts")) prepared else attr(steps[[v]][['result']], ".mieco")[['history']])
+    base    <- history_base(history, starts)
+    own     <- history_tail(history, if (is.null(base)) list() else starts[[base]])
+    others  <- inputs[setdiff(names(inputs), base)]
+    extra   <- vapply(names(others), function (arg) paste(arg, "=", others[[arg]]), character(1))
+    lines   <- c(lines, history_lines(own, if (!is.null(base)) inputs[[base]], name, extra = unname(extra)))
   }
 
   # The figure.
   lines <- c(lines, "", call_line(plot[['fn']], plot[['step']], plot[['args']], data = plot[['data']]))
 
   paste(lines, collapse = "\n")
+}
+
+
+#' Which of a step's inputs (by argument) its history continues: the one
+#' whose history is the longest start of it, or `NULL` for none.
+#' @noRd
+history_base <- function (history, starts) {
+  fns  <- vapply(history, `[[`, "", "fn")
+  best <- NULL
+  size <- -1L
+  for (arg in names(starts)) {
+    start <- vapply(starts[[arg]], `[[`, "", "fn")
+    n     <- length(start)
+    if (n <= length(fns) && identical(fns[seq_len(n)], start) && n > size) {
+      best <- arg
+      size <- n
+    }
+  }
+  best
 }
 
 
@@ -97,16 +131,17 @@ history_tail <- function (history, start) {
 
 
 #' Lines of code for history entries: the first takes `input` as its
-#' first argument, each next one the one before; the last is assigned to
-#' `output`.
-#' @param taxa  Pass `taxa` to `count_rollup()`'s `feature_groups`.
+#' first argument (none if `NULL`), each next one the one before; the last
+#' is assigned to `output`.
+#' @param taxa   Pass `taxa` to `count_rollup()`'s `feature_groups`.
+#' @param extra  Further arguments of the last call, as code (`"x = assoc"`).
 #' @noRd
-history_lines <- function (entries, input, output, taxa = FALSE) {
+history_lines <- function (entries, input, output, taxa = FALSE, extra = character(0)) {
   out <- character(0)
   for (i in seq_along(entries)) {
     e   <- entries[[i]]
     to  <- if (i == length(entries)) output else paste0(output, "_", i)
-    out <- c(out, sprintf("%s <- %s", format(to, width = 8), history_call(e, input, taxa)))
+    out <- c(out, sprintf("%s <- %s", format(to, width = 8), history_call(e, input, taxa, if (i == length(entries)) extra)))
     input <- to
   }
   out
@@ -115,11 +150,10 @@ history_lines <- function (entries, input, output, taxa = FALSE) {
 
 #' One history entry as a call.
 #' @noRd
-history_call <- function (entry, input, taxa = FALSE) {
+history_call <- function (entry, input, taxa = FALSE, extra = character(0)) {
 
   args    <- entry[['args']] %||% list()
   omitted <- as.character(unlist(entry[['omitted']]))
-  extra   <- character(0)
 
   if ("data" %in% omitted)    extra <- c(extra, "data = metadata")
   if ("tree" %in% omitted)    extra <- c(extra, "tree = tree")

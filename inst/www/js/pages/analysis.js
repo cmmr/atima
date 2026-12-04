@@ -23,7 +23,7 @@ import * as store from '../store.js';
 
 // What a step is called in the controls, by its name in the chain.
 const STEP_TITLES = { dist: 'Distances', ord: 'Ordination', test: 'Test' };
-const stepTitle = step => STEP_TITLES[step.name] || step.name.charAt(0).toUpperCase() + step.name.slice(1);
+const stepTitle = step => step.title || STEP_TITLES[step.name] || step.name.charAt(0).toUpperCase() + step.name.slice(1);
 
 /** A fresh set of settings. */
 const blank = () => ({ values: {}, on: {}, plot: null, plotValues: {}, preparation: null });
@@ -158,7 +158,19 @@ export function show(container, id, settings = null) {
     const steps = schema.steps.map(step => {
       const values = st.values[step.name] || {};
       const on     = S.isOn(step, st.on);
+      const used   = S.isUsed(schema, step, st.on);
       const sel    = step.selector ? step.params.find(p => p.name === step.selector) : null;
+      // A step the project cannot run is shown, off, with the reason; a step
+      // only another step that is off takes its input from, without its
+      // controls.
+      if (step.optional && step.unmet)
+        return h('div.step.off',
+          h('div.step-head', h('h3', stepTitle(step)), h('label.inline.step-toggle', { title: step.unmet },
+            h('input', { type: 'checkbox', checked: false, disabled: true }), 'Run')),
+          h('p.hint', step.unmet));
+      if (!used)
+        return h('div.step.off', h('div.step-head', h('h3', stepTitle(step))),
+          h('p.hint', 'Used by a step that is off.'));
       const toggle = step.optional ? h('label.inline.step-toggle', { title: on ? 'Leave this step out' : 'Run this step too' },
         h('input', { type: 'checkbox', checked: on, onchange: e => {
           st = { ...st, on: { ...st.on, [step.name]: e.target.checked } };

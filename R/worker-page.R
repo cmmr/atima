@@ -63,6 +63,7 @@ work_page <- function (ctx, file, out_dir, page, request, state, image, checked 
 
   prepared <- prepare_table(ctx, file, state, prep)
   warnings <- c(warnings, prepared[['warnings']])
+  metadata <- add_role_columns(prepared[['metadata']], request[['derived']])
 
   # The steps.
   results <- list()
@@ -77,16 +78,19 @@ work_page <- function (ctx, file, out_dir, page, request, state, image, checked 
     from  <- given[names(given) %in% takes]
 
     call_args <- s[['args']]
-    in_keys   <- list(prepared[['key']])
-    inputs[[name]] <- NULL
+    in_keys   <- list(prepared[['key']], request[['derived']])
+    inputs[[name]] <- list()
 
     for (arg in names(from)) {
-      call_args[[arg]] <- results[[from[[arg]]]]
-      in_keys          <- c(in_keys, keys[[from[[arg]]]])
-      inputs[[name]]   <- from[[arg]]
+      call_args[[arg]]      <- results[[from[[arg]]]]
+      in_keys               <- c(in_keys, keys[[from[[arg]]]])
+      inputs[[name]][[arg]] <- from[[arg]]
     }
-    if ("counts" %in% takes && !"counts" %in% names(from)) call_args[['counts']] <- prepared[['counts']]
-    if ("data" %in% takes) call_args[['data']] <- prepared[['metadata']]
+    if ("counts" %in% takes && !"counts" %in% names(from)) {
+      call_args[['counts']]      <- prepared[['counts']]
+      inputs[[name]][['counts']] <- "counts"
+    }
+    if ("data" %in% takes) call_args[['data']] <- metadata
     if ("tree" %in% takes && !is.null(prepared[['tree']])) call_args[['tree']] <- prepared[['tree']]
 
     keys[[name]] <- hash_key("step", list(mieco_schema_hash(), s[['fn']], s[['args']], in_keys))
@@ -100,19 +104,25 @@ work_page <- function (ctx, file, out_dir, page, request, state, image, checked 
 
   # The plots each drawn result has.
   drawn <- intersect(def[['draw']], names(results))
-  plots <- lapply(drawn, function (name) list(
+  titles <- lapply(stats::setNames(nm = names(results)), function (name) result_title(results[[name]], def[['chain']][[name]][['title']] %||% name))
+  plots  <- lapply(drawn, function (name) list(
     step  = unbox(name),
-    title = unbox(attr(results[[name]], ".mieco")[['title']] %||% name),
+    title = unbox(titles[[name]]),
     types = as.character(unlist(attr(results[[name]], ".mieco")[['plots']])) ))
 
   # The figure.
   plot <- request[['plot']]
   step <- plot[['step']] %||% def[['result']]
-  fig  <- draw_page_plot(out_dir, keys[[step]], results[[step]], plot, prepared[['metadata']], image)
+  fig  <- draw_page_plot(out_dir, keys[[step]], results[[step]], plot, metadata, image)
   warnings <- c(warnings, fig[['warnings']])
 
   # Tables, Methods, code.
-  tables <- lapply(drawn, function (name) result_table(name, results[[name]]))
+  tables <- unlist(recursive = FALSE, lapply(drawn, function (name) {
+    parts <- def[['tables']][[name]]
+    if (isFALSE(parts)) return (list())
+    if (is.null(parts)) return (list(result_table(name, results[[name]], title = titles[[name]])))
+    lapply(parts, function (part) result_table(name, results[[name]], part = part, title = titles[[name]]))
+  }))
 
   n       <- list(start = prepared[['n_start']], kept = prepared[['n_kept']] %||% nrow(prepared[['counts']]), rarefied = nrow(prepared[['counts']]))
   methods <- page_methods(results[drawn], prep_methods(prep, state, n))
@@ -123,7 +133,8 @@ work_page <- function (ctx, file, out_dir, page, request, state, image, checked 
     state    = state,
     retyped  = prepared[['retyped']],
     prepared = attr(prepared[['counts']], ".mieco")[['history']],
-    steps    = lapply(stats::setNames(nm = names(results)), function (name) list(result = results[[name]], input = inputs[[name]])),
+    derived  = request[['derived']],
+    steps    = lapply(stats::setNames(nm = names(results)), function (name) list(result = results[[name]], inputs = inputs[[name]])),
     plot     = list(fn = plot[['fn']], step = step, args = plot[['args']], data = plot_takes_data(plot)) )
 
   list(
@@ -246,6 +257,21 @@ apply_columns <- function (metadata, columns) {
 }
 
 
+#' The metadata with the columns a page makes from the project's roles
+#' (`role_columns()`): a role's column where it holds one of the role's
+#' values, `NA` elsewhere.
+#' @noRd
+add_role_columns <- function (metadata, derived) {
+  for (name in names(derived)) {
+    d <- derived[[name]]
+    v <- as.character(metadata[[d[['column']]]])
+    v[!v %in% d[['levels']]] <- NA
+    metadata[[name]] <- factor(v, levels = d[['levels']])
+  }
+  metadata
+}
+
+
 #______________________________________________________________________________
 #' Call a function, keeping its warnings and messages, and its error as a
 #' message rather than raising it, so that what happened can be cached and
@@ -324,15 +350,38 @@ draw_page_plot <- function (out_dir, key, result, plot, metadata, image) {
 
 
 #______________________________________________________________________________
+#' What a result is called: mieco's title for it, else the page's for
+#' its step.
+#' @noRd
+result_title <- function (x, fallback) {
+  title <- attr(x, ".mieco")[['title']]
+  if (is_scalar_character(title) && nzchar(title)) title else fallback
+}
+
+
 #' A result as a table for the browser: `as.data.frame()` of it, or its
 #' matrix (an ordination's coordinates) with the row names as a column.
+#' A result that is a list of single values (a nestedness's three indices)
+#' is one row.
 #'
+#' @param part   A part of the result to show instead (`"importance"`).
+#' @param title  What the result is called.
 #' @return `list(step, title, columns, rows, n_rows)`; at most
 #'         `table_max_rows` rows are sent.
 #' @noRd
-result_table <- function (name, x) {
+result_table <- function (name, x, part = NULL, title = NULL) {
 
-  df <- tryCatch(as.data.frame(x), error = function (e) NULL)
+  title <- title %||% result_title(x, name)
+  if (!is.null(part)) {
+    x     <- x[[part]]
+    title <- paste0(title, ": ", gsub("_", " ", part, fixed = TRUE))
+  }
+
+  df <- NULL
+  if (is.list(x) && !is.data.frame(x) && length(x) > 0 && !is.null(names(x)) &&
+      all(vapply(x, function (v) is.atomic(v) && length(v) == 1, logical(1))))
+    df <- as.data.frame(lapply(unclass(x), unname), check.names = FALSE, stringsAsFactors = FALSE)
+  if (is.null(df)) df <- tryCatch(as.data.frame(x), error = function (e) NULL)
   if (is.null(df) && is.matrix(x)) df <- as.data.frame(unclass(x))
   if (is.null(df)) df <- data.frame()
 
@@ -347,7 +396,7 @@ result_table <- function (name, x) {
 
   list(
     step    = unbox(name),
-    title   = unbox(attr(x, ".mieco")[['title']] %||% name),
+    title   = unbox(title),
     columns = names(df),
     rows    = unname(lapply(seq_len(nrow(df)), function (i) unname(lapply(df[i, , drop = FALSE], function (v) {
       v <- v[[1]]
