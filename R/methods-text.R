@@ -73,8 +73,9 @@ split_sentences <- function (text) {
 #'
 #' @param prep     The preparation used.
 #' @param state    The project's state in force.
-#' @param n        `list(start, kept)`: the number of samples in the
-#'                 project, and in the prepared table.
+#' @param n        `list(start, kept, rarefied)`: the number of samples in
+#'                 the project, those the preparation kept, and those
+#'                 left in the prepared table (after rarefying).
 #' @return A character vector of sentences.
 #' @noRd
 prep_methods <- function (prep, state, n) {
@@ -93,7 +94,14 @@ prep_methods <- function (prep, state, n) {
       control[['column']], words_or(sprintf("'%s'", control[['levels']])) ))
 
   if (n[['kept']] < n[['start']])
-    out <- c(out, sprintf("%i of the %i samples were analysed.", n[['kept']], n[['start']]))
+    out <- c(out, sprintf("%i of the %i samples were kept.", n[['kept']], n[['start']]))
+
+  lost <- n[['kept']] - (n[['rarefied']] %||% n[['kept']])
+  if (lost > 0)
+    out <- c(out, sprintf(
+      "%i %s fewer than %s reads and %s left out by rarefying.",
+      lost, if (lost == 1) "sample had" else "samples had",
+      format(as.integer(prep[['depth']][['depth']]), big.mark = ","), if (lost == 1) "was" else "were" ))
 
   out
 }

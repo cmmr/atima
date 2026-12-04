@@ -114,7 +114,7 @@ work_page <- function (ctx, file, out_dir, page, request, state, image, checked 
   # Tables, Methods, code.
   tables <- lapply(drawn, function (name) result_table(name, results[[name]]))
 
-  n       <- list(start = prepared[['n_start']], kept = nrow(prepared[['counts']]))
+  n       <- list(start = prepared[['n_start']], kept = prepared[['n_kept']] %||% nrow(prepared[['counts']]), rarefied = nrow(prepared[['counts']]))
   methods <- page_methods(results[drawn], prep_methods(prep, state, n))
 
   code <- page_code(
@@ -143,7 +143,8 @@ work_page <- function (ctx, file, out_dir, page, request, state, image, checked 
 #______________________________________________________________________________
 #' The table every step of a page starts from.
 #'
-#' @return `list(key, counts, metadata, tree, n_start, retyped, warnings)`:
+#' @return `list(key, counts, metadata, tree, n_start, n_kept, retyped,
+#'         warnings)`:
 #'         the
 #'         prepared counts (a matrix, samples in rows, carrying mieco's
 #'         history of what was done to them), the metadata of the samples
@@ -181,6 +182,7 @@ prepare_table <- function (ctx, file, state, prep) {
     if (!is.null(control) && control[['column']] %in% names(metadata))
       keep <- keep & !as.character(metadata[[control[['column']]]]) %in% control[['levels']]
     samples <- rownames(metadata)[keep]
+    n_kept  <- length(samples)
     if (length(samples) < 2)
       stop_user("The preparation keeps fewer than two samples. Choose other samples to keep.")
     counts <- counts[samples, , drop = FALSE]
@@ -217,6 +219,7 @@ prepare_table <- function (ctx, file, state, prep) {
       metadata = metadata[rownames(counts), , drop = FALSE],
       tree     = parts[['tree']],
       n_start  = n_start,
+      n_kept   = n_kept,
       retyped  = retyped,
       warnings = warnings )
   })
