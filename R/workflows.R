@@ -568,7 +568,7 @@ workflow_answers_check <- function (wf, answers, summary, state) {
 
     levels <- a[['kind']] == "role" && a[['role']] %in% state_roles_levels
     col    <- if (levels && is.list(v)) v[['column']] else v
-    none   <- is.null(col) || (length(col) == 1 && (is.na(col) || identical(col, "")))
+    none   <- length(col) == 0 || (length(col) == 1 && (is.na(col) || identical(col, "")))
     if (none) {
       if (!a[['optional']]) say(a, "this question needs an answer.")
       answers[id] <- list(NULL)
@@ -784,7 +784,7 @@ workflow_preset <- function (preset, def, summary, state, facts) {
       drop <- switch(m[['choice']][['design']] %||% "", none = design_params, groups = c("given", "formula"), character(0))
       args <- args[setdiff(names(args), drop)]
     }
-    request[['steps']][[name]] <- args
+    request[['steps']][[name]] <- if (length(args)) args else structure(list(), names = character(0))
   }
 
   if (!is.null(pl <- preset[['plot']])) {
@@ -814,15 +814,20 @@ workflow_pick <- function (step, v, ctx, facts) {
     if (is.list(c) && !workflow_when(c[['when']], facts)) next
     m <- step_method(step, value)
     if (is.null(m)) next
-    if (is.null(choice_disabled(m[['choice']], ctx))) return (list(value = m[['id']], note = NULL))
+    if (is.null(choice_disabled(m[['choice']], ctx))) return (list(value = m[['id']], note = passed_over(tried, m, value)))
     tried <- c(tried, m[['choice']][['name']] %||% value)
   }
   sel      <- step_selector(step)
   fallback <- usable_default(step, step[['defaults']][[sel]] %||% step_choices(step)[[1]][['id']], ctx)
-  m        <- step_method(step, fallback)
-  list(value = fallback, note = if (length(tried) > 0) sprintf(
-    "This project's data cannot use %s, so %s is suggested instead.",
-    paste(tried, collapse = " or "), m[['choice']][['name']] %||% fallback ))
+  list(value = fallback, note = passed_over(tried, step_method(step, fallback), fallback))
+}
+
+#' What a step says of the candidates the project's data could not use.
+#' @noRd
+passed_over <- function (tried, m, value) {
+  if (length(tried) == 0) return (NULL)
+  sprintf("This project's data cannot use %s, so %s is suggested instead.",
+          paste(tried, collapse = " or "), m[['choice']][['name']] %||% value)
 }
 
 

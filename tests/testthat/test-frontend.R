@@ -481,3 +481,89 @@ test_that("the Methods paragraph cites ATIMA in the words of the 'How to cite' p
 
   expect_match(src, 'The "Methods" tab of every analysis page', fixed = TRUE)
 })
+
+
+test_that("a workflow step's settings tell whether the user changed them, whatever the order of their keys", {
+
+  js <- local_js("address.js")
+  js$eval("
+    const a = cleanState({ v: { dist: { metric: 'bray' }, ord: { method: 'pcoa' } }, o: { test: false }, p: { step: 'ord', type: 'scatter' } });
+    const b = cleanState({ p: { type: 'scatter', step: 'ord' }, o: { test: false }, v: { ord: { method: 'pcoa' }, dist: { metric: 'bray' }, bars: {} }, q: {} });
+    const c = cleanState({ v: { dist: { metric: 'jaccard' }, ord: { method: 'pcoa' } }, o: { test: false }, p: { step: 'ord', type: 'scatter' } });")
+  expect_true(js$get("sameState(a, b)"))
+  expect_false(js$get("sameState(a, c)"))
+  expect_false(js$get("sameState(a, { ...a, on: { test: true } })"))
+  expect_true(js$get("sameState(a, cleanState(storedState(a)))"))
+  expect_identical(js$get("JSON.stringify(canonical({ b: [2, { y: 1, x: null }], a: {} }))"), '{"b":[2,{"y":1}]}')
+  # As the address keeps them.
+  expect_true(js$get("JSON.stringify(cleanState(decodeState(encodeState(storedState(a))))) === JSON.stringify(a)"))
+})
+
+
+test_that("a workflow step's suggested settings, sent as the page sends them, are the request the server resolved", {
+
+  op <- local_open_project()
+  started <- response_json(op$post("/api/workflow/start", list(workflow = "compare-groups", answers = list(group = "Body Site"))))
+  js <- local_js("schema.js", "address.js")
+  js$eval(paste0("const biom = ", toJSON(started$BIOM, auto_unbox = TRUE, null = "null", digits = NA), ";"))
+
+  for (s in started$steps) {
+    js$eval(paste0("var schema = (", op$post("/api/page/schema", list(page = s$page))$body, ").page;"))
+    js$eval(paste0("var step = ", toJSON(s, auto_unbox = TRUE, null = "null", digits = NA), ";"))
+    js$eval("var st = prune(schema, cleanState(step.settings), biom);")
+    sent <- js$get("JSON.stringify(canonical(request(schema, st)))")
+    want <- js$get("JSON.stringify(canonical(step.request))")
+    # The browser sends every step, and the plot with its arguments; the
+    # resolved request leaves out a step with nothing set.
+    sent <- jsonlite::fromJSON(sent, simplifyVector = FALSE)
+    want <- jsonlite::fromJSON(want, simplifyVector = FALSE)
+    # An optional step switched on with its defaults: `true` from the
+    # server, its default method from the browser.
+    for (name in names(want$steps)) {
+      if (isTRUE(want$steps[[name]])) expect_true(is.list(sent$steps[[name]]), info = paste(s$page, name))
+      else expect_identical(sent$steps[[name]], want$steps[[name]], info = paste(s$page, name))
+    }
+    expect_identical(sent$preparation, want$preparation, info = s$page)
+    if (!is.null(want$plot)) expect_identical(sent$plot[c("step", "type")], want$plot[c("step", "type")], info = s$page)
+  }
+})
+
+
+test_that("Guided Analysis is beside Explore and on the summary, and its stepper reuses the analysis page", {
+
+  main    <- read_text(www("js", "main.js"))
+  guided  <- read_text(www("js", "pages", "guided.js"))
+  page    <- read_text(www("js", "pages", "analysis.js"))
+  summary <- read_text(www("js", "pages", "summary.js"))
+  report  <- read_text(www("js", "pages", "report.js"))
+
+  expect_match(main, "guided:   { show: guided.show }", fixed = TRUE)
+  expect_match(main, "h('div.nav-heading', h('span', 'Explore'),\n      navLink('#/guided', 'Guided Analysis'", fixed = TRUE)
+  expect_match(summary, "go('#/guided')", fixed = TRUE)
+
+  # One analysis page, embedded: no copy of it in the stepper.
+  expect_match(guided, "analysis.show(pageBox, step.page, null, {", fixed = TRUE)
+  expect_no_match(guided, "/api/page/run|/api/report/keep")
+  for (said in c("'Keep for the report'", "'Kept for the report'", "'Reset to suggested'", " Changed from the suggested settings ",
+                 "'Open in Explore'", "'Back'", "'Skip'", "'Next'", "'Finish: open the Report'", "go('#/report')"))
+    expect_match(guided, said, fixed = TRUE, info = said)
+
+  # The embedded page says where its runs and kept results came from, and
+  # leaves the address alone.
+  expect_match(page, "{ workflow: embed.workflow, workflow_step: embed.step }", fixed = TRUE)
+  expect_match(page, "image, ...from }", fixed = TRUE)
+  expect_match(page, "visit_id: visitId, ...from }", fixed = TRUE)
+  expect_match(page, "if (embed) {\n      if (embed.onChange)", fixed = TRUE)
+
+  # Progress goes to the server as text, so that a list of one stays a list.
+  expect_match(guided, "settings: JSON.stringify(stored)", fixed = TRUE)
+
+  # Every route the page calls exists.
+  for (path in unique(all_matches(paste(guided, report), "call\\('\\K/api/[a-z/]+(?=')")))
+    expect_false(is.null(match_route("POST", path)), info = path)
+  expect_identical(match_route("POST", "/api/workflow/progress")$route$lane, "fast")
+
+  # The Report names the workflow.
+  expect_match(report, "it.workflow_label", fixed = TRUE)
+  expect_match(report, "Results kept while following the guided workflow", fixed = TRUE)
+})

@@ -94,3 +94,28 @@ workflow_run_through <- function (op, workflow, answers = NULL) {
   workflow_post(op, "/api/workflow/progress", list(workflow = workflow, step = started$steps[[length(started$steps)]]$number, finished = TRUE))
   started
 }
+
+
+# The open session's project summary and state in force, as the workflow
+# handlers see them.
+workflow_context_of <- function (op) {
+  row <- DBI::dbGetQuery(op$DB, paste(
+    "SELECT d.bf_id, d.state FROM sessions s JOIN drafts d ON d.draft_id = s.draft_id",
+    "WHERE s.session_key = ?"), params = list(op$session$session_key))
+  summary <- memo_get(list(MEMO = op$REQ$MEMO, SESSION = list(bf_id = row$bf_id)))
+  if (is.null(summary)) stop("the project's summary is not in memory")
+  list(summary = summary, state = state_effective(state_parse(row$state), summary[['detected']]))
+}
+
+
+# A shipped workflow, as read from its file (not checked), to break.
+workflow_raw <- function (id) {
+  jsonlite::fromJSON(system.file("workflows", paste0(id, ".json"), package = "atima"), simplifyVector = FALSE)
+}
+
+
+# The draft of the open session.
+workflow_draft_of <- function (op) {
+  DBI::dbGetQuery(op$DB, "SELECT d.draft_id, d.project_id FROM sessions s JOIN drafts d ON d.draft_id = s.draft_id WHERE s.session_key = ?",
+                  params = list(op$session$session_key))
+}
