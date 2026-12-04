@@ -58,14 +58,29 @@ mcp_write_tools <- function (project, samples) {
         "as tab-separated text (taxa in rows, samples in columns, the first headed `#OTU ID`, optionally a `taxonomy`",
         "column). QIIME 2 artifacts and mothur files cannot be read yet: export them as BIOM first. A file that cannot",
         "be read is refused with the reason.",
-        "A tool call cannot carry a file, so this returns a command that sends the file from the computer it is on",
-        "to this server, with a ticket that works once and for 15 minutes. Run the command if you can run commands,",
-        "or give it to the person to run; then call upload_status to learn the new project's key.",
-        "This server never fetches a file from an address." ),
+        "A tool call is a poor carrier for a file, so this returns where to send it: `url`, to which the file is",
+        "POSTed as a multipart form with the fields `ticket` and `file`, and the curl command that does so. The ticket",
+        "works once and for 15 minutes, and the project is the caller's whoever sends the file. Run the command if you",
+        "can run commands, or give it to the person to run; then call upload_status to learn the new project's key.",
+        "A small table (up to 100,000 characters) can instead be sent as text in `content`: the project is then made",
+        "in this call, and its key is in the result. This server never fetches a file from an address.",
+        "An app that has not signed in uploads as its session's guest: the project lasts as long as the session." ),
       permission  = "session",
       read_only   = FALSE,
+      guests      = TRUE,
+      needs_user  = TRUE,
       args        = list(
-        title = title(optional = TRUE) )),
+        title    = title(optional = TRUE),
+        content  = tool_arg(
+          spec        = arg_string(min = 1L, max = upload_inline_max, trim = FALSE, optional = TRUE),
+          description = paste(
+            "For a small table only: the file's text itself, in place of sending a file (a table of counts as",
+            "tab- or comma-separated text, or a BIOM file in JSON), up to 100,000 characters." ),
+          json        = list(type = "string", minLength = 1L, maxLength = upload_inline_max) ),
+        filename = tool_arg(
+          spec        = arg_string(min = 1L, max = 200L, optional = TRUE),
+          description = "With `content`: the file's name, for messages, and the title if `title` is left out.",
+          json        = list(type = "string", minLength = 1L, maxLength = 200L) ))),
 
     tool(
       name        = "upload_component",
@@ -80,6 +95,7 @@ mcp_write_tools <- function (project, samples) {
       permission  = "editor",
       read_only   = FALSE,
       destructive = TRUE,
+      guests      = TRUE,
       args        = list(
         project   = project,
         component = tool_arg(
@@ -95,6 +111,7 @@ mcp_write_tools <- function (project, samples) {
         "changed in the project, or why the file was refused." ),
       permission  = "session",
       scope       = "write",
+      guests      = TRUE,
       args        = list(
         upload = tool_arg(
           spec        = arg_int(min = 1L),
@@ -199,9 +216,12 @@ mcp_write_tools <- function (project, samples) {
       description = paste(
         "Save a copy of a project as a new private project of the caller's, with a title of its own; with",
         "`samples`, a copy that holds only some of the samples. The original is not changed. The result gives the",
-        "new project's key." ),
+        "new project's key. An app that has not signed in saves it as its session's guest, for as long as the",
+        "session lasts." ),
       permission  = "viewer",
       read_only   = FALSE,
+      guests      = TRUE,
+      needs_user  = TRUE,
       args        = list(
         project     = project,
         title       = title(optional = FALSE),

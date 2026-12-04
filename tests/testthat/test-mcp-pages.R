@@ -83,9 +83,13 @@ test_that("the analysis tools are declared like their routes", {
       expect_identical(t$permission, routes[[e[[5]]]]$permission, info = name)
     }
   }
-  # Of the tools that need the write scope, only Save and Save as are a
-  # guest's too, as their routes are.
-  expect_identical(names(Filter(function (t) isTRUE(t$guests), tools)), c("save_project", "save_project_as"))
+  # Of the tools that need the write scope, a guest has Save and Save as, as
+  # their routes are, and the tools to upload and copy a project, as a guest
+  # in a browser can.
+  expect_setequal(
+    names(Filter(function (t) isTRUE(t$guests), tools)),
+    c("save_project", "save_project_as", "copy_project",
+      "upload_project", "upload_component", "upload_status") )
   expect_false(routes[["/api/project/save_as"]]$account)
   expect_false(routes[["/api/project/save"]]$account)
 

@@ -141,7 +141,9 @@ cleanup_drafts <- function (DB) {
 
 
 #______________________________________________________________________________
-#' Rule 3: guests who have not been seen for a long time. Their permissions,
+#' Rule 3: guests who have not been seen for a long time, and who have no
+#' session: no tab, no working copy, no AI app's session (whose expiry,
+#' `cleanup_apps()`, lets them go at the next run). Their permissions,
 #' collections and auth tokens go with them.
 #' @return The number of users deleted.
 #' @noRd
@@ -149,7 +151,8 @@ cleanup_guests <- function (DB, cutoff) {
   where <- paste0(
     "is_guest = 1",
     " AND (seen_utc IS NULL OR seen_utc < ?)",
-    " AND user_id NOT IN (SELECT user_id FROM sessions WHERE user_id IS NOT NULL)" )
+    " AND user_id NOT IN (SELECT user_id FROM sessions WHERE user_id IS NOT NULL)",
+    " AND user_id NOT IN (SELECT user_id FROM mcp_sessions WHERE user_id IS NOT NULL)" )
   delete_where(DB, "users", where, list(sql_time(cutoff)))
 }
 

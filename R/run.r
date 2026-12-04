@@ -98,7 +98,12 @@
 #'                    not been heard from for this many hours.
 #' @param guest_days  A guest (someone who has not signed in) is forgotten
 #'                    after this many days without a visit, along with any
-#'                    projects that only they could open.
+#'                    projects that only they could open. An AI app's
+#'                    session is kept as long.
+#' @param guests_per_hour  With `auth = "oidc"`: the most guests that
+#'                    browsers and AI apps from one address may start in an
+#'                    hour. A lecture room, or a hosted AI app's servers,
+#'                    may share one address.
 #' @param max_upload_mb  Largest upload to accept, in megabytes.
 #' @param trash_days  A deleted project is kept for this many days, during
 #'                    which its editors can restore it, and is then erased.
@@ -332,6 +337,7 @@ run <- function(
     max_upload_mb = 50,
     session_hours = 24,
     guest_days    = 30,
+    guests_per_hour = 100,
     trash_days    = 30,
     mcp_writes    = TRUE,
     app_days      = 30,
@@ -392,6 +398,7 @@ run <- function(
   cpus          <- find_arg('cpus',          'int')
   session_hours <- find_arg('session_hours', 'int')
   guest_days    <- find_arg('guest_days',    'int')
+  guests_per_hour <- find_arg('guests_per_hour', 'int')
   open          <- find_arg('open',          'bool')
   signin_days   <- find_arg('signin_days',   'int')
   trash_days    <- find_arg('trash_days',    'int')
@@ -431,7 +438,7 @@ run <- function(
     time_limit <- default_time_limit(auth_cfg[['auth']])
 
   for (param in c(
-      'cpus', 'time_limit', 'jobs_per_user', 'session_hours', 'guest_days', 'signin_days',
+      'cpus', 'time_limit', 'jobs_per_user', 'session_hours', 'guest_days', 'guests_per_hour', 'signin_days',
       'trash_days', 'app_days', 'app_changes_per_hour', 'usage_months' ))
     if (get(param) < 1) stop(param, ' must be at least 1.')
 
@@ -479,6 +486,7 @@ run <- function(
     workers     = workers,
     session_ttl = session_hours * 3600,
     guest_ttl   = guest_days * 86400,
+    guests_per_hour = guests_per_hour,
     signin_ttl  = signin_days * 86400,
     trash_ttl   = trash_days * 86400,
     # The largest upload, for the app to state beside its upload buttons.

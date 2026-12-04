@@ -56,6 +56,8 @@ lanes             <- c("fast", "compute")
 #'                    it? For a route that speaks a protocol of its own
 #'                    (`/mcp`), whose handler then parses the body and
 #'                    reports what is wrong with it in that protocol's terms.
+#'                    Only such a route may use `DELETE` (MCP ends a session
+#'                    with one); the app's own routes are `GET` and `POST`.
 #' @param lane        `"fast"` for database-only work, `"compute"` for
 #'                    anything that reads a BIOM file or calls mieco. Only
 #'                    a `compute` handler may return a `job()`.
@@ -85,7 +87,7 @@ route <- function (
 
   stopifnot(
     length(parts) == 2,
-    parts[[1]] %in% c("GET", "POST"),
+    parts[[1]] %in% c("GET", "POST", "DELETE"),
     startsWith(parts[[2]], "/"),
     is_scalar_character(handler),
     is_one_of(permission, permission_levels),
@@ -100,6 +102,7 @@ route <- function (
     is_bool(html),
     is_bool(raw),
     !raw || identical(names(args), c("body", "headers")),
+    parts[[1]] != "DELETE" || raw,
     is.null(usage) || is_one_of(usage, usage_kinds),
     is.null(usage_fn) || (!is.null(usage) && usage_fn %in% names(args)),
     is.list(args),

@@ -57,12 +57,7 @@ api_init_session <- function (REQ, access_key = NULL, referrer = NULL) {
 
   if (is.null(token)) {
 
-    if (local) {
-      user_id <- owner
-    } else {
-      user_id <- db_query(DB, "INSERT INTO users DEFAULT VALUES", "AISess2")
-      db_update(DB, "users", user_id, "AISess3", full_name = sprintf("Guest %i", user_id))
-    }
+    user_id <- if (local) owner else guest_new(REQ)
 
     ttl           <- if (local) CONFIG[['signin_ttl']] else CONFIG[['guest_ttl']]
     issued        <- auth_token_new(DB, user_id, ttl)

@@ -43,6 +43,7 @@ valid_args <- list(
   "POST /api/workflow/progress"        = list(workflow = "compare-groups", step = 2L, settings = '{"v": {}}'),
   "POST /api/workflow/forget"          = list(workflow = "compare-groups"),
   "POST /mcp"                          = list(body = charToRaw('{"jsonrpc":"2.0"}'), headers = c("mcp-method" = "tools/list")),
+  "DELETE /mcp"                        = list(body = raw(0), headers = c("mcp-session-id" = strrep("a", 64))),
   "POST /oauth/approve"                = list(request = strrep("a", 43), csrf = strrep("b", 43), decision = "connect"),
   "POST /api/upload"                   = list(ticket = paste0("atu_", strrep("a", 40)), file = list(filename = "study.biom", value = as.raw(1:10))),
   "GET /unsaved/:session_key/:file"    = list(session_key = "12abcDEF", file = "full.json"),
@@ -63,8 +64,8 @@ route_request <- function (route, args = list(), session = NULL) {
     args[[param]] <- NULL
   }
 
-  if (route$method == "GET")
-    return (fake_request("GET", path, session = session))
+  if (route$method %in% c("GET", "DELETE"))
+    return (fake_request(route$method, path, session = session))
 
   if (any(vapply(args, function (a) is.list(a) && is.raw(a$value), logical(1)))) {
     args <- lapply(args, function (a) if (is.list(a)) a else as.character(a))
@@ -107,7 +108,7 @@ test_that("every route is well formed and has a handler that takes its arguments
     if (r$path == "/:access_key/:file") expect_identical(r$rule, "project_key")
     if (r$handler == "api_update_permissions") expect_identical(r$rule, "grant")
     expect_true(r$lane %in% c("fast", "compute"), info = r$endpoint)
-    expect_true(r$method %in% c("GET", "POST"), info = r$endpoint)
+    expect_true(r$method %in% c("GET", "POST", "DELETE"), info = r$endpoint)
 
     expect_true(exists(r$handler, envir = asNamespace("atima"), mode = "function"), info = r$endpoint)
     params <- formals(get(r$handler, envir = asNamespace("atima")))
@@ -202,6 +203,7 @@ test_that("the test's valid arguments cover every route", {
 
 test_that("route() refuses malformed declarations", {
 
+  expect_error(route("PUT /api/x",    "api_heartbeat", "session"))
   expect_error(route("DELETE /api/x", "api_heartbeat", "session"))
   expect_error(route("POST api/x",    "api_heartbeat", "session"))
   expect_error(route("POST /api/x",   "api_heartbeat", "owner"))

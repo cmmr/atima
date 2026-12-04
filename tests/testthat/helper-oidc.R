@@ -349,3 +349,60 @@ call_as <- function (app, token, name, arguments = json_empty()) {
   if (is.null(body$result)) stop("tools/call failed: ", resp$status, " ", resp$body)
   body$result
 }
+
+
+# The newest revision of MCP with sessions, which apps of the handshake era
+# speak (R/mcp-session.R).
+mcp_session_version <- "2025-11-25"
+
+# A request of the handshake era to a server with accounts, with a session
+# id and an access token if given. `id = NULL` makes a notification.
+mcp_legacy_as <- function (method, params = NULL, session = NULL, token = NULL, id = 1L) {
+  body <- c(
+    list(jsonrpc = "2.0"), if (!is.null(id)) list(id = id),
+    list(method = method), if (!is.null(params)) list(params = params) )
+  headers <- c("mcp-protocol-version" = mcp_session_version)
+  if (!is.null(session)) headers[["mcp-session-id"]] <- session
+  if (!is.null(token))   headers[["authorization"]]  <- paste("Bearer", token)
+  mcp_http(body, headers, host = "localhost:8080")
+}
+
+# The handshake; returns the response, whose `Mcp-Session-Id` header is the
+# new session's id.
+mcp_initialize <- function (app, token = NULL, session = NULL) {
+  params <- list(
+    protocolVersion = mcp_session_version, capabilities = json_empty(),
+    clientInfo = list(name = "atima-tests", version = "1.0") )
+  handle_request(mcp_legacy_as("initialize", params, session, token), app)
+}
+
+# A new session's id.
+mcp_open_session <- function (app, token = NULL) {
+  resp <- mcp_initialize(app, token)
+  if (resp$status != 200L) stop("initialize failed: ", resp$status)
+  resp$headers[["Mcp-Session-Id"]]
+}
+
+# A tool call in a session; returns the response.
+session_call <- function (app, session, name, arguments = json_empty(), token = NULL) {
+  resp <- handle_request(mcp_legacy_as("tools/call", list(name = name, arguments = arguments), session, token), app)
+  if (promises::is.promise(resp)) resp <- await(resp)$value
+  resp
+}
+
+# A tool call in a session; returns the JSON-RPC result.
+session_result <- function (app, session, name, arguments = json_empty(), token = NULL) {
+  resp <- session_call(app, session, name, arguments, token)
+  body <- response_json(resp)
+  if (is.null(body$result)) stop("tools/call failed: ", resp$status, " ", resp$body)
+  body$result
+}
+
+# `DELETE /mcp` for a session; returns the response.
+mcp_end_session <- function (app, session, token = NULL) {
+  request <- fake_request("DELETE", "/mcp")
+  request$HTTP_HOST <- "localhost:8080"
+  request$HEADERS   <- c(if (!is.null(session)) c("mcp-session-id" = session),
+                         if (!is.null(token)) c(authorization = paste("Bearer", token)))
+  handle_request(request, app)
+}

@@ -76,7 +76,8 @@ test_that("a request to /mcp without a token is from someone who has not signed 
   expect_identical(response_json(resp)$result$cacheScope, "private")
   names <- vapply(response_json(resp)$result$tools, `[[`, "", "name")
   expect_true(all(c("list_projects", "run_page", "keep_result", "sign_in") %in% names))
-  expect_false(any(c("upload_project", "share_project", "copy_project", "edit_project") %in% names))
+  expect_false(any(c("share_project", "edit_project", "delete_project") %in% names))
+  expect_true(all(c("upload_project", "copy_project") %in% names))
 
   # Asked to sign in, it answers with where to.
   resp <- handle_request(mcp_as(NULL, "tools/call", list(name = "sign_in", arguments = json_empty())), s$app)

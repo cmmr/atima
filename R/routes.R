@@ -343,6 +343,11 @@ route_table <- function () {
 
     route("GET /mcp", "mcp_get", "public", "fast"),
 
+    # An app ends its session (`R/mcp-session.R`).
+    route("DELETE /mcp", "mcp_delete", "public", "fast", raw = TRUE, args = list(
+      body    = arg_body(),
+      headers = arg_headers() )),
+
 
     #__________________________________________________________________________
     # Signing in for AI apps (`R/oauth.R`): on a server with accounts, atima

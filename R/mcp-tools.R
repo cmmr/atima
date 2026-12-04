@@ -111,13 +111,18 @@ mcp_taxa_max   <- 10L
 #' @param guests       For a tool that needs the `write` scope: is it
 #'                     offered all the same to a caller who has not signed
 #'                     in, as the browser offers it to a guest?
+#' @param needs_user   Does a call need its caller to be someone: a caller
+#'                     who has not signed in is then made a guest first, as
+#'                     a browser is (`tool_new_guest()`). By default, a
+#'                     tool that changes a working copy.
 #' @return A list of class `tool`.
 #' @noRd
 tool <- function (
     name, title, description, permission, args = list(), read_only = TRUE,
     scope = if (read_only) "read" else "write", rule = NULL, modes = auth_modes,
     destructive = FALSE, idempotent = read_only, open_world = FALSE,
-    usage_fn = NULL, summary = FALSE, copy = "none", guests = FALSE ) {
+    usage_fn = NULL, summary = FALSE, copy = "none", guests = FALSE,
+    needs_user = identical(copy, "make") && !read_only ) {
 
   stopifnot(
     is_scalar_character(name), grepl("^[a-z][a-z_]{0,63}$", name),
@@ -130,6 +135,7 @@ tool <- function (
     copy == "none" || "project" %in% names(args),
     read_only || scope == "write" || copy != "none",
     is_bool(guests), !guests || scope == "write",
+    is_bool(needs_user),
     is.null(rule) || is_one_of(rule, names(access_rules)),
     is.character(modes), length(modes) > 0, all(modes %in% auth_modes),
     is_bool(destructive), !(read_only && destructive),
@@ -164,6 +170,7 @@ tool <- function (
     summary     = summary,
     copy        = copy,
     guests      = guests,
+    needs_user  = needs_user,
     strict      = TRUE,
     args        = args ))
 }
@@ -220,7 +227,7 @@ mcp_tool_table <- function () {
         title       = "List projects",
         description = paste(
           "List the projects (microbiome datasets) you can open: the caller's own and the public examples; for an",
-          "app that has not signed in, the public ones and those it saved with its guest_key.",
+          "app that has not signed in, the public ones and those it saved or uploaded in this session.",
           "Each has a key, which the other tools take as `project`, a title, and its numbers of samples and taxa." ),
         permission  = "session" ),
 
@@ -306,14 +313,12 @@ mcp_tools <- function (config = list(), caller = NULL) {
 
 
 #______________________________________________________________________________
-#' A tool as `tools/list` shows it. For a caller who has not signed in,
-#' every tool takes `guest_key` too (`tool_guest()`).
+#' A tool as `tools/list` shows it.
 #' @noRd
 tool_definition <- function (tool, caller = NULL) {
 
   args     <- tool[['args']]
   required <- names(args)[!vapply(args, function (a) a[['optional']], logical(1))]
-  if (isTRUE(caller[['anonymous']])) args[['guest_key']] <- guest_key_arg()
 
   list(
     name        = tool[['name']],
@@ -335,19 +340,19 @@ tool_definition <- function (tool, caller = NULL) {
 
 
 #______________________________________________________________________________
-#' Who is calling the MCP endpoint: what `mcp_post()` found out before it
-#' read the message (`mcp_identify()`), and, for a caller who has not
-#' signed in, the guest their `guest_key` names (`tool_guest()`).
+#' Who is calling the MCP endpoint: what `mcp_post()` found out from the
+#' token (`mcp_identify()`) and, for a caller who has not signed in, from
+#' their session (`mcp_session_resolve()`).
 #' @return `list(user_id, grant_id, scope, app)`, and `anonymous` for a
-#'         caller who has not signed in, whose `user_id` is their guest's
-#'         or `NULL`.
+#'         caller who has not signed in, whose `user_id` is their session's
+#'         guest or `NULL`.
 #' @noRd
-mcp_caller <- function (REQ, guest_key = NULL) {
+mcp_caller <- function (REQ) {
 
   caller <- REQ[['CALLER']]
 
   if (isTRUE(caller[['anonymous']]))
-    return (tool_guest(REQ, caller, guest_key))
+    return (caller)
 
   if (is.null(caller[['user_id']]))
     stop_unauthorized("Sign in to use this server.")
@@ -383,16 +388,13 @@ tool_call <- function (REQ, tool, args) {
   # What kind of action this is, for the record of the server's use.
   usage_tool(REQ, tool)
 
-  # A guest's key is not one of the tool's own arguments: it says who is
-  # calling, and only for a caller who has not signed in.
-  guest_key <- args[['guest_key']]
-  args[['guest_key']] <- NULL
-
-  # A working copy is made for someone: a caller who has not signed in
-  # becomes a guest when they first change one, as a browser does. A page
-  # run alone does not make them one; its run is then in no visit log.
-  caller <- mcp_caller(REQ, guest_key)
-  if (identical(tool[['copy']], "make") && !tool[['read_only']] && is.null(caller[['user_id']]) && is_scalar_character(args[['project']]))
+  # A working copy, an upload or a saved project is someone's: a caller
+  # who has not signed in becomes their session's guest the first time
+  # they need one (`R/mcp-session.R`). A page run alone does not make them
+  # one; its run is then in no visit log. If the call fails, the guest is
+  # undone with everything else it wrote.
+  caller <- mcp_caller(REQ)
+  if (isTRUE(tool[['needs_user']]) && is.null(caller[['user_id']]) && isTRUE(caller[['anonymous']]))
     caller <- tool_new_guest(REQ, caller)
   REQ[['CALLER']] <- caller
 
@@ -451,7 +453,7 @@ tool_run <- function (REQ, tool, args, caller) {
   record <- function (out) {
     if (!is.null(out[['change']]) && tool_changes_data(tool))
       record_change(DB, caller, tool[['name']], out[['change']], out[['project_id']] %||% REQ[['SESSION']][['project_id']])
-    tool_copy_result(REQ, tool, out)
+    tool_signed_in_result(REQ, tool_copy_result(REQ, tool, out))
   }
 
   handler <- get(tool[['handler']], envir = asNamespace("atima"), mode = "function")
@@ -499,7 +501,7 @@ tool_session <- function (REQ, caller, key, level, copy = "none") {
       if (isTRUE(caller[['anonymous']]) && inherits(e, "atima_http_error") && identical(as.integer(e[['status']]), 404L))
         stop_not_found(paste(
           "There is no project with that key, or you do not have access to it.",
-          "This app has not signed in, so it can use public projects and those saved with its guest_key;",
+          "This app has not signed in, so it can use public projects and those it saved in this session;",
           "call sign_in to use a person's own projects." ))
       stop(e)
     })

@@ -70,7 +70,7 @@ check_host <- function (REQ, request) {
 
 
 #______________________________________________________________________________
-#' Stop a POST that another web site made the browser send.
+#' Stop a POST (or DELETE) that another web site made the browser send.
 #'
 #' Most API calls cannot be made from another site, because they need the
 #' `x-session-key` header. Starting a session needs nothing, and its answer
@@ -82,7 +82,7 @@ check_host <- function (REQ, request) {
 #' @noRd
 check_origin <- function (REQ, request) {
 
-  if (!identical(request[['REQUEST_METHOD']], "POST")) return (invisible(TRUE))
+  if (!isTRUE(request[['REQUEST_METHOD']] %in% c("POST", "DELETE"))) return (invisible(TRUE))
 
   header <- function (name) {
     value <- unname(request[['HEADERS']][name])
@@ -164,6 +164,51 @@ local_owner <- function (DB) {
 
 
 #______________________________________________________________________________
+#' Make a new guest: a user who has not signed in, for a browser that comes
+#' without a cookie (`api_init_session()`) or an AI app's session that
+#' first needs one (`tool_new_guest()`).
+#'
+#' One address may make only `guests_per_hour` guests an hour, browsers and
+#' apps together: every guest has its own job limit, change limit and
+#' upload tickets, so new guests without end would get around them. A
+#' lecture room, or a hosted AI app's servers, share one address, so the
+#' limit is a setting.
+#'
+#' @return The new guest's user_id.
+#' @noRd
+guest_new <- function (REQ) {
+
+  DB      <- REQ[['DB']]
+  address <- REQ[['CLIENT']][['ip_address']] %||% ""
+  cap     <- REQ[['CONFIG']][['guests_per_hour']] %||% guests_per_hour_default
+
+  sql  <- "SELECT COUNT(*) FROM guest_starts WHERE address = ? AND made_utc > ?"
+  made <- db_query(DB, sql, "GNew1", list(address, sql_time(Sys.time() - 3600)))
+
+  if (made >= cap) {
+    log_event("warn", "guest_cap", made = made)
+    stop_http(429L, paste(
+      "Too many people have started to use this server from your network in the last hour without signing in.",
+      "Sign in, or try again later." ))
+  }
+
+  db_insert(DB, "guest_starts", "GNew2", address = address, made_utc = sql_time(Sys.time()))
+
+  user_id <- db_query(DB, "INSERT INTO users DEFAULT VALUES", "GNew3")
+  db_update(DB, "users", user_id, "GNew4", full_name = sprintf("Guest %i", user_id))
+  # Seen now, so that the cleanup keeps them for `guest_ttl` even after
+  # their working copies are gone, with what they saved.
+  db_query(DB, "UPDATE users SET seen_utc = CURRENT_TIMESTAMP WHERE user_id = ?", "GNew5", list(user_id))
+
+  as.integer(user_id)
+}
+
+# The most guests one address may make in an hour, unless `run()` was
+# given `guests_per_hour`.
+guests_per_hour_default <- 100L
+
+
+#______________________________________________________________________________
 #' Issue a new auth token for a user.
 #'
 #' @param ttl  Seconds until it expires.
@@ -171,17 +216,33 @@ local_owner <- function (DB) {
 #' @noRd
 auth_token_new <- function (DB, user_id, ttl) {
 
-  auth_token <- random_string(64)
+  auth_token <- bearer_new()
 
   auth_token_id <- db_insert(
     DB             = DB,
     table          = "auth_tokens",
     err_code       = "ATNew1",
     user_id        = user_id,
-    auth_token_sha = as.character(sha256(auth_token)),
+    auth_token_sha = bearer_sha(auth_token),
     expires_utc    = sql_time(Sys.time() + ttl) )
 
   list(auth_token = auth_token, auth_token_id = as.integer(auth_token_id))
+}
+
+
+#______________________________________________________________________________
+#' A new secret that names a browser or an AI app's session to the server
+#' (an auth cookie, an `Mcp-Session-Id`): 64 random letters and digits, of
+#' which the database keeps only the SHA-256 (`bearer_sha()`).
+#' @noRd
+bearer_new <- function () random_string(64)
+
+#' What the database keeps of a secret from `bearer_new()`; `NULL` for
+#' anything that cannot be one.
+#' @noRd
+bearer_sha <- function (value) {
+  if (!isTRUE(grepl("^[a-zA-Z0-9]{64}$", value))) return (NULL)
+  as.character(sha256(value))
 }
 
 
@@ -193,14 +254,15 @@ auth_token_new <- function (DB, user_id, ttl) {
 #' @noRd
 auth_token_find <- function (DB, auth_token) {
 
-  if (!isTRUE(grepl("^[a-zA-Z0-9]{64}$", auth_token))) return (NULL)
+  sha <- bearer_sha(auth_token)
+  if (is.null(sha)) return (NULL)
 
   sql <- paste0(
     "SELECT auth_token_id, user_id, is_guest, expires_utc",
     " FROM auth_tokens JOIN users USING (user_id)",
     " WHERE auth_token_sha = ? AND expires_utc > ?" )
 
-  db_query(DB, sql, "ATFind1", list(as.character(sha256(auth_token)), sql_time(Sys.time())))
+  db_query(DB, sql, "ATFind1", list(sha, sql_time(Sys.time())))
 }
 
 
@@ -321,6 +383,11 @@ sign_in <- function (REQ, issuer, sub, profile, is_admin = NULL) {
 #'
 #' Collections and grants move over. Where both have a grant on the same
 #' project the user keeps theirs, raised to editor if the guest was one.
+#' So do what an AI app did as the guest (`R/mcp-session.R`): its working
+#' copies, with their unsaved changes (where both have one of the same
+#' project, the guest's is kept: it is the one in use, and the user's is
+#' dropped), its uploads, its record of changes and its MCP sessions, which
+#' from then on open nothing without the user's access token.
 #' @noRd
 adopt_guest <- function (DB, guest_id, user_id) {
 
@@ -346,6 +413,20 @@ adopt_guest <- function (DB, guest_id, user_id) {
     " WHERE user_id = ? AND project_id NOT IN (",
     "   SELECT project_id FROM last_access WHERE user_id = ?)" )
   db_query(DB, sql, "AGst4", list(user_id, guest_id, user_id))
+
+  sql <- paste0(
+    "SELECT s.session_id, s.draft_id FROM sessions s JOIN drafts d USING (draft_id)",
+    " WHERE s.for_tools = 1 AND s.user_id = ? AND d.project_id IN (",
+    "   SELECT d2.project_id FROM sessions s2 JOIN drafts d2 USING (draft_id)",
+    "    WHERE s2.for_tools = 1 AND s2.user_id = ?)" )
+  older <- db_query(DB, sql, "AGst6", list(user_id, guest_id), simplify = FALSE)
+  for (i in seq_len(nrow(older)))
+    tool_copy_drop(DB, older[['session_id']][[i]], older[['draft_id']][[i]])
+
+  db_query(DB, "UPDATE sessions SET user_id = ? WHERE user_id = ? AND for_tools = 1", "AGst7", list(user_id, guest_id))
+  db_query(DB, "UPDATE app_uploads SET user_id = ? WHERE user_id = ?", "AGst8", list(user_id, guest_id))
+  db_query(DB, "UPDATE app_changes SET user_id = ? WHERE user_id = ?", "AGst9", list(user_id, guest_id))
+  db_query(DB, "UPDATE mcp_sessions SET user_id = ? WHERE user_id = ?", "AGst10", list(user_id, guest_id))
 
   # What is left of the guest (duplicate grants, tokens) goes with the row.
   db_query(DB, "DELETE FROM users WHERE user_id = ? AND is_guest = 1", "AGst5", list(guest_id))

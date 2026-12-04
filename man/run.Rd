@@ -27,6 +27,7 @@ run(
   max_upload_mb = 50,
   session_hours = 24,
   guest_days = 30,
+  guests_per_hour = 100,
   trash_days = 30,
   mcp_writes = TRUE,
   app_days = 30,
@@ -138,7 +139,13 @@ not been heard from for this many hours.}
 
 \item{guest_days}{A guest (someone who has not signed in) is forgotten
 after this many days without a visit, along with any
-projects that only they could open.}
+projects that only they could open. An AI app's
+session is kept as long.}
+
+\item{guests_per_hour}{With \code{auth = "oidc"}: the most guests that
+browsers and AI apps from one address may start in an
+hour. A lecture room, or a hosted AI app's servers,
+may share one address.}
 
 \item{trash_days}{A deleted project is kept for this many days, during
 which its editors can restore it, and is then erased.}

@@ -151,8 +151,9 @@ api_apps_disconnect <- function (REQ, grant_id = NULL) {
 
 
 #______________________________________________________________________________
-#' Cleanup: connections that ran out, tokens that expired, upload tickets
-#' that are a day old, and rows of the record older than a year.
+#' Cleanup: connections that ran out, tokens and MCP sessions that
+#' expired, upload tickets that are a day old, the record of new guests
+#' once it is an hour old, and rows of the record older than a year.
 #' @return The number of rows deleted.
 #' @noRd
 cleanup_apps <- function (DB, now) {
@@ -161,6 +162,8 @@ cleanup_apps <- function (DB, now) {
 
   delete_where(DB, "app_grants",  "expires_utc < ?", list(time)) +
   delete_where(DB, "app_tokens",  "expires_utc < ?", list(time)) +
+  delete_where(DB, "mcp_sessions", "expires_utc < ?", list(time)) +
+  delete_where(DB, "guest_starts", "made_utc < ?", list(sql_time(now - 3600))) +
   delete_where(DB, "app_uploads", "expires_utc < ?", list(sql_time(now - 86400))) +
   delete_where(DB, "app_changes", "made_utc < ?",    list(sql_time(now - app_changes_days * 86400)))
 }

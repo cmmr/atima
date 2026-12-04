@@ -48,7 +48,7 @@ test_that("a caller's working copy is found again while it is used, and goes whe
 
   # The instructions tell an app how its changes are kept.
   expect_match(mcp_instructions, "working_copy.*save_project.*save_project_as.*discard_changes")
-  expect_match(mcp_instructions, "guest_key.*sign_in")
+  expect_match(mcp_instructions, "guest of this MCP session.*sign_in")
 
   # Reading makes no copy, and says so.
   listed <- mcp$call("list_report", list(project = "hmp50"))$structuredContent
@@ -72,7 +72,6 @@ test_that("a caller's working copy is found again while it is used, and goes whe
   expect_true(status$can_save_as)
   expect_match(status$expires_utc, "^\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\dZ$")
   expect_match(status$note, "save_project_as saves them")
-  expect_null(status$guest_key)
 
   mcp$call("keep_result", list(project = "hmp50", page = "alpha", request = alpha_request))
   expect_identical(nrow(tool_copies(mcp$DB)), 1L)
@@ -231,17 +230,20 @@ test_that("a working copy takes the project's data again when an editor changes 
 })
 
 
-test_that("an app that has not signed in is a browser guest: public projects, its own copies, and what it saves", {
+test_that("an app that has not signed in is its session's guest: public projects, its own copies, and what it saves", {
 
-  s <- local_accounts()
+  s    <- local_accounts()
+  sid1 <- mcp_open_session(s$app)
+  call <- function (name, arguments = json_empty(), session = sid1) session_call(s$app, session, name, arguments)
+  res  <- function (...) response_json(call(...))$result
 
-  # Offered what a guest has, each tool with the guest_key it may send.
-  resp  <- handle_request(mcp_as(NULL, "tools/list"), s$app)
-  tools <- response_json(resp)$result$tools
+  # Offered what a browser guest has, with nothing to send but the session.
+  tools <- response_json(handle_request(mcp_legacy_as("tools/list", session = sid1), s$app))$result$tools
   names <- vapply(tools, `[[`, "", "name")
-  expect_true(all(c("list_projects", "run_page", "keep_result", "save_project", "save_project_as", "discard_changes", "sign_in") %in% names))
-  expect_false(any(c("upload_project", "copy_project", "edit_project", "set_level_order", "share_project", "delete_project") %in% names))
-  for (t in tools) expect_true("guest_key" %in% names(t$inputSchema$properties), info = t$name)
+  expect_true(all(c("list_projects", "run_page", "keep_result", "save_project", "save_project_as", "discard_changes",
+                    "upload_project", "upload_status", "copy_project", "sign_in") %in% names))
+  expect_false(any(c("edit_project", "set_level_order", "share_project", "delete_project") %in% names))
+  for (t in tools) expect_false("guest_key" %in% names(t$inputSchema$properties), info = t$name)
 
   # Every tool that reads answers someone who has not signed in.
   reading <- list(
@@ -255,115 +257,113 @@ test_that("an app that has not signed in is a browser guest: public projects, it
     list_report       = list(project = "hmp50"),
     export            = list(project = "hmp50", what = "metadata") )
   for (name in names(reading)) {
-    resp <- anonymous_call(s$app, name, reading[[name]])
+    resp <- call(name, reading[[name]])
     expect_identical(resp$status, 200L, info = name)
     expect_false(isTRUE(response_json(resp)$result$isError), info = name)
   }
-  report <- response_json(anonymous_call(s$app, "download_report", list(project = "hmp50", format = "html")))$result
-  expect_tool_refusal(report, "no results yet")
-  projects <- response_json(anonymous_call(s$app, "list_projects"))$result$structuredContent$projects
+  expect_tool_refusal(res("download_report", list(project = "hmp50", format = "html")), "no results yet")
+  projects <- res("list_projects")$structuredContent$projects
   expect_setequal(vapply(projects, `[[`, "", "project"), c("hmp50", "gems"))
 
-  # Reading and running makes nobody and keeps nothing.
-  ran <- response_json(anonymous_call(s$app, "run_page", list(project = "hmp50", page = "alpha", request = alpha_request)))$result
+  # Reading and running makes nobody and keeps nothing. The result says
+  # plainly how long a guest's work lasts, and how to keep it.
+  ran <- res("run_page", list(project = "hmp50", page = "alpha", request = alpha_request))
   expect_false(isTRUE(ran$isError))
   expect_false(ran$structuredContent$working_copy$exists)
-  expect_null(ran$structuredContent$working_copy$guest_key)
+  note <- ran$structuredContent$working_copy$guest_note
+  expect_match(note, "guest of this MCP session")
+  expect_match(note, "when it ends .* they are deleted, and nobody can reach them again")
+  expect_match(note, "save_project_as keeps them")
+  expect_match(note, "call sign_in")
   expect_identical(n_guests(s$DB), 0L)
   expect_identical(n_copies(s$DB), 0L)
   expect_identical(db_query(s$DB, "SELECT COUNT(*) FROM page_visits", "TCVis"), 0L)
 
-  # The first change makes a guest, whose key the result gives.
-  kept <- response_json(anonymous_call(s$app, "keep_result", list(project = "hmp50", page = "ordination", request = json_empty())))$result$structuredContent
-  key1 <- kept$working_copy$guest_key
-  expect_match(key1, "^[A-Za-z0-9]{20,}$")
-  expect_match(kept$working_copy$guest_note, "Send this guest_key")
+  # The first change makes the session's guest.
+  kept <- res("keep_result", list(project = "hmp50", page = "ordination", request = json_empty()))$structuredContent
+  expect_true(kept$working_copy$exists)
   expect_identical(n_guests(s$DB), 1L)
   guest1 <- tool_copies(s$DB)$user_id
+  expect_identical(db_query(s$DB, "SELECT user_id FROM mcp_sessions WHERE session_sha = ?", "TCSes", list(bearer_sha(sid1))), guest1)
 
-  # With the key, the same guest and copy; without it, nobody's.
-  with_key <- response_json(anonymous_call(s$app, "list_report", list(project = "hmp50", guest_key = key1)))$result$structuredContent
-  expect_length(with_key$items, 1L)
-  expect_null(with_key$working_copy$guest_key)
-  without <- response_json(anonymous_call(s$app, "list_report", list(project = "hmp50")))$result$structuredContent
-  expect_length(without$items, 0L)
+  # The session finds the same guest and copy again.
+  expect_length(res("list_report", list(project = "hmp50"))$structuredContent$items, 1L)
   expect_identical(n_guests(s$DB), 1L)
 
-  # Another app that has not signed in is another guest, with its own copy.
-  other <- response_json(anonymous_call(s$app, "keep_result", list(project = "hmp50", page = "alpha", request = alpha_request)))$result$structuredContent
-  key2  <- other$working_copy$guest_key
-  expect_false(identical(key1, key2))
+  # Another session is another guest, with its own copy, and cannot reach
+  # the first one's.
+  sid2  <- mcp_open_session(s$app)
+  other <- res("keep_result", list(project = "hmp50", page = "alpha", request = alpha_request), session = sid2)$structuredContent
   expect_identical(n_guests(s$DB), 2L)
-  theirs <- response_json(anonymous_call(s$app, "list_report", list(project = "hmp50", guest_key = key2)))$result$structuredContent
+  theirs <- res("list_report", list(project = "hmp50"), session = sid2)$structuredContent
   expect_identical(vapply(theirs$items, `[[`, "", "page"), "alpha")
-  removed <- response_json(anonymous_call(s$app, "remove_result", list(project = "hmp50", item_id = kept$item$item_id, guest_key = key2)))$result
-  expect_tool_refusal(removed, "not in the report")
+  expect_tool_refusal(res("remove_result", list(project = "hmp50", item_id = kept$item$item_id), session = sid2), "not in the report")
   expect_identical(db_query(s$DB, "SELECT COUNT(*) FROM report_items", "TCRi3"), 2L)
 
   # Tools that need someone signed in are answered with the sign-in request.
-  for (name in c("copy_project", "upload_project", "set_level_order", "sign_in")) {
-    resp <- anonymous_call(s$app, name, list(project = "hmp50", guest_key = key1))
+  for (name in c("set_level_order", "share_project", "sign_in")) {
+    resp <- call(name, list(project = "hmp50"))
     expect_identical(resp$status, 401L, info = name)
     expect_match(resp$headers[["WWW-Authenticate"]], "resource_metadata=", info = name)
   }
 
   # Save into a public example: not a guest's to change.
-  saved <- response_json(anonymous_call(s$app, "save_project", list(project = "hmp50", guest_key = key1)))$result
-  expect_tool_refusal(saved)
+  expect_tool_refusal(res("save_project", list(project = "hmp50")))
   expect_identical(db_query(s$DB, "SELECT COUNT(*) FROM report_items WHERE project_id IS NOT NULL", "TCRi4"), 0L)
 
-  # Save as: a private project of the guest's, which only they reach.
-  as <- response_json(anonymous_call(s$app, "save_project_as", list(project = "hmp50", title = "Guest work", guest_key = key1)))$result
+  # Save as: a private project of the guest's, which only their session
+  # reaches.
+  as <- res("save_project_as", list(project = "hmp50", title = "Guest work"))
   expect_false(isTRUE(as$isError))
   new <- as$structuredContent$project
   expect_identical(db_query(s$DB, "SELECT user_id FROM permissions WHERE project_id = ?", "TCPerm", list(project_id_of(s$DB, new))), guest1)
-  projects <- response_json(anonymous_call(s$app, "list_projects", list(guest_key = key1)))$result$structuredContent$projects
-  expect_true(new %in% vapply(projects, `[[`, "", "project"))
+  expect_true(new %in% vapply(res("list_projects")$structuredContent$projects, `[[`, "", "project"))
   expect_true(as$structuredContent$working_copy$can_save)
 
-  expect_tool_refusal(response_json(anonymous_call(s$app, "describe_project", list(project = new)))$result, "sign_in")
-  expect_tool_refusal(response_json(anonymous_call(s$app, "describe_project", list(project = new, guest_key = key2)))$result, "do not have access")
+  # To another session it is no different from a project that does not
+  # exist.
+  private <- expect_tool_refusal(res("describe_project", list(project = new), session = sid2))
+  missing <- expect_tool_refusal(res("describe_project", list(project = "abcdefghijkl"), session = sid2))
+  expect_identical(private, missing)
+  expect_false(new %in% vapply(res("list_projects", session = sid2)$structuredContent$projects, `[[`, "", "project"))
 
   # The guest can Save into a project of their own.
-  response_json(anonymous_call(s$app, "keep_result", list(project = new, page = "alpha", request = alpha_request, guest_key = key1)))
-  saved <- response_json(anonymous_call(s$app, "save_project", list(project = new, guest_key = key1)))$result
-  expect_false(isTRUE(saved$isError))
+  res("keep_result", list(project = new, page = "alpha", request = alpha_request))
+  expect_false(isTRUE(res("save_project", list(project = new))$isError))
   expect_identical(db_query(s$DB, "SELECT COUNT(*) FROM report_items WHERE project_id = ?", "TCRi5", list(project_id_of(s$DB, new))), 2L)
 
-  # The guest is kept after their copy goes, with what they saved.
+  # The guest is kept after their copy goes, with what they saved, for as
+  # long as the session is.
   cleanup_run(s$DB, s$REQ$CONFIG, now = Sys.time() + s$REQ$CONFIG$session_ttl + 60)
   expect_identical(n_guests(s$DB), 2L)
-  expect_false(isTRUE(response_json(anonymous_call(s$app, "describe_project", list(project = new, guest_key = key1)))$result$isError))
+  expect_false(isTRUE(res("describe_project", list(project = new))$isError))
 })
 
 
-test_that("a private project and a key that is no project get the same answer, and only guests' keys are taken", {
+test_that("a private project and a key that is no project get the same answer, to a guest and to a session without one", {
 
   s   <- local_accounts()
   ada <- add_test_user(s$DB, "Ada Lovelace")
   app <- add_test_grant(s$DB, ada)
   key <- call_as(s$app, app$access_token, "copy_project", list(project = "hmp50", title = "Ada's own"))$structuredContent$project
+  sid <- mcp_open_session(s$app)
+  res <- function (name, arguments) response_json(session_call(s$app, sid, name, arguments))$result
 
-  private <- expect_tool_refusal(response_json(anonymous_call(s$app, "describe_project", list(project = key)))$result, "call sign_in")
-  unknown <- expect_tool_refusal(response_json(anonymous_call(s$app, "describe_project", list(project = "abcdefghijkl")))$result)
+  private <- expect_tool_refusal(res("describe_project", list(project = key)), "call sign_in")
+  unknown <- expect_tool_refusal(res("describe_project", list(project = "abcdefghijkl")))
   expect_identical(private, unknown)
 
-  # Nor through any tool that makes a copy.
-  expect_tool_refusal(response_json(anonymous_call(s$app, "keep_result", list(project = key, page = "ordination", request = json_empty())))$result, "call sign_in")
-  expect_identical(n_guests(s$DB), 0L)
+  # Nor through any tool that makes a copy, or copies a project.
+  expect_tool_refusal(res("keep_result", list(project = key, page = "ordination", request = json_empty())), "call sign_in")
+  expect_tool_refusal(res("copy_project", list(project = key, title = "Mine now")), "call sign_in")
   expect_identical(n_copies(s$DB), 0L)
+  # The guest a failed call made is undone with it.
+  expect_identical(n_guests(s$DB), 0L)
 
-  # A signed-in person's browser token is not a guest_key, and neither is
-  # anything made up, or a guest's that ran out. Each gets the same answer.
-  session <- add_test_session(s$DB, ada, project_id_of(s$DB, key))
-  answers <- vapply(list(session$auth_token, "not-a-key", random_string(32)), function (guest_key) {
-    expect_tool_refusal(response_json(anonymous_call(s$app, "describe_project", list(project = key, guest_key = guest_key)))$result, "guest_key' is unknown")
-  }, "")
-  expect_length(unique(answers), 1L)
-
-  kept <- response_json(anonymous_call(s$app, "keep_result", list(project = "hmp50", page = "ordination", request = json_empty())))$result$structuredContent
-  db_query(s$DB, "UPDATE auth_tokens SET expires_utc = ? WHERE user_id = (SELECT MAX(user_id) FROM users WHERE is_guest = 1)", "TCExp", list(sql_time(Sys.time() - 60)))
-  expect_tool_refusal(response_json(anonymous_call(s$app, "list_report", list(project = "hmp50", guest_key = kept$working_copy$guest_key)))$result, "guest_key' is unknown")
+  # Nor once the session has a guest.
+  res("keep_result", list(project = "hmp50", page = "ordination", request = json_empty()))
+  expect_identical(n_guests(s$DB), 1L)
+  expect_identical(expect_tool_refusal(res("describe_project", list(project = key))), expect_tool_refusal(res("describe_project", list(project = "abcdefghijkl"))))
 
   # A guest's jobs count against them, or before they are one, their address.
   REQ <- list(CLIENT = list(ip_address = "192.0.2.7"))

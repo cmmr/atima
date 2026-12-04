@@ -19,7 +19,16 @@
 # permission, as a project's private key is for a download. The file then
 # goes the way of a browser's upload (`work_import()`, `work_component()`),
 # under the same size limit and the same per-account job limit, and what
-# became of it is kept in the ticket's row for `upload_status`.
+# became of it is kept in the ticket's row for `upload_status`. Whoever
+# sends the file, it goes to the caller the ticket was made for.
+#
+# A small table can also come as text in the call itself (`upload_project`
+# with `content`), up to `upload_inline_max` characters: it is read the
+# same way, in that call.
+#
+# An app that has not signed in uploads as its session's guest, as a
+# browser guest does (`R/mcp-session.R`): the project is the guest's, for
+# as long as the session lasts.
 #______________________________________________________________________________
 
 
@@ -27,6 +36,9 @@
 # connection may hold.
 upload_ticket_ttl <- 900
 upload_ticket_max <- 10L
+
+# The most characters of a table sent as text in a tool call.
+upload_inline_max <- 100000L
 
 
 #______________________________________________________________________________
@@ -74,6 +86,8 @@ upload_ticket <- function (REQ, what, project_id = NULL, title = NULL) {
 
   list(data = list(
     upload     = as.integer(upload_id),
+    url        = url,
+    fields     = list(ticket = ticket, file = "the file"),
     command    = sprintf('curl -F "ticket=%s" -F "file=@PATH_TO_FILE" %s', ticket, url),
     expires_in = sprintf("%i minutes", as.integer(upload_ticket_ttl %/% 60)),
     note       = paste(
@@ -85,10 +99,60 @@ upload_ticket <- function (REQ, what, project_id = NULL, title = NULL) {
 }
 
 
-#' Start the upload of a new project.
+#' Start the upload of a new project; or, for a small table sent as text,
+#' make the project now.
 #' @noRd
-tool_upload_project <- function (REQ, title = NULL) {
-  upload_ticket(REQ, "project", title = title)
+tool_upload_project <- function (REQ, title = NULL, content = NULL, filename = NULL) {
+  if (is.null(content)) return (upload_ticket(REQ, "project", title = title))
+  upload_inline(REQ, content, filename, title)
+}
+
+
+#' A new project from a table sent as text: read as a browser's upload is
+#' (`work_import()`), as the caller's.
+#' @noRd
+upload_inline <- function (REQ, content, filename = NULL, title = NULL) {
+
+  CONFIG <- REQ[['CONFIG']]
+  name   <- upload_name(filename) %||% "table.tsv"
+
+  dir <- file.path(CONFIG[['temp_dir']], "uploads")
+  if (!dir.exists(dir)) dir.create(dir, recursive = TRUE)
+  infile <- tempfile(pattern = "upload_", tmpdir = dir)
+  writeBin(charToRaw(enc2utf8(content)), infile)
+
+  job(
+    fn     = "work_import",
+    args   = list(
+      ctx      = worker_ctx(CONFIG),
+      infile   = infile,
+      title    = title %||% upload_title(name),
+      filename = name ),
+    failed = upload_failed(infile),
+    finish = function (imported) {
+
+      unlink(infile)
+
+      DB         <- REQ[['DB']]
+      project_id <- add_project(REQ, imported)
+      details    <- imported[['details']]
+      project    <- db_query(DB, "SELECT access_key, title FROM projects WHERE project_id = ?", "UInl1", list(project_id), req1 = TRUE)
+      message    <- sprintf(
+        "Uploaded \"%s\" as a new project: %i samples, %i taxa.",
+        project[['title']], as.integer(details[['n_samples']]), as.integer(details[['n_taxa']]) )
+
+      list(
+        change     = message,
+        project_id = project_id,
+        data       = list(
+          project = project[['access_key']],
+          title   = project[['title']],
+          samples = as.integer(details[['n_samples']]),
+          taxa    = as.integer(details[['n_taxa']]),
+          message = message,
+          notes   = as.list(as.character(imported[['notes']])),
+          note    = "The project is private and yours. describe_project shows what was read, and the guesses to confirm." ))
+    })
 }
 
 
@@ -109,14 +173,15 @@ tool_upload_status <- function (REQ, upload) {
   caller <- mcp_caller(REQ)
 
   sql <- "SELECT * FROM app_uploads WHERE upload_id = ? AND user_id = ?"
-  row <- db_query(DB, sql, "UStat1", list(upload, caller[['user_id']]), simplify = FALSE)
+  row <- db_query(DB, sql, "UStat1", list(upload, caller[['user_id']] %||% NA_integer_), simplify = FALSE)
 
   if (nrow(row) != 1)
     stop_not_found("There is no upload with that number.")
 
-  # One connection is not told about another's uploads.
-  grant_id <- if (is.na(row[['grant_id']])) NULL else as.integer(row[['grant_id']])
-  if (!identical(grant_id, caller[['grant_id']]))
+  # One connection is not told about another's uploads. Those made without
+  # a connection (a guest's, which became the account's when the app signed
+  # in, or a local install's) are the user's own.
+  if (!is.na(row[['grant_id']]) && !identical(as.integer(row[['grant_id']]), caller[['grant_id']]))
     stop_not_found("There is no upload with that number.")
 
   state <- row[['state']]

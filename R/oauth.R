@@ -81,7 +81,9 @@ oauth_state <- function () {
   as.environment(list(
     requests = new.env(parent = emptyenv()),
     codes    = new.env(parent = emptyenv()),
-    clients  = new.env(parent = emptyenv()) ))
+    clients  = new.env(parent = emptyenv()),
+    # Codes that link a sign-in to a guest's MCP session (`R/mcp-session.R`).
+    links    = new.env(parent = emptyenv()) ))
 }
 
 
@@ -548,6 +550,9 @@ oauth_authorize <- function (
       return (oauth_return(REQ, entry, problem))
 
     request <- random_string(43)
+
+    # A sign-in from a guest's MCP session brings the guest's work along.
+    entry[['link']] <- oauth_link_claim(REQ, scope, client_id, request)
     requests[[request]] <- entry
 
     oauth_approval(REQ, request, entry)
@@ -587,7 +592,10 @@ oauth_request_problem <- function (REQ, entry) {
   if (!is.null(resource) && !identical(sub("/+$", "", resource), oauth_resource(REQ[['CONFIG']])))
     return (problem("invalid_target", "This server only issues tokens for its own MCP endpoint."))
 
+  # `guest:<code>` comes from the sign-in request a guest's MCP session
+  # was answered with (`mcp_link_scope()`).
   asked <- oauth_scope_list(entry[['scope']])
+  asked <- asked[!grepl("^guest:[A-Za-z0-9]{43}$", asked)]
   if (!all(asked %in% c(oauth_scopes, "offline_access")))
     return (problem("invalid_scope", "The scopes are read and write."))
 
@@ -661,6 +669,9 @@ oauth_approval <- function (REQ, request, entry) {
       "Everything above, and it can act on your projects as you can. Every change it makes is listed under Connected apps.",
       FALSE),
     '</fieldset>',
+    if (!is.null(entry[['link']])) paste0(
+      '<p>This app has worked on ATIMA without signing in. Its working copies, with their unsaved changes, and ',
+      'the projects it saved or uploaded will become yours when it connects.</p>' ),
     '<p class="hint">What the app reads is passed to the company that provides it, under that company\'s terms. ',
     'It stays connected until it has not been used for ', REQ[['CONFIG']][['app_ttl']] %/% 86400, ' days, ',
     'or until you disconnect it under Connected apps in your account menu.</p>',
@@ -698,8 +709,10 @@ oauth_approve <- function (REQ, request, csrf, decision, access = "read") {
   if (is.null(user) || !identical(user[['user_id']], entry[['user_id']]) || !identical(reveal(csrf), entry[['csrf']]))
     stop_forbidden("This page was not sent from the approval page it belongs to. Please start again from the app.")
 
-  if (decision != "connect")
+  if (decision != "connect") {
+    oauth_link_answer(REQ, entry[['link']], request)
     return (oauth_return(REQ, entry, list(error = "access_denied", error_description = "The person did not approve the connection.")))
+  }
 
   if (access == "write" && !isTRUE(REQ[['CONFIG']][['mcp_writes']]))
     access <- "read"
@@ -707,16 +720,21 @@ oauth_approve <- function (REQ, request, csrf, decision, access = "read") {
   codes <- oauth[['codes']]
   oauth_sweep(codes, oauth_code_ttl)
 
-  code <- random_string(48)
+  code     <- random_string(48)
+  code_sha <- as.character(sha256(code))
 
-  codes[[as.character(sha256(code))]] <- list(
+  codes[[code_sha]] <- list(
     created        = Sys.time(),
     user_id        = user[['user_id']],
     client_id      = entry[['client_id']],
     client_name    = entry[['client_name']],
     redirect_uri   = entry[['redirect_uri']],
     code_challenge = entry[['code_challenge']],
-    scope          = if (access == "write") "read write" else "read" )
+    scope          = if (access == "write") "read write" else "read",
+    link           = entry[['link']] )
+
+  # A guest's work moves when this code is exchanged, and with no other.
+  oauth_link_answer(REQ, entry[['link']], request, code_sha)
 
   REQ[['SESSION']] <- list(user_id = user[['user_id']])
   log_event("info", "app_approved", user_id = user[['user_id']], app = entry[['client_name']], scope = access)
@@ -811,8 +829,9 @@ oauth_token_from_code <- function (REQ, client_id, code, redirect_uri, code_veri
   if (is.null(code) || is.null(code_verifier))
     stop_oauth("invalid_request", "code and code_verifier are required.")
 
-  codes <- REQ[['AUTH']][['oauth']][['codes']]
-  entry <- oauth_take(codes, as.character(sha256(reveal(code))), oauth_code_ttl)
+  codes    <- REQ[['AUTH']][['oauth']][['codes']]
+  code_sha <- as.character(sha256(reveal(code)))
+  entry    <- oauth_take(codes, code_sha, oauth_code_ttl)
 
   if (is.null(entry))
     stop_oauth("invalid_grant", "The code is unknown, has been used or has expired.")
@@ -846,6 +865,9 @@ oauth_token_from_code <- function (REQ, client_id, code, redirect_uri, code_veri
 
   REQ[['SESSION']] <- list(user_id = entry[['user_id']])
   log_event("info", "app_connected", user_id = entry[['user_id']], grant_id = grant_id)
+
+  # Signed in from a guest's MCP session: the guest's work is the account's.
+  oauth_link_use(REQ, entry[['link']], code_sha, as.integer(entry[['user_id']]), as.integer(grant_id))
 
   oauth_issue(REQ, grant_id, entry[['scope']])
 }

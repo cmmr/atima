@@ -374,9 +374,11 @@ test_that("the real tool list follows the server's setting and its mode", {
   expect_named(mcp_tools(list(auth = "oidc", mcp_writes = TRUE), list(scope = "read")), reading)
 
   # Someone who has not signed in: what a browser guest has, Save as and
-  # Save too, and signing in, which is only for them.
+  # Save too, uploads and copies, and signing in, which is only for them.
   anonymous <- list(scope = "read", anonymous = TRUE)
-  expect_named(mcp_tools(list(auth = "oidc", mcp_writes = TRUE), anonymous), c(setdiff(reading, "discard_changes"), "save_project", "save_project_as", "discard_changes", "sign_in"))
+  expect_named(mcp_tools(list(auth = "oidc", mcp_writes = TRUE), anonymous), c(
+    setdiff(reading, "discard_changes"), "save_project", "save_project_as", "discard_changes", "sign_in",
+    "upload_project", "upload_component", "upload_status", "copy_project" ))
   expect_named(mcp_tools(list(auth = "oidc", mcp_writes = FALSE), anonymous), c(reading, "sign_in"))
 })
 

@@ -33,83 +33,16 @@
 # A caller who has not signed in, on a server with accounts, is what a
 # browser is before it signs in: they can read public projects and work on
 # a copy of them, and are a guest (`users.is_guest`) from the first change
-# they make. The guest is named by a key that the result of that call
-# gives (`guest_key`), which the app sends with every later call, as a
-# browser sends its cookie: it is a guest's auth token, kept for
-# `guest_ttl` after its last use. Only a guest's token is taken; any
-# other is refused, so that the key of a signed-in browser cannot be used
-# here. Such a caller can do what a guest can in a tab, and no more: no
-# tool that needs the `write` scope is offered to them except those a
-# guest may use (`guests`: Save as, and Save into a project the guest
-# saved as theirs), and one that is asked for is answered with the 401
-# that makes an app sign in. Their jobs count against their guest,
-# or, before they have one, their address (`tool_job_user()`).
+# they make. The guest is their MCP session's, as a browser's is its auth
+# cookie's (`R/mcp-session.R`): the session id names the guest on every
+# later call, and when the session ends, so does the guest. Such a caller
+# can do what a guest can in a tab, and no more: no tool that needs the
+# `write` scope is offered to them except those a guest may use
+# (`guests`: Save as, Save into a project the guest saved as theirs,
+# uploads and copies), and one that is asked for is answered with the 401
+# that makes an app sign in. Their jobs count against their guest, or,
+# before they have one, their address (`tool_job_user()`).
 #______________________________________________________________________________
-
-
-#' The `guest_key` argument every tool takes from a caller who has not
-#' signed in (`tool_definition()`).
-#' @noRd
-guest_key_arg <- function () {
-  tool_arg(
-    spec        = arg_string(min = 1L, max = 200L, optional = TRUE),
-    description = paste(
-      "For an app that has not signed in: the guest_key a result gave (under working_copy), so that this call is",
-      "made as the same guest and finds their working copies and saved projects. Leave it out until one is given." ),
-    json        = list(type = "string") )
-}
-
-
-#______________________________________________________________________________
-#' The caller of a tool who has not signed in, as the guest their key
-#' names, if it names one.
-#'
-#' @param caller     From `mcp_identify()`, with `anonymous = TRUE`.
-#' @param guest_key  As the call sent it, or `NULL`.
-#' @return `caller`, with the guest's `user_id`.
-#' @noRd
-tool_guest <- function (REQ, caller, guest_key) {
-
-  if (is.null(guest_key)) return (caller)
-
-  DB    <- REQ[['DB']]
-  token <- if (is_scalar_character(guest_key)) auth_token_find(DB, guest_key)
-
-  # The same answer for a key that never was, one that ran out, and a
-  # signed-in person's.
-  if (is.null(token) || !isTRUE(token[['is_guest']]))
-    stop_user(paste(
-      "Argument 'guest_key' is unknown or has expired. Call again without it: the first change you make then",
-      "gives a new guest_key. What the old one had is not reachable any more." ))
-
-  # A guest stays known for as long as they keep coming back.
-  ttl <- REQ[['CONFIG']][['guest_ttl']] %||% (30 * 86400)
-  db_update(DB, "auth_tokens", token[['auth_token_id']], "TGst1", expires_utc = sql_time(Sys.time() + ttl))
-  db_query(DB, "UPDATE users SET seen_utc = CURRENT_TIMESTAMP WHERE user_id = ?", "TGst2", list(token[['user_id']]))
-
-  caller[['user_id']] <- as.integer(token[['user_id']])
-  caller
-}
-
-
-#' Make a caller who has not signed in a guest, for the working copy their
-#' call is about to make. The key goes back in the call's result.
-#' @noRd
-tool_new_guest <- function (REQ, caller) {
-
-  DB      <- REQ[['DB']]
-  user_id <- db_query(DB, "INSERT INTO users DEFAULT VALUES", "TGst3")
-  db_update(DB, "users", user_id, "TGst4", full_name = sprintf("Guest %i", user_id))
-  # Seen now, so that the cleanup keeps them for `guest_ttl` after their
-  # working copy has gone, with what they saved.
-  db_query(DB, "UPDATE users SET seen_utc = CURRENT_TIMESTAMP WHERE user_id = ?", "TGst5", list(user_id))
-
-  issued <- auth_token_new(DB, user_id, REQ[['CONFIG']][['guest_ttl']] %||% (30 * 86400))
-
-  caller[['user_id']]   <- as.integer(user_id)
-  caller[['guest_key']] <- issued[['auth_token']]
-  caller
-}
 
 
 #______________________________________________________________________________
@@ -220,8 +153,8 @@ tool_copy_result <- function (REQ, tool, out) {
 #' Where the working copy of the call's caller and project stands.
 #'
 #' @return `list(exists, unsaved, parts, can_save, can_save_as,
-#'         expires_utc, note)`, and `guest_key` when this call made the
-#'         caller a guest.
+#'         expires_utc, note)`, and `guest_note` for a caller who has not
+#'         signed in: how long what they do is kept, and how to keep it.
 #' @noRd
 tool_copy_status <- function (REQ) {
 
@@ -232,18 +165,15 @@ tool_copy_status <- function (REQ) {
   tools   <- names(mcp_tools(REQ[['CONFIG']], caller))
 
   can_save    <- "save_project" %in% tools && identical(session[['access']], "editor")
-  can_save_as <- "save_project_as" %in% tools && !is.null(caller[['user_id']])
+  # Save as makes a caller who has not signed in their session's guest.
+  can_save_as <- "save_project_as" %in% tools && (!is.null(caller[['user_id']]) || !is.null(REQ[['MCP_SESSION']]))
 
   row <- if (!is.null(copy)) db_query(DB, paste(
     "SELECT s.heartbeat_utc, d.state, p.state AS proj_state FROM sessions s",
     "JOIN drafts d USING (draft_id) JOIN projects p ON p.project_id = d.project_id WHERE s.session_id = ?" ),
     "WCopy8", list(copy[['session_id']]))
 
-  guest <- if (!is.null(caller[['guest_key']])) list(
-    guest_key  = caller[['guest_key']],
-    guest_note = paste(
-      "This app has not signed in, so it works as a guest. Send this guest_key with every later call: it names",
-      "your working copies and anything you save. Without it they cannot be reached." ))
+  guest <- if (isTRUE(caller[['anonymous']])) list(guest_note = tool_guest_note(REQ))
 
   if (is.null(row))
     return (c(list(
@@ -256,10 +186,7 @@ tool_copy_status <- function (REQ) {
         "You have no working copy of this project: tools read the saved project. The first change you make",
         "(set_project_state, start_workflow, keep_result, ...) makes one, which only you see." )), guest))
 
-  labels <- c(page_visits = "visit_log", report_items = "report", workflow_runs = "workflows")
-  parts  <- c(
-    if (!identical(state_parse(row[['state']]), state_parse(row[['proj_state']]))) "state",
-    unname(labels[names(which(report_unsaved(DB, copy[['draft_id']])))]) )
+  parts <- tool_copy_parts(DB, copy[['draft_id']], row)
 
   ttl     <- REQ[['CONFIG']][['session_ttl']] %||% 86400
   expires <- format(row[['heartbeat_utc']] + ttl, "%Y-%m-%dT%H:%M:%SZ", tz = "UTC")
@@ -283,6 +210,47 @@ tool_copy_status <- function (REQ) {
         sprintf("Only you see it. It is kept for %s after its last use, then dropped with its changes.", if (hours == 1) "an hour" else sprintf("%i hours", as.integer(hours))) ),
         collapse = " ") ),
     guest )
+}
+
+
+#' What a working copy has that its saved project does not: `"state"`,
+#' `"visit_log"`, `"report"`, `"workflows"`.
+#' @param row  The copy's and the project's state, if already read.
+#' @noRd
+tool_copy_parts <- function (DB, draft_id, row = NULL) {
+
+  if (is.null(row))
+    row <- db_query(DB, "SELECT d.state, p.state AS proj_state FROM drafts d JOIN projects p USING (project_id) WHERE d.draft_id = ?",
+      "WCopy9", list(draft_id), req1 = TRUE)
+
+  labels <- c(page_visits = "visit_log", report_items = "report", workflow_runs = "workflows")
+  c(
+    if (!identical(state_parse(row[['state']]), state_parse(row[['proj_state']]))) "state",
+    unname(labels[names(which(report_unsaved(DB, draft_id)))]) )
+}
+
+
+#' What a caller who has not signed in is told about keeping their work.
+#' @noRd
+tool_guest_note <- function (REQ) {
+
+  if (is.null(REQ[['MCP_SESSION']]))
+    return (paste(
+      "This app has not signed in, and the revision of MCP it speaks has no sessions, so this server cannot keep",
+      "a working copy, a saved project or an upload for it: tools read the saved projects. Call sign_in to keep",
+      "your work." ))
+
+  days  <- round(mcp_session_ttl(REQ[['CONFIG']]) / 86400)
+  hours <- round((REQ[['CONFIG']][['session_ttl']] %||% 86400) / 3600)
+  span  <- function (n, unit) if (n == 1) paste("a", unit) else sprintf("%i %ss", as.integer(n), unit)
+
+  paste(
+    "This app has not signed in, so it works as a guest of this MCP session only.",
+    sprintf("Unsaved changes in a working copy are dropped after %s without use;", span(hours, "hour")),
+    "save_project_as keeps them as a project of the session's guest. That project, and any project uploaded or",
+    sprintf("copied, last as long as the session: when it ends (the app ends it, or does not use it for %s),", span(days, "day")),
+    "they are deleted, and nobody can reach them again, this app included. To keep them for good, call sign_in:",
+    "they then become the account's, unsaved changes included." )
 }
 
 
@@ -371,9 +339,11 @@ mcp_copy_tools <- function (project) {
       name        = "sign_in",
       title       = "Sign in",
       description = paste(
-        "Sign in to this server, to use your own projects and those shared with you, and to save. An app that has",
-        "not signed in works as a guest on public projects. Calling this asks the app to sign in: it answers",
-        "with the server's sign-in request, which the app takes the person through." ),
+        "Sign in to this server, to use your own projects and those shared with you, and to keep your work. An app",
+        "that has not signed in works as a guest of its MCP session, which ends with the session; signing in moves",
+        "what the guest had (working copies with their unsaved changes, projects it saved or uploaded) to the",
+        "account, under the same project keys, and the next result lists it under `signed_in`. Calling this asks the",
+        "app to sign in: it answers with the server's sign-in request, which the app takes the person through." ),
       permission  = "session",
       modes       = "oidc" ) )
 }
