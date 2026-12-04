@@ -94,7 +94,7 @@ test_that("Zeros runs, by default and at another rank", {
   op <- local_open_project()
 
   body <- page_check(op, "zeros", text = "Zero", code = c("zero_pattern(counts)", "plot_heatmap(zeros"))
-  expect_identical(unlist(body$tables[[1]]$columns), c("", "zeros"))
+  expect_identical(unlist(body$tables[[1]]$columns), c("feature", "zero_fraction"))
   page_check(op, "zeros", list(preparation = list(rank = "Genus"), plot = list(type = "heatmap", args = list(n_features = 20))),
     code = c("count_rollup(counts", "n_features = 20"), formats = "png")
 })

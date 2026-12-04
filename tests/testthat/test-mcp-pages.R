@@ -204,10 +204,13 @@ test_that("run_page returns the figure, bounded tables, the Methods and the R co
   matrix <- dist$tables[[1]]
   expect_gt(matrix$n_rows, mcp_table_rows)
   expect_length(matrix$rows, mcp_table_rows)
-  expect_length(matrix$columns, mcp_table_cols)
-  expect_length(matrix$rows[[1]], mcp_table_cols)
-  expect_gt(matrix$n_columns, mcp_table_cols)
   expect_match(matrix$note, "download_page")
+  # (Distances are one row per pair; a table of the samples' proportions is
+  # wide.)
+  wide <- mcp$call("run_page", list(project = "hmp50", page = "stacked-bars", request = json_empty()))$structuredContent$tables[[1]]
+  expect_length(wide$columns, mcp_table_cols)
+  expect_length(wide$rows[[1]], mcp_table_cols)
+  expect_gt(wide$n_columns, mcp_table_cols)
 
   # Which the download gives whole, from the cache.
   csv <- mcp$call("download_page", list(project = "hmp50", page = "distances", request = json_empty(), what = "table", table = 1L))$structuredContent

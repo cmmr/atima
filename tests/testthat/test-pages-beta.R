@@ -16,8 +16,8 @@ test_that("Distances: a heat map of every pair, and the matrix", {
   body <- page_run(op, "distances")
   expect_identical(body$plot, list(step = "dist", type = "heatmap"))
   dist <- body$tables[[1]]
-  expect_identical(dist$columns[[1]], "sample")
-  expect_identical(length(dist$columns), dist$n_rows + 1L)
+  # One row per pair of samples (mieco's table of a `dist`).
+  expect_identical(unlist(dist$columns), c("item1", "item2", "bray"))
   expect_page_result(op, "distances", body, "dist",
     words = "Bray-Curtis", calls = c("bray(counts)", "plot_heatmap(dist, groups = \"Body Site\", data = metadata)"))
   expect_page_formats(op, "distances")
@@ -65,12 +65,14 @@ test_that("Group tests: PERMANOVA and PERMDISP by default, the other group tests
 })
 
 
-test_that("What explains it: variables fitted onto an ordination, forward selection, BIO-ENV", {
+test_that("What explains it: variables fitted onto an ordination, forward selection, BIO-ENV, variation partitioning", {
 
   op <- local_open_project()
 
   schema <- page_schema_of(op, "explains")
-  expect_page_schema(schema, c("dist", "ord", "fit", "select", "subset"))
+  expect_page_schema(schema, c("dist", "ord", "fit", "select", "subset", "parts"))
+  sets <- Filter(function (p) p$name == "sets", Filter(function (s) s$name == "parts", schema$steps)[[1]]$params)[[1]]
+  expect_identical(sets$type, "column_sets")
 
   # Defaults: the metadata fitted onto a PCoA of Bray-Curtis, and forward
   # selection by db-RDA. Only the metadata are fitted, not every feature.
@@ -91,6 +93,16 @@ test_that("What explains it: variables fitted onto an ordination, forward select
   expect_identical(body$plot, list(step = "subset", type = "curve"))
   expect_page_result(op, "explains", body, c("fit", "subset"),
     words = c("Non-metric|NMDS", "BIOENV|BIO-ENV"), calls = c("nmds(dist", "bioenv(dist, method = \"pearson\", data = metadata)"))
+
+  # Variation partitioning among sets of columns, named by them; the R code
+  # gives the sets, which mieco's record of the call leaves out.
+  body <- page_run(op, "explains", list(
+    steps = list(select = FALSE, parts = list(sets = list(`Body Site` = "Body Site", `Sex + Age` = list("Sex", "Age")))),
+    plot  = list(step = "parts", type = "venn") ))
+  expect_identical(body$plot, list(step = "parts", type = "venn"))
+  expect_page_result(op, "explains", body, c("fit", "parts"),
+    words = "Variation was partitioned among sets of explanatory variables",
+    calls = c("parts    <- varpart(dist,", "sets = list(`Body Site` = \"Body Site\", `Sex + Age` = c(\"Sex\", \"Age\"))", "data = metadata", "plot_venn(parts)"))
 })
 
 
@@ -107,9 +119,9 @@ test_that("Turnover and nestedness: the partition of each pair's dissimilarity",
   body <- page_run(op, "turnover")
   expect_identical(body$plot, list(step = "part", type = "scatter"))
   part <- body$tables[[1]]
-  expect_identical(unlist(part$columns), c("sample 1", "sample 2", "turnover", "nestedness", "total"))
+  expect_identical(unlist(part$columns), c("item1", "item2", "turnover", "nestedness", "total"))
   expect_page_result(op, "turnover", body, "part", refs = 1,
-    calls = c("beta_partition(counts)", "plot_scatter(part, groups = metadata[[\"Body Site\"]])"))
+    calls = c("beta_partition(counts)", "plot_scatter(part, groups = \"Body Site\", data = metadata)"))
   expect_page_formats(op, "turnover")
 
   # Abundances, by Bray-Curtis.
@@ -130,6 +142,8 @@ test_that("What drives the difference: SIMPER between each pair of groups", {
 
   body <- page_run(op, "drivers")
   expect_identical(body$plot, list(step = "contrib", type = "dotchart"))
+  # The pairs the plot can show are the result's (mieco's `choices_in`).
+  expect_identical(unlist(body$plots[[1]]$choices$pairs), "Female-Male")
   expect_page_result(op, "drivers", body, "contrib", refs = 1,
     words = "SIMPER", calls = c("simper(counts, groups = \"Sex\", data = metadata)", "plot_dotchart(contrib)"))
   expect_page_formats(op, "drivers")

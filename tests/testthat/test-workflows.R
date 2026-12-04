@@ -237,7 +237,7 @@ test_that("presets resolve to recommended methods the data can use: counts or pr
   expect_match(steps[[which(pages == "reads")]]$message, "whole-number counts")
   da <- steps[[which(pages == "da-test")]]
   expect_identical(da$status, "ready")
-  def <- page_def_for("da-test", x$summary, x$state)
+  def <- page_def("da-test")
   ctx <- page_choice_context(def, x$summary, x$state)
   m   <- step_method(def$chain$test, da$request$steps$test$test)
   expect_null(choice_disabled(m$choice, ctx))

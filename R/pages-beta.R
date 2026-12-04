@@ -62,9 +62,9 @@ pages_beta <- function () list(
   # them: each variable fitted onto an ordination (`envfit()`), the figure;
   # forward selection of the variables that explain the distances best
   # (db-RDA); and the subset of numeric variables whose distances
-  # correlate best with them (BIO-ENV). Variation partitioning
-  # (`varpart()`) needs sets of variables that mieco takes only from R
-  # (`...`), so it is not offered.
+  # correlate best with them (BIO-ENV); and how the variation splits among
+  # two to four sets of variables (`varpart()`, its sets named by their
+  # columns, `sets`).
   explains = page(
     area   = "beta",
     label  = "What explains it",
@@ -76,9 +76,11 @@ pages_beta <- function () list(
       select = step("forward_select", x = "dist", title = "Forward selection", optional = TRUE, on = TRUE,
                     labels = list(formula = "Candidates")),
       subset = step("bioenv", dm = "dist", title = "Best subset (BIO-ENV)", optional = TRUE,
-                    labels = list(formula = "Variables searched")) ),
+                    labels = list(formula = "Variables searched")),
+      parts  = step("varpart", x = "dist", title = "Variation partitioning", optional = TRUE,
+                    hide = c("norm", "pseudocount")) ),
     result = "fit",
-    draw   = c("fit", "select", "subset"),
+    draw   = c("fit", "select", "subset", "parts"),
     aspect = 1.25 ),
 
   # How much of the dissimilarity between each pair of samples comes from

@@ -178,7 +178,7 @@ read_levels <- function (biom, path) {
 #' (`write_levels()`). A project whose
 #' metadata has a
 #' field name HDF5 cannot hold (see `hdf5_problem()`) is stored as
-#' bzip2-compressed JSON instead, as every project was before atima 6.
+#' bzip2-compressed JSON instead, as every project was before HDF5.
 #' `read_biom()` reads either: rbiom tells them apart by their content, so
 #' the name in the store, `<sha256>.biom`, does not say which.
 #'
@@ -333,12 +333,6 @@ biom_summary <- function (biom, colors = list()) {
     D[['taxa']][[rank]] <- names(sort(tapply(rel, groups, sum), decreasing = TRUE))
   }
 
-  # The reads of the samples of each value of each categorical column: the
-  # fewest one sample has, and all of them together. Defaults that depend
-  # on which samples a role picks are worked out from these
-  # (`source_depths()`), without the metadata.
-  D[['level_reads']] <- level_reads(metadata, sums)
-
   detected <- detect_project(parts[['counts']], parts[['metadata']])
   D[['detected']] <- list(
     data_type = unbox(detected[['data_type']]),
@@ -349,33 +343,6 @@ biom_summary <- function (biom, colors = list()) {
 
   return (D)
 }
-
-#' The reads of the samples of each value of each categorical column of
-#' the metadata: `list(<column> = list(min, sum, na_min))`, `min` and `sum`
-#' by value, `na_min` the fewest of a sample with no value (or `NULL`). A
-#' column with more than `level_reads_max` values (an id, a free-text note)
-#' is left out: no role picks samples by one.
-#' @noRd
-level_reads <- function (metadata, sums) {
-  out <- list()
-  sums <- as.numeric(sums)
-  for (name in colnames(metadata)) {
-    values <- metadata[[name]]
-    if (is.numeric(values)) next
-    values <- as.character(values)
-    have   <- !is.na(values)
-    if (!any(have) || length(unique(values[have])) > level_reads_max) next
-    out[[name]] <- list(
-      min    = as.list(tapply(sums[have], values[have], min)),
-      sum    = as.list(tapply(sums[have], values[have], sum)),
-      na_min = if (any(!have)) unbox(min(sums[!have])) )
-  }
-  if (length(out) == 0) structure(list(), names = character(0)) else out
-}
-
-
-level_reads_max <- 200L
-
 
 # What a feature with no name at a rank is grouped under.
 feature_unclassified <- "Unclassified"

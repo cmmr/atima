@@ -403,11 +403,16 @@ steps" what the next step needs to know.
 
 ### mieco
 
-Built against `cmmr/mieco` `main`. At `6dd9f8a` (2026-12-04) the schema
+Built against `cmmr/mieco` `main`. At `b7fa1d1` (2026-12-04) the schema
 has what the design uses: `count_values` on every function (`counts`,
 `proportions`, `abundances`, or `method` where the chosen method
-decides), plain-text descriptions, and rules between arguments for 56
-functions, and `tier` and `use_when` on every method.
+decides), plain-text descriptions, rules between arguments (with the
+conditions `is`, `not`, `is_null`, `not_null`, `n_levels` and
+`max_levels`, and rules of a kind of result's plot arguments),
+`choices_in` for plot arguments whose values are in the result, the
+types `rank` and `column_sets`, and `tier` and `use_when` on every
+method. Every result has a title, named parts (`result_parts()`,
+`as.data.frame(x, part = )`) and a Methods sentence with references.
 atima writes the R code from a result's `history` itself.
 
 
@@ -883,13 +888,13 @@ atima writes the R code from a result's `history` itself.
   `openxlsx bcrypt` (zip and svglite are imports now; the rbiom plot
   extras went); the ecodive work-around went with rbiom 4 from GitHub.
   The Caddy download matcher names `full.` only. The server article has
-  "Upgrading to atima 6": back up, rebuild (mieco from GitHub, the token
+  "Upgrading from the earlier design": back up, rebuild (mieco from GitHub, the token
   if rate-limited), start (migrations 9, 10, 11, with `db_backup` and
   `db_migration` lines), confirm the projects, tell users (no `.qza` or
   mothur `.shared`, `make_plot` is `run_page`), and move anything that
   called `/api/plot` or the rarefaction route to `/api/page/run`.
 - **Articles.** README, ai-apps, data-handling, legacy-import,
-  local-install and server describe atima 6; the example script
+  local-install and server describe the revamped atima; the example script
   (`inst/www/examples/atima_mcp.py`) uses describe_project, describe_page
   and run_page and was run against a local server. Three screenshots in
   `man/figures/` (taken with Playwright from a local server).
@@ -909,3 +914,57 @@ atima writes the R code from a result's `history` itself.
   from the upgrade steps in the server article. The Docker image was not
   built here (no Docker daemon).
 
+### mieco update (2026-12-04)
+
+atima now builds against mieco `b7fa1d1` (was `6dd9f8a`), which closed
+most of the gaps atima had worked around (the list sent to mieco, items
+1 to 37). The version stays 5.0.1.
+
+- **Gone.** atima's own Methods sentences (`R/methods-own.R`): mieco has
+  a sentence and references for every function. atima still leaves out
+  the inputs a sentence names (", with counts from rarefy()"), since its
+  preparation sentences come first. The fallbacks of `result_title()`
+  (every result has a title; the step's title or the page's label is
+  only for a drawing step). Table renaming and fallbacks: a step's
+  `table` names mieco's parts (`as.data.frame(x, part = )`), so the
+  `".row"` part, the list elements and attributes, the pairs table made
+  from a list of distances and the sample column made from row names
+  went. Distances are now one row per pair (`item1`, `item2`, the
+  metric), which keeps them well under the 5,000-cell cap; the cap
+  stays. The history completed for `da_sensitivity()` (its `...` is
+  recorded now). Source tracking's depths worked out from the summary's
+  reads by value (`level_reads`, `data_defaults`, `page_def_for()`):
+  mieco drops sinks shallower than `sink_depth` with a warning
+  (`mieco_sinks_dropped`). The network's `isolated = FALSE` default (no
+  longer drawn by default). Which methods `da_sensitivity()` can vary
+  now comes from mieco's rules, not from the method registry.
+- **Kept, and why.** The column-values mechanism of `check_plot()`: the
+  dot charts of `mpd_ses()` and `mntd_ses()` still take `groups` as
+  values without a `data` argument. `finish_design()`: it is how the
+  roles become a method's design, not a check (mieco now checks a
+  wrapper's arguments against the method chosen). The step failure
+  wording for `mieco_norm_error`. There was no rewording of mieco's
+  zero, sink or sample messages to remove.
+- **New.** Rules of a kind of result (a rarefaction curve by coverage
+  takes no depth) and rules on the number of levels (a ternary plot's
+  three groups, MiRKAT's two), counted among the samples the preparation
+  keeps, are needs before a worker is used; `any_of()` with `...`
+  requires the other member (`mantel_regression()`'s formula,
+  `varpart()`'s sets). A selector whose default is `NULL` offers it
+  (Power: `alpha_power()` chooses its test). Plot controls filled from
+  the result (`choices_in`: SIMPER's pairs, a model's covariates, the
+  metrics of a test) become lists once the result is drawn. A
+  composition plot's `feature_groups` is a rank of the taxonomy coarser
+  than the preparation's; the worker and the R code give each feature's
+  group. What explains it offers variation partitioning (`varpart()`,
+  sets of columns named by them; the R code writes the sets, which
+  mieco's history leaves out because a list is not a small value). Core
+  features can test the abundance of the core of all samples between
+  the groups (`core_abundance()` then `alpha_test()`). The Pairs page
+  draws mieco's dot chart of the pairs.
+- **Still to look at.** The network's labels crowd on a circle of 120
+  features; a ternary plot's point labels cover a vertex label. A test
+  of core abundance is titled "Kruskal-Wallis Test of core_abundance"
+  and its Methods sentence says "Alpha diversity was tested" (mieco's
+  words). A plot control of a single choice from the result whose
+  default is `NULL` reads "None".

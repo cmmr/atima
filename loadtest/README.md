@@ -116,7 +116,7 @@ settings for the test, as `loadtest.env` does.
 
 The results below the next section were measured with atima 5, whose
 people asked for rbiom's plots (`/api/plot`) and whose AI apps called
-`make_plot`; "Results with atima 6" at the end is the first run of the
+`make_plot`; "Results with the analysis pages" at the end is the first run of the
 version described above.
 
 
@@ -408,15 +408,15 @@ What the numbers say:
   beside each run's results.
 
 
-## Results with atima 6, 4 December 2026
+## Results with the analysis pages, 4 December 2026
 
 One run at modest scale, to check the test against the new routes and to
 have numbers to compare later runs with. Files:
 `results/20261204T075614Z-r8-local-10.*`.
 
 **Hardware and software.** A virtual machine with 4 cores of an Intel
-Xeon at 2.1 GHz and 15 GB of memory, Linux. atima (development version
-of atima 6, step R8) with mieco 0.1.0 and rbiom 3.1.0 from CRAN, R 4.6.2,
+Xeon at 2.1 GHz and 15 GB of memory, Linux. atima (development version,
+step R8 of the revamp) with mieco 0.1.0 and rbiom 3.1.0 from CRAN, R 4.6.2,
 started with `atima::run(auth = "none", cpus = 4)` outside a container:
 three workers, no time limit, no per-account limit (a server without
 accounts). The load generator ran on the same machine, so it competed

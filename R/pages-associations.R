@@ -29,18 +29,18 @@ list(
       assoc = assoc(),
       net   = step("assoc_network", x = "assoc", title = "Network") ),
     result = "net",
-    plot_defaults = list(net = list(isolated = FALSE)),
     aspect = 1.1 ),
 
-  # The pairs of features whose association passes a threshold, as a table;
-  # the figure is the associations as a heat map.
+  # The pairs of features whose association passes a threshold: the
+  # figure is a dot chart of the strongest, and the table all of them; the
+  # associations as a heat map are a tab away.
   pairs = page(
     area   = "associations",
     label  = "Pairs",
     chain  = list(
       assoc = assoc(table = FALSE),
       pairs = step("assoc_pairs", x = "assoc", title = "Pairs") ),
-    result = "assoc",
+    result = "pairs",
     draw   = c("pairs", "assoc"),
     aspect = 1.1 ),
 

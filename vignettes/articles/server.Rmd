@@ -585,9 +585,10 @@ the server, restore the last backup from before the upgrade (below), and
 start the older image. The backup service keeps the three newest of these
 upgrade copies.
 
-#### Upgrading to atima 6
+#### Upgrading from the earlier design
 
-atima 6 replaces the plot and table pages with analysis pages, guided
+The current development version replaces the plot and table pages of
+atima 5.0 with analysis pages, guided
 workflows and a Report, computed by the mieco package instead of rbiom's
 plots. For a server built from `deploy/`:
 
@@ -755,7 +756,7 @@ containers on that one machine, so five workers):
 - Ten sign-ins at once through a provider that took two seconds to answer
   did not slow the server for anyone else.
 
-Those runs were made with atima 5. A first run of atima 6 (4 December
+Those runs were made with atima 5. A first run of the current version (4 December
 2026, a four-core virtual machine, three workers, ten people) answered
 half of the page runs within half a second and 19 in 20 within about 3
 seconds, while the probe was answered within 0.8 seconds throughout.

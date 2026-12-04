@@ -15,7 +15,7 @@ test_that("Random forest predicts the sample groups, or a number", {
   body <- expect_page_works(op, "random-forest", list(steps = list(rf = list(n_trees = 100))))
   expect_identical(body$plot$type, "bar")
   expect_true(all(c("bar", "roc", "heatmap") %in% unlist(body$plots[[1]]$types)))
-  expect_identical(vapply(body$tables, `[[`, "", "title"), c("Random forest: importance", "Random forest: performance"))
+  expect_identical(vapply(body$tables, `[[`, "", "title"), c("Random Forest: importance", "Random Forest: performance"))
   expect_match(body$code, "rf       <- random_forest(counts,", fixed = TRUE)
   expect_match(body$code, "y = \"Body Site\"", fixed = TRUE)
 

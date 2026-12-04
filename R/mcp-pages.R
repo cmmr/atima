@@ -473,7 +473,7 @@ tool_list_pages <- function (REQ, project = NULL) {
   areas <- lapply(areas, function (area) {
     area[['pages']] <- lapply(area[['pages']], function (p) {
       id <- as.character(p[['id']])
-      c(p, list(unmet = page_unmet(page_def_for(id, summary, state), state, tree)))
+      c(p, list(unmet = page_unmet(page_def(id), state, tree)))
     })
     area
   })

@@ -650,7 +650,7 @@ workflow_resolve <- function (wf, summary, state, answers = NULL) {
       title = s[['title']], say = s[['say']], status = "ready", message = NULL,
       needs = NULL, notes = character(0), request = list(), settings = list() )
 
-    def <- page_def_for(s[['page']], summary, state)
+    def <- page_def(s[['page']])
     if (!is.null(why <- page_unmet(def, state, tree))) {
       step[['status']]  <- "unmet"
       step[['message']] <- why
@@ -703,13 +703,7 @@ workflow_facts <- function (wf, summary, state, answers) {
   group  <- as.character(unlist(state[['roles']][['group']]))[1]
   groups <- NA_integer_
   if (!is.na(group) && identical(class_of(group), "categorical")) {
-    levels <- as.character(unlist(fields[[group]][['levels']]))
-    keep   <- state[['preparation']][['samples']][[group]]
-    if (length(keep) > 0) levels <- intersect(levels, as.character(unlist(keep)))
-    control <- state[['roles']][['control']]
-    if (length(control) > 0 && identical(as.character(control[['column']]), group))
-      levels <- setdiff(levels, as.character(unlist(control[['levels']])))
-    groups <- length(levels)
+    groups <- length(kept_levels(group, fields[[group]], state))
   }
 
   list(answers = answers, kinds = kinds, groups = groups)

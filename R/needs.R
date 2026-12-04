@@ -55,29 +55,23 @@ has_value <- function (v) {
 }
 
 
-#' Does a condition of a mieco rule hold, given some arguments and the
-#' defaults of the others?
-#' @noRd
-rule_holds <- function (entry, args, cond) {
-  v <- if (cond[['param']] %in% names(args)) args[[cond[['param']]]]
-       else Filter(function (p) identical(p[['name']], cond[['param']]), entry[['params']])[1][[1]][['default']]
-  if (isTRUE(cond[['not_null']])) return (!is.null(v))
-  !is.null(v) && length(v) == 1 && any(vapply(as.list(cond[['is']]), function (x) identical(as.character(x), as.character(v)), logical(1)))
-}
-
-
 #' The arguments a step requires that have no value: those mieco marks as
 #' required, of the step's function and of the method it runs, that the
-#' page shows; and those one of mieco's rules requires given the others.
+#' page shows; those one of mieco's rules requires given the others (a
+#' requirement that is a condition, such as three levels of `groups`, is
+#' `mieco_check()`'s); and, of a rule that wants one of `...` and other
+#' arguments, the first of the others the page shows, since a page never
+#' gives `...` (`mantel_regression()`'s `formula`, `varpart()`'s `sets`).
 #'
 #' @param fns    The functions whose arguments these are: the step's, and
 #'               the method's own (`NA` and `NULL` are skipped).
 #' @param args   The arguments as checked so far (defaults from the step
 #'               and the roles in).
 #' @param shown  The arguments the page shows as controls.
+#' @param data   From `check_data()`, for conditions on a column's levels.
 #' @return A character vector of argument names.
 #' @noRd
-missing_required <- function (fns, args, shown) {
+missing_required <- function (fns, args, shown, data = list()) {
   out <- character(0)
   for (f in fns) {
     if (is.null(f) || is.na(f)) next
@@ -86,11 +80,20 @@ missing_required <- function (fns, args, shown) {
       if (isTRUE(p[['required']]) && !isTRUE(p[['r_only']]) && is.null(p[['default']]) &&
           p[['name']] %in% shown && !has_value(args[[p[['name']]]]))
         out <- c(out, p[['name']])
-    for (rule in entry[['rules']])
-      if (!is.null(rule[['requires']]) && length(rule[['when']]) > 0 &&
-          all(vapply(rule[['when']], function (cond) rule_holds(entry, args, cond), logical(1))))
-        for (arg in intersect(as.character(rule[['requires']]), shown))
+    for (rule in entry[['rules']]) {
+      if (!all(vapply(rule[['when']], function (cond) cond_holds(cond, arg_value(entry, args, cond[['param']]), data), logical(1))))
+        next
+      if (length(rule[['when']]) > 0)
+        for (arg in intersect(unlist(Filter(is.character, rule[['requires']])), shown))
           if (!has_value(args[[arg]])) out <- c(out, arg)
+      for (key in c("any_of", "one_of")) {
+        set <- unlist(Filter(is.character, rule[[key]]))
+        if (!"..." %in% set) next
+        can <- intersect(setdiff(set, "..."), shown)
+        if (length(can) > 0 && !any(vapply(can, function (arg) has_value(args[[arg]]), logical(1))))
+          out <- c(out, can[[1]])
+      }
+    }
   }
   unique(out)
 }
