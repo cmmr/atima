@@ -401,3 +401,28 @@ atima writes the R code from a result's `history` itself.
   numbers; the upload notes name them.
 - Tests are run with `LC_ALL=C.UTF-8`; two checks that depended on the
   locale were made independent of it.
+
+### R3a: Alpha and Beta diversity (2026-12-04)
+
+- Built: `alpha` (Compare), `richness`, `distances`, `group-tests`,
+  `explains`, `turnover`, `drivers`, `mantel`. Tests in
+  `test-pages-alpha.R` and `test-pages-beta.R`, with the checks every page
+  shares in `helper-page-results.R` (`expect_page_result()` runs a page's
+  R code in a clean environment and compares its tables with the page's).
+- `step()` gained `title` (the controls' heading, and the result's name
+  when mieco gives none), `only` (some of a wrapper's methods: Group tests
+  and Matrix correlation split `dist_test()`), `labels` (a control's name on
+  this page), `omit` (a data argument not given: `envfit()`'s `counts`) and
+  `table` (the component of a list result that is tabled).
+  `role(name, class)` falls back to the project's first column of that
+  class.
+- Defaults from roles, and the metadata, are not given where mieco's rules
+  forbid them; a one-condition rule reaches the browser as a `when`. A
+  plot is checked against the chosen method's `returns`, and the worker
+  falls back to the result's own first plot. An optional step that is `on`
+  runs when a request leaves it out.
+- What explains it leaves out `varpart()`: its sets of variables are `...`,
+  which only R can give.
+- mieco's `methods_text()` gives no references for functions outside its
+  registries (`hill_extrapolation()`, `simper()`, `beta_partition()`, ...),
+  so those pages cite only mieco and atima until mieco does.
