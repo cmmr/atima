@@ -360,7 +360,7 @@ and pushes its work to `main` when the step's tests pass.
 | R2 | **The slice.** Page registry, chain runner, devices, cache, the one page type in the browser; migration 009; upload confirmation; preparation line; the Ordination page, end to end | R1 | done (2026-12-04) |
 | R3 | Alpha diversity, Beta diversity, Composition, Data check | R2 | done (2026-12-04) |
 | R4 | Differential abundance | R2 | done (2026-12-04) |
-| R5 | Longitudinal, Associations, Prediction, Ecology, Planning | R2 | not started |
+| R5 | Longitudinal, Associations, Prediction, Ecology, Planning | R2 | done (2026-12-04) |
 | R6 | Methods, R code, downloads, the Report, the visit log | R3, R4 | not started |
 | R7 | Guided Analysis | R6; mieco's `tier` and `use_when` | not started |
 | R8 | MCP tools, legacy import, articles, load test, the server | R7 | not started |
@@ -447,7 +447,8 @@ atima writes the R code from a result's `history` itself.
   the control samples or the DNA concentration).
 - `prep_instead(controls = "keep")` keeps the control samples, marked in
   a logical column `.control` that `role("control", flag = TRUE)` wires
-  (`neg` of `decontam()`); the R code writes that column.
+  (`neg` of `decontam()`); the R code writes that column. (Integration:
+  one mechanism with R5's made columns, `role("control", made = "flag")`.)
 - A default method the data rule out falls back to the first they allow
   (`usable_default()`), and a default from the roles also reaches an
   argument the step hides.
@@ -493,3 +494,48 @@ atima writes the R code from a result's `history` itself.
   drops those features too. (Integration: R3b's fix is the one kept, the
   features dropped before the rollup, so no history needs restoring.)
 - Every DA method is a native port in mieco: nothing extra is installed.
+
+### R5 (2026-12-04)
+
+- Built: `volatility`, `feature-volatility`, `response-curves`
+  (`R/pages-longitudinal.R`); `network`, `pairs`, `network-properties`
+  (`R/pages-associations.R`); `random-forest`, `coda-lasso`
+  (`R/pages-prediction.R`); `assembly`, `niche`, `nestedness`, `spatial`,
+  `source-tracking` (`R/pages-ecology.R`); `power`
+  (`R/pages-planning.R`). All 36 pages are built. Tests in
+  `test-pages-<area>.R`, with `expect_page_works()` in
+  `helper-pages-r5.R`.
+- `step(needs = )`: what one step needs (a tree, whole-number counts where
+  mieco's `count_values` says so); an optional step whose needs are not
+  met is shown, off, with the reason, and a request that runs it is
+  refused (`step_unmet()`). That is the step as a whole; a method the data
+  rule out is still disabled in its selector (`choice_disabled()`).
+- `role()` takes several roles (`c("longitude", "latitude")`: their
+  columns, in order), and a fixed value may be a `role()`, for an argument
+  only R can give (`space`). A role that holds a column and some of its
+  values can make a column of its own (`role(made = )`): `"values"` keeps
+  the values and `NA` elsewhere (`.source` for SourceTracker), `"flag"` is
+  `TRUE` for those samples (R3b's `.control`). The worker adds every made
+  column to the metadata, the checks know it, and the R code writes it.
+- `page(plot_defaults = )`: the starting values of a step's plot
+  controls; a `role()` there fills an argument only R can give with the
+  data frame of its columns (the map's `coords`). (Integration: one
+  mechanism with R3a's column-valued plot arguments, `columns` of the
+  checked plot.)
+- `step(table = )` (integration: the one place for a step's table; R5 had
+  it on the page) takes several parts, one table each, titled with the
+  part; `".row"` for a few named values as one row; `FALSE` for none.
+- The R code passes each input by argument, continuing the history of
+  the one it extends (`history_base()`); this is how `counts = counts`
+  reaches `enterotype()` too (integration: replaces R3b's special case).
+- Arguments a step fixes are not offered; an input from another step that
+  may also name a column is checked with a stand-in per sample (one
+  place with R4's stand-ins for derived arguments).
+- `conf_level` is "Confidence level" and `col` "Colours" everywhere.
+- Not built: comparing the networks of two groups of samples
+  (`assoc_network_compare()`, `assoc_network_diff()`), which needs a
+  network made from each group's samples alone; no step splits the
+  samples.
+- Source tracking's default sink depth can be more than the sinks of the
+  demo data have, and it then errors until the depth is lowered (seen in
+  R5's review; with three body sites of hmp50 as the sources it runs).
