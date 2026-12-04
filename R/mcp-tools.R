@@ -89,12 +89,21 @@ mcp_taxa_max   <- 10L
 #' @param idempotent   For a tool that changes data: does calling it again
 #'                     with the same arguments change nothing more?
 #' @param open_world   Does the tool reach people other than its caller?
+#' @param usage_fn     For the record of the server's use, as for a route:
+#'                     the argument that names the page the call runs.
+#' @param summary      Does the handler need the project's summary before
+#'                     its arguments are checked, as the browser's routes
+#'                     have it (`arg_state()`, `arg_page_request()`)? Then
+#'                     `tool_call()` fetches it first if the main process
+#'                     does not have it, and the handler must answer
+#'                     without a job of its own.
 #' @return A list of class `tool`.
 #' @noRd
 tool <- function (
     name, title, description, permission, args = list(), read_only = TRUE,
     scope = if (read_only) "read" else "write", rule = NULL, modes = auth_modes,
-    destructive = FALSE, idempotent = read_only, open_world = FALSE ) {
+    destructive = FALSE, idempotent = read_only, open_world = FALSE,
+    usage_fn = NULL, summary = FALSE ) {
 
   stopifnot(
     is_scalar_character(name), grepl("^[a-z][a-z_]{0,63}$", name),
@@ -112,7 +121,13 @@ tool <- function (
     is.list(args),
     length(args) == 0 || (!is.null(names(args)) && all(grepl("^[a-z_]+$", names(args)))),
     all(vapply(args, function (a) inherits(a, "arg_spec") && is.list(a[['json']]), logical(1))),
-    permission == "session" || "project" %in% names(args) )
+    permission == "session" || "project" %in% names(args),
+    is.null(usage_fn) || is_one_of(usage_fn, names(args)),
+    is_bool(summary), !summary || "project" %in% names(args) )
+
+  # What kind of action a call is, for the record of the server's use.
+  usage <- unname(usage_tool_kinds[name])
+  if (length(usage) != 1 || is.na(usage)) usage <- "tool"
 
   structure(class = "tool", list(
     name        = name,
@@ -127,6 +142,9 @@ tool <- function (
     destructive = destructive,
     idempotent  = idempotent,
     open_world  = open_world,
+    usage       = usage,
+    usage_fn    = usage_fn,
+    summary     = summary,
     strict      = TRUE,
     args        = args ))
 }
@@ -191,11 +209,14 @@ mcp_tool_table <- function () {
         title       = "Describe a project",
         description = paste(
           "Describe one project: its title and description, how many samples and taxa it has, whether it has a",
-          "phylogenetic tree, the kind of values its table holds (whole-number counts, proportions or other",
-          "abundances), the preparation its analyses start from (samples kept, rank, rarefying depth), the roles its",
-          "metadata columns have (sample groups, subject, time, ...), its metadata fields (categorical with their",
-          "values, numeric with their range), and its taxonomic ranks with the most abundant taxa of each. The other",
-          "tools take field names exactly as they are spelled here." ),
+          "phylogenetic tree, and its state: the kind of values its table holds (whole-number counts, proportions",
+          "or other abundances), whether that was confirmed, the roles its metadata columns have (sample groups,",
+          "subject, time, batch, controls, ...), and the preparation every analysis starts from (samples kept,",
+          "rank, rarefying depth); `state` is the whole state as set_project_state takes it, and `detected` what",
+          "was guessed from the file (data type, column classes, roles, a depth). Also its metadata fields",
+          "(categorical with their values, numeric with their range), and its taxonomic ranks with the most",
+          "abundant taxa of each. Call this first: the other tools take field names exactly as they are spelled",
+          "here, and the analysis pages take their defaults from the roles." ),
         permission  = "viewer",
         args        = list(project = project) ),
 
@@ -221,7 +242,12 @@ mcp_tool_table <- function () {
             description = "For `biom`: the file format. `tab` is a plain table of counts.",
             json        = list(type = "string", enum = list("json", "hdf5", "tab"), default = "json") ))) )
 
-    tools <- c(tools, mcp_write_tools(project, samples))
+    # The analysis pages, the guided workflows and the Report
+    # (`R/mcp-pages.R`): those that read go after describe_project, in the
+    # order an app uses them; those that change the saved project lead the
+    # tools that change data.
+    pages <- mcp_page_tools(project)
+    tools <- c(tools[1:2], pages[['read']], tools[-(1:2)], pages[['write']], mcp_write_tools(project, samples))
 
     names(tools) <- vapply(tools, function (t) t[['name']], character(1))
     tools
@@ -329,15 +355,44 @@ tool_call <- function (REQ, tool, args) {
   REQ[['SESSION']] <- list(user_id = caller[['user_id']])
 
   if (is_scalar_character(args[['project']]) && "project" %in% names(tool[['args']]))
-    REQ[['SESSION']] <- caller_project(DB, caller[['user_id']], args[['project']], tool[['permission']])
+    REQ[['SESSION']] <- tool_session(REQ, caller, args[['project']], tool[['permission']])
 
   REQ[['SESSION']][['full_name']] <- name
 
   if (!tool[['read_only']])
     check_change_cap(REQ, caller)
 
+  checked <- function () tool_run(REQ, tool, args, caller)
+
+  # The project's summary first, for the checks that need it: the browser
+  # always has it before it sends such a request.
+  if (isTRUE(tool[['summary']]) && !is.null(REQ[['SESSION']][['bf_id']]) && is.null(memo_get(REQ)))
+    return (job(
+      fn     = "work_summary",
+      args   = list(
+        ctx  = worker_ctx(REQ[['CONFIG']]),
+        file = biom_path(REQ, REQ[['SESSION']][['bf_id']]) ),
+      finish = function (result) {
+        memo_set(REQ, result[['data']])
+        out <- checked()
+        if (inherits(out, "job")) stop("A tool that asks for the summary first returned a job: ", tool[['name']])
+        out
+      }))
+
+  checked()
+}
+
+
+#' The rest of `tool_call()`, once the caller and the project are known:
+#' the arguments, the tool's rule, the handler and the record of changes.
+#' @noRd
+tool_run <- function (REQ, tool, args, caller) {
+
+  DB   <- REQ[['DB']]
   args <- validate_args(tool, args, REQ)
 
+  # What the checked arguments say about the call, as for a route.
+  usage_args(REQ, tool, args)
 
   if (!is.null(tool[['rule']]))
     access_rules[[tool[['rule']]]](REQ, args)
@@ -355,11 +410,51 @@ tool_call <- function (REQ, tool, args) {
 
   if (!inherits(out, "job")) return (record(out))
 
+  # A route's own handler may say what to do when its job fails (the visit
+  # log notes a failed page run); that is done before the failure becomes
+  # the tool's answer.
   job(
     fn     = out[['fn']],
     args   = out[['args']],
     cpus   = out[['cpus']],
+    failed = out[['failed']],
     finish = function (result) record(out[['finish']](result)) )
+}
+
+
+#______________________________________________________________________________
+#' The project a tool call names, in the shape of a tab's session.
+#'
+#' A tool call has no working copy: what it reads and writes is the saved
+#' project (`working_copy()`), so `saved_copy` is set. Its visit log gets
+#' an entry for a page run only when the caller could change the project
+#' through this app (`log_visits`), since the log is part of the project
+#' that its Report shows. The R code a page gives downloads the project's
+#' stored file by its key (`draft_key`), as for a saved project in a tab.
+#'
+#' @param level  The tool's permission (`caller_project()`).
+#' @noRd
+tool_session <- function (REQ, caller, key, level) {
+
+  session <- caller_project(REQ[['DB']], caller[['user_id']], key, level)
+
+  sql  <- "SELECT permission_id FROM permissions WHERE project_id = ? AND user_id = ?"
+  perm <- db_query(REQ[['DB']], sql, "TSess1", list(session[['project_id']], caller[['user_id']]))
+
+  c(session, list(
+    saved_copy    = TRUE,
+    log_visits    = identical(session[['access']], "editor") && tool_writes(REQ[['CONFIG']], caller),
+    draft_key     = session[['project_key']],
+    is_saved      = TRUE,
+    permission_id = perm %||% NA_integer_ ))
+}
+
+
+#' May this caller use the tools that change data? The server allows them
+#' (`mcp_writes`) and the person let the app make changes (its scope).
+#' @noRd
+tool_writes <- function (config, caller) {
+  isTRUE(config[['mcp_writes']]) && "write" %in% caller[['scope']]
 }
 
 
@@ -494,7 +589,8 @@ tool_describe_project <- function (REQ, project) {
       list(rank = rank, n_taxa = length(names), most_abundant = as.list(utils::head(names, mcp_taxa_max)))
     })
 
-    state <- state_effective(state_parse(session[['state']]), summary[['detected']])
+    state    <- state_effective(state_parse(session[['state']]), summary[['detected']])
+    detected <- plain_detected(summary[['detected']])
 
     list(data = list(
       project     = session[['project_key']],
@@ -514,8 +610,21 @@ tool_describe_project <- function (REQ, project) {
         rank    = state[['preparation']][['rank']],
         depth   = state[['preparation']][['depth']] ),
       depths      = list(lowest = min(as.numeric(unlist(summary[['depths']]))), highest = max(as.numeric(unlist(summary[['depths']])))),
+      # The state as set_project_state takes it, and what was detected
+      # from the file, which the confirmation screen shows as its guesses.
+      state       = state_unboxed(state),
+      detected    = list(
+        data_type = detected[['data_type']],
+        columns   = detected[['columns']],
+        roles     = detected[['roles']] %||% json_object(),
+        depth     = detected[['depth']] ),
       fields      = fields,
-      ranks       = taxa ))
+      ranks       = taxa,
+      note        = paste(
+        if (!isTRUE(state[['confirmed']])) paste(
+          "Nothing about this project has been confirmed yet: no column has a role, and `detected` holds the",
+          "guesses. Pages take their defaults from the roles." ),
+        "Next: list_pages or list_workflows, then describe_page and run_page." ) ))
   })
 }
 

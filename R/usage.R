@@ -61,7 +61,13 @@ usage_tool_kinds <- c(
   edit_project     = "save",     set_field_type   = "manage",   set_level_order   = "manage",
   set_group_colors = "manage",   copy_project     = "save",     find_users        = "describe",
   list_access      = "describe", share_project    = "share",    new_share_link    = "share",
-  publish_project  = "publish",  delete_project   = "manage" )
+  publish_project  = "publish",  delete_project   = "manage",
+  # The analysis tools (`R/mcp-pages.R`): a run or a download counts as
+  # its route does, with the page it ran.
+  list_pages       = "describe", describe_page    = "describe", run_page          = "plot",
+  download_page    = "download", list_workflows   = "describe", describe_workflow = "describe",
+  list_report      = "describe", download_report  = "download", set_project_state = "manage",
+  start_workflow   = "manage",   keep_result      = "manage",   remove_result     = "manage" )
 
 # The day's secret for hashing visitors without a cookie. In memory only.
 usage_env <- new.env(parent = emptyenv())
@@ -110,13 +116,12 @@ usage_args <- function (REQ, route, args) {
 }
 
 
-#' Note what a tool call is: the tool decides the kind.
+#' Note what a tool call is: the tool decides the kind (`tool()` takes it
+#' from `usage_tool_kinds`). What its checked arguments say about it is
+#' noted as for a route (`usage_args()`).
 #' @noRd
 usage_tool <- function (REQ, tool) {
-
-  kind <- unname(usage_tool_kinds[tool[['name']]])
-  REQ[['USAGE']] <- list(kind = if (length(kind) != 1 || is.na(kind)) "tool" else kind)
-
+  REQ[['USAGE']] <- list(kind = tool[['usage']] %||% "tool")
   invisible(NULL)
 }
 

@@ -255,11 +255,14 @@ test_that("every tool is well formed and has a handler that takes its arguments"
 
   tools <- mcp_tool_table()
 
-  # The tools that ran rbiom's analyses went with the rbiom engine; tools
-  # that run analysis pages are for a later step (REVAMP.md, R8).
-  reading <- c("list_projects", "describe_project", "export")
+  # The tools that ran rbiom's analyses went with the rbiom engine; the
+  # analysis pages, workflows and the Report took their place (R8,
+  # `R/mcp-pages.R`).
+  reading <- c(
+    "list_projects", "describe_project", "list_pages", "describe_page", "run_page", "download_page",
+    "list_workflows", "describe_workflow", "list_report", "download_report", "export" )
   writing <- c(
-    "upload_project", "upload_component", "upload_status", "edit_project", "set_field_type",
+    "set_project_state", "start_workflow", "keep_result", "remove_result", "upload_project", "upload_component", "upload_status", "edit_project", "set_field_type",
     "set_level_order", "set_group_colors", "copy_project", "find_users", "list_access", "share_project", "new_share_link", "publish_project", "delete_project" )
 
   expect_named(tools, c(reading, writing))
@@ -269,9 +272,9 @@ test_that("every tool is well formed and has a handler that takes its arguments"
     expect_s3_class(tool, "tool")
     expect_true(tool$permission %in% tool_levels, info = tool$name)
 
-    # The first three only read, and need nothing but the right to read. The
-    # rest need the person's leave to change things, even the three among
-    # them that change nothing themselves.
+    # The reading tools need nothing but the right to read. The rest need
+    # the person's leave to change things, even the three among them that
+    # change nothing themselves.
     expect_identical(tool$scope, if (tool$name %in% reading) "read" else "write", info = tool$name)
     expect_identical(tool$read_only, tool$name %in% c(reading, "upload_status", "find_users", "list_access"), info = tool$name)
 
@@ -344,7 +347,10 @@ test_that("tools that change data are only offered when the server allows them",
 
 test_that("the real tool list follows the server's setting and its mode", {
 
-  reading <- c("list_projects", "describe_project", "export")
+  reading <- c(
+    "list_projects", "describe_project", "list_pages", "describe_page", "run_page",
+    "download_page", "list_workflows", "describe_workflow", "list_report",
+    "download_report", "export" )
   shared  <- c("find_users", "list_access", "share_project")
 
   expect_named(mcp_tools(list(auth = "none", mcp_writes = FALSE)), reading)
@@ -391,14 +397,14 @@ test_that("tools/list gives each tool a name, a description and a valid input sc
     expect_false(validator$validate(to_json(list(no_such_argument = 1))), info = tool$name)
   }
 
-  # The list fits comfortably in a model's context, and the reading tools
-  # alone are as small as they were.
-  expect_lt(nchar(resp$body), 25000)
+  # The list fits comfortably in a model's context (about 9,000 tokens with
+  # every tool, a third less with the reading tools alone).
+  expect_lt(nchar(resp$body), 36000)
 
   REQ$CONFIG$mcp_writes <- FALSE
   resp <- handle_request(mcp_request("tools/list"), test_app(REQ))
-  expect_length(response_json(resp)$result$tools, 3)
-  expect_lt(nchar(resp$body), 13000)
+  expect_length(response_json(resp)$result$tools, 11)
+  expect_lt(nchar(resp$body), 18000)
 })
 
 
@@ -407,6 +413,18 @@ test_that("example calls satisfy the tools' input schemas", {
   examples <- list(
     list_projects     = json_empty(),
     describe_project  = list(project = "hmp50"),
+    list_pages        = list(project = "hmp50"),
+    describe_page     = list(project = "hmp50", page = "ordination"),
+    run_page          = list(project = "hmp50", page = "ordination", request = list(steps = list(dist = list(metric = "bray"), test = FALSE)), image = list(width = 800)),
+    download_page     = list(project = "hmp50", page = "alpha", request = json_empty(), what = "table", table = 2),
+    list_workflows    = list(project = "hmp50"),
+    describe_workflow = list(project = "hmp50", workflow = "compare-groups", answers = list(group = "Body Site", subject = NULL)),
+    list_report       = list(project = "hmp50"),
+    download_report   = list(project = "hmp50", format = "docx", tried = FALSE),
+    set_project_state = list(project = "abcdefghijkl", state = list(confirmed = TRUE, data_type = "counts", roles = list(group = list("Body Site")))),
+    start_workflow    = list(project = "abcdefghijkl", workflow = "compare-groups", answers = list(group = "Body Site")),
+    keep_result       = list(project = "abcdefghijkl", page = "alpha", request = json_empty(), visit_id = 3, caption = "Diversity"),
+    remove_result     = list(project = "abcdefghijkl", item_id = 4),
     export            = list(project = "hmp50", what = "biom", format = "hdf5"),
     upload_project    = list(title = "A new dataset"),
     upload_component  = list(project = "abcdefghijkl", component = "metadata"),
