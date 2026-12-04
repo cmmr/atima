@@ -1,0 +1,391 @@
+// The one page type every analysis is shown on (REVAMP.md, "Pages"): the
+// preparation line, the figure with a tab for each way of drawing the
+// result, and Table, Methods and R code tabs in the middle; on the right,
+// each step's controls and the controls of the plot on screen.
+//
+// Everything on it comes from the page schema (`/api/page/schema`, built
+// from the page registry and mieco's own descriptions); nothing here knows
+// a particular page. Settings are kept in the address (`address.js`), so
+// that a reload or a bookmark comes back to the same result.
+
+import { h, fill, icon, button, debounce, download } from '../dom.js';
+import { call, abortJobs } from '../api.js';
+import { notify, showError, spinner } from '../widgets.js';
+import { controlList, selector, UNSET } from '../controls.js';
+import { localTable } from '../tables.js';
+import { codeBlock, methodsBlock, tableRows } from '../results.js';
+import { prepLine, editPreparation, savePreparation } from '../preparation.js';
+import { go } from '../actions.js';
+import * as S from '../schema.js';
+import * as A from '../address.js';
+import * as R from '../render.js';
+import * as store from '../store.js';
+
+// What a step is called in the controls, by its name in the chain.
+const STEP_TITLES = { dist: 'Distances', ord: 'Ordination', test: 'Test' };
+const stepTitle = step => STEP_TITLES[step.name] || step.name.charAt(0).toUpperCase() + step.name.slice(1);
+
+/** A fresh set of settings. */
+const blank = () => ({ values: {}, on: {}, plot: null, plotValues: {}, preparation: null });
+
+
+/**
+ * @param {HTMLElement} container
+ * @param {string} id               The page's id, from the address.
+ * @param {string|null} settings    Its settings, from the address.
+ */
+export function show(container, id, settings = null) {
+
+  let schema = null;      // the page schema for the open project
+  let st     = blank();   // the page's settings
+  let gone   = false;
+
+  const saved = store.get('pages')[id];
+  const fromAddress = settings ? A.cleanState(A.decodeState(settings)) : null;
+  st = { ...blank(), ...(fromAddress || saved || {}) };
+
+  fill(container, spinner('Loading the page...'));
+
+  //___________________________________________________________________________
+  // Middle: preparation, tabs, figure, table, methods, code
+
+  const prepBox   = h('div.prep-box');
+  const img       = h('img.figure', { alt: '', hidden: true });
+  const message   = h('div.figure-message', { hidden: true, role: 'alert' });
+  const spin      = h('i.spin');
+  const heading   = h('span.render-heading');
+  const hint      = h('p.hint', { hidden: true });
+  const stopBtn   = button('Stop', stop, { icon: 'stop', kind: 'danger', title: 'Stop this analysis' });
+  const overlay   = h('div.figure-overlay', { hidden: true },
+    h('div.render-box', { role: 'group', 'aria-label': 'Running the analysis' },
+      h('div.render-status', { role: 'status' }, spin, heading), hint, h('div.render-actions', stopBtn)));
+  const figureBox = h('div.figure-box', img, message, overlay);
+  const warnings  = h('div.page-warnings', { hidden: true, role: 'status' });
+  const tableBody = h('div'), methodsBody = h('div'), codeBody = h('div');
+
+  const panes = {
+    figure:  h('div.pane.figure-pane', warnings, figureBox),
+    table:   h('div.pane', tableBody),
+    methods: h('div.pane', methodsBody),
+    code:    h('div.pane', codeBody) };
+  const tabBar = h('div.tabs', { role: 'tablist' });
+  let   tab    = 'figure';
+
+  const format = h('select', { 'aria-label': 'File format', title: 'File format' },
+    ['png', 'svg', 'pdf'].map(f => h('option', { value: f }, f.toUpperCase())));
+  const downloadBtn = button('Download', downloadFigure, { icon: 'download', title: 'Download the figure in this format', disabled: true });
+
+  //___________________________________________________________________________
+  // Right: controls
+
+  const aside = h('aside.plot-controls');
+
+  //___________________________________________________________________________
+  // Settings
+
+  function keep() {
+    if (gone) return;
+    store.set('pages', { ...store.get('pages'), [id]: st });
+    const hash = A.buildHash('page', id, A.encodeState({
+      v: st.values, o: st.on, p: st.plot, q: st.plotValues, r: st.preparation }));
+    if (window.location.hash !== hash)
+      window.history.replaceState(null, '', window.location.pathname + window.location.search + hash);
+  }
+
+  function setValue(step, name, value) {
+    const mine = { ...(st.values[step] || {}) };
+    if (value === UNSET) delete mine[name]; else mine[name] = value;
+    st = { ...st, values: { ...st.values, [step]: mine } };
+    drawControls();
+    changed();
+  }
+
+  function setPlotValue(key, name, value) {
+    const mine = { ...(st.plotValues[key] || {}) };
+    if (value === UNSET) delete mine[name]; else mine[name] = value;
+    st = { ...st, plotValues: { ...st.plotValues, [key]: mine } };
+    drawControls();
+    changed();
+  }
+
+  function currentPlot() {
+    if (st.plot && S.plotFor(schema, st.plot.step, st.plot.type)) return st.plot;
+    const first = (schema.plots || []).find(p => p.step === schema.result);
+    return first ? { step: first.step, type: first.type } : null;
+  }
+
+  //___________________________________________________________________________
+  // Drawing the page
+
+  function drawPrep(text) {
+    fill(prepBox, prepLine(text || schema.preparation, changePreparation, { own: !!st.preparation }));
+  }
+
+  /** The tabs: one for each plot the last result has, then Table, Methods and R code. */
+  function drawTabs(plots) {
+    const now = currentPlot();
+    const plotTabs = plots.length ? plots : (now ? [{ step: now.step, type: now.type, title: '' }] : []);
+    const tabButton = (key, label, ico, onclick, on, title = null) => h('button', {
+      type: 'button', role: 'tab', 'aria-selected': String(on), title, onclick }, icon(ico), h('span', label));
+    fill(tabBar,
+      plotTabs.map(pl => tabButton(`${pl.step}/${pl.type}`, S.plotLabel(pl.type), 'chart-simple',
+        () => choosePlot(pl), tab === 'figure' && now && pl.step === now.step && pl.type === now.type, pl.title || null)),
+      tabButton('table', 'Table', 'table', () => showTab('table'), tab === 'table'),
+      tabButton('methods', 'Methods', 'book-open', () => showTab('methods'), tab === 'methods'),
+      tabButton('code', 'R code', 'code', () => showTab('code'), tab === 'code'),
+      h('div.plot-tools', format, downloadBtn));
+    for (const [key, pane] of Object.entries(panes)) pane.hidden = key !== tab;
+  }
+
+  let lastPlots = [];
+
+  function showTab(key) { tab = key; drawTabs(lastPlots); }
+
+  function choosePlot(pl) {
+    tab = 'figure';
+    const now = currentPlot();
+    st = { ...st, plot: { step: pl.step, type: pl.type } };
+    drawTabs(lastPlots);
+    drawControls();
+    if (!now || now.step !== pl.step || now.type !== pl.type) changed();
+  }
+
+  function drawControls() {
+    const biom = store.get('biom');
+    const rank = (st.preparation || (biom.state || {}).preparation || {}).rank || '.otu';
+    const env  = { biom, features: (biom.taxa || {})[rank] || [] };
+
+    const steps = schema.steps.map(step => {
+      const values = st.values[step.name] || {};
+      const on     = S.isOn(step, st.on);
+      const sel    = step.selector ? step.params.find(p => p.name === step.selector) : null;
+      const toggle = step.optional ? h('label.inline.step-toggle', { title: on ? 'Leave this step out' : 'Run this step too' },
+        h('input', { type: 'checkbox', checked: on, onchange: e => {
+          st = { ...st, on: { ...st.on, [step.name]: e.target.checked } };
+          if (!e.target.checked && st.plot && st.plot.step === step.name) st = { ...st, plot: null };
+          drawControls(); changed();
+        } }), 'Run') : null;
+      return h('div.step', { class: on ? '' : 'off' },
+        h('div.step-head', h('h3', stepTitle(step)), toggle),
+        on ? [
+          sel ? selector(sel, { value: values[sel.name], set: v => setValue(step.name, sel.name, v) }) : null,
+          controlList(S.stepControls(step, values), values, (name, v) => setValue(step.name, name, v), env, step.selector) ] : null);
+    });
+
+    const now = currentPlot();
+    const pl  = now && S.plotFor(schema, now.step, now.type);
+    const key = pl ? `${pl.step}/${pl.type}` : null;
+    const plotBox = pl && pl.params.length
+      ? h('div.step', h('div.step-head', h('h3', `Plot: ${S.plotLabel(pl.type)}`)),
+          controlList(S.plotControls(pl, st.plotValues[key] || {}), st.plotValues[key] || {}, (name, v) => setPlotValue(key, name, v), env))
+      : null;
+
+    fill(aside,
+      h('div.plot-controls-head',
+        h('h2', { title: schema.label }, schema.label),
+        button('', () => { st = { ...blank(), preparation: st.preparation }; drawControls(); changed(); },
+          { icon: 'rotate-left', title: 'Put every control of this page back to its default' })),
+      steps, plotBox);
+  }
+
+  //___________________________________________________________________________
+  // Running
+
+  let seq = 0, controller = null, busy = false, since = 0, status = null, lastSize = '';
+
+  function imageArgs(fmt = 'png') {
+    const ratio = Math.min(4, Math.max(1, window.devicePixelRatio || 1));
+    const clamp = n => Math.max(150, Math.min(4000, Math.floor(n)));
+    return { format: fmt, width: clamp(figureBox.clientWidth - 2), height: clamp(figureBox.clientHeight - 2), ratio };
+  }
+
+  function setBusy(on) {
+    busy = on;
+    overlay.hidden = !on;
+    figureBox.classList.toggle('busy', on);
+    refreshStatus();
+  }
+
+  function refreshStatus() {
+    if (!busy) return;
+    const said = R.progress(schema.label, status, (Date.now() - since) / 1000);
+    heading.textContent = said.heading;
+    hint.textContent = said.hint;
+    hint.hidden = !said.hint;
+  }
+
+  function showMessage(text, { id: errId = null, retry = false } = {}) {
+    message.hidden = !text;
+    if (text) fill(message, icon('triangle-exclamation'), h('p', text),
+      errId ? h('p.hint', `Error id: ${errId}`) : null,
+      retry ? button('Try again', () => run(), { icon: 'rotate-right' }) : null);
+    img.classList.toggle('stale', !!text);
+  }
+
+  async function run() {
+
+    schedule.cancel();
+    if (gone || !schema || schema.unmet) return;
+    if (controller) controller.abort();
+    controller = new AbortController();
+    const mine  = ++seq;
+    const image = imageArgs();
+    lastSize = `${image.width}x${image.height}`;
+
+    showMessage(null);
+    since = Date.now(); status = null;
+    setBusy(true);
+
+    const watch = setInterval(async () => {
+      let heard = null;
+      try { heard = await call('/api/page/status'); } catch { /* the run's own request says what is wrong */ }
+      if (mine !== seq || !busy) return;
+      status = heard;
+      refreshStatus();
+    }, R.ASK_SECONDS * 1000);
+
+    try {
+      const resp = await call('/api/page/run', { page: id, request: S.request(schema, { ...st, plot: currentPlot() }), image },
+        { signal: controller.signal });
+      if (mine !== seq) return;
+      showResult(resp, image);
+    }
+    catch (err) {
+      if (mine !== seq || err.superseded) return;
+      if (err.status === 400) showMessage(err.message);
+      else if (err.status === 503 || err.status === 504) showMessage(err.message, { retry: true });
+      else { showMessage(err.message, { id: err.id, retry: true }); console.error(err); }
+      downloadBtn.disabled = true;
+    }
+    finally {
+      clearInterval(watch);
+      if (mine === seq) { setBusy(false); controller = null; }
+    }
+  }
+
+  const schedule = debounce(run, 350);
+
+  function changed() { keep(); schedule(); }
+
+  function stop() {
+    seq++;
+    if (controller) controller.abort();
+    controller = null;
+    setBusy(false);
+    abortJobs();
+    showMessage('Stopped. Change a setting to run it again.', { retry: true });
+  }
+
+  function showResult(resp, image) {
+
+    img.hidden = false;
+    img.src = resp.image_url;
+    img.style.width = `${image.width}px`;
+    img.style.height = `${image.height}px`;
+    figureBox.classList.add('fitted');
+    downloadBtn.disabled = false;
+
+    lastPlots = (resp.plots || []).flatMap(p => (p.types || []).map(type => ({ step: p.step, type, title: p.title })));
+    img.alt = `${S.plotLabel(resp.plot.type)} of ${(lastPlots.find(p => p.step === resp.plot.step) || {}).title || schema.label}.`;
+    drawTabs(lastPlots);
+    drawPrep(resp.preparation);
+
+    warnings.hidden = !(resp.warnings || []).length;
+    fill(warnings, (resp.warnings || []).map(w => h('p', icon('triangle-exclamation'), ' ', w)));
+
+    fill(tableBody, (resp.tables || []).map(t => h('div.result-table',
+      h('h3', t.title),
+      t.n_rows > (t.rows || []).length ? h('p.hint', `The first ${t.rows.length.toLocaleString()} of ${t.n_rows.toLocaleString()} rows.`) : null,
+      localTable(tableRows(t), { filename: `${id}_${t.step}.csv` }))));
+    if (!(resp.tables || []).length) fill(tableBody, h('p.empty', 'This result has no table.'));
+    fill(methodsBody, methodsBlock(resp.methods));
+    fill(codeBody, codeBlock(resp.code));
+  }
+
+  async function downloadFigure() {
+    const fmt  = format.value;
+    const note = notify(`Preparing the ${fmt.toUpperCase()} file...`, 'info', { ms: 0 });
+    note.classList.add('working');
+    try {
+      const resp = await call('/api/page/run', { page: id, request: S.request(schema, { ...st, plot: currentPlot() }), image: imageArgs(fmt) });
+      const pl = resp.plot || {};
+      download(resp.image_url, `${id}_${pl.type || 'figure'}.${fmt}`);
+    }
+    catch (err) { showError(err); }
+    finally { note.remove(); }
+  }
+
+  async function changePreparation() {
+    const biom = store.get('biom');
+    const now  = st.preparation || (biom.state || {}).preparation || {};
+    const done = await editPreparation(now);
+    if (!done || gone) return;
+    if (done.scope === 'page') { st = { ...st, preparation: done.preparation }; drawPrep(null); changed(); return; }
+    st = { ...st, preparation: null };
+    keep();
+    // The project's state changes; the page follows (`onBiom`).
+    await savePreparation(done.preparation);
+  }
+
+  //___________________________________________________________________________
+  // Loading
+
+  async function load() {
+    let resp;
+    try { resp = await call('/api/page/schema', { page: id }); }
+    catch (err) {
+      if (gone) return;
+      fill(container, h('div.page.narrow', h('h1', 'This page could not be opened'), h('p', err.message)));
+      return;
+    }
+    if (gone) return;
+    schema = resp.page;
+
+    if (schema.unmet) {
+      fill(container, h('div.page.narrow',
+        h('h1', schema.label),
+        h('p.warning', icon('circle-info'), ' ', schema.unmet),
+        button('Set the roles', () => go('#/confirm'), { icon: 'tags', kind: 'primary' })));
+      return;
+    }
+
+    st = S.prune(schema, st, store.get('biom'));
+
+    fill(container, h('div.plot-page.analysis',
+      h('section.plot-main', prepBox, h('div.tabbed', tabBar, Object.values(panes))),
+      aside));
+
+    drawPrep(null);
+    drawTabs([]);
+    drawControls();
+    keep();
+    // After the page is laid out, so that the figure fits its box.
+    setTimeout(run, 0);
+  }
+
+  const resized = debounce(() => {
+    if (!schema || gone || figureBox.clientWidth === 0 || tab !== 'figure') return;
+    const image = imageArgs();
+    if (`${image.width}x${image.height}` !== lastSize) run();
+  }, 400);
+  const watcher = new ResizeObserver(resized);
+  watcher.observe(figureBox);
+
+  load();
+
+  return {
+    // The project changed: its state (a new preparation, new roles), or
+    // another project altogether. The schema depends on both.
+    onBiom(biom, before) {
+      if (before && biom.node_id !== before.node_id) st = blank();
+      load();
+    },
+    destroy() {
+      gone = true;
+      seq++;
+      schedule.cancel(); resized.cancel();
+      watcher.disconnect();
+      if (controller) { controller.abort(); abortJobs(); }
+    },
+  };
+}

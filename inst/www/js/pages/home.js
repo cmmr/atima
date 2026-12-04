@@ -12,19 +12,18 @@ const examples = [
 ];
 
 /**
- * AI apps and scripts: the MCP endpoint, the example script (a Python file
- * served with the app) and the article on connecting an app. The script
- * does not sign in, so on a shared server it is for an ATIMA of one's own.
+ * AI apps: the MCP endpoint and the article on connecting an app. Until
+ * the MCP tools run analysis pages (REVAMP.md, R8), they list, describe
+ * and export projects.
  */
 function scripting(local) {
   const endpoint = h('code', `${window.location.origin}/mcp`);
-  const script   = h('a', { href: '/www/examples/atima_mcp.py', download: 'atima_mcp.py' }, 'An example script');
   const article  = h('a', { href: 'https://cmmr.github.io/atima/articles/ai-apps.html', target: '_blank', rel: 'noopener noreferrer' }, 'Connecting an AI app');
   return local
-    ? h('li', h('strong', 'Script it. '), 'AI apps and your own programs can list projects, run statistics and draw figures through this copy\'s MCP endpoint, ',
-        endpoint, '. ', script, ' (Python) does all three: ', h('code', `python atima_mcp.py --url ${window.location.origin}/mcp`), '. See ', article, '.')
-    : h('li', h('strong', 'Script it. '), 'AI apps can list projects, run statistics and draw figures through this server\'s MCP endpoint, ',
-        endpoint, ', once you sign in from the app (', article, '). ', script, ' (Python) does the same with an ATIMA on your own computer.');
+    ? h('li', h('strong', 'Script it. '), 'AI apps and your own programs can list, describe and export projects through this copy\'s MCP endpoint, ',
+        endpoint, '. See ', article, '.')
+    : h('li', h('strong', 'Script it. '), 'AI apps can list, describe and export projects through this server\'s MCP endpoint, ',
+        endpoint, ', once you sign in from the app (', article, ').');
 }
 
 export function show(container) {
@@ -43,14 +42,14 @@ export function show(container) {
     h('section.two-col',
       h('div',
         h('h2', 'What is ATIMA?'),
-        h('p', 'ATIMA, the Agile Toolkit for Incisive Microbial Analyses, is a web interface to the rbiom R package, developed at the ',
+        h('p', 'ATIMA, the Agile Toolkit for Incisive Microbial Analyses, is a web interface to the mieco R package, developed at the ',
           h('a', { href: 'https://www.bcm.edu/research/centers/metagenomics-and-microbiome-research', target: '_blank', rel: 'noopener noreferrer' },
             'Alkek Center for Metagenomics and Microbiome Research'),
           ' at Baylor College of Medicine.'),
         h('ul.features',
           h('li', h('strong', 'Bring your data. '), 'Counts from a BIOM file, QIIME 2, mothur or a plain table, with sample metadata, taxonomy and, for UniFrac, a phylogenetic tree.'),
-          h('li', h('strong', 'Explore. '), 'Every figure comes with its statistics table and updates as you change a setting, or, if you prefer, when you press Render.'),
-          h('li', h('strong', 'Reproduce. '), 'Each figure shows the R code that makes it, to run and adapt on your own computer.'),
+          h('li', h('strong', 'Explore. '), 'Every figure comes with its table, its statistics and a methods paragraph, and updates as you change a setting.'),
+          h('li', h('strong', 'Reproduce. '), 'Each result shows the mieco R code that makes it, to run and adapt on your own computer.'),
           local
             ? h('li', h('strong', 'Private. '), 'This copy runs on your computer. Your data stays here.')
             : h('li', h('strong', 'Share. '), 'Give colleagues a link, share with them by name, or publish a project for everyone.'),

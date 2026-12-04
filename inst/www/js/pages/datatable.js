@@ -5,7 +5,6 @@ import { call } from '../api.js';
 import { serverTable } from '../tables.js';
 import { dialog } from '../widgets.js';
 import { uploadComponent, busy } from '../actions.js';
-import { defaultColors } from '../schema.js';
 import * as store from '../store.js';
 
 // A field with more groups than this gets no "Colors" button: a color for
@@ -137,16 +136,21 @@ async function orderLevels(f) {
 }
 
 
+// The colors a group starts at when it has none of its own: the
+// Okabe-Ito palette, which stays distinct for most kinds of colour
+// blindness, repeated as needed.
+const PALETTE = ['#e69f00', '#56b4e9', '#009e73', '#f0e442', '#0072b2', '#d55e00', '#cc79a7', '#999999'];
+const defaultColors = n => Array.from({ length: n }, (_, i) => PALETTE[i % PALETTE.length]);
+
 /**
  * Let the user pick a color for each group of a categorical field, kept
- * with the project, and send them. Every figure colored by the field uses
- * them, unless its own "Colors" control says otherwise. A group starts at
- * the color it has, or else at the one rbiom gives it by default.
+ * with the project (in its stored file), and send them. A group starts at
+ * the color it has, or else at the palette's.
  */
 async function groupColors(f) {
 
   const own    = f.colors || {};
-  const dflt   = defaultColors(f.levels.length, store.get('schema'));
+  const dflt   = defaultColors(f.levels.length);
   const start  = f.levels.map((level, i) => (own[level] || dflt[i]).slice(0, 7).toLowerCase());
   const picked = [...start];
 

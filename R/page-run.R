@@ -10,12 +10,13 @@
 
 #' The page registry, for the navigation: areas and their pages, with what
 #' each needs. The same for every project.
-#' @return list(areas, mieco)
+#' @return list(areas, exports, mieco)
 #' @noRd
 api_schema <- function (REQ) {
   list(
-    areas = pages_overview(),
-    mieco = unbox(as.character(utils::packageVersion("mieco"))) )
+    areas   = pages_overview(),
+    exports = as.list(export_choices()),
+    mieco   = unbox(as.character(utils::packageVersion("mieco"))) )
 }
 
 

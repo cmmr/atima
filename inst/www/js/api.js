@@ -124,7 +124,7 @@ export async function call(path, body = {}, opts = {}) {
   }
 }
 
-/** The schema of rbiom's functions; the same for every project. */
+/** The areas and their analysis pages, and the exports this server can make; the same for every project. */
 export async function loadSchema() {
   const schema = await send('/api/schema');
   store.set('schema', schema);

@@ -1,11 +1,9 @@
-// The open project at a glance: what it holds, saving, links, publishing,
-// and downloads of its data.
+// The open project at a glance: what it holds, its data type, roles and
+// preparation, saving, links, publishing, and downloads of its data.
 
 import { h, fill, icon, button, serverHtml, download } from '../dom.js';
 import { call } from '../api.js';
-import { picker } from '../widgets.js';
 import { saveProject, publishProject, newShareLink, uploadComponent, copyText, projectUrl, busy, go } from '../actions.js';
-import * as S from '../schema.js';
 import * as store from '../store.js';
 
 export function show(container) {
@@ -21,7 +19,6 @@ export function show(container) {
     const schema = store.get('schema');
     const conf   = store.get('conf');
     const fields = (biom.fields || []).filter(f => f.name !== '.sample');
-    const nSamples = ((S.field(biom, '.sample') || {}).levels || []).length;
     const ranks  = (biom.ranks || []).filter(r => r !== '.otu');
 
     //_________________________________________________________________________
@@ -44,10 +41,7 @@ export function show(container) {
     //_________________________________________________________________________
     // Downloads
 
-    const betaChoices = S.metricChoices(
-      S.param(schema.functions.bdiv_boxplot || { params: [] }, 'bdiv') || { choices: [] }, biom)
-      .map(c => ({ value: c.id, label: c.name }));
-    let metric = 'bray', rank = ranks[ranks.length - 1] || '.otu', format = 'json';
+    let format = 'json';
 
     // Some downloads need a package the server may not have. The schema
     // lists the ones it can make.
@@ -58,49 +52,35 @@ export function show(container) {
       { what: 'phyloseq', label: 'phyloseq (rds)' }].filter(p => can(p.what));
     let program = programs.length ? programs[0].what : null;
 
-    const pair = (label, body) => h('span.button-pair',
-      button(`${label}`, () => exportFile({ ...body(), sample_set: 'rare' }), { icon: 'download', title: 'At the rarefaction depth' }),
-      button('unrarefied', () => exportFile({ ...body(), sample_set: 'full' }), { title: 'Before rarefying' }));
-
     const downloads = h('div.downloads',
       h('p.hint', 'Downloads are made from the saved project', biom.is_saved ? '.' : ', not from the unsaved changes in your working copy.'),
       can('xlsx') ? h('div.download-row', h('span.download-name', 'Everything, as an Excel workbook'),
         button('Excel', () => exportFile({ what: 'xlsx' }), { icon: 'file-excel' })) : null,
-      h('div.download-row', h('span.download-name', 'The file as it was uploaded'),
-        button('Original', () => exportFile({ what: 'original' }), { icon: 'download' })),
       h('div.download-row', h('span.download-name', 'BIOM file'),
         h('select', { 'aria-label': 'BIOM format', onchange: e => { format = e.target.value; } },
           h('option', { value: 'json' }, 'JSON (BIOM 1.0)'), h('option', { value: 'hdf5' }, 'HDF5 (BIOM 2.1)'), h('option', { value: 'tab' }, 'Tab-separated')),
-        pair('Rarefied', () => ({ what: 'biom', format }))),
+        button('BIOM', () => exportFile({ what: 'biom', format }), { icon: 'download' })),
       programs.length ? h('div.download-row', h('span.download-name', { title: 'Counts, metadata, taxonomy and tree, as that program reads them' }, 'For another program'),
         h('select', { 'aria-label': 'Program', onchange: e => { program = e.target.value; } },
           programs.map(p => h('option', { value: p.what }, p.label))),
-        pair('Rarefied', () => ({ what: program }))) : null,
+        button('Download', () => exportFile({ what: program }), { icon: 'download' })) : null,
       h('div.download-row', h('span.download-name', 'Sample metadata'),
         button('CSV', () => exportFile({ what: 'metadata' }), { icon: 'download' })),
       h('div.download-row', h('span.download-name', 'Taxonomy'),
         button('CSV', () => exportFile({ what: 'taxonomy' }), { icon: 'download' })),
       biom.tree ? h('div.download-row', h('span.download-name', 'Phylogenetic tree'),
-        button('Newick', () => exportFile({ what: 'tree' }), { icon: 'download' })) : null,
-      h('div.download-row', h('span.download-name', 'Alpha diversity of every sample'),
-        pair('Rarefied', () => ({ what: 'alpha' }))),
-      h('div.download-row', h('span.download-name', 'Distances between samples'),
-        picker({ options: betaChoices, value: metric, onchange: v => { metric = v; } }),
-        button('CSV', () => exportFile({ what: 'beta', method: metric }), { icon: 'download' })),
-      h('div.download-row', h('span.download-name', 'Taxa abundances'),
-        h('select', { 'aria-label': 'Rank', onchange: e => { rank = e.target.value; } },
-          (biom.ranks || []).map(r => h('option', { value: r, selected: r === rank }, S.rankLabel(r)))),
-        pair('Rarefied', () => ({ what: 'taxa', rank: rank === '.otu' ? 'otu' : rank }))));
+        button('Newick', () => exportFile({ what: 'tree' }), { icon: 'download' })) : null);
 
     //_________________________________________________________________________
 
     // The project in numbers. Names and values come from the user's file: text.
-    const nOtus = (((biom.taxa || {})['.otu']) || []).length;
+    const state = biom.state || {};
+    const types = { counts: 'counts', proportions: 'relative abundances', abundances: 'abundances' };
     const tile  = (value, label, title = null) => h('div.tile', { title }, h('strong', value), h('span', label));
     const tiles = h('div.tiles',
-      tile(nSamples.toLocaleString(), 'samples', 'Samples with at least as many reads as the rarefaction depth'),
-      tile(nOtus.toLocaleString(), 'OTUs', 'OTUs left after rarefying'),
-      tile(Number(biom.depth).toLocaleString(), 'reads per sample', 'The rarefaction depth. Change it above any figure.'),
+      tile(Number(biom.n_samples).toLocaleString(), 'samples'),
+      tile(Number(biom.n_features).toLocaleString(), 'features', 'OTUs, ASVs or other features, as uploaded'),
+      tile(types[state.data_type] || 'counts', 'in the table', 'The kind of values the table holds. Change it under Roles.'),
       tile(String(fields.length), fields.length === 1 ? 'metadata field' : 'metadata fields'),
       tile(String(ranks.length), ranks.length === 1 ? 'taxonomic rank' : 'taxonomic ranks'),
       tile(biom.tree ? 'Yes' : 'No', 'phylogenetic tree', biom.tree ? null : 'UniFrac and Faith\'s PD need a tree'));
@@ -121,6 +101,13 @@ export function show(container) {
         ' Your working copy differs from the saved project. Save it, or save a copy, to keep the changes.'),
 
       tiles,
+
+      h('div.card.prep-card',
+        h('div.card-head',
+          h('h2', 'Data type and roles'),
+          button(biom.stored && Object.keys(biom.stored).length ? 'Change' : 'Check', () => go('#/confirm'), { icon: 'tags', title: 'The kind of values the table holds, and what the metadata columns are' })),
+        h('p', icon('filter'), ' ', biom.preparation),
+        rolesLine(state.roles || {})),
 
       h('div.summary-grid',
 
@@ -153,6 +140,16 @@ export function show(container) {
 
         h('div.summary-col',
           h('div.card', h('h2', 'Downloads'), downloads)))));
+  }
+
+  /** The roles, in a line: "Sample groups: Body Site. Subject: Subject." */
+  function rolesLine(roles) {
+    const words = { group: 'Sample groups', subject: 'Subject', time: 'Time', batch: 'Batch', control: 'Controls', covariates: 'Covariates' };
+    const parts = Object.entries(roles).map(([role, v]) => {
+      const what = Array.isArray(v) ? v.join(', ') : (v && typeof v === 'object' ? `${v.column} (${(v.levels || []).join(', ')})` : v);
+      return `${words[role] || role}: ${what}.`;
+    });
+    return h('p.hint', parts.length ? parts.join(' ') : 'No roles are set. Pages that compare groups ask for the column to use.');
   }
 
   function linkRow(label, url, hint, extra = null) {

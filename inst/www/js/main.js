@@ -2,15 +2,14 @@
 // from the schema, and shows the page the address names.
 //
 // The address is "/<project key>#/<page>/<argument>": the path says which
-// project is open and the part after # which page, e.g. "/hmp50#/plot/adiv_boxplot".
-// A figure's page adds its settings as a third part (`address.js`), so that
-// a reload or a bookmark comes back to the same figure.
+// project is open and the part after # which page, e.g. "/hmp50#/page/ordination".
+// An analysis page adds its settings as a third part (`address.js`), so
+// that a reload or a bookmark comes back to the same result.
 
 import { h, fill, icon, button } from './dom.js';
 import { startSession, loadSchema, startHeartbeat, call } from './api.js';
 import { showError, menu } from './widgets.js';
 import { uploadProject, saveProject, signIn, signOut } from './actions.js';
-import * as S from './schema.js';
 import * as A from './address.js';
 import * as store from './store.js';
 
@@ -19,9 +18,8 @@ import * as projects  from './pages/projects.js';
 import * as summary   from './pages/summary.js';
 import * as datatable from './pages/datatable.js';
 import * as sharing   from './pages/sharing.js';
-import * as plot      from './pages/plot.js';
-import * as table     from './pages/table.js';
-import * as clusters  from './pages/clusters.js';
+import * as analysis  from './pages/analysis.js';
+import * as confirm   from './pages/confirm.js';
 import * as legacy    from './pages/legacy.js';
 import * as privacy   from './pages/privacy.js';
 import * as cite      from './pages/cite.js';
@@ -35,9 +33,8 @@ const pages = {
   metadata: { show: c => datatable.show(c, 'metadata') },
   taxonomy: { show: c => datatable.show(c, 'taxonomy') },
   sharing:  { show: sharing.show },
-  plot:     { show: plot.show },
-  table:    { show: table.show },
-  clusters: { show: clusters.show },
+  page:     { show: analysis.show },
+  confirm:  { show: confirm.show },
   legacy:   { show: legacy.show },
   privacy:  { show: privacy.show },
   cite:     { show: cite.show },
@@ -70,21 +67,38 @@ function navOutside(url, label, title) {
     h('span', label), icon('arrow-up-right-from-square', 'nav-outside'));
 }
 
+/**
+ * Why a page cannot be used with the open project, or null when it can.
+ * The page itself says so in more words (`/api/page/schema`).
+ */
+function unmet(page, biom) {
+  const needs = page.needs || {};
+  const state = (biom && biom.state) || {};
+  const types = needs.data_type || [];
+  if (types.length && !types.includes(state.data_type)) return `Needs ${types.join(' or ')}.`;
+  if (needs.tree && !(biom && biom.tree)) return 'Needs a phylogenetic tree.';
+  const roles = (needs.roles || []).filter(r => !(state.roles || {})[r]);
+  if (roles.length) return `Needs the ${roles.join(' and ')} role${roles.length > 1 ? 's' : ''}: set it under Dataset, Roles.`;
+  return null;
+}
+
 function buildNav() {
 
   const schema = store.get('schema');
   const conf   = store.get('conf');
-  const groups = [];
+  const biom   = store.get('biom');
 
-  for (const [area, label] of Object.entries(S.areaLabels)) {
-    const fns = Object.values(schema.functions).filter(f => f.area === area);
-    if (!fns.length) continue;
-    groups.push(h('details.nav-group', { dataset: { area } },
-      h('summary', icon({ alpha: 'seedling', beta: 'diagram-project', taxa: 'chart-column', rarefaction: 'chart-line' }[area] || 'chart-simple'),
-        h('span', label), icon('chevron-down', 'nav-arrow')),
-      // A function's page is named after its use: plot, table or clusters.
-      fns.map(f => navLink(`#/${f.use}/${f.fn}`, S.shortLabel(f), null, f.label))));
-  }
+  // The ten areas, each with its pages. A page that is not built yet is
+  // listed, greyed out, so that the whole plan is in view.
+  const groups = (schema.areas || []).map(area => h('details.nav-group', { dataset: { area: area.id } },
+    h('summary', icon(area.icon || 'chart-simple'), h('span', area.label), icon('chevron-down', 'nav-arrow')),
+    area.pages.map(page => {
+      if (!page.built) return h('span.nav-link.off', { title: `${page.label}: not available yet`, 'aria-disabled': 'true' }, h('span', page.label));
+      const why = unmet(page, biom);
+      const a = navLink(`#/page/${page.id}`, page.label, null, why ? `${page.label}. ${why}` : page.label);
+      if (why) a.classList.add('unmet');
+      return a;
+    })));
 
   fill(nav,
     navLink('#/home', 'Home', 'house'),
@@ -94,6 +108,7 @@ function buildNav() {
       navLink('#/summary', 'Summary'),
       navLink('#/metadata', 'Metadata'),
       navLink('#/taxonomy', 'Taxonomy'),
+      navLink('#/confirm', 'Roles', null, 'Data type and roles of the metadata columns'),
       store.hasAccounts() ? navLink('#/sharing', 'Sharing') : null),
     groups,
     // Only when the administrator registered an older installation, and
@@ -104,7 +119,7 @@ function buildNav() {
     h('details.nav-group',
       h('summary', icon('circle-info'), h('span', 'About'), icon('chevron-down', 'nav-arrow')),
       navOutside(DOCS_URL, 'Docs', 'Documentation and tutorials (opens in a new tab)'),
-      navLink('#/cite', 'Cite', null, 'How to cite ATIMA and rbiom'),
+      navLink('#/cite', 'Cite', null, 'How to cite ATIMA and mieco'),
       navOutside(SOURCE_URL, 'GitHub', 'Source code and issue tracker (opens in a new tab)'),
       navLink('#/privacy', 'Privacy', null, 'Privacy and terms'),
       // For the administrators of a server that records its use.
@@ -262,7 +277,7 @@ function showPage() {
   markNav();
 }
 
-/** The project changed: keep the address, the bar, the user's settings and the page in step. */
+/** The project changed: keep the address, the bar, the navigation and the page in step. */
 function projectChanged(biom, before) {
 
   if (!biom) return;
@@ -273,13 +288,8 @@ function projectChanged(biom, before) {
     window.history.replaceState(null, '', path + window.location.hash);
   document.title = `${biom.title} | ATIMA`;
 
-  // Settings that name a field, rank or taxon the project does not have go.
-  const schema = store.get('schema');
-  if (schema) {
-    const shared = S.pruneShared(schema, store.get('shared'), biom);
-    if (shared !== store.get('shared')) store.set('shared', shared);
-    store.set('subset', S.pruneSubset(store.get('subset'), biom));
-  }
+  // The navigation says which pages the project can use.
+  if (store.get('schema')) { buildNav(); markNav(); }
 
   if (!current) return;
   buildTopbar();
@@ -308,7 +318,7 @@ async function start() {
   startNav();
   current = {};
   // With a project open, this shows the page as well; showing it twice
-  // would send a figure's address's requests twice (`pages/plot.js`).
+  // would send an analysis page's requests twice (`pages/analysis.js`).
   projectChanged(store.get('biom'), null);
   if (!store.get('biom')) showPage();
 

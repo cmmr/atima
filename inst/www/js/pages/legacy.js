@@ -15,7 +15,7 @@
 
 import { h, fill, icon, button, newId } from '../dom.js';
 import { call } from '../api.js';
-import { confirm, showError, spinner, notify } from '../widgets.js';
+import { showError, spinner, notify } from '../widgets.js';
 import { signIn } from '../actions.js';
 import * as store from '../store.js';
 
@@ -31,14 +31,13 @@ const stateText = {
   imported:      'Imported',
   added:         'Added to your projects',
   have:          'Already in your projects',
-  needs_scaling: 'Not imported: its counts are not whole numbers',
   failed:        'Not imported',
   cancelled:     'Cancelled',
 };
 
 const stateIcon = {
   queued: 'clock', imported: 'circle-check', added: 'circle-check', have: 'circle-check',
-  needs_scaling: 'triangle-exclamation', failed: 'triangle-exclamation', cancelled: 'ban',
+  failed: 'triangle-exclamation', cancelled: 'ban',
 };
 
 
@@ -70,7 +69,7 @@ function report(status) {
     // Say how it ended, once, wherever the person is by now.
     if (wasActive) {
       const added   = count(status, 'imported', 'added');
-      const trouble = count(status, 'needs_scaling', 'failed');
+      const trouble = count(status, 'failed');
       notify(`Import finished: ${added} project${added === 1 ? '' : 's'} added` +
         (trouble ? `, ${trouble} not imported. See "Import from an older atima".` : '.'), trouble ? 'info' : 'ok', { ms: 12000 });
     }
@@ -189,12 +188,12 @@ export function show(container) {
   }
 
   /** Hand the server a list of projects to import. */
-  async function start(projects, inflate = false, who = login) {
+  async function start(projects, who = login) {
     if (working || !who || projects.length === 0) return;
     working = true;
     complain('');
     try {
-      report(await call('/api/legacy/start', { ...who, projects, inflate }));
+      report(await call('/api/legacy/start', { ...who, projects }));
       login = who;
       fill(found);
       watchImport();
@@ -245,17 +244,7 @@ export function show(container) {
 
     if (status.projects.length === 0) { fill(progress); return; }
 
-    const scaling = status.projects.filter(p => p.state === 'needs_scaling');
-    const left    = status.projects.filter(p => p.state === 'queued' || p.state === 'running').length;
-
-    const scale = async () => {
-      // The page was left since the import was started, and with it the password.
-      const who = login || typed();
-      if (!who) { complain('To import these, first enter your old email address and password again below.'); email.focus(); return; }
-      const ok = await confirm(`Scale the counts of ${scaling.length === 1 ? `"${scaling[0].title}"` : `${scaling.length} projects`}?`,
-        scaling[0].message, { ok: 'Scale and import' });
-      if (ok) start(scaling.map(p => p.id), true, who);
-    };
+    const left = status.projects.filter(p => p.state === 'queued' || p.state === 'running').length;
 
     fill(progress, h('div.card',
       h('h2', status.active ? `Importing from ${status.source}` : `Last import from ${status.source}`),
@@ -266,9 +255,7 @@ export function show(container) {
           h('span', { class: p.state === 'failed' ? 'hint problem' : 'hint' },
             stateText[p.state] || p.state, p.state === 'failed' && p.message ? `: ${p.message}` : '')))))),
       h('div.card-actions',
-        status.active ? button('Cancel', () => call('/api/legacy/cancel').then(report).catch(showError), { icon: 'ban' }) : null,
-        !status.active && scaling.length ? button('Scale and import', scale, { icon: 'file-import' }) : null,
-        !status.active && scaling.length ? h('span.hint', 'Scaling estimates whole-number counts. You are shown what that means first.') : null)));
+        status.active ? button('Cancel', () => call('/api/legacy/cancel').then(report).catch(showError), { icon: 'ban' }) : null)));
   }
 
   fill(container, h('div.page.narrow',

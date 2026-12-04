@@ -83,11 +83,9 @@ function fileNotes(title, notes, after = null) {
 }
 
 /**
- * Upload a file as a new project and open it.
- *
- * A file whose counts are not whole numbers is refused with the code
- * `confirm_inflate` and an explanation of what scaling them does. The user
- * is shown it; if they agree the same file is sent again with `inflate`.
+ * Upload a file as a new project and open it: at the confirmation screen
+ * (`pages/confirm.js`) the first time, where the user checks the data type
+ * and the columns' roles the server guessed.
  */
 export async function uploadProject(file = null) {
 
@@ -95,27 +93,17 @@ export async function uploadProject(file = null) {
   if (!(file instanceof File)) file = await chooseFile();
   if (!file || tooLarge(file)) return;
 
-  const send = inflate => {
-    const form = new FormData();
-    form.append('biom_file', file, file.name);
-    if (inflate) form.append('inflate', 'true');
-    return call('/api/project/upload', {}, { form });
-  };
+  const form = new FormData();
+  form.append('biom_file', file, file.name);
 
   const note = notify(`Uploading ${file.name}...`, 'info', { ms: 0 });
   note.classList.add('working');
 
   try {
-    let done;
-    try { done = await send(false); }
-    catch (err) {
-      if (!(err instanceof ApiError) || err.code !== 'confirm_inflate') throw err;
-      const agreed = await confirm('These counts are not whole numbers', err.message, { ok: 'Scale the counts and import' });
-      if (!agreed) return;
-      done = await send(true);
-    }
-    const title = store.get('biom').title;
-    go('#/summary');
+    const done  = await call('/api/project/upload', {}, { form });
+    const biom  = store.get('biom');
+    const title = biom.title;
+    go(biom.stored && Object.keys(biom.stored).length ? '#/summary' : '#/confirm');
     if (done.notes && done.notes.length) fileNotes(`"${title}" was imported. Please note:`, done.notes);
     else notify(`"${title}" was imported.`, 'ok');
   }

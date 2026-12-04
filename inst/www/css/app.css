@@ -135,7 +135,7 @@ button.project-title:hover .project-title-edit, button.project-title:focus-visib
 /* ---- Main ---------------------------------------------------------------- */
 
 #main { grid-area: main; overflow: auto; min-width: 0; min-height: 0; }
-#main[data-page="plot"], #main[data-page="table"] { overflow: hidden; }
+#main[data-page="page"] { overflow: hidden; }
 
 .page { max-width: 1180px; margin: 0 auto; padding: 22px 26px 60px; }
 .page.narrow { max-width: 760px; }
@@ -240,35 +240,23 @@ label.inline { display: flex; align-items: center; gap: 7px; font-weight: 400; f
 /* ---- Controls ------------------------------------------------------------ */
 
 /* One control is one line: label left, value right, a slot for reset at the
-   edge. Lines of its own (.control-more) only for what holds several values;
-   .control-kids holds the controls that belong to this one. The 16px on the
-   left of every line is a gutter for the mark of a control that picks a
-   metadata field; .controls sits that far into its
-   container's padding, so labels line up with the text around them. */
+   edge. Lines of its own (.control-more) only for what holds several values,
+   and for a selector's note. The 16px on the left of every line is a gutter;
+   .controls sits that far into its container's padding, so labels line up
+   with the text around them. */
 
 .controls { display: flex; flex-direction: column; margin-left: -16px; }
 .control { min-width: 0; }
 .control-row { position: relative; display: grid; grid-template-columns: minmax(0, 45%) minmax(0, 1fr) 18px; align-items: center; column-gap: 6px; min-height: 28px; padding-left: 16px; }
 .control-name { display: flex; align-items: center; gap: 4px; min-width: 0; }
 .control-label { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; font-size: 12.5px; }
-.control-kind { position: absolute; left: 4px; top: 50%; transform: translateY(-50%); font-size: 9px; color: var(--navy-3); opacity: .7; }
 .control-help { flex: none; color: #8f98a3; font-size: 11px; cursor: help; opacity: .4; border-radius: 50%; }
 .control-row:hover .control-help, .control-help:focus-visible, .control.inactive > .control-row .control-help { opacity: 1; }
-/* A note on choosing (guides.js): beside a control's label, and beside the depth. */
-.control-guide { flex: none; border: 0; background: none; padding: 0 2px; color: #b8860b; font-size: 11px; cursor: pointer; opacity: .6; border-radius: 4px; }
-.control-guide:hover, .control-guide:focus-visible, .control-row:hover .control-guide { opacity: 1; }
-.plot-tools .control-guide { align-self: center; margin: 0 8px 0 -4px; font-size: 12px; }
-.guide-link { display: flex; align-items: center; gap: 6px; border: 0; background: none; padding: 2px 4px 6px 0; color: var(--navy-3); font-size: 12px; cursor: pointer; text-align: left; }
-.guide-link:hover span { text-decoration: underline; }
-.guide-link .fa-lightbulb { color: #b8860b; }
-.guide-more { font-size: 13px; }
 .control-body { min-width: 0; display: flex; align-items: center; gap: 5px; }
 .control-body > * { flex: 1 1 auto; min-width: 0; }
 .control-body > input[type="checkbox"], .control-body > .unit { flex: none; }
 .control-reset { justify-self: end; border: 0; background: none; color: var(--text-soft); cursor: pointer; font-size: 10px; width: 18px; height: 20px; padding: 0; border-radius: 4px; }
 .control-reset:hover { background: var(--line-soft); color: var(--text); }
-.control-pair > .control-several { flex: none; border: 1px solid var(--line); background: #fff; color: var(--text-soft); cursor: pointer; font-size: 10px; width: 22px; height: 24px; padding: 0; border-radius: var(--radius); }
-.control-several:hover { background: var(--line-soft); color: var(--text); }
 
 .control input[type="text"], .control input[type="number"], .control select, .control .picker-face { min-height: 24px; padding: 1px 6px; font-size: 12.5px; }
 .control select { text-overflow: ellipsis; padding-right: 2px; }
@@ -281,32 +269,15 @@ label.inline { display: flex; align-items: center; gap: 7px; font-weight: 400; f
 .control.inactive > .control-row .control-help { color: var(--warn); }
 
 .control-more > * { margin: 1px 18px 5px 16px; }
-.control-more > .control-extra:empty { display: none; }
-.control-extra { display: flex; flex-direction: column; }
 .control-row.sub { padding-left: 0; min-height: 26px; grid-template-columns: minmax(0, 45%) minmax(0, 1fr); }
 .control-row.sub .control-label { color: var(--text-soft); }
-.control-problem { color: var(--danger); font-size: 12px; }
-.control-missing { color: var(--warn); font-size: 12.5px; }
 .control-pair { display: flex; align-items: center; gap: 5px; }
 .control-pair > * { flex: 1; min-width: 0; }
 .control-pair > .unit, .unit { flex: none; color: var(--text-soft); font-size: 12px; white-space: nowrap; }
 
-.control-kids { margin-left: 22px; border-left: 2px solid var(--line-soft); }
-.control-kids:empty { display: none; }
-.control-kids .control-row { padding-left: 8px; }
-.control-kids .control-more > * { margin-left: 8px; }
 
-.toggles { display: flex; flex-wrap: wrap; gap: 3px; }
-.toggles button { font: inherit; font-size: 11.5px; line-height: 18px; padding: 0 7px; border-radius: 999px; border: 1px solid var(--line); background: #fff; cursor: pointer; color: var(--text-soft); }
-.toggles button.on { background: var(--navy-2); border-color: var(--navy-2); color: #fff; }
 
 /* The look of each value: its color, shape and pattern side by side. */
-.look { margin: 1px 18px 5px 8px; display: flex; flex-direction: column; gap: 2px; }
-.look-row { display: flex; align-items: center; gap: 4px; min-height: 24px; min-width: 0; }
-.look-row input[type="color"] { width: 26px; height: 22px; flex: none; cursor: pointer; }
-.look-row .picker, .look-gap { width: 40px; flex: none; }
-.look-row .picker-face { min-height: 22px; }
-.look-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; }
 
 .section { border-top: 1px solid var(--line-soft); }
 .section > summary { display: flex; align-items: center; gap: 8px; padding: 6px 0; cursor: pointer; font-weight: 650; font-size: 13px; list-style: none; }
@@ -316,10 +287,8 @@ label.inline { display: flex; align-items: center; gap: 7px; font-weight: 400; f
 .section-title { flex: 1; }
 .section-body { padding: 0 0 8px; }
 
-.problems { background: var(--warn-soft); color: var(--warn); border-radius: var(--radius); padding: 6px 8px; font-size: 12.5px; }
-.problems p { margin: 0; }
 
-/* ---- Plot page ----------------------------------------------------------- */
+/* ---- Analysis page ------------------------------------------------------- */
 
 .plot-page { display: grid; grid-template-columns: minmax(0, 1fr) var(--controls-width); height: 100%; }
 .plot-main { min-width: 0; min-height: 0; display: flex; flex-direction: column; }
@@ -328,18 +297,63 @@ label.inline { display: flex; align-items: center; gap: 7px; font-weight: 400; f
 .plot-controls-head h2 { margin: 0; font-size: 14px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .plot-controls-head .btn { padding: 4px 7px; font-size: 11px; flex: none; }
 .plot-controls .hint { margin: 0 4px 4px 0; font-size: 12px; }
-.subset > .picker { margin: 4px 18px 0 0; }
-.subset > .picker .picker-face { min-height: 24px; padding: 1px 6px; font-size: 12.5px; }
 
 .tabbed { display: flex; flex-direction: column; min-height: 0; flex: 1; }
+
+/* The preparation line, above the tabs: one line that opens the editor. */
+.prep-box { padding: 8px 14px 0; background: var(--card); }
+.prep-line { display: flex; align-items: center; gap: 8px; width: 100%; min-width: 0; padding: 5px 10px; border: 1px solid var(--line); border-radius: var(--radius); background: #fff; font: inherit; font-size: 12.5px; color: var(--text); cursor: pointer; text-align: left; }
+.prep-line:hover { border-color: var(--navy-3); }
+.prep-line > .fa-filter { color: var(--navy-3); flex: none; }
+.prep-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.prep-edit { flex: none; display: inline-flex; gap: 5px; align-items: center; color: var(--navy-3); font-weight: 600; }
+.prep-row { display: grid; grid-template-columns: minmax(0, 180px) minmax(0, 1fr); align-items: center; gap: 4px 12px; margin: 6px 0; }
+.prep-row > label { font-weight: 500; font-size: 13px; }
+.prep-row .role-help { grid-column: 2; margin: 0 0 4px; font-size: 12px; }
+
+/* The steps on the right, each with its controls. */
+.step { border-top: 1px solid var(--line-soft); padding: 4px 0 6px; }
+.step.off > .step-head h3 { color: var(--text-soft); }
+.step-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-right: 4px; }
+.step-head h3 { margin: 6px 0 4px; font-size: 13px; }
+.step-toggle { font-size: 12px; font-weight: 500; display: inline-flex; gap: 5px; align-items: center; }
+.control-note { margin: 2px 0 4px; font-size: 12px; color: var(--text-soft); }
+.control-note.dim { opacity: .75; cursor: help; }
+.control-warn { margin: 2px 0 4px; font-size: 12px; color: var(--warn); }
+.inactive-list { margin: 4px 0 0 16px; }
+.inactive-list > summary { cursor: pointer; font-size: 12px; color: var(--text-soft); padding: 2px 0; }
+.inactive-list > .control { margin-left: -16px; }
+
+/* Warnings from the run, above the figure. */
+.page-warnings { margin: 0 0 8px; padding: 6px 10px; background: var(--warn-soft); color: var(--warn); border-radius: var(--radius); font-size: 12.5px; }
+.page-warnings p { margin: 0; }
+.result-table + .result-table { margin-top: 18px; }
+.result-table h3 { margin: 0 0 6px; font-size: 14px; }
+
+/* The confirmation screen. */
+.confirm section { margin: 18px 0; }
+.confirm .lead { color: var(--text-soft); }
+.choice-list { border: 0; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 8px; }
+.choice-list legend { font-weight: 600; margin-bottom: 6px; }
+.choice { display: flex; gap: 10px; align-items: flex-start; cursor: pointer; }
+.choice.disabled { opacity: .5; cursor: not-allowed; }
+.choice > span { display: flex; flex-direction: column; }
+.choice .hint { margin: 0; }
+.more-roles > summary { cursor: pointer; font-weight: 600; font-size: 13px; margin: 8px 0; }
+.columns-table { border-collapse: collapse; width: 100%; font-size: 13px; }
+.columns-table th, .columns-table td { text-align: left; padding: 4px 8px; border-bottom: 1px solid var(--line-soft); }
+.columns-table td.hint { max-width: 420px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.button-row { display: flex; gap: 8px; justify-content: flex-end; margin-top: 18px; }
+
+/* The navigation: a page not built yet, and one the project cannot use. */
+.nav-link.off { opacity: .45; cursor: default; }
+.nav-link.unmet { opacity: .7; }
 .tabs { display: flex; align-items: center; gap: 2px; min-width: 0; padding: 8px 14px 0; border-bottom: 1px solid var(--line); background: var(--card); }
 .tabs > button[role="tab"] { font: inherit; font-size: 13px; font-weight: 600; display: inline-flex; gap: 7px; align-items: center; padding: 8px 14px; border: 0; background: none; cursor: pointer; color: var(--text-soft); border-bottom: 2px solid transparent; margin-bottom: -1px; }
 .tabs > button[aria-selected="true"] { color: var(--navy-2); border-bottom-color: var(--navy-2); }
 .tabs > button[role="tab"] { white-space: nowrap; }
 .plot-tools { margin-left: auto; display: flex; gap: 6px; padding-bottom: 6px; flex: none; }
 .plot-tools select { width: auto; }
-.plot-tools label.depth { align-self: center; font-size: 12px; font-weight: 500; color: var(--text-soft); }
-.plot-tools #depth { margin-right: 8px; }
 .pane { flex: 1; min-height: 0; overflow: auto; padding: 14px; }
 .figure-pane { display: flex; flex-direction: column; overflow: hidden; }
 .figure-box { position: relative; flex: 1; min-height: 0; background: #fff; border: 1px solid var(--line); border-radius: var(--radius); overflow: auto; display: flex; align-items: center; justify-content: center; }
@@ -350,8 +364,6 @@ img.figure.stale, .figure-box.busy img.figure, .figure-box.old img.figure { opac
 /* The render box, in the middle while a figure is drawn or waits to be.
    Once the figure is there it stays for as long as the mouse is over it
    (`held`), without the veil, and lets the rest of the figure be used. */
-.figure-overlay.held { background: none; pointer-events: none; }
-.figure-overlay.held .render-box { pointer-events: auto; }
 .render-box { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; max-width: calc(100% - 16px); padding: 14px 18px; background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: 0 2px 10px rgb(0 30 64 / 12%); }
 .render-status { display: flex; align-items: center; gap: 10px; color: var(--text-soft); }
 .render-status:has(> .render-heading[hidden]) { display: none; }
@@ -359,7 +371,6 @@ img.figure.stale, .figure-box.busy img.figure, .figure-box.old img.figure { opac
 .render-box .hint { margin: 0; max-width: 340px; text-align: center; }
 .render-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px 14px; }
 .render-auto { display: flex; align-items: center; gap: 6px; font-size: 13px; cursor: pointer; white-space: nowrap; }
-.stale-note { display: flex; align-items: center; gap: 8px; margin: 0 0 10px; padding: 6px 10px; background: var(--warn-soft); color: var(--warn); border-radius: var(--radius); font-size: 13px; }
 .figure-message { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; padding: 24px; text-align: center; color: var(--warn); }
 .figure-message > i { font-size: 22px; }
 .figure-message p { max-width: 560px; margin: 0; color: var(--text); white-space: pre-wrap; }
@@ -542,7 +553,7 @@ body.dropping::after {
 
 @media (max-width: 1199px) {
   /* The bar above the figure keeps its controls and drops some words. */
-  .plot-tools .btn > span, .plot-tools label.depth { display: none; }
+  .plot-tools .btn > span { display: none; }
 }
 
 @media (max-width: 1099px) {
@@ -567,13 +578,13 @@ body.dropping::after {
 }
 
 @media (max-width: 759px) {
-  #main[data-page="plot"], #main[data-page="table"] { overflow: auto; }
+  #main[data-page="page"] { overflow: auto; }
   .plot-page { display: block; height: auto; }
   .plot-main { height: min(72vh, 560px); min-height: 320px; }
   .plot-controls { border-left: 0; border-top: 1px solid var(--line); overflow: visible; }
   .tabs { padding: 6px 8px 0; }
   .tabs > button[role="tab"] { padding: 8px 9px; }
-  .plot-tools .btn > span, .plot-tools label.depth { display: none; }
+  .plot-tools .btn > span { display: none; }
   .pane { padding: 8px; }
   .form-grid { grid-template-columns: minmax(0, 1fr); }
   .download-row select, .download-row .picker { width: 100%; }

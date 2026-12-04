@@ -1,9 +1,9 @@
-// The part of the address after #: which page is on screen and, for a
-// figure, the settings it was made with, so that a reload or a bookmark
-// comes back to the same figure:
+// The part of the address after #: which page is on screen and, for an
+// analysis page, the settings its result was made with, so that a reload
+// or a bookmark comes back to the same result:
 //
-//   #/plot/adiv_boxplot              the page and its argument
-//   #/plot/adiv_boxplot/eyJhIjp7...  and the figure's settings
+//   #/page/ordination              the page and its argument
+//   #/page/ordination/eyJ2Ijp7...  and the page's settings
 //
 // The settings are JSON, written in the letters an address may hold
 // (base64url). This file is pure (no page, no imports), so the tests can
@@ -11,9 +11,9 @@
 
 const LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
 
-// The settings in an address are no longer than this. Longer ones (a
-// colour chosen by hand for each of very many groups) are left out, and
-// the address then names the page alone.
+// The settings in an address are no longer than this. Longer ones (very
+// many samples or features chosen by hand) are left out, and the address
+// then names the page alone.
 export const STATE_MAX = 6000;
 
 /** Text as base64url. */
@@ -44,10 +44,10 @@ function fromLetters(letters) {
 }
 
 /**
- * A figure's settings as they go into the address.
- * @param {object} state  `{a, s, v, f, d}`: the function's arguments, the
- *   sample filter, the image settings, "fit to window" and the rarefaction
- *   depth. Whatever is at its default is left out by the caller.
+ * A page's settings as they go into the address.
+ * @param {object} state  `{v, o, p, q, r}`: the steps' values, the optional
+ *   steps switched on or off, the plot on screen, the plots' values and a
+ *   preparation for this page only. Whatever is empty is left out.
  * @return {string} '' when there is nothing to keep, or too much.
  */
 export function encodeState(state) {
@@ -77,38 +77,38 @@ export function decodeState(text) {
 /**
  * Settings read from an address, in the shapes the rest of the app counts
  * on. An address can be written by anyone, so whatever is not of the
- * right shape is dropped here; whether a value suits the open project is
- * for the controls (`schema.js`) and, in the end, the server to say.
+ * right shape is dropped here; whether a value suits the page and the open
+ * project is for `schema.js` (`prune()`) and, in the end, the server to say.
  *
- * @return {{args, subset, save, fit, depth}}  `args`: {parameter: value};
- *   `subset`: {cat: {field: [values]}, num: {field: [lo, hi]}}; `save`:
- *   {setting: number or text}; `fit`: boolean; `depth`: a whole number or null.
+ * @return {{values, on, plot, plotValues, preparation}}  `values`: {step:
+ *   {control: value}}; `on`: {step: boolean}; `plot`: {step, type} or null;
+ *   `plotValues`: {"step/type": {control: value}}; `preparation`: an object
+ *   or null.
  */
 export function cleanState(state) {
 
   const isObject = x => x !== null && typeof x === 'object' && !Array.isArray(x);
   const entries  = x => (isObject(x) ? Object.entries(x) : []);
   const source   = isObject(state) ? state : {};
+  const word     = x => typeof x === 'string' && /^[A-Za-z0-9_.]{1,40}$/.test(x);
 
-  const subset = { cat: {}, num: {} };
-  const filter = isObject(source.s) ? source.s : {};
-  for (const [name, values] of entries(filter.cat))
-    if (Array.isArray(values) && values.length && values.every(v => typeof v === 'string')) subset.cat[name] = values;
-  for (const [name, range] of entries(filter.num))
-    if (Array.isArray(range) && range.length === 2 && range.every(Number.isFinite) && range[0] <= range[1]) subset.num[name] = range;
+  const nested = x => Object.fromEntries(entries(x).filter(([, v]) => isObject(v)).map(([k, v]) => [k, { ...v }]));
 
-  const save = {};
-  for (const [name, value] of entries(source.v))
-    if (typeof value === 'string' || (Number.isFinite(value) && value > 0)) save[name] = value;
+  const on = {};
+  for (const [step, value] of entries(source.o)) if (typeof value === 'boolean') on[step] = value;
+
+  const p    = isObject(source.p) ? source.p : {};
+  const plot = word(p.step) && word(p.type) ? { step: p.step, type: p.type } : null;
 
   return {
-    args:   Object.fromEntries(entries(source.a)),
-    subset, save,
-    fit:    source.f !== false,
-    depth:  Number.isInteger(source.d) && source.d >= 1 ? source.d : null };
+    values:      nested(source.v),
+    on,
+    plot,
+    plotValues:  Object.fromEntries(Object.entries(nested(source.q)).filter(([k]) => /^[A-Za-z0-9_.]+\/[A-Za-z0-9_.]+$/.test(k))),
+    preparation: isObject(source.r) ? source.r : null };
 }
 
-/** "#/plot/adiv_boxplot/eyJ..." -> {page, arg, state}; state is still text. */
+/** "#/page/ordination/eyJ..." -> {page, arg, state}; state is still text. */
 export function parseHash(hash) {
   const [, page = 'home', arg = null, state = null] = (hash || '#/home').split('/');
   let name = arg;
@@ -116,7 +116,7 @@ export function parseHash(hash) {
   return { page: page || 'home', arg: name, state: state || null };
 }
 
-/** The address of a page; with `state`, of a figure with its settings. */
+/** The address of a page; with `state`, with its settings. */
 export function buildHash(page, arg = null, state = '') {
   return '#/' + [page, arg === null ? null : encodeURIComponent(arg), state || null].filter(part => part !== null).join('/');
 }

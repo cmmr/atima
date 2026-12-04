@@ -17,13 +17,13 @@ import { showError, spinner } from '../widgets.js';
 import { controlRow } from '../controls.js';
 import { copyText } from '../actions.js';
 import { lineChart, stackedBars, rankedBars, heatMap, toCsv, fmt } from '../charts.js';
-import * as S from '../schema.js';
 import * as store from '../store.js';
 
 const DOCS_URL = 'https://cmmr.github.io/atima/articles/server.html#usage';
 
-// The colors of the four areas are theirs wherever they are drawn.
-const AREAS = ['alpha', 'beta', 'taxa', 'rarefaction'];
+// The chart of analyses by area has four colours: the four areas with the
+// most analyses get one each, and the others are summed as "Other areas".
+const AREA_COLOURS = 4;
 
 const KIND_LABELS = {
   upload: 'Uploads', open: 'Projects opened', export: 'Exports', save: 'Saves', share: 'Shares',
@@ -246,10 +246,21 @@ function whatCards(data) {
 
   const w      = data.what;
   const schema = store.get('schema');
-  const fnName = fn => (schema.functions[fn] && schema.functions[fn].label) || fn;
-  const blank  = Object.fromEntries(AREAS.map(a => [a, 0]));
+  const pages  = Object.fromEntries((schema.areas || []).flatMap(a => a.pages.map(p => [p.id, p.label])));
+  const labels = Object.fromEntries((schema.areas || []).map(a => [a.id, a.label]));
+  const fnName = fn => pages[fn] || fn;
 
-  const areas  = everyMonth(spread(w.areas, 'area').map(row => ({ ...blank, ...row })), data.range.from, data.range.to, blank);
+  const total  = {};
+  for (const row of w.areas) total[row.area] = (total[row.area] || 0) + row.n;
+  const ranked = Object.keys(total).sort((a, b) => total[b] - total[a]);
+  const AREAS  = ranked.slice(0, AREA_COLOURS);
+  const other  = ranked.length > AREA_COLOURS;
+  const series = [...AREAS.map((area, i) => ({ key: area, label: labels[area] || area, cls: `s${i + 1}` })),
+    ...(other ? [{ key: 'other', label: 'Other areas', cls: 'muted' }] : [])];
+  const blank  = Object.fromEntries(series.map(x => [x.key, 0]));
+  const folded = w.areas.map(row => ({ ...row, area: AREAS.includes(row.area) ? row.area : 'other' }));
+
+  const areas  = everyMonth(spread(folded, 'area').map(row => ({ ...blank, ...row })), data.range.from, data.range.to, blank);
   const faces  = everyMonth(w.interfaces, data.range.from, data.range.to, { browser: 0, apps: 0 });
   const kinds  = spread(w.kinds, 'kind');
   const shown  = Object.keys(KIND_LABELS).filter(kind => kinds.some(row => row[kind]));
@@ -257,13 +268,12 @@ function whatCards(data) {
 
   return [
 
-    card('Analyses per month, by kind of diversity', { name: 'analyses-by-area', rows: areas, columns: ['month', ...AREAS] },
-      h('p.hint', 'Plots, statistics and clusterings that ran to the end, by the part of rbiom they belong to.'),
-      stackedBars({ rows: areas, x: 'month', label: monthName,
-        series: AREAS.map((area, i) => ({ key: area, label: S.areaLabels[area] || area, cls: `s${i + 1}` })) })),
+    card('Analyses per month, by area', { name: 'analyses-by-area', rows: areas, columns: ['month', ...series.map(x => x.key)] },
+      h('p.hint', 'Analyses that ran to the end, by the area of the page they ran on.'),
+      stackedBars({ rows: areas, x: 'month', label: monthName, series })),
 
-    card('Functions', { name: 'functions', rows: w.functions.map(row => ({ function: row.fn, name: fnName(row.fn), area: row.area, runs: row.n, browser: row.browser, apps: row.apps })) },
-      h('p.hint', 'How often each rbiom function ran to the end, in the browser and through AI apps together.'),
+    card('Pages', { name: 'pages', rows: w.functions.map(row => ({ page: row.fn, name: fnName(row.fn), area: row.area, runs: row.n, browser: row.browser, apps: row.apps })) },
+      h('p.hint', 'How often each analysis page ran to the end, in the browser and through AI apps together.'),
       rankedBars({ rows: w.functions, name: 'fn', value: 'n', label: fnName, limit: 12 })),
 
     card('Browser and AI apps: analyses per month', { name: 'browser-and-apps', rows: faces },
@@ -343,7 +353,7 @@ function capacityCards(data) {
           title: (r, col, v) => `${week[r]} ${col}:00\n${v === null || v === undefined ? 'no data' : `${fmt(v, 2)} cores in use on average`}` })),
 
     card('How long things take', { name: 'run-times', rows: c.run_times },
-      h('p.hint', 'Time on a worker, by rbiom function or kind of action, slowest first. Only what is still in the record of single actions.'),
+      h('p.hint', 'Time on a worker, by analysis page or kind of action, slowest first. Only what is still in the record of single actions.'),
       c.run_times.length === 0 ? h('p.empty', 'Nothing was recorded in this period.') :
         h('div.table-scroll', h('table.data',
           h('thead', h('tr', h('th', 'Function or action'), h('th.num', 'Runs'), h('th.num', 'Median'), h('th.num', '95th percentile'))),
