@@ -243,6 +243,27 @@ test_that("an app that has not signed in is a browser guest: public projects, it
   expect_false(any(c("upload_project", "copy_project", "edit_project", "set_level_order", "share_project", "delete_project") %in% names))
   for (t in tools) expect_true("guest_key" %in% names(t$inputSchema$properties), info = t$name)
 
+  # Every tool that reads answers someone who has not signed in.
+  reading <- list(
+    list_projects     = json_empty(),
+    describe_project  = list(project = "hmp50"),
+    list_pages        = list(project = "hmp50"),
+    describe_page     = list(project = "hmp50", page = "ordination"),
+    download_page     = list(project = "hmp50", page = "alpha", request = alpha_request, what = "code"),
+    list_workflows    = list(project = "hmp50"),
+    describe_workflow = list(project = "hmp50", workflow = "compare-groups", answers = list(group = "Body Site")),
+    list_report       = list(project = "hmp50"),
+    export            = list(project = "hmp50", what = "metadata") )
+  for (name in names(reading)) {
+    resp <- anonymous_call(s$app, name, reading[[name]])
+    expect_identical(resp$status, 200L, info = name)
+    expect_false(isTRUE(response_json(resp)$result$isError), info = name)
+  }
+  report <- response_json(anonymous_call(s$app, "download_report", list(project = "hmp50", format = "html")))$result
+  expect_tool_refusal(report, "no results yet")
+  projects <- response_json(anonymous_call(s$app, "list_projects"))$result$structuredContent$projects
+  expect_setequal(vapply(projects, `[[`, "", "project"), c("hmp50", "gems"))
+
   # Reading and running makes nobody and keeps nothing.
   ran <- response_json(anonymous_call(s$app, "run_page", list(project = "hmp50", page = "alpha", request = alpha_request)))$result
   expect_false(isTRUE(ran$isError))

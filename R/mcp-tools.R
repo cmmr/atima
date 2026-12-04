@@ -611,7 +611,7 @@ mcp_files <- function (REQ) {
 tool_list_projects <- function (REQ) {
 
   DB      <- REQ[['DB']]
-  user_id <- REQ[['SESSION']][['user_id']]
+  user_id <- REQ[['SESSION']][['user_id']] %||% NA_integer_
 
   sql <- paste0(
     "SELECT p.project_id, p.title, p.access_key, p.public_key, p.n_samples, p.n_taxa, p.has_tree,",
