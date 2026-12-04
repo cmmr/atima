@@ -12,6 +12,14 @@ export function go(hash) { window.location.hash = hash; }
 /** The address of the open project, with a key that is safe to show. */
 export function projectUrl(key) { return `${window.location.origin}/${key}`; }
 
+/**
+ * Is the confirmation screen due for a project? Until its data type and
+ * roles are confirmed (or skipped), which a project uploaded or imported
+ * from an older atima has not been: an import keeps its old rarefying depth
+ * in the stored state, but nothing is confirmed.
+ */
+export function confirmDue(biom) { return !!biom && !(biom.stored && biom.stored.confirmed); }
+
 /** Let the user choose a file. Resolves to a File, or null. */
 export function chooseFile(accept = '') {
   return new Promise(resolve => {
@@ -103,7 +111,7 @@ export async function uploadProject(file = null) {
     const done  = await call('/api/project/upload', {}, { form });
     const biom  = store.get('biom');
     const title = biom.title;
-    go(biom.stored && Object.keys(biom.stored).length ? '#/summary' : '#/confirm');
+    go(confirmDue(biom) ? '#/confirm' : '#/summary');
     if (done.notes && done.notes.length) fileNotes(`"${title}" was imported. Please note:`, done.notes);
     else notify(`"${title}" was imported.`, 'ok');
   }
@@ -284,10 +292,15 @@ export async function signOut() {
   window.location.assign('/');
 }
 
-/** Open another project from the tree. */
+/**
+ * Open another project from the tree. A project of the user's own that was
+ * never confirmed (one imported from an older atima) opens on the
+ * confirmation screen; whoever cannot save it is not asked.
+ */
 export async function openProject(nodeId) {
   const done = await busy('Opening...', () => call('/api/tree/select', { node_id: nodeId }));
-  if (done) go('#/summary');
+  const biom = store.get('biom');
+  if (done) go(biom && biom.is_editor && confirmDue(biom) ? '#/confirm' : '#/summary');
   return !!done;
 }
 

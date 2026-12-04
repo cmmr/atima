@@ -12,7 +12,7 @@
 import { h, fill, icon, button, newId } from '../dom.js';
 import { call } from '../api.js';
 import { picker, showError, notify } from '../widgets.js';
-import { go } from '../actions.js';
+import { go, confirmDue } from '../actions.js';
 import * as store from '../store.js';
 
 const TYPES = [
@@ -50,7 +50,9 @@ export function show(container) {
 
   const detected = biom.detected || {};
   const state    = biom.state || {};
-  const fresh    = !biom.stored || Object.keys(biom.stored).length === 0;
+  // Not confirmed yet: a new upload, or a project imported from an older
+  // atima, whose stored state holds only its old rarefying depth.
+  const fresh    = confirmDue(biom);
   const fields   = (biom.fields || []).filter(f => f.name !== '.sample');
 
   // What is on screen: the stored state, else what was guessed.

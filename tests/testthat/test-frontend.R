@@ -567,3 +567,30 @@ test_that("Guided Analysis is beside Explore and on the summary, and its stepper
   expect_match(report, "it.workflow_label", fixed = TRUE)
   expect_match(report, "Results kept while following the guided workflow", fixed = TRUE)
 })
+
+
+test_that("a project whose state was never confirmed opens on the confirmation screen, an imported one too", {
+
+  testthat::skip_if_not_installed("V8")
+
+  actions <- read_text(www("js", "actions.js"))
+  confirm <- read_text(www("js", "pages", "confirm.js"))
+
+  # A project imported from atima 2 has a stored state, its old depth, but
+  # nothing confirmed: it is due all the same (R8; it was not before).
+  def <- regmatches(actions, regexpr("export function confirmDue\\(biom\\) \\{[^\n]*\\}", actions))
+  expect_length(def, 1L)
+  ctx <- V8::v8()
+  ctx$eval(sub("^export ", "", def))
+  expect_true(ctx$get("confirmDue({ stored: {} })"))
+  expect_true(ctx$get("confirmDue({ stored: { preparation: { depth: { route: 'rarefy', depth: 1200, seed: 0 } } } })"))
+  expect_false(ctx$get("confirmDue({ stored: { confirmed: true, roles: {} } })"))
+  expect_false(ctx$get("confirmDue(null)"))
+
+  # After an upload, and on opening a project its user can save; the screen
+  # then shows the guesses, with "Skip for now".
+  expect_match(actions, "go(confirmDue(biom) ? '#/confirm' : '#/summary');", fixed = TRUE)
+  expect_match(actions, "go(biom && biom.is_editor && confirmDue(biom) ? '#/confirm' : '#/summary');", fixed = TRUE)
+  expect_match(confirm, "const fresh    = confirmDue(biom);", fixed = TRUE)
+  expect_no_match(paste(actions, confirm, read_text(www("js", "pages", "summary.js"))), "Object.keys(biom.stored)", fixed = TRUE)
+})

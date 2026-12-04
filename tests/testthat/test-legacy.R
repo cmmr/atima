@@ -336,6 +336,27 @@ test_that("a project is imported once, readable by rbiom, with its old level and
   expect_identical(state$preparation$depth, list(route = "rarefy", depth = 1200L, seed = 0L))
   expect_null(state$confirmed)
 
+  # Opened, it has a detected data type, guessed roles and the old depth
+  # as its preparation's, with nothing confirmed, so the browser opens it
+  # on the confirmation screen with those guesses (`confirmDue()` in
+  # js/actions.js, `fresh` in js/pages/confirm.js).
+  # (The test app fakes the summary; this part needs the real one.)
+  local_mocked_bindings(with_biom_data = function (REQ, then) {
+    file <- biom_path(REQ, REQ[['SESSION']][['bf_id']])
+    then(session_biom(REQ, work_summary(worker_ctx(REQ[['CONFIG']]), file)[['data']]))
+  })
+  perm   <- DBI::dbGetQuery(app$DB, "SELECT permission_id FROM permissions WHERE project_id = ? AND user_id = ?",
+                            params = list(record$project_id, ada$user_id))[[1]]
+  opened <- response_json(ada$post("/api/tree/select", list(node_id = paste0("P", perm))))$BIOM
+  expect_identical(opened$detected$data_type, "counts")
+  expect_identical(unlist(opened$detected$roles$group), "Body Site")
+  expect_identical(opened$state$data_type, "counts")
+  expect_identical(opened$state$preparation$depth, list(route = "rarefy", depth = 1200L, seed = 0L))
+  expect_false(opened$state$confirmed)
+  expect_null(opened$stored$confirmed)
+  expect_true(opened$is_editor)
+  expect_match(opened$preparation, "rarefied to 1,200$")
+
   # Again: no second project.
   expect_identical(states(ada$import(ada_login(app), "11")), c(`11` = "have"))
   expect_identical(n_rows(app$DB, "projects"), before + 1L)
