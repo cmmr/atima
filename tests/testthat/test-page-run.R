@@ -191,6 +191,8 @@ test_that("a figure is drawn as PNG, SVG and PDF, at the size the browser asks f
 
   for (f in c(png, svg, pdf)) expect_gt(file.size(f), 1000)
 
+  cairo <- has_cairo()
+
   # An R without cairo still makes a PDF, with the plain device.
   local_mocked_bindings(has_cairo = function () FALSE)
   plain <- draw_figure(file.path(dir, "b.pdf"), image("pdf", width = 400, height = 300), draw)
@@ -208,7 +210,7 @@ test_that("a figure is drawn as PNG, SVG and PDF, at the size the browser asks f
   expect_identical(rawToChar(readBin(pdf, "raw", 5)), "%PDF-")
   pdf_bytes <- readBin(pdf, "raw", file.size(pdf))
   pdf_text  <- rawToChar(pdf_bytes[pdf_bytes >= as.raw(0x20) & pdf_bytes < as.raw(0x7f)])   # its ASCII, whatever the locale
-  expect_match(pdf_text, gsub(" ", "", figure_font()), fixed = TRUE)
+  expect_match(pdf_text, if (cairo) gsub(" ", "", figure_font()) else "Helvetica", fixed = TRUE)
 
   # No device is left open.
   expect_identical(grDevices::dev.cur()[[1]], 1L)

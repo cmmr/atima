@@ -64,6 +64,7 @@ Remotes:
     cmmr/mieco
 Suggests:
     bcrypt,
+    Biostrings,
     jsonvalidate,
     openxlsx,
     phyloseq,
