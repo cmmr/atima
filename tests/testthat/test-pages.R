@@ -27,7 +27,7 @@ test_that("the registry lists 36 pages in ten areas, with Ordination built", {
   expect_identical(unique(vapply(reg, `[[`, "", "area")), names(page_areas))
   expect_length(page_areas, 10L)
 
-  expect_identical(built_pages(), "ordination")
+  expect_true("ordination" %in% built_pages())
 
   # Every page names the mieco functions it calls, and they exist.
   exported <- getNamespaceExports("mieco")
@@ -53,7 +53,8 @@ test_that("the registry lists 36 pages in ten areas, with Ordination built", {
   beta <- Filter(function (a) a$id == "beta", areas)[[1]]
   ord  <- Filter(function (p) p$id == "ordination", beta$pages)[[1]]
   expect_true(as.logical(ord$built))
-  expect_false(any(vapply(unlist(lapply(areas, `[[`, "pages"), recursive = FALSE), function (p) p$id != "ordination" && isTRUE(as.logical(p$built)), logical(1))))
+  listed <- unlist(lapply(areas, `[[`, "pages"), recursive = FALSE)
+  expect_setequal(vapply(Filter(function (p) isTRUE(as.logical(p$built)), listed), function (p) as.character(p$id), ""), built_pages())
 
   # The schema route serves it, to anyone.
   REQ  <- local_test_req()

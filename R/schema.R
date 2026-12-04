@@ -620,7 +620,15 @@ check_step <- function (step, given, wired, data, ctx, state = list()) {
   r_only <- vapply(Filter(function (p) isTRUE(p[['r_only']]), mieco_entry(fn)[['params']]), `[[`, "", "name")
   args   <- c(args[setdiff(names(args), names(fixed))], fixed[setdiff(names(fixed), r_only)])
 
-  list(fn = fn, args = c(mieco_check(fn, args, data = data), fixed[intersect(names(fixed), r_only)]))
+  # An input from another step that an R caller is not the only one to give
+  # (`volatility()`'s `x`, which may also name a column) is a value per
+  # sample; a stand-in of that shape is checked in its place.
+  inputs <- setdiff(intersect(names(step[['inputs']]), names(formals(getExportedValue("mieco", fn)))), r_only)
+  for (arg in inputs) args[[arg]] <- numeric(max(2L, data[['n_samples']], na.rm = TRUE))
+  checked <- mieco_check(fn, args, data = data)
+  checked <- checked[setdiff(names(checked), inputs)]
+
+  list(fn = fn, args = c(checked, fixed[intersect(names(fixed), r_only)]))
 }
 
 
