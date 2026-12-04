@@ -5,55 +5,67 @@ The script lists the projects you can open, reads the settings of an
 analysis page, runs it on one project and saves the figure, with its
 tables, a Methods paragraph for a manuscript and the R code that
 reproduces it. With --keep it also keeps the result for the project's
-Report, in its working copy of the project. With --upload it first uploads
-a dataset as a new project, and uses that.
+Report, in its working copy of the project, and with --save-as it saves
+that working copy as a new project. With --upload it first uploads a
+dataset as a new project, and uses that.
 It needs Python 3.8 or later and nothing outside Python's standard library.
 
     python atima_mcp.py
     python atima_mcp.py --url http://127.0.0.1:8080/mcp --project hmp50 --page ordination --metric jaccard
-    python atima_mcp.py --project hmp50 --page ordination --keep
+    python atima_mcp.py --project hmp50 --page ordination --keep --save-as "My ordination"
     python atima_mcp.py --upload my_study.biom --page alpha
 
 Start ATIMA in R with `atima::run()`, which prints the endpoint's address
 ("AI apps can connect to ..."). An ATIMA on your own computer has no
 accounts: the script acts as you. On a shared server the script does not
 sign in, so it is a guest, as a browser is before it signs in: it sees the
-public projects, and what it keeps or uploads is its own. A browser is
-told apart by its cookie; the script is told apart by its MCP session, an
-id the server gives it when it connects (the `Mcp-Session-Id` header),
-which it sends with every request. What a guest keeps lasts only as long
-as its session: the script ends the session when it is done, and the
-server deletes the guest's work with it. Pass --keep-session to leave the
-session open (the script prints its id), and --session to use it again in
-a later run. To keep the work for good, sign in: give an access token with
---token and the guest's work becomes that account's. To use your own
-projects on a shared server, use an AI app, which can sign in (see the
-article "Connecting an AI app":
+public projects, and what it keeps, saves or uploads is its own. A browser
+is told apart by its cookie; the script by a guest id the server gives it:
+
+  * With the newest revision of MCP, 2026-07-28 (the default), the first
+    result that makes the script a guest gives it a `guest_id`, which it
+    sends as an argument of every later tool call. The script prints it at
+    the end; pass it with --guest-id to go on in a later run. A guest that
+    is not used for a while (30 days, unless the server says otherwise) is
+    deleted with its work.
+  * With --protocol 2025-11-25, the guest is the script's MCP session: an
+    id the server gives in the `Mcp-Session-Id` header when the script
+    connects, sent with every request. The script ends the session when it
+    is done, and the server deletes the guest's work with it. Pass
+    --keep-session to leave it open (the script prints its id), and
+    --session to use it again in a later run.
+
+To keep the work for good, sign in: give an access token with --token (and
+--guest-id or --session) and the guest's work becomes that account's. To
+use your own projects on a shared server, use an AI app, which can sign in
+(see the article "Connecting an AI app":
 https://cmmr.github.io/atima/articles/ai-apps.html).
 
-ATIMA's endpoint speaks the Model Context Protocol (MCP). This script uses
-revision 2025-11-25, which has sessions: it opens one with `initialize`,
-and then every request is one JSON-RPC message in a POST, which says in
-two headers what it asks for and, for a tool call, which tool.
-`tools/list` gives every tool with a description of its arguments;
-`list_pages` lists the analysis pages and `describe_page` gives one page's
-settings. The order is describe_project, describe_page, run_page, and
-keep_result to keep a result for the project's Report. Change the calls in
-`main()` to ask other questions.
+ATIMA's endpoint speaks the Model Context Protocol (MCP): every request is
+one JSON-RPC message in a POST, which says in headers which revision it
+speaks, what it asks for and, for a tool call, which tool. `tools/list`
+gives every tool with a description of its arguments; `list_pages` lists
+the analysis pages and `describe_page` gives one page's settings. The order
+is describe_project, describe_page, run_page, and keep_result to keep a
+result for the project's Report. Change the calls in `main()` to ask other
+questions.
 """
 
 import argparse
 import base64
 import json
 import os
+import re
 import sys
 import time
 import urllib.error
 import urllib.request
 import uuid
 
-PROTOCOL = "2025-11-25"
+LATEST = "2026-07-28"
+WITH_SESSIONS = ("2025-11-25", "2025-06-18", "2025-03-26")
 SESSION = "Mcp-Session-Id"
+CLIENT = {"name": "atima-example-script", "version": "1.2"}
 
 # A table this small (in characters) is sent in the tool call itself; a
 # larger file is sent to the address upload_project gives.
@@ -65,33 +77,43 @@ class AtimaError(Exception):
 
 
 class SessionEnded(AtimaError):
-    """The server no longer knows the session (it ended or ran out)."""
+    """The server no longer knows the session or the guest id (it ended or ran out)."""
 
 
 class Atima:
-    """A connection to ATIMA's MCP endpoint, with its session."""
+    """A connection to ATIMA's MCP endpoint, with its guest id or session."""
 
-    def __init__(self, url, timeout=600, session=None, token=None):
+    def __init__(self, url, timeout=600, protocol=LATEST, session=None, guest_id=None, token=None):
         self.url = url
         self.timeout = timeout
+        self.protocol = protocol
         self.token = token
         self.last_id = 0
-        # Given by a shared server in its answer to `initialize`, and sent with
-        # every request after. A server without accounts gives none.
+        # Revisions of 2025: given by a shared server in its answer to
+        # `initialize`, and sent with every request after. A server without
+        # accounts gives none.
         self.session = session
+        # Revision 2026-07-28: given by a shared server in the result of the
+        # first call that makes this script a guest, and sent as the
+        # `guest_id` argument of every later call.
+        self.guest_id = guest_id
         self.server = {}
+
+    @property
+    def stateless(self):
+        return self.protocol not in WITH_SESSIONS
 
     def headers(self, method=None, tool=None):
         headers = {
             "Content-Type": "application/json",
             "Accept": "application/json, text/event-stream",
-            "MCP-Protocol-Version": PROTOCOL,
+            "MCP-Protocol-Version": self.protocol,
         }
         if method is not None:
             headers["Mcp-Method"] = method
         if tool is not None:
             headers["Mcp-Name"] = tool
-        if self.session:
+        if self.session and not self.stateless:
             headers[SESSION] = self.session
         if self.token:
             headers["Authorization"] = "Bearer " + self.token
@@ -111,7 +133,7 @@ class Atima:
                 reply = json.load(e)
             except ValueError:
                 reply = {}
-            if e.code == 404 and self.session:
+            if e.code == 404 and self.session and not self.stateless:
                 raise SessionEnded("The server no longer knows this session: it was ended, or not used for too long.") from None
             if "error" not in reply or "code" not in reply.get("error", {}):
                 if e.code == 401:
@@ -123,13 +145,19 @@ class Atima:
             raise AtimaError("Could not reach {} ({}). Is ATIMA running?".format(self.url, e.reason)) from None
 
     def open(self):
-        """The handshake: start a session, unless one was given."""
+        """Revision 2026-07-28 has no handshake: ask what the server is. The
+        revisions of 2025 open with one, which starts a session, unless one
+        was given."""
+        if self.stateless:
+            result = self.request("server/discover")
+            self.server = (result.get("_meta") or {}).get("io.modelcontextprotocol/serverInfo", {})
+            return
         if self.session:
             return
         reply, headers = self.post({"jsonrpc": "2.0", "id": 0, "method": "initialize", "params": {
-            "protocolVersion": PROTOCOL,
+            "protocolVersion": self.protocol,
             "capabilities": {},
-            "clientInfo": {"name": "atima-example-script", "version": "1.1"},
+            "clientInfo": CLIENT,
         }}, "initialize")
         if "error" in reply:
             raise AtimaError("initialize: {}".format(reply["error"].get("message")))
@@ -138,8 +166,9 @@ class Atima:
         self.post({"jsonrpc": "2.0", "method": "notifications/initialized"}, "notifications/initialized")
 
     def close(self):
-        """End the session. On a shared server, a guest's work goes with it."""
-        if not self.session:
+        """End the session. On a shared server, a guest's work goes with it.
+        Revision 2026-07-28 has no session to end."""
+        if not self.session or self.stateless:
             return
         req = urllib.request.Request(self.url, headers=self.headers(), method="DELETE")
         try:
@@ -153,7 +182,15 @@ class Atima:
     def request(self, method, params=None, tool=None):
         """Send one JSON-RPC request and return its result."""
         self.last_id += 1
-        message = {"jsonrpc": "2.0", "id": self.last_id, "method": method, "params": dict(params or {})}
+        params = dict(params or {})
+        if self.stateless:
+            # Every request of revision 2026-07-28 says which revision it speaks.
+            params["_meta"] = {
+                "io.modelcontextprotocol/protocolVersion": self.protocol,
+                "io.modelcontextprotocol/clientInfo": CLIENT,
+                "io.modelcontextprotocol/clientCapabilities": {},
+            }
+        message = {"jsonrpc": "2.0", "id": self.last_id, "method": method, "params": params}
         reply, _ = self.post(message, method, tool)
         if "error" in reply:
             raise AtimaError("{}: {}".format(method, reply["error"].get("message")))
@@ -161,18 +198,34 @@ class Atima:
 
     def call(self, tool, **arguments):
         """Call a tool. Returns its result: `structuredContent` and `content`."""
+        # A guest's id goes with every call, as each result asks.
+        if self.guest_id:
+            arguments["guest_id"] = self.guest_id
         result = self.request("tools/call", {"name": tool, "arguments": arguments}, tool=tool)
+        data = result.get("structuredContent") or {}
         if result.get("isError"):
             text = " ".join(c.get("text", "") for c in result.get("content", []) if c.get("type") == "text")
+            if text.startswith("Unknown guest_id"):
+                self.guest_id = None
+                raise SessionEnded(text)
+            found = re.search(r'Send "guest_id": "([A-Za-z0-9]+)"', text)
+            if found:
+                self.guest_id = found.group(1)
             raise AtimaError("{}: {}".format(tool, text))
+        if data.get("guest_id"):
+            self.guest_id = data["guest_id"]
         # The first result after signing in says what a guest brought along.
-        signed_in = (result.get("structuredContent") or {}).get("signed_in")
+        signed_in = data.get("signed_in")
         if signed_in:
+            # Signed in: the access token says who this is from now on.
+            self.guest_id = None
             print("\n" + signed_in["note"])
             for p in signed_in.get("projects", []):
                 print("  project {:<12} {}".format(p["project"], p["title"]))
             for c in signed_in.get("working_copies", []):
                 print("  working copy of {:<12} {}".format(c["project"], ", ".join(c.get("unsaved", [])) or "nothing unsaved"))
+            for c in signed_in.get("replaced", []):
+                print("  the account's own copy of {:<12} gave way".format(c["project"]))
         return result
 
     def upload(self, path, title=None):
@@ -247,27 +300,36 @@ def main():
     parser.add_argument("--metric", help="for a page with a distance step: the distance metric, by its id (default: the page's)")
     parser.add_argument("--out", default="figure.png", help="where to save the figure (default: %(default)s)")
     parser.add_argument("--keep", action="store_true", help="keep the result for the project's Report, in the working copy")
+    parser.add_argument("--save-as", metavar="TITLE", help="save the working copy as a new project of yours, with this title")
+    parser.add_argument("--protocol", default=LATEST, choices=(LATEST,) + WITH_SESSIONS,
+                        help="the revision of MCP to speak (default: %(default)s, which has no sessions)")
+    parser.add_argument("--guest-id", help="on a shared server, with revision 2026-07-28: the guest id an earlier run printed")
     parser.add_argument("--upload", metavar="FILE", help="upload a dataset (BIOM, or a table of counts) as a new project, and use it")
-    parser.add_argument("--session", help="on a shared server: the session id an earlier run printed with --keep-session")
-    parser.add_argument("--keep-session", action="store_true", help="on a shared server: leave the session open, and print its id")
+    parser.add_argument("--session", help="on a shared server, with a revision of 2025: the session id an earlier run printed with --keep-session")
+    parser.add_argument("--keep-session", action="store_true", help="on a shared server, with a revision of 2025: leave the session open, and print its id")
     parser.add_argument("--token", default=os.environ.get("ATIMA_TOKEN"),
                         help="on a shared server: an access token, to act as its account (default: $ATIMA_TOKEN). "
-                             "With --session, a guest's work becomes the account's.")
+                             "With --guest-id or --session, a guest's work becomes the account's.")
     opts = parser.parse_args()
 
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(errors="replace")
 
-    atima = Atima(opts.url, session=opts.session, token=opts.token)
+    atima = Atima(opts.url, protocol=opts.protocol, session=opts.session, guest_id=opts.guest_id, token=opts.token)
     atima.open()
     try:
         run(atima, opts)
     except SessionEnded:
+        if opts.guest_id:
+            sys.exit("Error: the server no longer knows the guest id given with --guest-id, and what that guest had is gone. Run again without it.")
         if opts.session:
             sys.exit("Error: the session given with --session has ended, and what a guest kept in it is gone. Run again without --session.")
         raise
     finally:
-        if opts.keep_session and atima.session:
+        if atima.stateless and atima.guest_id:
+            print("\nThis script is a guest. To go on with what it has, run again with")
+            print("  --guest-id " + atima.guest_id)
+        elif opts.keep_session and atima.session:
             print("\nThe session is still open. To use it again, run with")
             print("  --session " + atima.session)
         else:
@@ -345,6 +407,11 @@ def run(atima, opts):
                           caption="Kept by the example script", **extra)["structuredContent"]
         print("\nKept for the Report: {} result(s) in it now.".format(kept["n_items"]))
         print(kept["working_copy"]["note"])
+
+    # 6. Save the working copy as a new project of this caller's.
+    if opts.save_as:
+        saved = atima.call("save_project_as", project=project, title=opts.save_as)["structuredContent"]
+        print("\nSaved the working copy as the project '{}' ({}).".format(opts.save_as, saved["project"]))
 
     # A guest is told how long its work lasts.
     note = (result.get("working_copy") or {}).get("guest_note")
