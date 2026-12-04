@@ -57,6 +57,9 @@ page_code <- function (file, prep, state, retyped, prepared, steps, plot) {
       "counts   <- counts[keep, , drop = FALSE]",
       "metadata <- metadata[keep, , drop = FALSE]" )
 
+  # Features none of the samples has any of, left out as atima does.
+  lines <- c(lines, "counts   <- counts[, Matrix::colSums(counts) > 0, drop = FALSE]")
+
   # The preparation mieco did (rolling up to a rank, rarefying).
   if (!is.null(prep[['rank']]))
     lines <- c(lines, "",

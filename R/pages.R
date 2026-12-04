@@ -63,13 +63,16 @@ page_areas <- list(
 #'                  it never offers, `page_hidden`).
 #' @param on        For an optional step: is it switched on when the page
 #'                  opens?
+#' @param defaults_from  Arguments whose default is worked out from another
+#'                  step's result, when the user leaves them empty
+#'                  (`from_result()`, `R/schema-methods.R`).
 #' @param unavailable  A function of a method's registry row that says why
 #'                  the step's function cannot run that method, or `NULL`
 #'                  if it can: such a method is shown, disabled, with the
 #'                  reason.
 #' @return A list of class `page_step`.
 #' @noRd
-step <- function (fn, ..., optional = FALSE, defaults = list(), fixed = list(), hide = character(0), on = FALSE, unavailable = NULL) {
+step <- function (fn, ..., optional = FALSE, defaults = list(), fixed = list(), hide = character(0), on = FALSE, unavailable = NULL, defaults_from = NULL) {
   stopifnot(is.character(fn), length(fn) >= 1)
   stopifnot(all(fn %in% getNamespaceExports("mieco")))
   structure(class = "page_step", list(
@@ -80,7 +83,8 @@ step <- function (fn, ..., optional = FALSE, defaults = list(), fixed = list(), 
     defaults = defaults,
     fixed    = fixed,
     hide     = hide,
-    unavailable = unavailable ))
+    unavailable   = unavailable,
+    defaults_from = defaults_from ))
 }
 
 
@@ -243,6 +247,7 @@ page_needed <- function (def, on = character(0), fns = list()) {
     takes  <- names(formals(getExportedValue("mieco", fn)))
     for (arg in names(inputs))
       if (arg %in% takes) visit(inputs[[arg]])
+    if (!is.null(chain[[name]][['defaults_from']])) visit(chain[[name]][['defaults_from']][['step']])
   }
 
   for (name in unique(wanted)) visit(name)

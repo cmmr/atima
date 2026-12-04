@@ -213,3 +213,133 @@ step_takes_data <- function (s) {
   "..." %in% takes && is_scalar_character(own) && !is.na(own) && own %in% getNamespaceExports("mieco") &&
     "data" %in% names(formals(getExportedValue("mieco", own)))
 }
+
+
+#______________________________________________________________________________
+# A step of several functions none of which chooses a method from a
+# registry (`log_ratio()` and `balance()`): atima offers the functions
+# themselves as the step's methods, named and explained as mieco's own help
+# pages name and describe them. The selector is atima's, and no argument of
+# either function.
+
+fn_selector <- "method"
+
+#' Does atima choose the step's function itself?
+#' @noRd
+fn_selected <- function (step) {
+  length(step[['fn']]) > 1 && all(vapply(step[['fn']], function (fn) is.null(selector_of(fn)), logical(1)))
+}
+
+#' The argument that chooses a step's method: its function's own selector,
+#' or atima's choice of function.
+#' @noRd
+step_selector <- function (step) {
+  if (fn_selected(step)) return (fn_selector)
+  selector_of(step[['fn']][[1]])
+}
+
+#' The title and the first sentence of the description of a mieco function's
+#' help page, from the installed package's help.
+#' @noRd
+fn_help <- function (fn) {
+  db <- schema_once("mieco_rd", tools::Rd_db("mieco"))
+  text <- function (rd, tag) {
+    hit <- Filter(function (x) identical(attr(x, "Rd_tag"), tag), rd)
+    if (length(hit) == 0) return ("")
+    trimws(gsub("[[:space:]]+", " ", paste(unlist(hit[[1]]), collapse = "")))
+  }
+  for (rd in db) {
+    aliases <- vapply(Filter(function (x) identical(attr(x, "Rd_tag"), "\\alias"), rd), function (x) paste(unlist(x), collapse = ""), "")
+    if (!fn %in% trimws(aliases)) next
+    desc <- text(rd, "\\description")
+    return (list(title = text(rd, "\\title"), use_when = split_sentences(desc)[1] %||% ""))
+  }
+  list(title = fn, use_when = "")
+}
+
+#' The step's functions as choices, as a registry row would describe them.
+#' @noRd
+fn_choices <- function (step) {
+  lapply(step[['fn']], function (fn) {
+    help <- fn_help(fn)
+    e    <- mieco_entry(fn)
+    input <- e[['count_values']] %||% e[['input']]
+    list(id = fn, name = help[['title']], input = if (input %in% c("counts", "proportions", "abundances")) input,
+         use_when = help[['use_when']], fn = fn, wrapper = fn)
+  })
+}
+
+#' atima's selector of a step's function, as a control.
+#' @noRd
+fn_selector_param <- function (step) {
+  list(name = fn_selector, label = param_label(fn_selector), type = "choice",
+       desc = "Which of mieco's functions computes the result.", required = TRUE, max_n = 1L,
+       default = step[['defaults']][[fn_selector]] %||% step[['fn']][[1]])
+}
+
+
+#______________________________________________________________________________
+# Arguments whose default is worked out from another step's result: the
+# numerator and the denominator of a log ratio from the two ends of a
+# differential abundance ranking (`log_ratio_features()`), unless the user
+# chose them.
+
+#' Defaults worked out from another step's result.
+#' @param step   The step whose result is used.
+#' @param fn     The mieco function called on it.
+#' @param parts  The arguments taken from what it returns, by name.
+#' @param ...    Further arguments for `fn`.
+#' @noRd
+from_result <- function (step, fn, parts, ...) {
+  stopifnot(is_scalar_character(step), fn %in% getNamespaceExports("mieco"), is.character(parts))
+  structure(list(step = step, fn = fn, parts = parts, args = list(...)), class = "page_from_result")
+}
+
+#' The step's controls of such arguments say where their default comes from.
+#' @noRd
+derived_params <- function (step, params) {
+  d <- step[['defaults_from']]
+  if (is.null(d)) return (params)
+  for (arg in intersect(d[['parts']], names(params)))
+    params[[arg]][['wired_note']] <- sprintf(
+      "Left empty, it is worked out from the result of the step '%s', by mieco's %s()", d[['step']], d[['fn']] )
+  params
+}
+
+#' The arguments to work out, of those the user did not give.
+#' @noRd
+derived_pending <- function (step, given) {
+  d <- step[['defaults_from']]
+  if (is.null(d)) return (character(0))
+  setdiff(d[['parts']], names(Filter(Negate(is.null), given)))
+}
+
+#' Stand-ins for the arguments to work out, for `mieco_check()`: distinct
+#' features of the project that the arguments given do not name.
+#' @noRd
+derived_stand_ins <- function (pending, args, data) {
+  if (length(pending) == 0) return (list())
+  free <- setdiff(data[['features']], unlist(args))
+  if (length(free) < length(pending)) stop("The project has too few features for this step")
+  stats::setNames(as.list(free[seq_along(pending)]), pending)
+}
+
+#' Work out the arguments of a step from another step's result: those the
+#' user gave are kept, and a feature the user put on one side is left out
+#' of the other.
+#' @param d        The step's `defaults_from`.
+#' @param pending  The arguments to work out.
+#' @param result   The other step's result.
+#' @param args     The step's arguments.
+#' @return The step's arguments, completed.
+#' @noRd
+derive_args <- function (d, pending, result, args) {
+  if (length(pending) == 0) return (args)
+  got <- tryCatch(
+    expr  = do.call(getExportedValue("mieco", d[['fn']]), c(list(result), d[['args']])),
+    error = function (e) stop_user(sprintf(
+      "The %s could not be worked out from the step '%s' (%s): %s. Choose them yourself.",
+      paste(pending, collapse = " and "), d[['step']], d[['fn']], step_failure(e) )))
+  for (part in pending) args[[part]] <- setdiff(got[[part]], unlist(args[setdiff(d[['parts']], part)]))
+  args
+}

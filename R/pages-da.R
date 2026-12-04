@@ -38,6 +38,15 @@ da_sensitivity_unavailable <- function (choice) {
 }
 
 
+#' A ranking of the features needs effects with a direction: ANCOM's W and
+#' LEfSe's LDA score have none (`signed` in mieco's registry).
+#' @noRd
+da_unsigned <- function (choice) {
+  if (!isFALSE(choice[['signed']])) return (NULL)
+  sprintf("%s gives no effect with a direction, so it cannot rank the features from one end to the other.", choice[['name']] %||% choice[['id']])
+}
+
+
 #' @noRd
 pages_da <- function () list(
 
@@ -65,13 +74,31 @@ pages_da <- function () list(
     label  = "Sensitivity",
     needs  = page_needs(roles = "group"),
     chain  = list(
-      sens = step("da_sensitivity",
+      sensitivity = step("da_sensitivity",
         defaults    = list(test = "ancombc2", pseudocounts = c(0.1, 0.5, 1)),
         hide        = c("term"),
         unavailable = da_sensitivity_unavailable) ),
-    result = "sens",
+    result = "sensitivity",
     wired  = da_wired(),
     prep   = da_prep(),
     aspect = 1.25 ),
 
-  `log-ratios` = page(area = "da", label = "Log ratios", fns = c("log_ratio", "balance")) )
+  # The log ratio of some features to others in each sample, as Qurro
+  # draws it: by default, of the features ranked highest over those ranked
+  # lowest by a differential abundance method (`log_ratio_features()`),
+  # unless the user chooses them. The figure is the ratio by group (nothing
+  # is tested: features chosen by how they differ between the groups would
+  # differ by construction), and the ranking where they come from.
+  `log-ratios` = page(
+    area   = "da",
+    label  = "Log ratios",
+    needs  = page_needs(roles = "group"),
+    chain  = list(
+      ranking = step("da_test", defaults = list(test = "linda"), hide = c("term"), unavailable = da_unsigned),
+      ratio   = step(c("log_ratio", "balance"),
+        defaults_from = from_result("ranking", "log_ratio_features", c("numerator", "denominator"))) ),
+    result = "ratio",
+    draw   = c("ratio", "ranking"),
+    wired  = da_wired(),
+    prep   = da_prep(),
+    aspect = 1.25 ) )

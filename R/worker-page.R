@@ -89,6 +89,12 @@ work_page <- function (ctx, file, out_dir, page, request, state, image, checked 
     if (step_takes_data(s)) call_args[['data']] <- prepared[['metadata']]
     if ("tree" %in% takes && !is.null(prepared[['tree']])) call_args[['tree']] <- prepared[['tree']]
 
+    if (length(s[['derive']]) > 0) {
+      d         <- def[['chain']][[name]][['defaults_from']]
+      call_args <- derive_args(d, s[['derive']], results[[d[['step']]]], call_args)
+      in_keys   <- c(in_keys, keys[[d[['step']]]], list(s[['derive']]))
+    }
+
     keys[[name]] <- hash_key("step", list(mieco_schema_hash(), s[['fn']], s[['args']], in_keys))
 
     out <- with_cache(cache, keys[[name]], run_captured(function () with_cpus(ctx, getExportedValue("mieco", s[['fn']]), call_args)))
@@ -196,8 +202,15 @@ prepare_table <- function (ctx, file, state, prep) {
     }
 
     # Features none of the samples kept has any of are left out (before
-    # rarefying: subsetting a matrix drops the history mieco keeps on it).
-    counts <- counts[, colSums(counts) > 0, drop = FALSE]
+    # rarefying). Subsetting a matrix drops the history mieco keeps on it,
+    # which the R code is written from: it is put back (the code leaves the
+    # same features out, before summing them to the rank).
+    kept   <- counts[, colSums(counts) > 0, drop = FALSE]
+    if (!is.null(attr(counts, ".mieco"))) {
+      attr(kept, ".mieco") <- attr(counts, ".mieco")
+      oldClass(kept)       <- oldClass(counts)
+    }
+    counts <- kept
 
     # Rarefied, or as is.
     depth <- prep[['depth']]
@@ -332,7 +345,10 @@ draw_page_plot <- function (out_dir, key, result, plot, metadata, image) {
 #' @noRd
 result_table <- function (name, x) {
 
-  df <- tryCatch(as.data.frame(x), error = function (e) NULL)
+  df <- if (is.numeric(x) && is.null(dim(x)) && !is.null(names(x)))
+    # A value per sample (a log ratio): the samples and their values.
+    stats::setNames(data.frame(names(x), as.numeric(x), check.names = FALSE), c("sample", attr(x, "method", exact = TRUE) %||% "value"))
+  else tryCatch(as.data.frame(x), error = function (e) NULL)
   if (is.null(df) && is.matrix(x)) df <- as.data.frame(unclass(x))
   if (is.null(df)) df <- data.frame()
 

@@ -229,6 +229,7 @@ wired_defaults <- function (wired, state) {
 #' first (`tier`), in mieco's order within a tier.
 #' @noRd
 step_choices <- function (step) {
+  if (fn_selected(step)) return (fn_choices(step))
   choices <- unlist(recursive = FALSE, lapply(step[['fn']], function (fn) {
     sel <- selector_of(fn)
     if (is.null(sel)) return (list())
@@ -285,9 +286,11 @@ step_method <- function (step, value) {
 step_schema <- function (name, step, ctx, wired) {
 
   fn     <- step[['fn']][[1]]
-  sel    <- selector_of(fn)
+  sel    <- step_selector(step)
   params <- offered_params(mieco_entry(fn)[['params']], step[['hide']])
+  if (fn_selected(step)) params <- c(stats::setNames(list(fn_selector_param(step)), sel), params)
   ctx[['unavailable']] <- step[['unavailable']]
+  params <- derived_params(step, params)
 
   # Defaults: atima's for the step, then those from the roles.
   for (arg in intersect(names(params), names(step[['defaults']])))
@@ -564,10 +567,10 @@ check_page_request <- function (id, request, summary, state) {
 check_step <- function (step, given, wired, data, ctx) {
 
   fn  <- step[['fn']][[1]]
-  sel <- selector_of(fn)
+  sel <- step_selector(step)
   ctx[['unavailable']] <- step[['unavailable']]
 
-  offered <- names(offered_params(mieco_entry(fn)[['params']], step[['hide']]))
+  offered <- c(names(offered_params(mieco_entry(fn)[['params']], step[['hide']])), if (fn_selected(step)) sel)
 
   args <- step[['defaults']]
   for (arg in intersect(names(wired), offered)) args[[arg]] <- wired[[arg]]
@@ -579,6 +582,8 @@ check_step <- function (step, given, wired, data, ctx) {
 
   hidden <- intersect(names(args), c(page_hidden, step[['hide']]))
   if (length(hidden) > 0) stop("`", hidden[[1]], "` is not an argument this page offers")
+
+  if (fn_selected(step) && is.null(args[[sel]])) args[[sel]] <- step[['fn']][[1]]
 
   own <- NULL
 
@@ -609,7 +614,18 @@ check_step <- function (step, given, wired, data, ctx) {
 
   args <- c(args[setdiff(names(args), names(step[['fixed']]))], step[['fixed']])
 
-  list(fn = fn, own = own, args = mieco_check(fn, args, data = data))
+  # atima's own selector of the function is no argument of it.
+  if (fn_selected(step)) args[[sel]] <- NULL
+
+  # Arguments whose default is worked out from another step's result
+  # (`step(defaults_from)`) are checked with stand-ins, and left out.
+  derive <- derived_pending(step, given)
+  args   <- c(args, derived_stand_ins(derive, args, data))
+
+  checked <- mieco_check(fn, args, data = data)
+  checked <- checked[setdiff(names(checked), derive)]
+
+  list(fn = fn, own = own, args = checked, derive = derive)
 }
 
 
