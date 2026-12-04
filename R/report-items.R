@@ -189,8 +189,8 @@ api_report_list <- function (REQ) {
 #' @noRd
 api_report_update <- function (REQ, item_id, caption = NULL, note = NULL) {
   report_item(REQ, item_id)
-  if (!is.null(caption)) db_update(REQ[['DB']], "report_items", item_id, "RUpd1", caption = caption)
-  if (!is.null(note))    db_update(REQ[['DB']], "report_items", item_id, "RUpd2", note = note)
+  if (!is.null(caption)) db_update(REQ[['DB']], "report_items", item_id, "RUpd1", caption = caption, changed = 1L)
+  if (!is.null(note))    db_update(REQ[['DB']], "report_items", item_id, "RUpd2", note = note, changed = 1L)
   sql <- "SELECT * FROM report_items WHERE item_id = ?"
   list(item = report_items_json(db_query(REQ[['DB']], sql, "RUpd3", list(item_id), simplify = FALSE), shows_names(REQ[['SESSION']]))[[1]])
 }

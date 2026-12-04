@@ -365,3 +365,64 @@ test_that("a kept result made again from data that changed since says so, everyw
   zip::unzip(docx, files = "word/document.xml", exdir = xml)
   expect_match(paste(readLines(file.path(xml, "word/document.xml"), warn = FALSE), collapse = ""), "has changed since this result was kept", fixed = TRUE)
 })
+
+
+test_that("Save writes what its copy changed and keeps what another tab saved meanwhile", {
+
+  op <- local_open_project()
+  DB <- op$DB
+  ids <- DBI::dbGetQuery(DB, "SELECT s.user_id, d.project_id FROM sessions s JOIN drafts d USING (draft_id)")
+  DBI::dbExecute(DB, "INSERT INTO permissions (user_id, project_id, is_editor) VALUES (?, ?, 1)", params = list(ids$user_id, ids$project_id))
+
+  # A second tab of the same person, opened now.
+  init <- handle_request(fake_request("POST", "/api/session/init", list(), list(auth_token = op$session$auth_token, session_key = "")), op$app)
+  tab2 <- session_from(init)
+  b    <- function (path, args = list()) J(handle_request(fake_request("POST", path, args, tab2), op$app))
+  a    <- function (path, args = list()) J(op$post(path, args))
+  save <- function (post) post("/api/project/save", list(title = "Human Microbiome Project", description = ""))
+  kept <- function () DBI::dbGetQuery(DB, "SELECT page, caption FROM report_items WHERE project_id = ? ORDER BY position", params = list(ids$project_id))
+
+  # A keeps a result and saves.
+  a("/api/report/keep", list(page = "alpha", request = alpha_req))
+  save(a)
+  expect_identical(kept()$page, "alpha")
+
+  # B, which never saw it, keeps another and saves: both stay.
+  b("/api/report/keep", list(page = "ordination", request = list()))
+  b("/api/page/run", list(page = "ordination", request = list()))
+  save(b)
+  expect_identical(kept()$page, c("ordination", "alpha"))
+  # B's copy now has what was saved.
+  expect_setequal(vapply(b("/api/report/list")$items, `[[`, "", "page"), c("ordination", "alpha"))
+  expect_identical(DBI::dbGetQuery(DB, "SELECT COUNT(*) AS n FROM page_visits WHERE project_id = ?", params = list(ids$project_id))$n, 1L)
+
+  # A takes out the result it had, and captions nothing else: the project
+  # loses that one only.
+  a_items <- a("/api/report/list")$items
+  a("/api/report/remove", list(item_id = a_items[[1]]$item_id))
+  save(a)
+  expect_identical(kept()$page, "ordination")
+
+  # B still has the old result, unchanged: its Save does not bring it back,
+  # and its new caption is written.
+  b_items <- b("/api/report/list")$items
+  ord     <- Filter(function (it) it$page == "ordination", b_items)[[1]]
+  b("/api/report/update", list(item_id = ord$item_id, caption = "Bray-Curtis"))
+  save(b)
+  expect_identical(kept()$page, "ordination")
+  expect_identical(kept()$caption, "Bray-Curtis")
+
+  # Keeping the same result again with no caption keeps the saved caption.
+  a("/api/report/keep", list(page = "ordination", request = list()))
+  DBI::dbExecute(DB, "UPDATE report_items SET changed = 1 WHERE draft_id IS NOT NULL")
+  save(a)
+  expect_identical(kept()$caption, "Bray-Curtis")
+
+  # Save as gives the new project the whole copy.
+  b("/api/report/keep", list(page = "alpha", request = alpha_req))
+  resp <- handle_request(fake_request("POST", "/api/project/save_as", list(title = "Mine", description = ""), tab2), op$app)
+  expect_identical(resp$status, 200L)
+  new_id <- DBI::dbGetQuery(DB, "SELECT MAX(project_id) AS id FROM projects")$id
+  expect_setequal(DBI::dbGetQuery(DB, "SELECT page FROM report_items WHERE project_id = ?", params = list(new_id))$page, c("ordination", "alpha"))
+  expect_identical(kept()$page, "ordination")
+})

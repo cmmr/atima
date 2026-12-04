@@ -25,32 +25,63 @@ api_save <- function (REQ, title, description) {
       file = biom_path(REQ, REQ[['SESSION']][['bf_id']]) ),
     finish = function (result) {
 
-      DB      <- REQ[['DB']]
-      details <- result[['details']]
-
-      # Copy data from draft to parent project.
-      db_update(
-        DB            = DB,
-        table         = "projects",
-        id            = REQ[['SESSION']][['project_id']],
-        err_code      = "ASave1",
-        title         = title,
-        bf_id         = REQ[['SESSION']][['bf_id']],
-        state         = REQ[['SESSION']][['state']],
-        description   = description,
-        n_samples     = details[['n_samples']],
-        n_taxa        = details[['n_taxa']],
-        has_tree      = details[['has_tree']],
-        meta_colnames = toJSON(details[['meta_colnames']]) )
-
-      # The visit log and the Report go with the state (`R/report.R`).
-      report_copy(DB, list(draft_id = REQ[['SESSION']][['draft_id']]), list(project_id = REQ[['SESSION']][['project_id']]), replace = TRUE)
+      save_copy(REQ, title, description, file_details(result[['details']]))
 
       # Reload this project on the client side.
       resume_session(REQ)
 
       list(BIOM = biom_reply(REQ, result[['data']]))
     })
+}
+
+
+#' What the `projects` table keeps about a stored file, from what
+#' `work_details()` found in it.
+#' @noRd
+file_details <- function (details) {
+  list(
+    n_samples     = details[['n_samples']],
+    n_taxa        = details[['n_taxa']],
+    has_tree      = details[['has_tree']],
+    meta_colnames = as.character(toJSON(details[['meta_colnames']])) )
+}
+
+
+#______________________________________________________________________________
+#' Save: the working copy of the session (a tab's, or an AI app's) into
+#' its project. The project takes the copy's file and state; the visit
+#' log, the Report and the workflow runs take what the copy changed
+#' (`report_merge()`). The caller is an editor of the project (the route's
+#' or tool's permission).
+#'
+#' @param details  `file_details()` of the copy's file.
+#' @noRd
+save_copy <- function (REQ, title, description, details) {
+
+  DB      <- REQ[['DB']]
+  session <- REQ[['SESSION']]
+
+  db_transaction(DB, {
+    db_update(
+      DB            = DB,
+      table         = "projects",
+      id            = session[['project_id']],
+      err_code      = "ASave1",
+      title         = title,
+      bf_id         = session[['bf_id']],
+      state         = session[['state']],
+      description   = description,
+      n_samples     = details[['n_samples']],
+      n_taxa        = details[['n_taxa']],
+      has_tree      = details[['has_tree']],
+      meta_colnames = details[['meta_colnames']] )
+
+    # The visit log and the Report go with the state: what this copy
+    # changed, leaving what others saved meanwhile (`report_merge()`).
+    report_merge(DB, session[['draft_id']], session[['project_id']])
+  })
+
+  invisible(NULL)
 }
 
 
@@ -69,61 +100,7 @@ api_save_as <- function (REQ, title, description) {
       file = biom_path(REQ, REQ[['SESSION']][['bf_id']]) ),
     finish = function (result) {
 
-      DB       <- REQ[['DB']]
-      session  <- REQ[['SESSION']]
-      user_id  <- session[['user_id']]
-      details  <- result[['details']]
-
-      # Fetch the current project values.
-      sql     <- "SELECT * FROM projects WHERE project_id = ?"
-      project <- db_query(DB, sql, "ASAs2", list(session[['project_id']]), req1 = TRUE)
-
-      # Merge into a new project record. The copy is made now, whenever the
-      # original was.
-      project_id <- db_insert(
-        DB            = DB,
-        table         = "projects",
-        err_code      = "ASAs3",
-        project_id    = NULL,
-        defaults      = project[setdiff(names(project), "created_utc")],
-        title         = title,
-        bf_id         = session[['bf_id']],
-        state         = session[['state']],
-        access_key    = new_access_key(DB),
-        description   = description,
-        n_samples     = details[['n_samples']],
-        n_taxa        = details[['n_taxa']],
-        has_tree      = details[['has_tree']],
-        meta_colnames = toJSON(details[['meta_colnames']]),
-        editors       = toJSON(session[['full_name']]),
-        n_views       = 1L,
-        public_key    = NULL,
-        public_collection_id = NULL )
-
-      # Update the draft to point to the new project, which gets the draft's
-      # visit log and Report (`R/report.R`).
-      sql <- "UPDATE drafts set project_id = ? WHERE draft_id = ?"
-      db_query(DB, sql, "ASAs4", list(project_id, session[['draft_id']]))
-      report_copy(DB, list(draft_id = session[['draft_id']]), list(project_id = project_id))
-
-      # The copy is the user's own, and its editors see names: the names of
-      # others are not passed on to someone who was not shown them.
-      if (!shows_names(session))
-        report_hide_names(DB, list(project_id = project_id, draft_id = session[['draft_id']]), user_id)
-
-      # Grant editor permissions to this user.
-      sql <- "INSERT INTO permissions (user_id, project_id) VALUES (?, ?)"
-      permission_id <- db_query(DB, sql, "ASAs5", list(user_id, project_id))
-
-      sql <- "INSERT INTO last_access (user_id, project_id) VALUES (?, ?)"
-      db_query(DB, sql, "ASAs6", list(user_id, project_id))
-
-      # Fetch information for displaying in the collections.
-      sql <- paste0(
-        "SELECT * FROM permissions",
-        " LEFT JOIN projects USING (project_id)",
-        " WHERE permission_id = ?" )
-      row <- db_query(DB, sql, "ASAs7", list(permission_id))
+      row <- save_copy_as(REQ, title, description, file_details(result[['details']]))
 
       # Reload this project on the client side.
       resume_session(REQ)
@@ -132,6 +109,76 @@ api_save_as <- function (REQ, title, description) {
         BIOM        = biom_reply(REQ, result[['data']]),
         tree_node = tree_node(row) )
     })
+}
+
+
+#______________________________________________________________________________
+#' Save as: the working copy of the session (a tab's, or an AI app's) as a
+#' new private project of the caller's, which the copy then belongs to.
+#'
+#' @param details  `file_details()` of the copy's file.
+#' @return The caller's new `permissions` row, joined with the project.
+#' @noRd
+save_copy_as <- function (REQ, title, description, details) {
+
+  DB      <- REQ[['DB']]
+  session <- REQ[['SESSION']]
+  user_id <- session[['user_id']]
+
+  db_transaction(DB, {
+
+    # Fetch the current project values.
+    sql     <- "SELECT * FROM projects WHERE project_id = ?"
+    project <- db_query(DB, sql, "ASAs2", list(session[['project_id']]), req1 = TRUE)
+
+    # Merge into a new project record. The copy is made now, whenever the
+    # original was.
+    project_id <- db_insert(
+      DB            = DB,
+      table         = "projects",
+      err_code      = "ASAs3",
+      project_id    = NULL,
+      defaults      = project[setdiff(names(project), c("created_utc", "deleted_utc"))],
+      title         = title,
+      bf_id         = session[['bf_id']],
+      state         = session[['state']],
+      access_key    = new_access_key(DB),
+      description   = description,
+      n_samples     = details[['n_samples']],
+      n_taxa        = details[['n_taxa']],
+      has_tree      = details[['has_tree']],
+      meta_colnames = details[['meta_colnames']],
+      editors       = toJSON(session[['full_name']]),
+      n_views       = 1L,
+      public_key    = NULL,
+      public_collection_id = NULL )
+
+    # Update the draft to point to the new project, which gets the draft's
+    # visit log and Report (`R/report.R`); the draft then starts from it.
+    sql <- "UPDATE drafts set project_id = ? WHERE draft_id = ?"
+    db_query(DB, sql, "ASAs4", list(project_id, session[['draft_id']]))
+    report_copy(DB, list(draft_id = session[['draft_id']]), list(project_id = project_id))
+    report_copy(DB, list(project_id = project_id), list(draft_id = session[['draft_id']]), replace = TRUE)
+
+    # The copy is the user's own, and its editors see names: the names of
+    # others are not passed on to someone who was not shown them.
+    if (!shows_names(session))
+      report_hide_names(DB, list(project_id = project_id, draft_id = session[['draft_id']]), user_id)
+
+    # Grant editor permissions to this user.
+    sql <- "INSERT INTO permissions (user_id, project_id) VALUES (?, ?)"
+    permission_id <- db_query(DB, sql, "ASAs5", list(user_id, project_id))
+
+    sql <- "INSERT INTO last_access (user_id, project_id) VALUES (?, ?) ON CONFLICT (user_id, project_id) DO NOTHING"
+    db_query(DB, sql, "ASAs6", list(user_id, project_id))
+
+    # Fetch information for displaying in the collections.
+    sql <- paste0(
+      "SELECT * FROM permissions",
+      " LEFT JOIN projects USING (project_id)",
+      " WHERE permission_id = ?" )
+    db_query(DB, sql, "ASAs7", list(permission_id))
+  })
 }
 
 

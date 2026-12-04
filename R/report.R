@@ -147,7 +147,7 @@ log_visit <- function (REQ, page, visit, request, outcome, message = "", workflo
         user_id = user_id, who = who, workflow = workflow, workflow_step = workflow_step )))
     } else {
       sql <- paste(
-        "UPDATE page_visits SET outcome = ?, message = ?, request = ?, n_runs = n_runs + 1,",
+        "UPDATE page_visits SET outcome = ?, message = ?, request = ?, n_runs = n_runs + 1, changed = 1,",
         "last_utc = CURRENT_TIMESTAMP, user_id = ?, who = ?,",
         "workflow = COALESCE(?, workflow), workflow_step = COALESCE(?, workflow_step)",
         "WHERE visit_id = ?" )
@@ -263,9 +263,38 @@ visits_json <- function (rows, names = FALSE) {
 
 
 #______________________________________________________________________________
-#' Copy the visit log and Report items from one owner to another: a
-#' project's to a new draft, a draft's to its project on Save (replacing
-#' what the project had), or to a new project on Save as.
+#' The tables that belong to a working copy and travel with it: each with
+#' its id column, the columns that tell one row from another within an
+#' owner (its key), and the columns copied.
+#' @noRd
+report_tables <- list(
+  page_visits = list(id = "visit_id", key = c("page", "settings_key"), cols = c(
+    "page", "settings_key", "settings", "request", "summary", "outcome", "message", "n_runs",
+    "first_utc", "last_utc", "user_id", "who", "workflow", "workflow_step" )),
+  report_items = list(id = "item_id", key = c("page", "settings_key"), cols = c(
+    "position", "page", "settings_key", "summary", "request", "image", "state", "caption", "note",
+    "kept_utc", "user_id", "who", "workflow", "workflow_step", "made_from" )),
+  # Where each guided workflow stands (`R/workflows.R`).
+  workflow_runs = list(id = "run_id", key = "workflow", cols = c(
+    "workflow", "answers", "step", "settings", "started_utc", "updated_utc", "finished_utc", "user_id", "who" )) )
+
+
+#' The keys of a data frame's rows (`report_tables`), as strings.
+#' @noRd
+row_keys <- function (rows, key) {
+  if (nrow(rows) == 0) return (character(0))
+  do.call(paste, c(lapply(key, function (k) as.character(rows[[k]])), sep = "\t"))
+}
+
+
+#______________________________________________________________________________
+#' Copy the visit log, the Report's items and the workflow runs from one
+#' owner to another: a project's to a draft (a new one, or one whose
+#' changes were just saved), or a draft's to a new project on Save as.
+#'
+#' A draft filled from its project remembers what it started from
+#' (`drafts.copied`), and its rows are marked as not changed, so that Save
+#' can tell what the draft did from what it was given (`report_merge()`).
 #'
 #' @param from,to  `list(draft_id = )` or `list(project_id = )`.
 #' @param replace  Remove the rows `to` had first?
@@ -276,24 +305,137 @@ report_copy <- function (DB, from, to, replace = FALSE) {
   src   <- owner(from)
   dst   <- owner(to)
   other <- setdiff(c("draft_id", "project_id"), dst[[1]])
+  base  <- list()
 
-  copy <- function (table, id_col, cols) {
+  for (table in names(report_tables)) {
+    t    <- report_tables[[table]]
+    cols <- paste(t[['cols']], collapse = ", ")
     if (replace) db_query(DB, sprintf("DELETE FROM %s WHERE %s = ?", table, dst[[1]]), "RCopy1", list(as.integer(dst[[2]])))
     sql <- sprintf(
-      "INSERT INTO %s (%s, %s, %s) SELECT ?, NULL, %s FROM %s WHERE %s = ? ORDER BY %s",
-      table, dst[[1]], other, paste(cols, collapse = ", "), paste(cols, collapse = ", "), table, src[[1]], id_col )
+      "INSERT INTO %s (%s, %s, changed, %s) SELECT ?, NULL, 0, %s FROM %s WHERE %s = ? ORDER BY %s",
+      table, dst[[1]], other, cols, cols, table, src[[1]], if (table == "report_items") "position, item_id" else t[['id']] )
     db_query(DB, sql, "RCopy2", list(as.integer(dst[[2]]), as.integer(src[[2]])))
+    if (dst[[1]] == "draft_id") {
+      sql <- sprintf("SELECT %s FROM %s WHERE draft_id = ?", paste(t[['key']], collapse = ", "), table)
+      base[[table]] <- as.list(row_keys(db_query(DB, sql, "RCopy3", list(as.integer(dst[[2]])), simplify = FALSE), t[['key']]))
+    }
   }
 
-  copy("page_visits", "visit_id", c(
-    "page", "settings_key", "settings", "request", "summary", "outcome", "message", "n_runs",
-    "first_utc", "last_utc", "user_id", "who", "workflow", "workflow_step" ))
-  copy("report_items", "position", c(
-    "position", "page", "settings_key", "summary", "request", "image", "state", "caption", "note",
-    "kept_utc", "user_id", "who", "workflow", "workflow_step", "made_from" ))
-  # Where each guided workflow stands (`R/workflows.R`).
-  copy("workflow_runs", "run_id", c(
-    "workflow", "answers", "step", "settings", "started_utc", "updated_utc", "finished_utc", "user_id", "who" ))
+  # A draft filled from a project starts from it; one that only gave its
+  # rows away (Save as) is marked the same, since the new project now has
+  # them all.
+  if (dst[[1]] == "draft_id" && src[[1]] == "project_id")
+    db_update(DB, "drafts", as.integer(dst[[2]]), "RCopy4", copied = as.character(toJSON(base, auto_unbox = FALSE)))
 
   invisible(NULL)
+}
+
+
+#______________________________________________________________________________
+#' Save a draft's visit log, Report items and workflow runs into its
+#' project, without losing what the project gained from elsewhere
+#' meanwhile (another tab's Save, an AI app's).
+#'
+#' The rule: Save writes what this copy changed, and nothing else.
+#'
+#'   * A row the draft added or changed is written to the project's row
+#'     with the same key (page and settings, or workflow), or added. For a
+#'     Report item, a caption or note the draft leaves empty keeps the one
+#'     the project has.
+#'   * A row the draft started with and no longer has is removed from the
+#'     project.
+#'   * Any other row of the project is left as it is, whether the draft
+#'     never saw it or saw it unchanged.
+#'   * The Report's order is the draft's, with the project's other items
+#'     after them in their own order.
+#'
+#' Two copies that change the same row: the later Save wins, as it does for
+#' the project's state and file. The draft is then filled again from the
+#' project, so that it starts from what was saved.
+#'
+#' @noRd
+report_merge <- function (DB, draft_id, project_id) {
+
+  draft_id   <- as.integer(draft_id)
+  project_id <- as.integer(project_id)
+
+  base <- tryCatch(
+    fromJSON(db_query(DB, "SELECT copied FROM drafts WHERE draft_id = ?", "RMerg1", list(draft_id)) %||% "{}", simplifyVector = FALSE),
+    error = function (e) list() )
+
+  rows <- function (table, col, id) db_query(DB, sprintf("SELECT * FROM %s WHERE %s = ?", table, col), "RMerg2", list(id), simplify = FALSE)
+
+  for (table in names(report_tables)) {
+
+    t     <- report_tables[[table]]
+    mine  <- rows(table, "draft_id", draft_id)
+    theirs <- rows(table, "project_id", project_id)
+    mk    <- row_keys(mine, t[['key']])
+    tk    <- row_keys(theirs, t[['key']])
+
+    # Removed by this copy.
+    gone <- setdiff(as.character(unlist(base[[table]])), mk)
+    for (id in theirs[[t[['id']]]][tk %in% gone])
+      db_query(DB, sprintf("DELETE FROM %s WHERE %s = ?", table, t[['id']]), "RMerg3", list(id))
+
+    # Added or changed by this copy.
+    for (i in which(mine[['changed']] %in% 1L)) {
+      at   <- match(mk[[i]], tk)
+      cols <- setdiff(t[['cols']], "position")
+      vals <- lapply(cols, function (col) {
+        v <- mine[[col]][[i]]
+        if (inherits(mine[[col]], "POSIXct")) v <- sql_time(v)
+        if (table == "report_items" && col %in% c("caption", "note") && !is.na(at) && !nzchar(v %||% ""))
+          v <- theirs[[col]][[at]]
+        if (length(v) == 0 || is.na(v)) NA else v
+      })
+      if (is.na(at)) {
+        # A new Report item's place is set with the order, below.
+        if ("position" %in% t[['cols']]) { cols <- c(cols, "position"); vals <- c(vals, list(0L)) }
+        sql <- sprintf("INSERT INTO %s (project_id, changed, %s) VALUES (?, 0, %s)",
+          table, paste(cols, collapse = ", "), paste(rep("?", length(cols)), collapse = ", "))
+        db_query(DB, sql, "RMerg4", c(list(project_id), vals))
+      } else {
+        sql <- sprintf("UPDATE %s SET %s WHERE %s = ?", table, paste0(cols, " = ?", collapse = ", "), t[['id']])
+        db_query(DB, sql, "RMerg5", c(vals, list(theirs[[t[['id']]]][[at]])))
+      }
+    }
+  }
+
+  # The Report's order: the draft's, then the project's other items.
+  mine   <- rows("report_items", "draft_id", draft_id)
+  mine   <- mine[order(mine[['position']], mine[['item_id']]), , drop = FALSE]
+  theirs <- rows("report_items", "project_id", project_id)
+  theirs <- theirs[order(theirs[['position']], theirs[['item_id']]), , drop = FALSE]
+  tk     <- row_keys(theirs, report_tables[['report_items']][['key']])
+  first  <- match(row_keys(mine, report_tables[['report_items']][['key']]), tk)
+  order  <- c(first[!is.na(first)], setdiff(seq_along(tk), first))
+  for (i in seq_along(order))
+    db_query(DB, "UPDATE report_items SET position = ? WHERE item_id = ?", "RMerg6", list(i, theirs[['item_id']][[order[[i]]]]))
+
+  # The visit log's cap, as for a run.
+  sql <- paste(
+    "DELETE FROM page_visits WHERE project_id = ? AND visit_id NOT IN",
+    "(SELECT visit_id FROM page_visits WHERE project_id = ? ORDER BY last_utc DESC, visit_id DESC LIMIT ?)" )
+  db_query(DB, sql, "RMerg7", list(project_id, project_id, visit_log_max))
+
+  report_copy(DB, list(project_id = project_id), list(draft_id = draft_id), replace = TRUE)
+  invisible(NULL)
+}
+
+
+#' Does a draft have changes that its project does not: rows it added or
+#' changed, or rows it started with and removed? By table.
+#' @return A named logical vector, by table of `report_tables`.
+#' @noRd
+report_unsaved <- function (DB, draft_id) {
+  base <- tryCatch(
+    fromJSON(db_query(DB, "SELECT copied FROM drafts WHERE draft_id = ?", "RUnsa1", list(draft_id)) %||% "{}", simplifyVector = FALSE),
+    error = function (e) list() )
+  vapply(names(report_tables), FUN.VALUE = logical(1), function (table) {
+    t    <- report_tables[[table]]
+    sql  <- sprintf("SELECT %s, changed FROM %s WHERE draft_id = ?", paste(t[['key']], collapse = ", "), table)
+    rows <- db_query(DB, sql, "RUnsa2", list(draft_id), simplify = FALSE)
+    any(rows[['changed']] %in% 1L) || length(setdiff(as.character(unlist(base[[table]])), row_keys(rows, t[['key']]))) > 0
+  })
 }

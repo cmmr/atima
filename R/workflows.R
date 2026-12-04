@@ -1149,7 +1149,7 @@ api_workflow_progress <- function (REQ, workflow, step, settings = NULL, of = NU
   if (nchar(json) > workflow_settings_max * n) stop_user("These settings are too large to keep.")
 
   sql <- paste(
-    "UPDATE workflow_runs SET step = ?, settings = ?, updated_utc = CURRENT_TIMESTAMP,",
+    "UPDATE workflow_runs SET step = ?, settings = ?, updated_utc = CURRENT_TIMESTAMP, changed = 1,",
     "finished_utc = CASE WHEN ? THEN COALESCE(finished_utc, CURRENT_TIMESTAMP) ELSE finished_utc END",
     "WHERE run_id = ?" )
   db_query(DB, sql, "WProg1", list(as.integer(step), json, isTRUE(finished), run[['run_id']]))
