@@ -16,8 +16,8 @@ test_that("Distances: a heat map of every pair, and the matrix", {
   body <- page_run(op, "distances")
   expect_identical(body$plot, list(step = "dist", type = "heatmap"))
   dist <- body$tables[[1]]
-  expect_identical(dist$columns[[1]], "sample")
-  expect_identical(length(dist$columns), dist$n_rows + 1L)
+  # One row per pair of samples (mieco's table of a `dist`).
+  expect_identical(unlist(dist$columns), c("item1", "item2", "bray"))
   expect_page_result(op, "distances", body, "dist",
     words = "Bray-Curtis", calls = c("bray(counts)", "plot_heatmap(dist, groups = \"Body Site\", data = metadata)"))
   expect_page_formats(op, "distances")
@@ -107,9 +107,9 @@ test_that("Turnover and nestedness: the partition of each pair's dissimilarity",
   body <- page_run(op, "turnover")
   expect_identical(body$plot, list(step = "part", type = "scatter"))
   part <- body$tables[[1]]
-  expect_identical(unlist(part$columns), c("sample 1", "sample 2", "turnover", "nestedness", "total"))
+  expect_identical(unlist(part$columns), c("item1", "item2", "turnover", "nestedness", "total"))
   expect_page_result(op, "turnover", body, "part", refs = 1,
-    calls = c("beta_partition(counts)", "plot_scatter(part, groups = metadata[[\"Body Site\"]])"))
+    calls = c("beta_partition(counts)", "plot_scatter(part, groups = \"Body Site\", data = metadata)"))
   expect_page_formats(op, "turnover")
 
   # Abundances, by Bray-Curtis.

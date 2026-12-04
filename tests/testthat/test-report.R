@@ -135,7 +135,7 @@ test_that("a page's downloads: the figure's parts as files, safe names, and a zi
 
   tb <- dl("tables")
   expect_identical(tb$filename, "compare-tables.zip")
-  expect_setequal(zip::zip_list(tb$path)$filename, c("tables/01-kruskal-wallis-test.csv", "tables/02-shannon-diversity-index.csv"))
+  expect_setequal(zip::zip_list(tb$path)$filename, c("tables/01-kruskal-wallis-test-of-shannon-diversity-index.csv", "tables/02-shannon-diversity-index.csv"))
 
   m <- readLines(dl("methods")$path)
   expect_identical(m[[1]], "Methods")

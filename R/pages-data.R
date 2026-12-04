@@ -22,11 +22,11 @@ pages_data <- function () list(
 
   # Which features are zero in which samples, and how many samples share
   # each pattern of zeros. The table is the share of samples in which each
-  # feature is zero.
+  # feature is zero (mieco's part "features").
   zeros = page(
     area   = "data",
     label  = "Zeros",
-    chain  = list(zeros = step("zero_pattern", table = "zeros")),
+    chain  = list(zeros = step("zero_pattern", table = "features")),
     result = "zeros",
     wired  = list(groups = role("group")),
     prep   = prep_instead("Zeros are counted before rarefying, which adds zeros of its own.", depth = "as_is"),

@@ -88,13 +88,12 @@ page_areas <- list(
 #'                  its function takes them (`counts` of `envfit()`, which
 #'                  would otherwise fit every feature too).
 #' @param table     What of the step's result is shown as a table, when it
-#'                  is drawn: by default `as.data.frame()` of it; else the
-#'                  part(s) of it that are (an element of a list, such as
-#'                  `"importance"` of a random forest or what a plot
-#'                  function returns, or else an attribute), one table each;
-#'                  `".row"` for a result of a few named values, shown as
-#'                  one row (a nestedness's three indices); or `FALSE` for
-#'                  none.
+#'                  is drawn: by default `as.data.frame()` of it (mieco's
+#'                  first part, for a result of several); else the parts of
+#'                  it to show, one table each: mieco's parts of the result
+#'                  (`result_parts()`, such as `"importance"` of a random
+#'                  forest), or for a drawing step the elements of the list
+#'                  its plot function returns; or `FALSE` for none.
 #' @param unavailable  A function of a method's registry row that says why
 #'                  the step's function cannot run that method, or `NULL`
 #'                  if it can: such a method is shown, disabled, with the
@@ -102,11 +101,6 @@ page_areas <- list(
 #' @param defaults_from  Arguments whose default is worked out from another
 #'                  step's result, when the user leaves them empty
 #'                  (`from_result()`, `R/schema-methods.R`).
-#' @param data_defaults  A function of the project's summary and state that
-#'                  returns defaults the project's data allow, by argument
-#'                  (`source_depths()`); they replace the step's `defaults`
-#'                  for that project, and the controls show them
-#'                  (`page_def_for()`).
 #' @return A list of class `page_step`.
 #'
 #' A step whose function is one of mieco's plot functions (`plot_*()`)
@@ -126,13 +120,12 @@ page_areas <- list(
 #' @noRd
 step <- function (fn, ..., optional = FALSE, defaults = list(), fixed = list(), hide = character(0), on = FALSE,
                   title = NULL, needs = page_needs(), only = NULL, labels = list(), omit = character(0),
-                  table = NULL, unavailable = NULL, defaults_from = NULL, data_defaults = NULL) {
+                  table = NULL, unavailable = NULL, defaults_from = NULL) {
   stopifnot(is.character(fn), length(fn) >= 1)
   stopifnot(all(fn %in% getNamespaceExports("mieco")))
   stopifnot(is.null(title) || is_scalar_character(title), is.null(only) || is.character(only))
   stopifnot(is.list(labels), is.character(omit), is.null(table) || isFALSE(table) || (is.character(table) && length(table) >= 1))
   stopifnot(is.null(unavailable) || is.function(unavailable), is.null(defaults_from) || inherits(defaults_from, "page_from_result"))
-  stopifnot(is.null(data_defaults) || is.function(data_defaults))
   if (length(fn) > 1) {
     sels <- lapply(fn, selector_of)
     nones <- vapply(sels, is.null, logical(1))
@@ -154,23 +147,7 @@ step <- function (fn, ..., optional = FALSE, defaults = list(), fixed = list(), 
     omit     = omit,
     table    = table,
     unavailable   = unavailable,
-    defaults_from = defaults_from,
-    data_defaults = data_defaults ))
-}
-
-
-#' A page's definition for a project: each step's `defaults` with those the
-#' project's data allow (`step(data_defaults)`) in their place.
-#' @noRd
-page_def_for <- function (id, summary, state) {
-  def <- page_def(id)
-  for (name in names(def[['chain']])) {
-    f <- def[['chain']][[name]][['data_defaults']]
-    if (is.null(f)) next
-    extra <- tryCatch(f(summary, state), error = function (e) list())
-    for (arg in names(extra)) def[['chain']][[name]][['defaults']][[arg]] <- extra[[arg]]
-  }
-  def
+    defaults_from = defaults_from ))
 }
 
 

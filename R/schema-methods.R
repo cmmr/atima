@@ -115,36 +115,6 @@ step_failure <- function (error) {
 }
 
 
-#______________________________________________________________________________
-#' A result's history, with what the call was given through `...` when the
-#' function recorded only its named arguments (`da_sensitivity()` records
-#' `test` and `pseudocounts`, not the `groups` and `data` of the base run it
-#' passes on), so that the R code written from it runs. A function that
-#' recorded the method it called (`da_test()` records `linda()`) is left as
-#' it is.
-#'
-#' @param x     The step's result.
-#' @param fn    The function the step called.
-#' @param args  The arguments it was given, as checked (without the data).
-#' @param data  Was it given the metadata?
-#' @return `x`, with its history completed.
-#' @noRd
-complete_history <- function (x, fn, args, data = FALSE) {
-  info <- attr(x, ".mieco", exact = TRUE)
-  n    <- length(info[['history']])
-  if (!is.list(info) || n == 0 || !identical(info[['history']][[n]][['fn']], fn)) return (x)
-  entry   <- info[['history']][[n]]
-  missing <- setdiff(names(args), c(names(entry[['args']]), names(formals(getExportedValue("mieco", fn)))))
-  if (length(missing) == 0 && (!data || "data" %in% unlist(entry[['omitted']]))) return (x)
-  entry[['args']] <- c(entry[['args']], args[missing])
-  if (data && !"data" %in% unlist(entry[['omitted']]))
-    entry[['omitted']] <- c(unlist(entry[['omitted']]), "data")
-  info[['history']][[n]] <- entry
-  attr(x, ".mieco") <- info
-  x
-}
-
-
 #' The results a Methods paragraph describes, for the results a page drew:
 #' a result made of several fits of one method (`da_sensitivity()`'s
 #' `fits`, the base run first) is described after its base run, whose

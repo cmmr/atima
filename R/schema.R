@@ -724,7 +724,7 @@ plot_schemas <- function (def, wired) {
 #' @noRd
 page_schema <- function (id, summary, state) {
 
-  def   <- page_def_for(id, summary, state)
+  def   <- page_def(id)
   unmet <- page_unmet(def, state, isTRUE(as.logical(summary[['tree']])))
 
   base <- list(
@@ -841,7 +841,7 @@ check_data <- function (summary, state, made = list()) {
 #' @noRd
 check_page_request <- function (id, request, summary, state) {
 
-  def <- page_def_for(id, summary, state)
+  def <- page_def(id)
   if (is.null(def[['chain']])) stop("names a page that is not built yet")
 
   if (!is.null(why <- page_unmet(def, state, isTRUE(as.logical(summary[['tree']])))))

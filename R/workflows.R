@@ -650,7 +650,7 @@ workflow_resolve <- function (wf, summary, state, answers = NULL) {
       title = s[['title']], say = s[['say']], status = "ready", message = NULL,
       needs = NULL, notes = character(0), request = list(), settings = list() )
 
-    def <- page_def_for(s[['page']], summary, state)
+    def <- page_def(s[['page']])
     if (!is.null(why <- page_unmet(def, state, tree))) {
       step[['status']]  <- "unmet"
       step[['message']] <- why

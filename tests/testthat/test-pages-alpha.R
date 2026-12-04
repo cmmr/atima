@@ -20,7 +20,7 @@ test_that("Compare: a metric of each sample, tested between the groups", {
   # Defaults: Shannon, Kruskal-Wallis between the body sites.
   body <- page_run(op, "alpha")
   expect_identical(body$plot$type, "box")
-  expect_identical(body$tables[[1]]$title, "Kruskal-Wallis Test")
+  expect_identical(body$tables[[1]]$title, "Kruskal-Wallis Test of Shannon Diversity Index")
   expect_identical(unlist(body$tables[[2]]$columns), c("sample", "shannon"))
   expect_page_result(op, "alpha", body, c("test", "alpha"),
     words = c("Shannon", "Kruskal", "rarefied"),
@@ -43,7 +43,7 @@ test_that("Compare: a metric of each sample, tested between the groups", {
     steps = list(test = list(test = "alpha_wilcoxon", groups = "Sex")),
     plot  = list(step = "test", type = "forest") ))
   expect_identical(body$plot$type, "forest")
-  expect_identical(body$tables[[1]]$title, "Wilcoxon Rank-Sum Test")
+  expect_identical(body$tables[[1]]$title, "Wilcoxon Rank-Sum Test of Shannon Diversity Index")
 })
 
 

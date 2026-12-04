@@ -32,16 +32,28 @@ test_that("Network draws the network of the associations, and tables its feature
 })
 
 
-test_that("Pairs tables the pairs that pass, and draws the associations", {
+test_that("Pairs tables the pairs that pass, draws the strongest, and the associations a tab away", {
 
   op   <- local_open_project()
   r5_set_state(op, list(confirmed = TRUE, preparation = list(rank = "Genus", depth = list(route = "rarefy", depth = 1000))))
   body <- expect_page_works(op, "pairs", list(steps = list(pairs = list(threshold = 0.4))))
-  expect_identical(body$plot$step, "assoc")
-  expect_identical(body$plot$type, "heatmap")
+  expect_identical(body$plot$step, "pairs")
+  expect_identical(body$plot$type, "dotchart")
+  expect_identical(vapply(body$plots, `[[`, "", "step"), c("pairs", "assoc"))
   expect_length(body$tables, 1L)
   expect_identical(unlist(body$tables[[1]]$columns), c("from", "to", "association"))
   expect_match(body$code, "pairs    <- assoc_pairs(assoc, threshold = 0.4)", fixed = TRUE)
+  expect_match(body$code, "plot_dotchart(pairs", fixed = TRUE)
+
+  # The dot chart's own control: how many pairs it draws.
+  body <- expect_page_works(op, "pairs", list(steps = list(pairs = list(threshold = 0.4)),
+    plot = list(step = "pairs", type = "dotchart", args = list(n_pairs = 10))), plots = FALSE)
+  expect_match(body$code, "plot_dotchart(pairs, n_pairs = 10)", fixed = TRUE)
+
+  # The heat map of the associations.
+  body <- expect_page_works(op, "pairs", list(steps = list(pairs = list(threshold = 0.4)),
+    plot = list(step = "assoc", type = "heatmap")), plots = FALSE)
+  expect_identical(body$plot$type, "heatmap")
 })
 
 
