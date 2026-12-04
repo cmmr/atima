@@ -59,15 +59,17 @@ page_code <- function (file, prep, state, retyped, prepared, steps, plot, derive
       "counts   <- counts[keep, , drop = FALSE]",
       "metadata <- metadata[keep, , drop = FALSE]" )
 
-  # The preparation mieco did (rolling up to a rank, rarefying).
+  # Features none of the samples has any of are left out, as the worker
+  # does; then the preparation mieco did (rolling up to a rank, rarefying).
+  lines <- c(lines, "", "counts   <- counts[, Matrix::colSums(counts) > 0, drop = FALSE]")
   if (!is.null(prep[['rank']]))
-    lines <- c(lines, "",
-      sprintf("taxa     <- biom$taxonomy[match(colnames(counts), biom$taxonomy$.otu), %s, drop = TRUE]", r_literal(prep[['rank']])),
+    lines <- c(lines,
+      sprintf("taxa     <- as.character(biom$taxonomy[match(colnames(counts), biom$taxonomy$.otu), %s, drop = TRUE])", r_literal(prep[['rank']])),
       sprintf("taxa[is.na(taxa) | taxa == ''] <- %s", r_literal(feature_unclassified)) )
 
   prep_lines <- history_lines(prepared, "counts", "counts", taxa = !is.null(prep[['rank']]))
   if (length(prep_lines) > 0) {
-    lines <- c(lines, if (is.null(prep[['rank']])) "", prep_lines)
+    lines <- c(lines, prep_lines)
     lines <- c(lines, "metadata <- metadata[rownames(counts), , drop = FALSE]")
   }
 

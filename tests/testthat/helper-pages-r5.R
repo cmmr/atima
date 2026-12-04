@@ -87,7 +87,7 @@ r5_rows <- function (t) {
   cols <- lapply(seq_along(t$columns), function (j) {
     v <- lapply(t$rows, function (r) r[[j]])
     v <- lapply(v, function (x) if (is.null(x)) NA else x)
-    unlist(v)
+    utils::type.convert(as.character(unlist(v)), as.is = TRUE, na.strings = "NA")
   })
   names(cols) <- make.names(t$columns, unique = TRUE)
   as.data.frame(cols, stringsAsFactors = FALSE)

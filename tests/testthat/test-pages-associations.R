@@ -1,0 +1,63 @@
+# The pages of the area "Associations": Network, Pairs and Network
+# properties, on the demo project hmp50.
+
+test_that("the association method is the step's selector, recommended methods first", {
+
+  op     <- local_open_project()
+  schema <- response_json(op$post("/api/page/schema", list(page = "network")))$page
+  assoc  <- Filter(function (s) s$name == "assoc", schema$steps)[[1]]
+  expect_identical(assoc$selector, "method")
+  method <- Filter(function (p) p$name == "method", assoc$params)[[1]]
+  expect_identical(method$default, "sparcc")
+  tiers <- vapply(method$choices, `[[`, "", "tier")
+  expect_identical(tiers, tiers[order(match(tiers, choice_tiers))])
+  expect_true(all(vapply(method$choices, function (ch) nzchar(ch$use_when), logical(1))))
+  expect_identical(assoc$title, "Associations")
+})
+
+
+test_that("Network draws the network of the associations, and tables its features", {
+
+  op   <- local_open_project()
+  body <- expect_page_works(op, "network")
+  expect_identical(body$plot$type, "network")
+  expect_identical(body$tables[[1]]$columns[[1]], "feature")
+  expect_match(body$code, "assoc    <- sparcc(counts)", fixed = TRUE)
+  expect_match(body$code, "net      <- assoc_network(assoc)", fixed = TRUE)
+  expect_match(body$methods$text, "SparCC")
+
+  # Another method, with an argument of its own.
+  body <- expect_page_works(op, "network", list(steps = list(assoc = list(method = "rho_p"), net = list(threshold = 0.5))), plots = FALSE)
+  expect_match(body$code, "rho_p(counts", fixed = TRUE)
+})
+
+
+test_that("Pairs tables the pairs that pass, and draws the associations", {
+
+  op   <- local_open_project()
+  r5_set_state(op, list(confirmed = TRUE, preparation = list(rank = "Genus", depth = list(route = "rarefy", depth = 1000))))
+  body <- expect_page_works(op, "pairs", list(steps = list(pairs = list(threshold = 0.4))))
+  expect_identical(body$plot$step, "assoc")
+  expect_identical(body$plot$type, "heatmap")
+  expect_length(body$tables, 1L)
+  expect_identical(unlist(body$tables[[1]]$columns), c("from", "to", "association"))
+  expect_match(body$code, "pairs    <- assoc_pairs(assoc, threshold = 0.4)", fixed = TRUE)
+})
+
+
+test_that("Network properties: robustness, and optionally vulnerability and cohesion", {
+
+  op   <- local_open_project()
+  r5_set_state(op, list(confirmed = TRUE, preparation = list(rank = "Genus", depth = list(route = "rarefy", depth = 1000))))
+  body <- expect_page_works(op, "network-properties", list(
+    steps = list(robust = list(n_draws = 20), vuln = list(), cohesion = list(n_draws = 20))))
+  expect_identical(vapply(body$plots, `[[`, "", "step"), c("robust", "vuln", "cohesion"))
+  expect_length(body$tables, 3L)
+
+  # Each step that takes more than one input names the one it does not
+  # continue from.
+  expect_match(body$code, "robust   <- assoc_network_robustness(net,", fixed = TRUE)
+  expect_match(body$code, "counts = counts", fixed = TRUE)
+  expect_match(body$code, "cohesion <- assoc_cohesion(counts,", fixed = TRUE)
+  expect_match(body$code, "x = assoc", fixed = TRUE)
+})

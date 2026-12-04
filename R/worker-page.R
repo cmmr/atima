@@ -198,6 +198,11 @@ prepare_table <- function (ctx, file, state, prep) {
       stop_user("The preparation keeps fewer than two samples. Choose other samples to keep.")
     counts <- counts[samples, , drop = FALSE]
 
+    # Features none of the samples kept has any of are left out (before
+    # summing to a rank and rarefying: subsetting a matrix drops the history
+    # mieco keeps on it, which the R code is written from).
+    counts <- counts[, colSums(counts) > 0, drop = FALSE]
+
     # Features summed to a rank.
     if (!is.null(prep[['rank']])) {
       tax    <- parts[['taxonomy']]
@@ -205,10 +210,6 @@ prepare_table <- function (ctx, file, state, prep) {
       groups[is.na(groups) | !nzchar(groups)] <- feature_unclassified
       counts <- count_rollup(counts, feature_groups = groups, cpus = as.integer(ctx[['cpus']]))
     }
-
-    # Features none of the samples kept has any of are left out (before
-    # rarefying: subsetting a matrix drops the history mieco keeps on it).
-    counts <- counts[, colSums(counts) > 0, drop = FALSE]
 
     # Rarefied, or as is.
     depth <- prep[['depth']]
