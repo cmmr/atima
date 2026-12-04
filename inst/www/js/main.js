@@ -25,6 +25,7 @@ import * as privacy   from './pages/privacy.js';
 import * as cite      from './pages/cite.js';
 import * as apps      from './pages/apps.js';
 import * as usage     from './pages/usage.js';
+import * as report    from './pages/report.js';
 
 const pages = {
   home:     { show: home.show },
@@ -40,6 +41,7 @@ const pages = {
   cite:     { show: cite.show },
   apps:     { show: apps.show },
   usage:    { show: usage.show },
+  report:   { show: report.show },
 };
 
 // Where the documentation and the source code are.
@@ -113,6 +115,8 @@ function buildNav() {
       navLink('#/confirm', 'Roles', null, 'Data type and roles of the metadata columns'),
       store.hasAccounts() ? navLink('#/sharing', 'Sharing') : null),
     groups,
+    // The results kept from the pages, made into one report.
+    navLink('#/report', 'Report', 'file-lines', 'The results kept for this project\'s report'),
     // Only when the administrator registered an older installation, and
     // only for someone the imported projects can belong to.
     store.get('conf').legacy && store.hasAccount() ? navLink('#/legacy', 'Import', 'file-import', 'Import from an older atima') : null,

@@ -329,6 +329,8 @@ label.inline { display: flex; align-items: center; gap: 7px; font-weight: 400; f
 .page-warnings p { margin: 0; }
 .result-table + .result-table { margin-top: 18px; }
 .result-table h3 { margin: 0 0 6px; font-size: 14px; }
+.result-table-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.result-table-head h3 { margin: 0; }
 
 /* The confirmation screen. */
 .confirm section { margin: 18px 0; }
@@ -374,6 +376,16 @@ img.figure.stale, .figure-box.busy img.figure, .figure-box.old img.figure { opac
 .figure-message { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; padding: 24px; text-align: center; color: var(--warn); }
 .figure-message > i { font-size: 22px; }
 .figure-message p { max-width: 560px; margin: 0; color: var(--text); white-space: pre-wrap; }
+/* What the controls still need before the figure can be made: a note, not
+   an error. The controls it names are marked. */
+.figure-message.needs { color: var(--text); }
+.needs-box { max-width: 560px; padding: 14px 18px; text-align: left; background: var(--accent-soft); border-radius: var(--radius); }
+.needs-head { margin: 0 0 6px; font-weight: 600; color: var(--navy-2); }
+.needs-list { margin: 0; padding-left: 18px; }
+.needs-list li { margin: 4px 0; line-height: 1.45; }
+.needs-list .link-button { padding: 0; }
+.pane .needs-box { margin: 16px auto; }
+.control.needed { outline: 2px solid var(--accent); outline-offset: 1px; border-radius: var(--radius); background: var(--accent-soft); }
 .figure-caption { margin: 8px 2px 0; font-size: 12px; color: var(--text-soft); height: 18px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; flex: none; }
 
 .stats-title { font-weight: 650; margin-bottom: 4px; }
@@ -688,3 +700,25 @@ ul.group-colors li:last-child { border-bottom: 0; }
 ul.group-colors label { display: flex; align-items: center; gap: 8px; padding: 4px 8px; cursor: pointer; }
 ul.group-colors input[type="color"] { width: 36px; height: 24px; padding: 0; border: 1px solid var(--line); border-radius: 4px; background: none; cursor: pointer; flex: none; }
 ul.group-colors .level-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+
+
+/* The Report (pages/report.js). */
+.report-page { max-width: 980px; }
+.report-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; }
+.report-head h1 { margin: 0; }
+.report-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
+.report-downloads { display: flex; flex-wrap: wrap; gap: 6px; }
+.report-tried { font-size: 13px; }
+.report-item { display: flex; flex-direction: column; gap: 8px; }
+.report-item-head { display: flex; align-items: center; gap: 8px; }
+.report-number { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px; border-radius: 50%; background: var(--navy-2); color: #fff; font-weight: 600; font-size: 13px; }
+.report-caption { flex: 1 1 auto; min-width: 0; font-size: 16px; font-weight: 600; }
+.report-item-tools { flex: none; display: flex; gap: 4px; }
+.report-from { margin: 0; font-size: 12.5px; color: var(--text-soft); overflow-wrap: anywhere; }
+.report-figure { display: block; max-width: 100%; height: auto; margin: 4px auto; border: 1px solid var(--line-soft); border-radius: var(--radius); }
+.report-note { width: 100%; resize: vertical; font: inherit; font-size: 13.5px; }
+.report-tried-list ul { margin: 0; padding-left: 18px; }
+.report-tried-list li { margin: 6px 0; overflow-wrap: anywhere; }
+.report-failed { color: var(--danger); }
+.report-empty p { margin: 6px 0; }
+.plot-tools .btn.on { background: var(--accent-soft); border-color: var(--accent); }

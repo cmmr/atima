@@ -10,7 +10,7 @@
 
 import { h, fill, icon, button, debounce, download } from '../dom.js';
 import { call, abortJobs } from '../api.js';
-import { notify, showError, spinner } from '../widgets.js';
+import { notify, showError, spinner, menu } from '../widgets.js';
 import { controlList, selector, UNSET } from '../controls.js';
 import { localTable } from '../tables.js';
 import { codeBlock, methodsBlock, tableRows } from '../results.js';
@@ -52,7 +52,7 @@ export function show(container, id, settings = null) {
 
   const prepBox   = h('div.prep-box');
   const img       = h('img.figure', { alt: '', hidden: true });
-  const message   = h('div.figure-message', { hidden: true, role: 'alert' });
+  const message   = h('div.figure-message', { hidden: true, role: 'status' });
   const spin      = h('i.spin');
   const heading   = h('span.render-heading');
   const hint      = h('p.hint', { hidden: true });
@@ -74,7 +74,26 @@ export function show(container, id, settings = null) {
 
   const format = h('select', { 'aria-label': 'File format', title: 'File format' },
     ['png', 'svg', 'pdf'].map(f => h('option', { value: f }, f.toUpperCase())));
-  const downloadBtn = button('Download', downloadFigure, { icon: 'download', title: 'Download the figure in this format', disabled: true });
+  // The figure's size in the file: as on screen, or a size for print (a
+  // PNG at 300 pixels to the inch).
+  const SIZES = { screen: null, small: [3.5, 3], medium: [7, 5], large: [10, 7.5] };
+  const size = h('select', { 'aria-label': 'Figure size', title: 'The size of the figure in the file' },
+    h('option', { value: 'screen' }, 'As on screen'),
+    h('option', { value: 'small' }, '3.5 \u00d7 3 in'),
+    h('option', { value: 'medium' }, '7 \u00d7 5 in'),
+    h('option', { value: 'large' }, '10 \u00d7 7.5 in'));
+  const downloadBtn = button('Download', downloadFigure, { icon: 'download', title: 'Download the figure in this format and size', disabled: true });
+  // The other downloads, made by the server from the same settings.
+  const moreDownloads = menu({ face: [icon('file-zipper'), h('span', 'More')], label: 'Download the tables, the methods, the R script, or everything',
+    items: [
+      { label: 'Tables (CSV)', icon: 'table', onclick: () => downloadPart('tables') },
+      { label: 'Methods and references (text)', icon: 'book-open', onclick: () => downloadPart('methods') },
+      { label: 'R script (.R)', icon: 'code', onclick: () => downloadPart('code') },
+      'divider',
+      { label: 'Everything for this page (zip)', icon: 'file-zipper', onclick: () => downloadPart('zip') } ] });
+  // Keeping the result for the project's Report.
+  let keptId = null, visitId = null;
+  const keepBtn = button('Keep for the report', toggleKeep, { icon: 'bookmark', title: 'Keep this result, with its settings, for the project\'s Report', disabled: true });
 
   //___________________________________________________________________________
   // Right: controls
@@ -176,7 +195,7 @@ export function show(container, id, settings = null) {
       tabButton('table', 'Table', 'table', () => showTab('table'), tab === 'table'),
       tabButton('methods', 'Methods', 'book-open', () => showTab('methods'), tab === 'methods'),
       tabButton('code', 'R code', 'code', () => showTab('code'), tab === 'code'),
-      h('div.plot-tools', format, downloadBtn));
+      h('div.plot-tools', keepBtn, format, size, downloadBtn, moreDownloads));
     for (const [key, pane] of Object.entries(panes)) pane.hidden = key !== tab;
   }
 
@@ -221,7 +240,7 @@ export function show(container, id, settings = null) {
           if (!e.target.checked && st.plot && st.plot.step === step.name) st = { ...st, plot: null };
           drawControls(); changed();
         } }), 'Run') : null;
-      return h('div.step', { class: on ? '' : 'off' },
+      return h('div.step', { class: on ? '' : 'off', dataset: { step: step.name } },
         h('div.step-head', h('h3', stepTitle(step)), toggle),
         on ? [
           sel ? selector(sel, { value: values[sel.name], set: v => setValue(step.name, sel.name, v) }) : null,
@@ -232,7 +251,7 @@ export function show(container, id, settings = null) {
     const pl  = now && S.plotFor(schema, now.step, now.type);
     const key = pl ? `${pl.step}/${pl.type}` : null;
     const plotBox = pl && pl.params.length
-      ? h('div.step', h('div.step-head', h('h3', `Plot: ${plotName(pl.step, pl.type)}`)),
+      ? h('div.step', { dataset: { step: '.plot' } }, h('div.step-head', h('h3', `Plot: ${plotName(pl.step, pl.type)}`)),
           controlList(S.plotControls(pl, st.plotValues[key] || {}, plotMethod(pl.step)), st.plotValues[key] || {}, (name, v) => setPlotValue(key, name, v), env))
       : null;
 
@@ -242,6 +261,7 @@ export function show(container, id, settings = null) {
         button('', () => { st = { ...blank(), preparation: st.preparation }; shown = null; drawControls(); changed(); },
           { icon: 'rotate-left', title: 'Put every control of this page back to its default' })),
       steps, plotBox);
+    markNeeds();
   }
 
   //___________________________________________________________________________
@@ -253,6 +273,13 @@ export function show(container, id, settings = null) {
     const ratio = Math.min(4, Math.max(1, window.devicePixelRatio || 1));
     const clamp = n => Math.max(150, Math.min(4000, Math.floor(n)));
     return { format: fmt, width: clamp(figureBox.clientWidth - 2), height: clamp(figureBox.clientHeight - 2), ratio };
+  }
+
+  /** The image settings of a download: the size chosen, at 96 CSS pixels to the inch. */
+  function downloadImage(fmt) {
+    const inches = SIZES[size.value];
+    if (!inches) return imageArgs(fmt);
+    return { format: fmt, width: Math.round(inches[0] * 96), height: Math.round(inches[1] * 96), ratio: 300 / 96 };
   }
 
   function setBusy(on) {
@@ -272,10 +299,48 @@ export function show(container, id, settings = null) {
 
   function showMessage(text, { id: errId = null, retry = false } = {}) {
     message.hidden = !text;
+    message.classList.remove('needs');
     if (text) fill(message, icon('triangle-exclamation'), h('p', text),
       errId ? h('p.hint', `Error id: ${errId}`) : null,
       retry ? button('Try again', () => run(), { icon: 'rotate-right' }) : null);
     img.classList.toggle('stale', !!text);
+  }
+
+  // What the controls still need before the figure can be made: not an
+  // error, a list of what to set, each naming its control, which is marked.
+  let needs = [];
+
+  function needControl(n) {
+    return aside.querySelector(`.step[data-step="${CSS.escape(n.step)}"] .control[data-param="${CSS.escape(n.param || '')}"]`);
+  }
+
+  function markNeeds() {
+    for (const el of aside.querySelectorAll('.control.needed')) el.classList.remove('needed');
+    for (const n of needs) { const el = n.param && needControl(n); if (el) el.classList.add('needed'); }
+  }
+
+  function needsBlock() {
+    return h('div.needs-box',
+      h('p.needs-head', icon('circle-info'), ' ', needs.length > 1 ? 'To make this figure, set these first:' : 'To make this figure, set this first:'),
+      h('ul.needs-list', needs.map(n => h('li',
+        h('span', n.message),
+        n.param && needControl(n) ? [' ', h('button.link-button', { type: 'button', onclick: () => {
+          const el = needControl(n);
+          el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+          const input = el.querySelector('select, input, button');
+          if (input) input.focus();
+        } }, 'Show me')] : null))));
+  }
+
+  function showNeeds(list) {
+    needs = list || [];
+    message.hidden = !needs.length;
+    message.classList.toggle('needs', needs.length > 0);
+    img.hidden = needs.length > 0 || !img.src;
+    if (needs.length) fill(message, needsBlock());
+    for (const body of [tableBody, methodsBody, codeBody]) if (needs.length) fill(body, needsBlock());
+    markNeeds();
+    downloadBtn.disabled = keepBtn.disabled = needs.length > 0;
   }
 
   async function run() {
@@ -304,14 +369,15 @@ export function show(container, id, settings = null) {
       const resp = await call('/api/page/run', { page: id, request: S.request(schema, { ...st, plot: askedPlot() }), image },
         { signal: controller.signal });
       if (mine !== seq) return;
-      showResult(resp, image);
+      if (resp.needs && resp.needs.length) { showNeeds(resp.needs); drawPrep(resp.preparation); }
+      else showResult(resp, image);
     }
     catch (err) {
       if (mine !== seq || err.superseded) return;
       if (err.status === 400) showMessage(err.message);
       else if (err.status === 503 || err.status === 504) showMessage(err.message, { retry: true });
       else { showMessage(err.message, { id: err.id, retry: true }); console.error(err); }
-      downloadBtn.disabled = true;
+      downloadBtn.disabled = keepBtn.disabled = true;
     }
     finally {
       clearInterval(watch);
@@ -334,7 +400,11 @@ export function show(container, id, settings = null) {
 
   function showResult(resp, image) {
 
+    showNeeds([]);
     img.hidden = false;
+    visitId = resp.visit_id || null;
+    keptId  = resp.kept || null;
+    drawKeep();
     img.src = resp.image_url;
     img.style.width = `${image.width}px`;
     img.style.height = `${image.height}px`;
@@ -356,8 +426,9 @@ export function show(container, id, settings = null) {
     warnings.hidden = !(resp.warnings || []).length;
     fill(warnings, (resp.warnings || []).map(w => h('p', icon('triangle-exclamation'), ' ', w)));
 
-    fill(tableBody, (resp.tables || []).map(t => h('div.result-table',
-      h('h3', t.title),
+    fill(tableBody, (resp.tables || []).map((t, i) => h('div.result-table',
+      h('div.result-table-head', h('h3', t.title),
+        button('CSV', () => downloadPart('table', i + 1), { icon: 'download', title: 'Download the whole table as CSV' })),
       t.n_rows > (t.rows || []).length ? h('p.hint', `The first ${t.rows.length.toLocaleString()} of ${t.n_rows.toLocaleString()} rows.`) : null,
       localTable(tableRows(t), { filename: `${id}_${t.step}.csv` }))));
     if (!(resp.tables || []).length) fill(tableBody, h('p.empty', 'This result has no table.'));
@@ -370,12 +441,54 @@ export function show(container, id, settings = null) {
     const note = notify(`Preparing the ${fmt.toUpperCase()} file...`, 'info', { ms: 0 });
     note.classList.add('working');
     try {
-      const resp = await call('/api/page/run', { page: id, request: S.request(schema, { ...st, plot: askedPlot() }), image: imageArgs(fmt) });
+      const resp = await call('/api/page/run', { page: id, request: S.request(schema, { ...st, plot: askedPlot() }), image: downloadImage(fmt) });
       const pl = resp.plot || {};
-      download(resp.image_url, `${id}_${pl.type || 'figure'}.${fmt}`);
+      download(resp.image_url, `${resp.filename || id}_${pl.type || 'figure'}.${fmt}`);
     }
     catch (err) { showError(err); }
     finally { note.remove(); }
+  }
+
+  /** The request for the settings on screen, with the size of the figure. */
+  const current = (fmt = 'png') => ({ page: id, request: S.request(schema, { ...st, plot: askedPlot() }), image: imageArgs(fmt) });
+
+  async function downloadPart(what, table = null) {
+    const names = { tables: 'tables', table: 'table', methods: 'Methods text', code: 'R script', zip: 'zip file' };
+    const note = notify(`Preparing the ${names[what]}...`, 'info', { ms: 0 });
+    note.classList.add('working');
+    try {
+      const args = { ...current(), image: downloadImage('png'), what };
+      if (table) args.table = table;
+      const resp = await call('/api/page/download', args);
+      if (resp.needs && resp.needs.length) { showNeeds(resp.needs); return; }
+      download(resp.download_url, resp.filename);
+    }
+    catch (err) { showError(err); }
+    finally { note.remove(); }
+  }
+
+  function drawKeep() {
+    keepBtn.disabled = !visitId && !keptId;
+    keepBtn.classList.toggle('on', !!keptId);
+    keepBtn.setAttribute('aria-pressed', String(!!keptId));
+    keepBtn.querySelector('span').textContent = keptId ? 'Kept for the report' : 'Keep for the report';
+    keepBtn.title = keptId ? 'This result is in the project\'s Report. Click to take it out.' : 'Keep this result, with its settings, for the project\'s Report';
+  }
+
+  async function toggleKeep() {
+    try {
+      if (keptId) {
+        await call('/api/report/remove', { item_id: keptId });
+        keptId = null;
+        notify('Taken out of the report.');
+      } else {
+        const resp = await call('/api/report/keep', { ...current(), visit_id: visitId });
+        keptId = resp.item_id;
+        notify(`Kept for the report (${resp.n_items} result${resp.n_items === 1 ? '' : 's'}).`, 'info', { detail: null });
+      }
+      drawKeep();
+    }
+    catch (err) { showError(err); }
   }
 
   async function changePreparation() {
