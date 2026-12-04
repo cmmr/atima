@@ -8,8 +8,9 @@
 # when, by whom, whether it ran or failed and why. A request whose controls
 # are not yet enough (`R/needs.R`) is no entry at all.
 #
-# Both the log and the Report's items belong to the session's working copy
-# (draft) and travel with it: a draft starts with a copy of its project's
+# Both the log and the Report's items, and where each guided workflow
+# stands (`R/workflows.R`), belong to the session's working copy (draft)
+# and travel with it: a draft starts with a copy of its project's
 # rows, Save copies the draft's rows over the project's, Save as gives the
 # new project a copy (`report_copy()`). Nothing here goes into the usage
 # record.
@@ -235,6 +236,9 @@ report_copy <- function (DB, from, to, replace = FALSE) {
   copy("report_items", "position", c(
     "position", "page", "settings_key", "summary", "request", "image", "state", "caption", "note",
     "kept_utc", "user_id", "who", "workflow", "workflow_step" ))
+  # Where each guided workflow stands (`R/workflows.R`).
+  copy("workflow_runs", "run_id", c(
+    "workflow", "answers", "step", "settings", "started_utc", "updated_utc", "finished_utc", "user_id", "who" ))
 
   invisible(NULL)
 }

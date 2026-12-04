@@ -294,6 +294,41 @@ route_table <- function () {
 
 
     #__________________________________________________________________________
+    # Guided Analysis (`R/workflows.R`): the shipped workflows, each checked
+    # against the page registry when it is loaded. The list says what the
+    # open project lacks for each; a workflow's questions confirm the roles
+    # and ask about intent; starting it stores the answers (and the roles
+    # they set, in the working copy); its steps are the Explore pages with
+    # their settings worked out for the project. Where the user stands is
+    # kept with the working copy, like the visit log. The settings of a
+    # step come as the JSON text the page keeps, so that it is stored as it
+    # was sent.
+
+    route("POST /api/workflow/list", "api_workflow_list", "viewer", "compute"),
+
+    route("POST /api/workflow/questions", "api_workflow_questions", "viewer", "compute", args = list(
+      workflow = arg_choice(names(workflows())) )),
+
+    route("POST /api/workflow/start", "api_workflow_start", "viewer", "compute", usage = "manage", args = list(
+      workflow = arg_choice(names(workflows())),
+      answers  = arg_json(optional = TRUE) )),
+
+    route("POST /api/workflow/steps", "api_workflow_steps", "viewer", "compute", args = list(
+      workflow = arg_choice(names(workflows())) )),
+
+    route("POST /api/workflow/progress", "api_workflow_progress", "viewer", "fast", args = list(
+      workflow = arg_choice(names(workflows())),
+      step     = arg_int(min = 1L, max = 1000L),
+      settings = arg_string(max = workflow_settings_max, trim = FALSE, optional = TRUE),
+      of       = arg_int(min = 1L, max = 1000L, optional = TRUE),
+      reset    = arg_bool(default = FALSE),
+      finished = arg_bool(default = FALSE) )),
+
+    route("POST /api/workflow/forget", "api_workflow_forget", "viewer", "fast", args = list(
+      workflow = arg_choice(names(workflows())) )),
+
+
+    #__________________________________________________________________________
     # The Model Context Protocol endpoint, through which AI apps use atima
     # as a set of tools (`R/mcp.R`). It takes JSON-RPC messages, so its
     # handler gets the request as it came. The route is `public` because

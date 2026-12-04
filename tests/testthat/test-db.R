@@ -44,7 +44,7 @@ test_that("a new database gets the latest schema and no placeholder rows", {
     DBI::dbListTables(DB),
     c("app_changes", "app_grants", "app_tokens", "app_uploads",
       "auth_tokens", "biom_files", "collections", "drafts", "last_access",
-      "legacy_attempts", "legacy_imports", "page_visits", "permissions", "projects", "report_items", "sessions", "users",
+      "legacy_attempts", "legacy_imports", "page_visits", "permissions", "projects", "report_items", "sessions", "users", "workflow_runs",
       "usage_arrivals", "usage_daily", "usage_daily_actions", "usage_daily_arrivals", "usage_events",
       "usage_hours", "usage_people", "usage_person_days", "usage_requests", "usage_visitors") )
 
