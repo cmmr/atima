@@ -20,7 +20,7 @@
 #   think     mean seconds between a person's actions  5
 #   flood     requests one person starts at once       40   (0 to skip)
 #   agents    AI apps calling tools (local mode)       1
-#   calls     make_plot calls an app makes at once     6
+#   calls     run_page calls an app makes at once      6
 #   rounds    how many times each app does that        5
 #   signins   people signing in at once (shared mode)  10   (0 to skip)
 #   issuer    address of the mock sign-in provider, as this script reaches
@@ -166,40 +166,53 @@ json_of <- function (content) {
 
 # What a person looking at a project asks for ----------------------------------
 
-# Arguments that exist in each example project. Permutation tests get a new
-# seed every time, so they are always computed (999 permutations, rbiom's
-# default) and never come from the cache; the other plots repeat, as real
-# ones do, and the cache may answer them.
-projects <- list(
-  hmp50 = list(group = "Body Site", pair = "Sex",      number = "Age", rank = c("Phylum", "Family", "Genus")),
-  gems  = list(group = "country",   pair = "diarrhea", number = "age", rank = c("Phylum", "Family", "Genus")) )
+# The analysis pages a person opens, and how often. Each page's settings
+# start from its defaults (the project's roles fill them in, so a person
+# first confirms the roles the server guessed, as the confirmation screen
+# asks); the page's main choice, such as the metric, is then picked at
+# random from those the page offers, so that runs differ as real ones do.
+# The pages with permutation tests are run on a rarefaction with a new
+# random seed every time, so that their steps are always computed (999
+# permutations); the others repeat with a few variations, as real ones do,
+# and the server's cache of steps may answer them.
+page_mix <- c(
+  "stacked-bars" = 0.12, "heat-map" = 0.08, "reads" = 0.06, "alpha" = 0.15,
+  "richness" = 0.05, "ordination" = 0.15, "distances" = 0.10, "group-tests" = 0.10,
+  "da-test" = 0.07, "core" = 0.06, "explains" = 0.06 )
 
-any_seed <- function () sample.int(1e6, 1)
+# Half the people work on each example project.
+projects <- c("hmp50", "gems")
 
-plot_request <- function (project) {
+# Pages whose permutation tests are always computed afresh.
+fresh_pages <- c("group-tests", "ordination")
 
-  p <- projects[[project]]
+# The pages an AI app runs: those that need no roles, since a tool call
+# works on the saved project, whose roles nobody confirmed.
+agent_pages <- c("stacked-bars", "ordination", "heat-map", "richness")
 
-  choice <- sample(
-    x    = c("adiv_boxplot", "adiv_corrplot", "bdiv_ord_plot", "bdiv_boxplot", "taxa_stacked", "taxa_heatmap", "taxa_boxplot", "taxa_forest", "rare_corrplot"),
-    size = 1,
-    prob = c(0.22, 0.08, 0.18, 0.08, 0.12, 0.10, 0.10, 0.07, 0.05) )
-
-  args <- switch(
-    EXPR = choice,
-    adiv_boxplot  = list(x = p$group, stat.by = p$group, adiv = sample(c("shannon", "simpson", "observed", "chao1"), 1)),
-    adiv_corrplot = list(x = p$number, stat.by = p$pair),
-    bdiv_ord_plot = list(bdiv = sample(c("bray", "jaccard"), 1), stat.by = p$group, seed = any_seed()),
-    bdiv_boxplot  = list(x = p$pair, bdiv = "bray", stat.by = p$pair, seed = any_seed()),
-    taxa_stacked  = list(rank = sample(p$rank, 1)),
-    taxa_heatmap  = list(rank = sample(p$rank, 1), taxa = sample(c(10, 20), 1), tracks = p$group),
-    taxa_boxplot  = list(x = p$group, stat.by = p$group, rank = sample(p$rank, 1), taxa = 6),
-    taxa_forest   = list(stat.by = p$pair, rank = sample(p$rank, 1)),
-    rare_corrplot = list(stat.by = p$group) )
-
-  list(kind = paste0("plot ", choice), fn = choice, args = args)
+# A request for a page, from its schema (`/api/page/schema`): every step
+# as the page opens, but the main choice of one step made at random among
+# the recommended ones the project can use.
+page_request <- function (schema, tree = TRUE, depth = NULL) {
+  steps <- list()
+  picks <- Filter(function (st) length(st$selector) == 1 && !isTRUE(st$optional), schema$steps)
+  if (length(picks) > 0) {
+    st     <- picks[[sample.int(length(picks), 1)]]
+    param  <- Filter(function (p) identical(p$name, st$selector), st$params)
+    if (length(param) == 1) {
+      usable <- Filter(function (ch) !isTRUE(ch$blocked) && !isTRUE(ch$disabled) && identical(ch$tier, "recommended") &&
+                         (tree || !isTRUE(ch$tree)) && !is.null(ch$id), param[[1]]$choices)
+      if (length(usable) > 0) {
+        ch <- usable[[sample.int(length(usable), 1)]]
+        steps[[st$name]] <- stats::setNames(list(ch$id), st$selector)
+      }
+    }
+  }
+  out <- list(steps = if (length(steps)) steps else structure(list(), names = character(0)))
+  if (schema$id %in% fresh_pages && identical(depth$route, "rarefy"))
+    out$preparation <- list(depth = list(route = "rarefy", depth = depth$depth, seed = sample.int(1e6, 1)))
+  out
 }
-
 
 # A person in a browser ---------------------------------------------------------
 
@@ -250,8 +263,10 @@ new_person <- function (id, project) {
   person$project <- project
   person$cookie  <- NULL
   person$key     <- NULL
-  person$depth   <- NULL
-  person$busy    <- FALSE
+  person$biom    <- NULL   # BIOM from /api/session/init
+  person$schemas <- list() # page schemas fetched so far, by page
+  person$last    <- NULL   # the last page run: list(page, request, visit_id)
+  person$steps   <- list() # the steps of a guided workflow still to run
   person
 }
 
@@ -270,8 +285,9 @@ start_session <- function (person, then = function () NULL) {
         cookie <- header_value(headers, "set-cookie")
         cookie <- cookie[startsWith(cookie, "auth_token=")]
         if (length(cookie) > 0) person$cookie <- sub("^auth_token=([^;]*).*$", "\\1", cookie[[1]])
-        person$key   <- header_value(headers, "x-session-key")[[1]]
-        person$depth <- json_of(content)$BIOM$depth
+        person$key     <- header_value(headers, "x-session-key")[[1]]
+        person$biom    <- json_of(content)$BIOM
+        person$schemas <- list()
       }
       then()
     })
@@ -302,10 +318,123 @@ load_page <- function (person, then) {
   })
 }
 
+# Confirm the roles the server guessed, as the confirmation screen does
+# when a project is first opened: they go into the session's working copy.
+confirm_roles <- function (person, then) {
+  biom  <- person$biom
+  state <- list(
+    confirmed   = TRUE,
+    data_type   = biom$state$data_type %||% "counts",
+    roles       = biom$detected$roles %||% structure(list(), names = character(0)),
+    preparation = list(depth = biom$state$preparation$depth) )
+  send("project state", "POST", paste0(opt$base, "/api/project/state"), who = person$id,
+       headers = person_headers(person), body = list(state = state),
+       done = function (status, content, ...) {
+         if (status == 200L) person$biom <- json_of(content)$BIOM %||% person$biom
+         then()
+       })
+}
+
+# The schema of a page, from the server the first time (as the browser
+# asks when the page is opened), then `then(schema)`.
+with_schema <- function (person, page, then) {
+  if (!is.null(person$schemas[[page]])) return (then(person$schemas[[page]]))
+  send("page schema", "POST", paste0(opt$base, "/api/page/schema"), who = person$id,
+       headers = person_headers(person), body = list(page = page),
+       done = function (status, content, ...) {
+         schema <- if (status == 200L) json_of(content)$page
+         if (!is.null(schema)) person$schemas[[page]] <- schema
+         then(schema)
+       })
+}
+
+# Run a page, asking every two seconds where the run stands while it is
+# waiting or running, as the page does. A run that answers with what it
+# still needs is counted with status 298.
+run_page <- function (person, page, request, then, workflow = NULL, step = NULL) {
+
+  running <- TRUE
+  ask <- function () {
+    if (!running) return (invisible(NULL))
+    send("page status", "POST", paste0(opt$base, "/api/page/status"), who = person$id,
+         headers = c(person_headers(person), "Content-Type" = "application/json"), body = "{}")
+    after(2, ask)
+  }
+  after(2, ask)
+
+  body <- list(page = page, request = request)
+  if (!is.null(workflow)) body <- c(body, list(workflow = workflow, workflow_step = step))
+
+  send(paste("run", page), "POST", paste0(opt$base, "/api/page/run"), who = person$id,
+       headers = person_headers(person), body = body,
+       done = function (status, content, ...) {
+         running <<- FALSE
+         reply <- if (status == 200L) json_of(content)
+         if (length(reply$needs) > 0) {
+           records$rows[[length(records$rows)]]$status <- 298L
+           reply <- NULL
+         }
+         if (!is.null(reply)) person$last <- list(page = page, request = request, visit_id = reply$visit_id, workflow = workflow, step = step)
+         then(status)
+       })
+}
+
+# Keep the last result for the Report, then look at the Report's list.
+keep_last <- function (person, then) {
+  last <- person$last
+  if (is.null(last)) return (then(200L))
+  body <- list(page = last$page, request = last$request)
+  if (!is.null(last$visit_id)) body$visit_id <- last$visit_id
+  if (!is.null(last$workflow)) body <- c(body, list(workflow = last$workflow, workflow_step = last$step))
+  send("report keep", "POST", paste0(opt$base, "/api/report/keep"), who = person$id,
+       headers = person_headers(person), body = body,
+       done = function (status, ...) {
+         send("report list", "POST", paste0(opt$base, "/api/report/list"), who = person$id,
+              headers = c(person_headers(person), "Content-Type" = "application/json"), body = "{}",
+              done = function (status, ...) then(status))
+       })
+}
+
+# Start the guided workflow "Compare groups" with the guessed groups: the
+# list of workflows, its questions, then starting it, which gives the
+# steps. The person's next actions run those steps.
+start_workflow <- function (person, then) {
+  group <- unlist(person$biom$detected$roles$group)[1]
+  if (is.na(group %||% NA)) return (then(200L))
+  hdr <- c(person_headers(person), "Content-Type" = "application/json")
+  send("workflow list", "POST", paste0(opt$base, "/api/workflow/list"), who = person$id, headers = hdr, body = "{}", done = function (...) {
+    send("workflow questions", "POST", paste0(opt$base, "/api/workflow/questions"), who = person$id,
+         headers = person_headers(person), body = list(workflow = "compare-groups"), done = function (...) {
+      send("workflow start", "POST", paste0(opt$base, "/api/workflow/start"), who = person$id,
+           headers = person_headers(person), body = list(workflow = "compare-groups", answers = list(group = group, taxa = sample(c("yes", "no"), 1))),
+           done = function (status, content, ...) {
+             reply <- if (status == 200L) json_of(content)
+             person$steps <- Filter(function (s) identical(s$status, "ready") || is.null(s$status), reply$steps %||% list())
+             if (!is.null(reply$BIOM)) person$biom <- reply$BIOM
+             then(status)
+           })
+    })
+  })
+}
+
+# The next step of the guided workflow: say where the person is, open the
+# step's page and run it with the settings the workflow worked out.
+next_step <- function (person, then) {
+  s <- person$steps[[1]]
+  person$steps <- person$steps[-1]
+  send("workflow progress", "POST", paste0(opt$base, "/api/workflow/progress"), who = person$id,
+       headers = person_headers(person), body = list(workflow = "compare-groups", step = s$number))
+  with_schema(person, s$page, function (schema) {
+    run_page(person, s$page, s$request, then, workflow = "compare-groups", step = s$number)
+  })
+}
+
 # One thing a person does on a project page, then `then()`.
 act <- function (person, then) {
 
-  if (is.null(person$key)) return (start_session(person, then))
+  if (is.null(person$key)) return (start_session(person, function () {
+    if (is.null(person$key)) then() else confirm_roles(person, then)
+  }))
 
   retry_session <- function (status) {
     # 401: the session is gone (it was replaced at sign-in). Start another.
@@ -313,20 +442,36 @@ act <- function (person, then) {
     then()
   }
 
-  if (runif(1) < 0.8) {
-    plot <- plot_request(person$project)
-    send(
-      kind = plot$kind, method = "POST", url = paste0(opt$base, "/api/plot"), who = person$id,
-      headers = person_headers(person),
-      body = list(plot_fn = plot$fn, plot_args = plot$args, depth = person$depth, attrs = TRUE),
-      done = function (status, ...) retry_session(status) )
-  } else {
+  if (length(person$steps) > 0) return (next_step(person, retry_session))
+
+  tree <- isTRUE(person$biom$tree)
+  r    <- runif(1)
+
+  if (r < 0.70) {
+    page <- sample(names(page_mix), 1, prob = page_mix)
+    with_schema(person, page, function (schema) {
+      if (is.null(schema)) return (then())
+      run_page(person, page, page_request(schema, tree, person$biom$state$preparation$depth), retry_session)
+    })
+  } else if (r < 0.78) {
+    keep_last(person, retry_session)
+  } else if (r < 0.81) {
+    send("report view", "POST", paste0(opt$base, "/api/report/view"), who = person$id,
+         headers = person_headers(person), body = list(tried = TRUE),
+         done = function (status, ...) retry_session(status))
+  } else if (r < 0.85 && !is.null(person$last)) {
+    send("page download", "POST", paste0(opt$base, "/api/page/download"), who = person$id,
+         headers = person_headers(person), body = list(page = person$last$page, request = person$last$request, what = "tables"),
+         done = function (status, ...) retry_session(status))
+  } else if (r < 0.92) {
     table <- sample(c("metadata", "taxonomy"), 1)
     send(
       kind = paste("table", table), method = "POST", url = paste0(opt$base, "/api/", table, "/table"), who = person$id,
       headers = person_headers(person),
       body = list(draw = 1, start = sample(0:3, 1) * 25, length = 25),
       done = function (status, ...) retry_session(status) )
+  } else {
+    start_workflow(person, retry_session)
   }
 }
 
@@ -352,10 +497,13 @@ phase_browse <- function (seconds) {
   gone  <- 0L
 
   for (i in seq_len(opt$users)) local({
-    person <- new_person(i, names(projects)[[1L + (i %% length(projects))]])
+    person <- new_person(i, projects[[1L + (i %% length(projects))]])
     people[[i]] <<- person
     after(runif(1, 0, min(10, seconds / 4)), function () {
-      load_page(person, function () browse(person, until, function () gone <<- gone + 1L))
+      load_page(person, function () {
+        go <- function () browse(person, until, function () gone <<- gone + 1L)
+        if (is.null(person$key)) go() else confirm_roles(person, go)
+      })
     })
   })
 
@@ -373,15 +521,18 @@ phase_browse <- function (seconds) {
     beat()
   })
 
-  # Part-way through, one more person starts many jobs at once: exports,
-  # which do not replace each other as a tab's plots do.
+  # Part-way through, one more person starts many jobs at once: the
+  # tables of a page, downloaded, which do not replace each other as a
+  # tab's runs do.
   if (opt$flood > 0) after(seconds / 2, function () {
     flooder <- new_person(-1L, "hmp50")
     start_session(flooder, function () {
-      for (i in seq_len(opt$flood))
-        send("flood export", "POST", paste0(opt$base, "/api/project/export"), who = -1L,
+      for (i in seq_len(opt$flood)) {
+        metric <- sample(c("bray", "jaccard", "euclidean", "manhattan"), 1)
+        send("flood download", "POST", paste0(opt$base, "/api/page/download"), who = -1L,
              headers = person_headers(flooder),
-             body = list(what = "beta", method = sample(c("bray", "jaccard", "euclidean", "manhattan"), 1), sample_set = "rare"))
+             body = list(page = "ordination", request = list(steps = list(dist = list(metric = metric))), what = "tables"))
+      }
     })
   })
 
@@ -391,8 +542,9 @@ phase_browse <- function (seconds) {
 }
 
 
-# AI apps: each calls make_plot several times at once, waits for all the
-# answers, and does it again. Only a server without accounts has /mcp.
+# AI apps: each calls run_page several times at once, waits for all the
+# answers, and does it again. Only a server without accounts has /mcp for
+# a client with no token. Every answer carries the figure as a PNG.
 phase_agents <- function () {
 
   phase <<- "agents"
@@ -400,15 +552,14 @@ phase_agents <- function () {
 
   mcp_call <- function (id, agent, done) {
     arguments <- list(
-      project    = "hmp50",
-      `function` = "adiv_boxplot",
-      args       = list(x = "Body Site", stat.by = "Body Site", adiv = sample(c("shannon", "simpson", "observed", "chao1"), 1)),
-      depth      = sample(600:1183, 1) )
+      project = "hmp50",
+      page    = sample(agent_pages, 1),
+      request = structure(list(), names = character(0)) )
     send(
-      kind = "mcp make_plot", method = "POST", url = paste0(opt$base, "/mcp"), who = agent,
-      headers = c("MCP-Protocol-Version" = "2026-07-28", "Mcp-Method" = "tools/call", "Mcp-Name" = "make_plot"),
+      kind = "mcp run_page", method = "POST", url = paste0(opt$base, "/mcp"), who = agent,
+      headers = c("MCP-Protocol-Version" = "2026-07-28", "Mcp-Method" = "tools/call", "Mcp-Name" = "run_page"),
       body = list(jsonrpc = "2.0", id = id, method = "tools/call", params = list(
-        name = "make_plot", arguments = arguments,
+        name = "run_page", arguments = arguments,
         `_meta` = list(
           "io.modelcontextprotocol/protocolVersion"    = "2026-07-28",
           "io.modelcontextprotocol/clientInfo"         = list(name = "atima-loadtest", version = "1.0"),
@@ -549,7 +700,7 @@ if (opt$users > 0 && opt$minutes > 0) {
 }
 
 if (opt$mode == "local" && opt$agents > 0) {
-  message("AI apps: ", opt$agents, " x ", opt$rounds, " rounds of ", opt$calls, " make_plot calls at once.")
+  message("AI apps: ", opt$agents, " x ", opt$rounds, " rounds of ", opt$calls, " run_page calls at once.")
   phase_agents()
 }
 

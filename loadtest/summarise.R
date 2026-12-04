@@ -3,7 +3,8 @@
 #
 #   Rscript loadtest/summarise.R loadtest/results
 #
-# Columns: the run; plots and table pages asked for while browsing; how many
+# Columns: the run; page runs (plots, before atima 6) and table pages asked
+# for while browsing; how many
 # were answered (status 200), refused because the queue was full (503),
 # stopped at the time limit (504); the response time of those answered
 # (median, 95th percentile, maximum), the time they waited for a worker
@@ -24,14 +25,14 @@ rows <- lapply(files, function (file) {
   t    <- utils::read.csv(gzfile(file), stringsAsFactors = FALSE)
   run  <- sub("^[0-9TZ]+-(.*)\\.requests\\.csv\\.gz$", "\\1", basename(file))
 
-  jobs  <- t[t$phase == "browse" & grepl("^(plot|table) ", t$kind), ]
+  jobs  <- t[t$phase == "browse" & grepl("^(run|plot|table) ", t$kind), ]
   ok    <- jobs[jobs$status == 200, ]
   page  <- t[t$kind == "page load (whole)" & t$status == 200, ]
   probe <- t[t$phase == "browse" & t$kind == "heartbeat (probe)" & t$status == 200, ]
-  flood <- t[t$kind == "flood export", ]
+  flood <- t[t$kind %in% c("flood download", "flood export"), ]
   sign  <- t[t$kind == "sign-in: callback", ]
   sprob <- t[t$phase == "signin" & t$kind == "heartbeat (probe)" & t$status == 200, ]
-  mcp   <- t[t$kind == "mcp make_plot", ]
+  mcp   <- t[t$kind %in% c("mcp run_page", "mcp make_plot"), ]
   mok   <- mcp[mcp$status == 200, ]
 
   data.frame(

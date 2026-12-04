@@ -49,7 +49,7 @@ while [ "$i" -lt "$rounds" ]; do
   docker stop -t 30 atima-stop-server >/dev/null
   took=$(( $(date +%s) - begin ))
   status="$(docker inspect -f '{{.State.ExitCode}}' atima-stop-server)"
-  served="$(docker logs atima-stop-server 2>&1 | grep -c -E '"path":"/(api/plot|mcp|api/metadata/table|api/taxonomy/table)"')"
+  served="$(docker logs atima-stop-server 2>&1 | grep -c -E '"path":"/(api/page/run|api/page/download|mcp|api/metadata/table|api/taxonomy/table)"')"
 
   if [ "$status" != "0" ] || [ "$took" -ge 30 ]; then
     failed=$((failed + 1))

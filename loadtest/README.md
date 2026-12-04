@@ -21,32 +21,43 @@ purpose.
 
 ## What the load test does
 
-**Browsing.** Each simulated person loads the page (the HTML page, the 26
+**Browsing.** Each simulated person loads the page (the HTML page, the
 static files it names, `POST /api/session/init` and `POST /api/schema`;
-all but the first at once, as a browser does), then repeats: do one thing,
-think for a while (exponentially distributed, 5 seconds on average). Half
-the people work on the `hmp50` example (50 samples, 490 OTUs), half on
-`gems` (1,006 samples, 767 OTUs). Four of five actions are a plot, the
-rest a page of the metadata or taxonomy table. The plots:
+all but the first at once, as a browser does), confirms the roles atima
+guessed for the project's columns (`POST /api/project/state`, as the
+confirmation screen does; they go into the session's working copy), then
+repeats: do one thing, think for a while (exponentially distributed, 5
+seconds on average). Half the people work on the `hmp50` example (50
+samples, 490 OTUs), half on `gems` (1,006 samples, 767 OTUs). What they
+do:
 
-| Plot | Share | Notes |
+| Action | Share | Requests |
 |---|---|---|
-| `adiv_boxplot` | 22% | with statistics by group |
-| `bdiv_ord_plot` | 18% | PERMANOVA with 999 permutations |
-| `taxa_stacked` | 12% | |
-| `taxa_heatmap`, `taxa_boxplot` | 10% each | |
-| `adiv_corrplot`, `bdiv_boxplot` | 8% each | `bdiv_boxplot` with 999 permutations |
-| `taxa_forest` | 7% | differential abundance |
-| `rare_corrplot` | 5% | |
+| Run an analysis page | 70% | `/api/page/schema` the first time a page is opened, then `/api/page/run`, with `/api/page/status` every two seconds while it waits or runs |
+| Keep the last result for the Report | 8% | `/api/report/keep`, then `/api/report/list` |
+| Look at the Report | 3% | `/api/report/view` |
+| Download the last result's tables | 4% | `/api/page/download` |
+| A page of the metadata or taxonomy table | 7% | `/api/metadata/table`, `/api/taxonomy/table` |
+| Start the guided workflow "Compare groups" | 8% | `/api/workflow/list`, `/api/workflow/questions`, `/api/workflow/start`; the person's next actions are its steps, each `/api/workflow/progress` and a page run with the settings the workflow worked out |
 
-The two permutation tests get a new random seed every time, so they are
-always computed. The other plots repeat with a few variations, as real
-ones do, and rbiom's cache may answer them.
+The pages, as a share of the runs: Ordination and Compare (alpha
+diversity) 15% each, Stacked bars 12%, Distances and Group tests 10% each,
+Heat map 8%, Differential abundance 7%, Reads, Core and Explains 6% each,
+Richness 5%. A run starts from the page's defaults with its main choice
+(the metric, the method or the test) picked at random among the
+recommended ones. Group tests and Ordination, which run PERMANOVA with
+999 permutations, use a rarefaction with a new random seed every time, so
+they are always computed; the other pages repeat with a few variations,
+as real ones do, and atima's cache of steps may answer them. A run that
+answers with a setting it still needs (a randomly chosen method can need
+a column the defaults do not give) is counted with status 298.
 
-**A flood.** Half-way through, one more person starts 40 exports of a
-distance matrix at once. Exports do not replace each other as a tab's
-plots do, so this is what the per-account limit (16 by default) is for:
-the first 16 are queued and the rest are answered 429.
+**A flood.** Half-way through, one more person starts 40 downloads of a
+page's tables at once (`/api/page/download`, the Ordination page with one
+of four distance metrics). Downloads do not replace each other as a tab's
+runs do, so this is what the per-account limit (16 by default, on a
+server with accounts) is for: the first 16 are queued and the rest are
+answered 429.
 
 **A probe.** Throughout, one client calls `POST /api/session/heartbeat`
 twice a second. That request needs no worker; its response time shows
@@ -58,9 +69,10 @@ request, while the probe runs five times a second.
 
 **AI apps** (a server without accounts: with accounts `/mcp` needs a token
 for each simulated person, which the script has no way to get yet).
-Two apps each call the `make_plot` tool six times at once, wait for all
-six answers, and repeat five times. Every answer carries the figure as a
-PNG in base64.
+Two apps each call the `run_page` tool six times at once, wait for all
+six answers, and repeat five times, each call a page that needs no roles
+(Stacked bars, Ordination, Heat map or Richness) on `hmp50` with its
+default settings. Every answer carries the figure as a PNG in base64.
 
 For every request the generator records the time from sending to the last
 byte of the answer and, for requests that used a worker, what the server
@@ -100,6 +112,12 @@ header lists the options. Against a server behind Caddy with the default
 rate limits it will be turned away with status 429, because every
 simulated person comes from one address: raise the `ATIMA_LIMIT_...`
 settings for the test, as `loadtest.env` does.
+
+
+The results below the next section were measured with atima 5, whose
+people asked for rbiom's plots (`/api/plot`) and whose AI apps called
+`make_plot`; "Results with atima 6" at the end is the first run of the
+version described above.
 
 
 ## Results, November 2026
@@ -388,3 +406,69 @@ What the numbers say:
   same run on the desktop above did not show it, and the server's log
   was not kept. `run-series.sh` now saves the server's error lines
   beside each run's results.
+
+
+## Results with atima 6, 4 December 2026
+
+One run at modest scale, to check the test against the new routes and to
+have numbers to compare later runs with. Files:
+`results/20261204T075614Z-r8-local-10.*`.
+
+**Hardware and software.** A virtual machine with 4 cores of an Intel
+Xeon at 2.1 GHz and 15 GB of memory, Linux. atima (development version
+of atima 6, step R8) with mieco 0.1.0 and rbiom 3.1.0 from CRAN, R 4.6.2,
+started with `atima::run(auth = "none", cpus = 4)` outside a container:
+three workers, no time limit, no per-account limit (a server without
+accounts). The load generator ran on the same machine, so it competed
+with the three workers for the cores. Ten people browsing for three
+minutes, the flood of 40 downloads, and two AI apps with five rounds of
+six `run_page` calls. 1,365 requests.
+
+Times in seconds.
+
+| Requests | Number | Done | Other | Response: median | 95th pct. | Wait: median | 95th pct. |
+|---|---|---|---|---|---|---|---|
+| Page runs | 231 | 225 | 4 needed a setting (298), 2 busy (503) | 0.43 | 3.2 | 0.00 | 1.0 |
+| Steps of a guided workflow (within the runs) | 92 | | | | | | |
+| The whole page load | 10 | 10 | | 1.2 | 6.0 | | |
+| Page schema (`/api/page/schema`) | 93 | 93 | | 0.13 | 0.46 | | |
+| Run status (`/api/page/status`) | 43 | 43 | | 0.08 | 0.38 | | |
+| Report keep, list, view | 14, 14, 3 | all | | 0.08, 0.07, 0.54 | 0.26, 0.27, 0.59 | | |
+| Workflow list, questions, start, progress | 19, 19, 19, 92 | all | | 0.08, 0.07, 0.16, 0.04 | 0.16, 0.11, 0.40, 0.12 | | |
+| Flood of 40 downloads at once | 40 | 30 | 10 busy (503) | 2.3 | 2.5 | 1.7 | 1.9 |
+| AI apps, `run_page` | 60 | 60 | | 0.65 | 1.7 | 0.14 | 1.2 |
+| Probe (`/api/session/heartbeat`) | 284 | 284 | | 0.04 | 0.25 (99th: 0.53, longest 0.78) | | |
+
+What the numbers say:
+
+- **Most runs are short.** Half the page runs took 0.43 seconds from
+  request to answer and ran 0.12 seconds on a worker; 19 in 20 ran within
+  1.1 seconds. The longest, 15 seconds, were runs on the 1,006-sample
+  example that waited behind others. Group tests and Ordination, which
+  ran PERMANOVA on a new rarefaction every time, were not slower than the
+  rest at the median.
+- **The page load is slow only on a fresh server.** The first visitor of
+  each example waits for a worker to read the project (the summary that
+  is then kept in memory): 95th percentile 6 seconds, median 1.2.
+- **The flood filled the queue.** Of 40 downloads at once, 30 were queued
+  and 10 answered 503, and two people's runs in that moment were answered
+  503 as well. A server with accounts would have stopped the flood at 16
+  (`jobs_per_user`).
+- **Four runs answered with a setting they still needed** (298): a
+  randomly chosen method (on Heat map and Explains) that needs a column
+  the defaults did not give. That is the answer a person sees as "Choose
+  ..." on the page, not an error.
+- **AI apps**: every call succeeded; each answer, the figure included,
+  was 47 kB at the median.
+
+**A stall found and fixed.** The first runs of the new test showed the
+probe waiting up to 49 seconds. A run of the Distances page on the
+1,006-sample example returned its distance matrix as a table of a
+million cells, and the main process, which turns every answer into JSON,
+spent 50 seconds on it and answered nobody else meanwhile. A result
+table now sends the browser at most 5,000 cells (at most 5,000 rows, as
+before), which takes the main process a quarter of a second at most; the
+download still has every row (`table_max_cells` in `R/worker-page.R`).
+With a limit of 20,000 cells the probe's longest wait was 1.4 seconds;
+with 5,000 it was 0.78.
+
