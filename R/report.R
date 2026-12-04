@@ -290,7 +290,7 @@ report_copy <- function (DB, from, to, replace = FALSE) {
     "first_utc", "last_utc", "user_id", "who", "workflow", "workflow_step" ))
   copy("report_items", "position", c(
     "position", "page", "settings_key", "summary", "request", "image", "state", "caption", "note",
-    "kept_utc", "user_id", "who", "workflow", "workflow_step" ))
+    "kept_utc", "user_id", "who", "workflow", "workflow_step", "made_from" ))
   # Where each guided workflow stands (`R/workflows.R`).
   copy("workflow_runs", "run_id", c(
     "workflow", "answers", "step", "settings", "started_utc", "updated_utc", "finished_utc", "user_id", "who" ))

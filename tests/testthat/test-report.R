@@ -314,3 +314,54 @@ test_that("the names of who ran and kept results go only to people who can edit 
   }
   expect_true(all(nzchar(DBI::dbGetQuery(DB, "SELECT who FROM page_visits WHERE page = 'ordination'")$who)))
 })
+
+
+test_that("a kept result made again from data that changed since says so, everywhere the Report is", {
+
+  op <- local_open_project()
+  DB <- op$DB
+  J(op$post("/api/page/run", list(page = "alpha", request = alpha_req)))
+  k1 <- J(op$post("/api/report/keep", list(page = "alpha", request = alpha_req)))
+  k2 <- J(op$post("/api/report/keep", list(page = "ordination", request = list())))
+
+  rows <- DBI::dbGetQuery(DB, "SELECT item_id, made_from FROM report_items ORDER BY item_id")
+  expect_match(rows$made_from, "^kept_[0-9a-f]{32}$")
+  expect_identical(rows$made_from[[1]], rows$made_from[[2]])     # one file, one state
+
+  # Nothing changed: no note.
+  expect_null(J(op$post("/api/report/list"))$items[[1]]$data_changed)
+  expect_null(J(op$post("/api/report/view"))$items[[1]]$data_changed)
+
+  # An item kept before fingerprints were kept gets none either.
+  DBI::dbExecute(DB, "UPDATE report_items SET made_from = NULL WHERE item_id = ?", params = list(k2$item_id))
+
+  # Changing the data (here, the order of a column's values) changes the
+  # stored file.
+  body <- J(op$post("/api/metadata/level_order", list(field = "Body Site", levels = list("Stool", "Saliva", "Anterior nares", "Buccal mucosa", "Mid vagina"))))
+  date <- format(Sys.time(), "%Y-%m-%d", tz = "UTC")
+  note <- sprintf("Made again from the project's current data, which has changed since this result was kept on %s.", date)
+
+  items <- J(op$post("/api/report/list"))$items
+  expect_identical(items[[1]]$data_changed, note)
+  expect_null(items[[2]]$data_changed)
+
+  view <- J(op$post("/api/report/view"))
+  expect_identical(view$items[[1]]$data_changed, note)
+  expect_null(view$items[[2]]$data_changed)
+
+  get <- function (format) file.path(op$temp, basename(J(op$post("/api/report/download", list(format = format)))$download_url))
+  page <- paste(readLines(get("html"), encoding = "UTF-8"), collapse = "\n")
+  expect_identical(lengths(regmatches(page, gregexpr(html_escape(note), page, fixed = TRUE))), 1L)
+
+  dir <- withr::local_tempdir()
+  zip::unzip(get("zip"), exdir = dir)
+  readme <- readLines(file.path(dir, "README.txt"))
+  expect_true(any(grepl(note, readme, fixed = TRUE)))
+  expect_match(readme[grep(note, readme, fixed = TRUE) - 1L], "^  1\\. ")
+
+  skip_if_not(pandoc::pandoc_available(), "no pandoc")
+  docx <- get("docx")
+  xml  <- withr::local_tempdir()
+  zip::unzip(docx, files = "word/document.xml", exdir = xml)
+  expect_match(paste(readLines(file.path(xml, "word/document.xml"), warn = FALSE), collapse = ""), "has changed since this result was kept", fixed = TRUE)
+})

@@ -59,9 +59,51 @@ api_report_keep <- function (REQ, page, request, image = check_image(list()), vi
     summary = visit[['summary']], request = settings_json(attr(request, "sent") %||% list()),
     image = settings_json(image[c("width", "height", "ratio")]), state = session[['state']] %||% "{}",
     user_id = user_id, who = as.character(session[['full_name']] %||% ""),
-    workflow = workflow, workflow_step = workflow_step )))
+    workflow = workflow, workflow_step = workflow_step,
+    made_from = if (!is.null(summary)) kept_fingerprint(DB, session[['bf_id']], session[['state']], summary[['detected']]) )))
 
   list(item_id = unbox(as.integer(id)), n_items = unbox(n + 1L))
+}
+
+
+#______________________________________________________________________________
+#' What a kept result is made from: the stored file, by its content's hash,
+#' and the state in force for the kept state on it. The Report makes a
+#' result again from the same two (`report_make()`), so a result whose
+#' fingerprint is not the one it was kept with can differ from what was
+#' kept.
+#'
+#' @param bf_id     The stored file (`biom_files`).
+#' @param state     The kept state, as stored (JSON).
+#' @param detected  What was detected in that file (`detect_project()`).
+#' @noRd
+kept_fingerprint <- function (DB, bf_id, state, detected) {
+  hash <- db_query(DB, "SELECT hash FROM biom_files WHERE biom_file_id = ?", "RFing1", list(bf_id))
+  hash_key("kept", list(as.character(hash %||% ""), state_effective(state_parse(state %||% "{}"), detected)))
+}
+
+
+#' For each Report row, the note that it is made again from data that has
+#' changed since it was kept, or `""`. Rows kept before fingerprints were
+#' kept (`made_from` is NULL) get none, and so does every row while the
+#' project's summary is not in memory.
+#' @noRd
+report_changed_notes <- function (REQ, rows) {
+
+  out      <- rep("", nrow(rows))
+  detected <- known_summary(REQ)[['detected']]
+  if (nrow(rows) == 0 || is.null(detected) || is.null(rows[['made_from']])) return (out)
+
+  bf_id <- REQ[['SESSION']][['bf_id']]
+  for (i in seq_len(nrow(rows))) {
+    was <- rows[['made_from']][[i]]
+    if (is.na(was) || !nzchar(was)) next
+    if (!identical(was, kept_fingerprint(REQ[['DB']], bf_id, rows[['state']][[i]], detected)))
+      out[[i]] <- sprintf(
+        "Made again from the project's current data, which has changed since this result was kept on %s.",
+        format(rows[['kept_utc']][[i]], "%Y-%m-%d", tz = "UTC") )
+  }
+  out
 }
 
 
@@ -91,9 +133,10 @@ report_item <- function (REQ, item_id) {
 }
 
 
-#' Report items for the browser; `who` only with `names` (`shows_names()`).
+#' Report items for the browser; `who` only with `names` (`shows_names()`),
+#' and `data_changed` where `notes` (`report_changed_notes()`) has one.
 #' @noRd
-report_items_json <- function (rows, names = FALSE) {
+report_items_json <- function (rows, names = FALSE, notes = NULL) {
   if (nrow(rows) == 0) return (list())
   lapply(seq_len(nrow(rows)), function (i) {
     r <- rows[i, ]
@@ -112,6 +155,7 @@ report_items_json <- function (rows, names = FALSE) {
       workflow_label = if (!is.null(w <- workflow_label(r$workflow, r$workflow_step))) unbox(w),
       workflow_title = if (!is.null(w <- workflow_label(r$workflow))) unbox(sub("^Guided Analysis: ", "", w)) )
     if (!names) out[['who']] <- NULL
+    if (nzchar(notes[i] %||% "")) out[['data_changed']] <- unbox(notes[[i]])
     out
   })
 }
@@ -132,8 +176,9 @@ page_label <- function (page) {
 api_report_list <- function (REQ) {
   owner <- working_copy(REQ[['SESSION']])
   names <- shows_names(REQ[['SESSION']])
+  rows  <- report_rows(REQ[['DB']], owner)
   list(
-    items  = report_items_json(report_rows(REQ[['DB']], owner), names),
+    items  = report_items_json(rows, names, report_changed_notes(REQ, rows)),
     visits = visits_json(visit_rows(REQ[['DB']], owner), names),
     max    = unbox(report_max) )
 }
@@ -220,7 +265,9 @@ api_report_download <- function (REQ, format, tried = TRUE) {
 }
 
 
-#' The worker job behind the Report's view and downloads.
+#' The worker job behind the Report's view and downloads. The project's
+#' summary is fetched first if it is not in memory, for the notes on
+#' results whose data changed since they were kept.
 #' @noRd
 report_job <- function (REQ, what, tried, finish) {
 
@@ -229,9 +276,20 @@ report_job <- function (REQ, what, tried, finish) {
   rows     <- report_rows(DB, working_copy(session))
   if (nrow(rows) == 0 && what != "view") stop_user("The report has no results yet. Keep a result on a page first.")
 
+  with_biom_data(REQ, function (BIOM) report_job_run(REQ, what, tried, finish, rows))
+}
+
+#' @noRd
+report_job_run <- function (REQ, what, tried, finish, rows) {
+
+  DB       <- REQ[['DB']]
+  session  <- REQ[['SESSION']]
+  changed  <- report_changed_notes(REQ, rows)
+
   items <- lapply(seq_len(nrow(rows)), function (i) {
     r <- rows[i, ]
     list(
+      changed = changed[[i]],
       item_id = r$item_id, page = r$page, label = page_label(r$page), caption = r$caption, note = r$note,
       summary = r$summary, request = jsonlite::fromJSON(r$request, simplifyVector = FALSE),
       workflow = workflow_label(r$workflow, r$workflow_step) %||% "",

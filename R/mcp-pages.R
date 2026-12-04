@@ -267,7 +267,9 @@ mcp_page_tools <- function (project) {
         "List the results kept for a project's Report, in order, each with its page, settings in words,",
         "caption, note and the workflow step it came from; and the project's visit log (every page and",
         "settings run, whether each ran or failed, and whether it is kept), which the Report uses to say what",
-        "else was tried." ),
+        "else was tried. A result whose project data changed since it was kept has `data_changed`, the note the",
+        "Report shows on it: the Report makes it again from the current data. Who ran and kept each result",
+        "(`who`) is given only to someone who can edit the project." ),
       permission  = "viewer",
       args        = list(project = project) ),
 

@@ -789,3 +789,4 @@ ul.group-colors .level-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 }
 
 .report-workflow, .report-workflows { margin: 0 0 8px; font-size: 13px; color: var(--navy-3); }
+.report-changed { margin: 0 0 8px; font-size: 13px; color: var(--warn); }
