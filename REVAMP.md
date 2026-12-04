@@ -1122,3 +1122,141 @@ most of the gaps atima had worked around (the list sent to mieco, items
   raising for them. (4) Apps make their guest lazily, browsers eagerly.
   (5) A guest's working copies are carried over at sign-in for apps but
   a browser's open tab is not.
+
+### One guest identity for browsers and apps (2026-12-04)
+
+- **The owner's decision.** "Yes, I'd like both app and browser users to
+  get a guest_id when they're not logged in, and have atima use that for
+  server-side session persistence which can be transferred to an oauth
+  client_id when they log in. We need to support the latest mcp version,
+  so it sounds like we'll need to hand the app a token for them to hand
+  back with every request ... A shared code path behind the scenes is
+  always the first choice, but only if it's reasonable. ... For both app
+  and browsers, unsaved working copies should carry over at sign-in."
+  Answer to "too much to expect": it is a reasonable ask. 2026-07-28
+  recommends exactly this (server-minted handles passed as tool
+  arguments), and the id is asked for in three places the model reads:
+  the instructions, the tool schema and every guest result. (Not tried
+  with a live model here; the example script sends it.) Open question (1) of the previous section
+  is closed: anonymous 2026 apps keep work again.
+- **Three carriers, one guest.** A guest is a `users` row with
+  `is_guest`. A browser carries it as the auth cookie (an `auth_tokens`
+  row); an app as `Mcp-Session-Id` (2025 revisions) or as the
+  `guest_id` tool argument (2026-07-28). Both app carriers are rows of
+  `mcp_sessions` in one id space (`bearer_new()`, kept as `bearer_sha()`,
+  `guest_days` after last use), so an id minted for one works in the
+  other. Cookies and app ids are not accepted in each other's place: a
+  cookie is a browser credential (httpOnly, SameSite, CSRF-checked) and
+  must not become something a model pastes into a chat, and an app id
+  must not open a browser tab. A guest id sent as a cookie is just a
+  missing cookie (a new browser guest); a cookie sent as a header is 404,
+  and as `guest_id` the unknown-id refusal. No migration: schema stays 14.
+- **Resolution** (`mcp_resolve_caller()` in `R/mcp-session.R`, the one
+  function that decides who an app is, after the token check):
+  (1) a valid access token decides who the caller is; a guest carrier
+  alongside it only carries that guest over (below) and never widens
+  access; (2) without a token, on 2025 revisions the header names the
+  guest, and a `guest_id` argument, if sent, must name the same session
+  or the call is refused; (3) on 2026-07-28 the argument names the guest
+  and the header is ignored, as that revision asks. `guest_id` is taken
+  out of the arguments before strict validation (`mcp_take_guest_id()`),
+  so every tool accepts it and none sees it. Any id that is unknown,
+  malformed, expired, ended, a signed-in session's, an access token or a
+  cookie gets one refusal, word for word the same (a tool error on
+  2026, saying to call again without it; the header keeps 404).
+- **Lazy, in the transaction.** An app's guest is still made by the
+  first tool that needs one (`needs_user`), inside the call's
+  transaction; on 2026 that also mints the `guest_id` (`tool_new_guest`).
+  A call that fails makes nobody and returns no id. Every result for a
+  guest starts with `guest_id` and `guest_id_note`: 'Send "guest_id":
+  "..." with every later tool call in this conversation, unchanged;
+  without it this server cannot find your work.' A failed call by an
+  existing guest repeats the sentence. The instructions, every tool's
+  `guest_id` property and the guest note say the same; reading and
+  running pages still need no guest and give no id.
+- **The browser stays eager.** A tab always needs a draft (its working
+  copy) to show a project, so `api_init_session` keeps making the guest
+  at page load; making it lazily would mean a second, guest-less draft
+  path through every route. The cap is the same (`guest_new()`).
+- **Sign-in carries everything over**, browsers and apps alike, through
+  `adopt_guest()`: projects, uploads, report items, every `sessions`
+  row (tabs and app copies; the old `for_tools` filter is gone), app
+  changes and app sessions. Apps: a token with the guest's header or
+  `guest_id`, or the `guest:<code>` scope, as before; the first signed-in
+  result says `signed_in`, lists what moved and `replaced`, and says to
+  leave `guest_id` out from then on; each later call that still sends one
+  is answered normally, with "This app has signed in: leave guest_id out
+  ...". The
+  old id then opens nothing: alone it is the unknown-id refusal (401 as
+  a header), with the token it is set aside.
+- **Browser tabs keep their unsaved working copies.** `sign_in()` makes
+  the new token first and, when the previous one was the guest's (or the
+  same account's), moves that browser's open tabs to it (`SIn5`) before
+  revoking it. The tab that signs in remembers its session key and hash
+  in `sessionStorage` (`rememberForSignIn`), and the page after the
+  callback asks `/api/session/init` to `resume` that tab
+  (`session_resumable()`: an open, non-tool tab of this very token; with
+  an access key, of the same project). It shows a notice and tells the
+  other tabs over a `BroadcastChannel`, which resume their own keys. The
+  sign-in confirmation ("your unsaved changes will be lost") is gone.
+  Signing in as someone else still closes the previous person's tabs.
+- **The same-project rule.** The guest's copy is kept and nothing is
+  merged. An app has one copy per project, so the account's older copy
+  of the same project is dropped and named in `replaced`. Browser tabs
+  are separate drafts already, so the guest's tab and the account's tab
+  of the same project both stay; whichever is saved last wins, the usual
+  Save rule.
+- **Where the paths stay apart.** Eager guest (browser) and lazy guest
+  (app); per-tab drafts and one copy per project; DELETE ends only a
+  header session (a 2026 guest ends by expiry); resume through
+  `sessionStorage` exists only for browsers. Everything after "who is
+  this" is shared: `adopt_guest()`, `guest_new()`, the cleanup.
+- **The metadata bug.** `run_page` on a table uploaded without metadata
+  failed with "`data$columns` must be a list named by column":
+  `check_data()` built `columns` as `list()`, which is unnamed when
+  empty, and mieco's `schema_data` refuses that. It is now a named empty
+  list. Pages that need a metadata variable now say "This project has no
+  sample metadata: add a metadata table to it first" (`needs_no_metadata()`,
+  `needs_unmet()`), and `stop_arg` no longer doubles a final period. A
+  test runs every page on a project with no metadata.
+- **Security tests** (`test-mcp-guest-id.R`, `test-oidc.R`): the same
+  refusal for made-up, short, long, empty, spaced, numeric, list and null
+  ids, expired and ended ones, a guest's and an account's cookie, an
+  access token and a signed-in session's id; two guests cannot reach each
+  other's work by argument or by header; header and argument disagreeing
+  on 2025 is refused, the header ignored on 2026; ids interchangeable
+  between app carriers only; token plus `guest_id` carries over once, the
+  old id then refused; the link scope for an argument guest; the guest
+  cap counts browsers, 2025 sessions and 2026 guest ids together; resume
+  refuses a made-up key, another browser's key, another project, and the
+  old cookie.
+- **Run end to end** against a local server with accounts and the mock
+  provider. The example script (`atima_mcp.py`, now 2026 by default,
+  `--protocol 2025-11-25` for sessions, `--guest-id`, `--save-as`): on
+  2026 a table without metadata uploaded inline, ordination, keep, Save
+  as, a BIOM by ticket, a rerun with `--guest-id`, a made-up id refused;
+  on 2025 the same with `--keep-session`, `--session`, DELETE; then with a
+  token minted in the database plus the guest's id on both revisions
+  (carried over, `signed_in`, the old id refused). Playwright against
+  `loadtest/mock-issuer.R`: a guest sets a role, runs ordination and
+  keeps it, a second tab is open on another project, signs in through
+  the provider's form; the tab comes back on the same working copy,
+  unsaved, roles and report item kept, its hash restored, and the other
+  tab follows as the account. No console errors.
+- **Shared machinery changed.** `adopt_guest()` (all sessions, returns
+  `replaced`), `sign_in()` (token order, moves tabs), `api_init_session()`
+  and `/api/session/init` (`resume`), `tool_run()`'s result chain,
+  `tool_definition()` (`guests`), `stop_arg`, `check_data()`, the MCP
+  instructions, and `startSession`/`signIn` in the front end.
+- **Open questions.** (1) Only a tab that resumed tells the others. If
+  the sign-in finishes somewhere else (a provider page opened in another
+  window), the open tabs still work, since their drafts moved to the new
+  cookie, but go on showing "guest" until reloaded, and a reload starts
+  a tab afresh, as it always has (the session key lives in the page).
+  (2) A token plus a different live guest's id carries that guest over;
+  knowing the id is the proof, as with the header. (3) A model that
+  forgets `guest_id` makes a new guest on its next keeping call,
+  silently; `guests_per_hour` caps it and the old guest expires. (4) A
+  2026 guest cannot be ended on request, only by expiry; an `end_guest`
+  tool would be easy. (5) Open questions (4) and (5) of the previous
+  section are settled above.
