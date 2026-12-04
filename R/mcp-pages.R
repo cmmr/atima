@@ -705,7 +705,7 @@ tool_keep_result <- function (REQ, project, page, request, image = NULL, visit_i
 
   if (!is.null(caption) || !is.null(note)) api_report_update(REQ, id, caption, note)
 
-  item <- report_items_json(db_query(DB, "SELECT * FROM report_items WHERE item_id = ?", "TKeep1", list(id), simplify = FALSE))[[1]]
+  item <- report_items_json(db_query(DB, "SELECT * FROM report_items WHERE item_id = ?", "TKeep1", list(id), simplify = FALSE), shows_names(REQ[['SESSION']]))[[1]]
   new  <- as.integer(out[['n_items']]) > before
 
   if (!new && is.null(caption) && is.null(note))

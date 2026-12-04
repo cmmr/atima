@@ -195,7 +195,30 @@ kept_item <- function (REQ, page, key) {
 #' @return list(visits)
 #' @noRd
 api_visits <- function (REQ) {
-  list(visits = visits_json(visit_rows(REQ[['DB']], working_copy(REQ[['SESSION']]))))
+  session <- REQ[['SESSION']]
+  list(visits = visits_json(visit_rows(REQ[['DB']], working_copy(session)), names = shows_names(session)))
+}
+
+
+#' Whether the people who ran and kept results are named, in the visit log,
+#' the Report and a workflow's run: only to someone who can edit the
+#' project. Others are sent no names at all.
+#' @noRd
+shows_names <- function (session) identical(session[['access']], "editor")
+
+
+#' Forget the names of everyone but `user_id` in the visit logs, Reports and
+#' workflow runs of some working copies: for a copy that someone who was
+#' not shown the names now edits (Save as).
+#' @param owners  `list(project_id = , draft_id = )`, either or both.
+#' @noRd
+report_hide_names <- function (DB, owners, user_id) {
+  for (table in c("page_visits", "report_items", "workflow_runs"))
+    for (col in names(owners)) {
+      sql <- sprintf("UPDATE %s SET who = '' WHERE %s = ? AND user_id IS NOT ?", table, col)
+      db_query(DB, sql, "RHide1", list(as.integer(owners[[col]]), user_id %||% NA_integer_))
+    }
+  invisible(NULL)
 }
 
 
@@ -212,14 +235,14 @@ visit_rows <- function (DB, owner) {
 }
 
 
-#' Visit rows for the browser.
+#' Visit rows for the browser; `who` only with `names` (`shows_names()`).
 #' @noRd
-visits_json <- function (rows) {
+visits_json <- function (rows, names = FALSE) {
   if (nrow(rows) == 0) return (list())
   label <- function (page) page_def(page)[['label']] %||% page
   lapply(seq_len(nrow(rows)), function (i) {
     r <- rows[i, ]
-    list(
+    out <- list(
       visit_id      = unbox(r$visit_id),
       page          = unbox(r$page),
       label         = unbox(if (r$page %in% built_pages()) label(r$page) else r$page),
@@ -233,6 +256,8 @@ visits_json <- function (rows) {
       kept          = unbox(!is.na(r$kept)),
       workflow      = if (!is.na(r$workflow)) unbox(r$workflow),
       workflow_step = if (!is.na(r$workflow_step)) unbox(r$workflow_step) )
+    if (!names) out[['who']] <- NULL
+    out
   })
 }
 

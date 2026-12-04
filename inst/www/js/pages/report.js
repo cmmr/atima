@@ -116,7 +116,7 @@ export function show(container) {
           h('ul', view.tried.map(t => h('li', { class: t.outcome === 'failed' ? 'failed' : '' },
             h('b', t.label), ': ', t.summary || 'the page’s defaults', '. ',
             t.outcome === 'failed' ? h('span.report-failed', `Failed: ${t.message}`) : 'Ran.',
-            h('span.hint', ` ${t.last_utc} UTC, ${t.who || 'someone'}${t.n_runs > 1 ? `, ${t.n_runs} runs` : ''}`)))))
+            h('span.hint', ` ${t.last_utc} UTC${t.who ? `, ${t.who}` : ''}${t.n_runs > 1 ? `, ${t.n_runs} runs` : ''}`)))))
       : null;
 
     // The guided workflows the results were kept from, by name.

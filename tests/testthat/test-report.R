@@ -259,3 +259,58 @@ test_that("the Report downloads: a page that stands alone, a zip of everything, 
   expect_true("word/document.xml" %in% zip::zip_list(docx$path)$filename)
   expect_gte(sum(grepl("^word/media/", zip::zip_list(docx$path)$filename)), 2L)
 })
+
+
+test_that("the names of who ran and kept results go only to people who can edit the project", {
+
+  op   <- local_open_project()
+  DB   <- op$DB
+  text <- function (resp) { expect_identical(resp$status, 200L); if (is.raw(resp$body)) rawToChar(resp$body) else resp$body }
+  ids  <- DBI::dbGetQuery(DB, "SELECT s.user_id, d.project_id FROM sessions s JOIN drafts d USING (draft_id)")
+
+  J(op$post("/api/page/run", list(page = "alpha", request = alpha_req)))
+  J(op$post("/api/page/run", list(page = "ordination", request = list())))
+  J(op$post("/api/report/keep", list(page = "ordination", request = list())))
+  J(op$post("/api/workflow/start", list(workflow = "compare-groups", answers = list(group = "Body Site"))))
+
+  # What someone else ran and kept, as a project's log brings it.
+  DBI::dbExecute(DB, "UPDATE page_visits SET who = 'Ada Lovelace', user_id = NULL WHERE page = 'alpha'")
+  DBI::dbExecute(DB, "UPDATE report_items SET who = 'Ada Lovelace', user_id = NULL")
+  DBI::dbExecute(DB, "UPDATE workflow_runs SET who = 'Ada Lovelace', user_id = NULL")
+
+  html <- function () {
+    body <- J(op$post("/api/report/download", list(format = "html")))
+    paste(readLines(file.path(op$temp, basename(body$download_url)), encoding = "UTF-8"), collapse = "\n")
+  }
+  routes <- list(
+    list("/api/visits", list()), list("/api/report/list", list()), list("/api/report/view", list()),
+    list("/api/workflow/list", list()), list("/api/workflow/steps", list(workflow = "compare-groups")) )
+
+  # A viewer of the public project: no names, and no stand-in for them.
+  expect_identical(project_access(DB, ids$project_id, ids$user_id), "viewer")
+  for (r in routes) {
+    body <- text(op$post(r[[1]], r[[2]]))
+    expect_no_match(body, "Ada", info = r[[1]])
+    expect_no_match(body, '"who"', info = r[[1]])
+  }
+  page <- html()
+  expect_match(page, "What else was tried", fixed = TRUE)
+  expect_no_match(page, "Ada", fixed = TRUE)
+  expect_no_match(page, "someone", fixed = TRUE)
+  expect_match(page, "\\(\\d{4}-\\d\\d-\\d\\d \\d\\d:\\d\\d\\)")
+
+  # Someone who can edit it sees who.
+  DBI::dbExecute(DB, "INSERT INTO permissions (user_id, project_id, is_editor) VALUES (?, ?, 1)", params = list(ids$user_id, ids$project_id))
+  for (r in routes[c(1, 2, 4)]) expect_match(text(op$post(r[[1]], r[[2]])), "Ada Lovelace", info = r[[1]])
+  expect_match(html(), "Ada Lovelace", fixed = TRUE)
+
+  # A viewer's Save as does not pass the names on to the copy they edit;
+  # their own stay.
+  DBI::dbExecute(DB, "DELETE FROM permissions WHERE user_id = ? AND project_id = ?", params = list(ids$user_id, ids$project_id))
+  expect_identical(op$post("/api/project/save_as", list(title = "Mine", description = ""))$status, 200L)
+  for (table in c("page_visits", "report_items", "workflow_runs")) {
+    who <- DBI::dbGetQuery(DB, sprintf("SELECT who, user_id FROM %s", table))
+    expect_false(any(who$who == "Ada Lovelace"), info = table)
+  }
+  expect_true(all(nzchar(DBI::dbGetQuery(DB, "SELECT who FROM page_visits WHERE page = 'ordination'")$who)))
+})

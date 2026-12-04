@@ -91,13 +91,13 @@ report_item <- function (REQ, item_id) {
 }
 
 
-#' Report items for the browser.
+#' Report items for the browser; `who` only with `names` (`shows_names()`).
 #' @noRd
-report_items_json <- function (rows) {
+report_items_json <- function (rows, names = FALSE) {
   if (nrow(rows) == 0) return (list())
   lapply(seq_len(nrow(rows)), function (i) {
     r <- rows[i, ]
-    list(
+    out <- list(
       item_id  = unbox(r$item_id),
       position = unbox(r$position),
       page     = unbox(r$page),
@@ -111,6 +111,8 @@ report_items_json <- function (rows) {
       workflow_step  = if (!is.na(r$workflow_step)) unbox(r$workflow_step),
       workflow_label = if (!is.null(w <- workflow_label(r$workflow, r$workflow_step))) unbox(w),
       workflow_title = if (!is.null(w <- workflow_label(r$workflow))) unbox(sub("^Guided Analysis: ", "", w)) )
+    if (!names) out[['who']] <- NULL
+    out
   })
 }
 
@@ -129,9 +131,10 @@ page_label <- function (page) {
 #' @noRd
 api_report_list <- function (REQ) {
   owner <- working_copy(REQ[['SESSION']])
+  names <- shows_names(REQ[['SESSION']])
   list(
-    items  = report_items_json(report_rows(REQ[['DB']], owner)),
-    visits = visits_json(visit_rows(REQ[['DB']], owner)),
+    items  = report_items_json(report_rows(REQ[['DB']], owner), names),
+    visits = visits_json(visit_rows(REQ[['DB']], owner), names),
     max    = unbox(report_max) )
 }
 
@@ -144,7 +147,7 @@ api_report_update <- function (REQ, item_id, caption = NULL, note = NULL) {
   if (!is.null(caption)) db_update(REQ[['DB']], "report_items", item_id, "RUpd1", caption = caption)
   if (!is.null(note))    db_update(REQ[['DB']], "report_items", item_id, "RUpd2", note = note)
   sql <- "SELECT * FROM report_items WHERE item_id = ?"
-  list(item = report_items_json(db_query(REQ[['DB']], sql, "RUpd3", list(item_id), simplify = FALSE))[[1]])
+  list(item = report_items_json(db_query(REQ[['DB']], sql, "RUpd3", list(item_id), simplify = FALSE), shows_names(REQ[['SESSION']]))[[1]])
 }
 
 
@@ -175,7 +178,7 @@ api_report_order <- function (REQ, item_ids) {
   for (i in seq_along(ids))
     db_query(DB, "UPDATE report_items SET position = ? WHERE item_id = ?", "ROrd1", list(i, ids[[i]]))
 
-  list(items = report_items_json(report_rows(DB, owner)))
+  list(items = report_items_json(report_rows(DB, owner), shows_names(REQ[['SESSION']])))
 }
 
 
@@ -239,10 +242,14 @@ report_job <- function (REQ, what, tried, finish) {
   visits <- if (isTRUE(tried)) {
     v <- visit_rows(DB, working_copy(session))
     v <- v[is.na(v$kept), , drop = FALSE]
-    lapply(seq_len(nrow(v)), function (i) list(
-      page = v$page[[i]], label = page_label(v$page[[i]]), summary = v$summary[[i]], outcome = v$outcome[[i]],
-      message = v$message[[i]], n_runs = v$n_runs[[i]], who = v$who[[i]],
-      last_utc = format(v$last_utc[[i]], "%Y-%m-%d %H:%M", tz = "UTC") ))
+    lapply(seq_len(nrow(v)), function (i) {
+      out <- list(
+        page = v$page[[i]], label = page_label(v$page[[i]]), summary = v$summary[[i]], outcome = v$outcome[[i]],
+        message = v$message[[i]], n_runs = v$n_runs[[i]], who = v$who[[i]],
+        last_utc = format(v$last_utc[[i]], "%Y-%m-%d %H:%M", tz = "UTC") )
+      if (!shows_names(session)) out[['who']] <- NULL
+      out
+    })
   }
 
   sql     <- "SELECT title FROM projects WHERE project_id = ?"

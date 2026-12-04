@@ -216,7 +216,7 @@ report_html <- function (items, made, methods, tried, project, versions, embed =
     paste(vapply(tried, FUN.VALUE = "", function (t) sprintf(
       "<li><b>%s</b>: %s. %s%s</li>", e(t[['label']]), e(if (nzchar(t[['summary']])) t[['summary']] else "the page's defaults"),
       if (identical(t[['outcome']], "failed")) sprintf("Failed: %s ", e(t[['message']])) else "Ran. ",
-      e(sprintf("(%s, %s%s)", t[['last_utc']], if (nzchar(t[['who']])) t[['who']] else "someone", if (t[['n_runs']] > 1) sprintf(", %i runs", as.integer(t[['n_runs']])) else "")) )), collapse = ""),
+      e(sprintf("(%s%s%s)", t[['last_utc']], if (nzchar(t[['who']] %||% "")) paste0(", ", t[['who']]) else "", if (t[['n_runs']] > 1) sprintf(", %i runs", as.integer(t[['n_runs']])) else "")) )), collapse = ""),
     "</ul></section>" ) else ""
 
   refs <- paste0("<li>", e(as.character(methods[['references']])), "</li>", collapse = "")

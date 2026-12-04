@@ -106,6 +106,11 @@ api_save_as <- function (REQ, title, description) {
       db_query(DB, sql, "ASAs4", list(project_id, session[['draft_id']]))
       report_copy(DB, list(draft_id = session[['draft_id']]), list(project_id = project_id))
 
+      # The copy is the user's own, and its editors see names: the names of
+      # others are not passed on to someone who was not shown them.
+      if (!shows_names(session))
+        report_hide_names(DB, list(project_id = project_id, draft_id = session[['draft_id']]), user_id)
+
       # Grant editor permissions to this user.
       sql <- "INSERT INTO permissions (user_id, project_id) VALUES (?, ?)"
       permission_id <- db_query(DB, sql, "ASAs5", list(user_id, project_id))
