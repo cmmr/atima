@@ -44,11 +44,11 @@ test_that("a compute request is answered through a worker with a promise", {
   s <- local_async_app()
 
   local_handlers(list(
-    "/api/project/rarefy" = function (REQ, args) eval_job(
-      expr   = bquote(list(pid = Sys.getpid(), depth = .(args$depth))),
+    "/api/metadata/change_class" = function (REQ, args) eval_job(
+      expr   = bquote(list(pid = Sys.getpid(), depth = .(args$col_num))),
       finish = function (result) list(pid = unbox(result$pid), depth = unbox(result$depth), user = unbox(REQ$SESSION$user_id)) )))
 
-  out <- handle_request(fake_request("POST", "/api/project/rarefy", list(depth = 123), s$session), s$app)
+  out <- handle_request(fake_request("POST", "/api/metadata/change_class", list(col_num = 123), s$session), s$app)
   expect_true(promises::is.promise(out))
 
   resp <- response_of(out)
@@ -72,16 +72,16 @@ test_that("no transaction is open while a job runs, and each half is all-or-noth
   set   <- function (REQ, value) db_query(REQ$DB, "UPDATE projects SET title = ? WHERE project_id = ?", "T2", list(value, s$project))
 
   local_handlers(list(
-    "/api/project/rarefy" = function (REQ, args) {
+    "/api/metadata/change_class" = function (REQ, args) {
       set(REQ, "set by prepare")
       eval_job(quote({ Sys.sleep(1); "ok" }), finish = function (result) {
         set(REQ, "set by finish")
-        if (args$depth == 2) stop("finish failed")
+        if (args$col_num == 3) stop("finish failed")
         list()
       })
     }))
 
-  out <- handle_request(fake_request("POST", "/api/project/rarefy", list(depth = 1), s$session), s$app)
+  out <- handle_request(fake_request("POST", "/api/metadata/change_class", list(col_num = 2), s$session), s$app)
 
   # The handler's work is committed and visible to a second connection
   # while the job is still running; another connection can write, too.
@@ -95,7 +95,7 @@ test_that("no transaction is open while a job runs, and each half is all-or-noth
 
   # A finish step that fails changes nothing, and the handler's own work stays.
   set(s$REQ, "before")
-  resp <- response_of(handle_request(fake_request("POST", "/api/project/rarefy", list(depth = 2), s$session), s$app))
+  resp <- response_of(handle_request(fake_request("POST", "/api/metadata/change_class", list(col_num = 3), s$session), s$app))
   expect_identical(resp$status, 500L)
   expect_identical(title(), "set by prepare")
 })
@@ -107,13 +107,13 @@ test_that("a new request to a superseding route cancels the session's running on
   marker <- withr::local_tempfile()
 
   local_handlers(list(
-    "/api/plot" = function (REQ, args) eval_job(
-      expr   = if (args$depth == 1) bquote(local({ on.exit(writeLines("stopped", .(marker))); writeLines("running", .(marker)); Sys.sleep(30) })) else quote("drawn"),
+    "/api/page/run" = function (REQ, args) eval_job(
+      expr   = if (args$request$raw$tag == 1) bquote(local({ on.exit(writeLines("stopped", .(marker))); writeLines("running", .(marker)); Sys.sleep(30) })) else quote("drawn"),
       finish = function (result) list(result = unbox(result)) ),
     "/api/project/export" = function (REQ, args) eval_job(quote({ Sys.sleep(1); "exported" }), function (result) list(result = unbox(result))) ))
 
   plot <- function (depth, session = s$session) handle_request(
-    fake_request("POST", "/api/plot", list(plot_fn = "adiv_boxplot", plot_args = list(x = "Sex"), depth = depth), session), s$app )
+    fake_request("POST", "/api/page/run", list(page = "ordination", request = list(tag = depth)), session), s$app )
 
   first  <- plot(1)
   expect_true(wait_until(function () length(list.files(pool$marker_dir)) == 1L))
@@ -121,7 +121,7 @@ test_that("a new request to a superseding route cancels the session's running on
 
   # Another session's plot, and this session's export, are left alone.
   other_session <- add_test_session(s$DB, s$user, s$project)
-  theirs <- handle_request(fake_request("POST", "/api/plot", list(plot_fn = "adiv_boxplot", plot_args = list(x = "Sex"), depth = 3), other_session), s$app)
+  theirs <- handle_request(fake_request("POST", "/api/page/run", list(page = "ordination", request = list(tag = 3)), other_session), s$app)
   export <- handle_request(fake_request("POST", "/api/project/export", list(what = "metadata"), s$session), s$app)
 
   second <- plot(2)
@@ -146,10 +146,10 @@ test_that("/api/session/abort cancels the session's jobs", {
   s <- local_async_app()
 
   local_handlers(list(
-    "/api/plot"           = function (REQ, args) eval_job(quote(Sys.sleep(30))),
+    "/api/page/run"           = function (REQ, args) eval_job(quote(Sys.sleep(30))),
     "/api/project/export" = function (REQ, args) eval_job(quote(Sys.sleep(30))) ))
 
-  plot   <- handle_request(fake_request("POST", "/api/plot", list(plot_fn = "adiv_boxplot", plot_args = list(x = "Sex"), depth = 1), s$session), s$app)
+  plot   <- handle_request(fake_request("POST", "/api/page/run", list(page = "ordination", request = list(tag = 1)), s$session), s$app)
   export <- handle_request(fake_request("POST", "/api/project/export", list(what = "metadata"), s$session), s$app)
 
   resp <- handle_request(fake_request("POST", "/api/session/abort", list(), s$session), s$app)
@@ -171,15 +171,15 @@ test_that("a session can ask where its plot stands: its place in the queue, or b
   s <- local_async_app()
 
   local_handlers(list(
-    "/api/plot" = function (REQ, args) eval_job(
-      expr   = if (args$depth == 1) quote(Sys.sleep(30)) else quote("drawn"),
+    "/api/page/run" = function (REQ, args) eval_job(
+      expr   = if (args$request$raw$tag == 1) quote(Sys.sleep(30)) else quote("drawn"),
       finish = function (result) list(result = unbox(result)) )))
 
   session <- function () add_test_session(s$DB, s$user, s$project)
   plot    <- function (session, depth) handle_request(
-    fake_request("POST", "/api/plot", list(plot_fn = "adiv_boxplot", plot_args = list(x = "Sex"), depth = depth), session), s$app )
+    fake_request("POST", "/api/page/run", list(page = "ordination", request = list(tag = depth)), session), s$app )
   status  <- function (session, app = s$app) {
-    resp <- handle_request(fake_request("POST", "/api/plot/status", list(), session), app)
+    resp <- handle_request(fake_request("POST", "/api/page/status", list(), session), app)
     expect_s3_class(resp, "response")          # answered at once, never through a worker
     expect_identical(resp$status, 200L)
     response_json(resp)
@@ -202,7 +202,7 @@ test_that("a session can ask where its plot stands: its place in the queue, or b
 
   # Another session is told nothing of them, and no session, nothing at all.
   expect_identical(status(s$session), list(state = "none"))
-  expect_identical(handle_request(fake_request("POST", "/api/plot/status", list()), s$app)$status, 401L)
+  expect_identical(handle_request(fake_request("POST", "/api/page/status", list()), s$app)$status, 401L)
 
   # A worker comes free: the queue moves up, and the answer follows.
   handle_request(fake_request("POST", "/api/session/abort", list(), slow[[1]]), s$app)
@@ -264,9 +264,9 @@ test_that("a job's result is dropped if the session moved to another project mea
   s <- local_async_app()
 
   local_handlers(list(
-    "/api/project/rarefy" = function (REQ, args) eval_job(quote({ Sys.sleep(1); "late" }), function (result) stop("finish ran"))))
+    "/api/metadata/change_class" = function (REQ, args) eval_job(quote({ Sys.sleep(1); "late" }), function (result) stop("finish ran"))))
 
-  out <- handle_request(fake_request("POST", "/api/project/rarefy", list(depth = 1), s$session), s$app)
+  out <- handle_request(fake_request("POST", "/api/metadata/change_class", list(col_num = 2), s$session), s$app)
 
   # Meanwhile the session opens a different project.
   other <- add_test_project(s$DB, s$user)$project_id
@@ -277,7 +277,7 @@ test_that("a job's result is dropped if the session moved to another project mea
   expect_match(response_json(resp)$error$message, "project changed")
 
   # And if the session is gone altogether, the answer is 401.
-  out <- handle_request(fake_request("POST", "/api/project/rarefy", list(depth = 1), s$session), s$app)
+  out <- handle_request(fake_request("POST", "/api/metadata/change_class", list(col_num = 2), s$session), s$app)
   db_query(s$DB, "DELETE FROM sessions WHERE session_id = ?", "T2", list(s$session$session_id))
   expect_identical(response_of(out)$status, 401L)
 })
@@ -293,7 +293,7 @@ test_that("real routes give the same answers through workers as in-process", {
 
   # Seeding went through a worker and filled the content-addressed store.
   files <- db_query(REQ$DB, "SELECT file, hash FROM biom_files", "T1")
-  expect_identical(nrow(files), 6L)
+  expect_identical(nrow(files), 2L)
   expect_true(all(files$file == paste0(files$hash, ".biom")))
   expect_setequal(list.files(file.path(REQ$CONFIG$data_dir, "files")), files$file)
 
@@ -302,39 +302,35 @@ test_that("real routes give the same answers through workers as in-process", {
   session <- list(
     auth_token  = sub("^auth_token=([A-Za-z0-9]+);.*$", "\\1", resp$headers[['Set-Cookie']]),
     session_key = resp$headers[['x-session-key']] )
-  expect_identical(response_json(resp)$BIOM$depth, 1183L)
+  expect_identical(response_json(resp)$BIOM$detected$depth, 1183L)
 
   post <- function (path, args = list()) response_of(handle_request(fake_request("POST", path, args, session), app))
 
-  resp <- post("/api/plot", list(plot_fn = "bdiv_ord_plot", plot_args = list(bdiv = "Bray-Curtis"), depth = 1183, attrs = TRUE, save_args = list(width = 1600, height = 1200)))
+  resp <- post("/api/page/run", list(page = "ordination", request = list(), image = list(width = 1600, height = 1200)))
   expect_identical(resp$status, 200L)
-  image <- file.path(REQ$CONFIG$temp_dir, sub("^/tmp/", "", response_json(resp)$image_url))
+  body  <- response_json(resp)
+  image <- file.path(REQ$CONFIG$temp_dir, sub("^/tmp/", "", body$image_url))
   expect_identical(readBin(image, "raw", 4), as.raw(c(0x89, 0x50, 0x4e, 0x47)))
+  expect_match(body$code, "library(mieco)", fixed = TRUE)
 
-  # A function rbiom 4 added, checked against the schema in this process
-  # and drawn in a worker; a bad option never gets that far.
-  resp <- post("/api/plot", list(plot_fn = "taxa_forest", plot_args = list(stat.by = "Sex", rank = "Genus"), depth = 1183, attrs = TRUE))
-  expect_identical(resp$status, 200L)
-  expect_match(response_json(resp)$code$stats, "taxa_da")
-
-  resp <- post("/api/plot", list(plot_fn = "taxa_forest", plot_args = list(stat.by = "Sex", cpus = 64), depth = 1183))
+  # A request is checked against mieco's descriptions in this process; a
+  # bad option never gets to a worker.
+  resp <- post("/api/page/run", list(page = "ordination", request = list(steps = list(dist = list(metric = "no_such_metric")))))
   expect_identical(resp$status, 400L)
-  expect_match(response_json(resp)$error$message, "option 'cpus'")
 
-  resp <- post("/api/project/rarefy", list(depth = 2000))
-  expect_identical(response_json(resp)$BIOM$depth, 2000L)
+  resp <- post("/api/project/state", list(state = list(confirmed = TRUE, preparation = list(depth = list(route = "rarefy", depth = 1000)))))
+  expect_identical(response_json(resp)$BIOM$state$preparation$depth$depth, 1000L)
 
   expect_identical(response_json(post("/api/metadata/table", list(length = 5)))$recordsTotal, 50L)
 
-  resp <- response_of(handle_request(fake_request("GET", paste0("/unsaved/", session$session_key, "/rare.json")), app))
+  resp <- response_of(handle_request(fake_request("GET", paste0("/unsaved/", session$session_key, "/full.json")), app))
   expect_identical(resp$status, 200L)
   expect_type(resp$body, "raw")
 
-  # Both caches were used by the workers, each in its own directory.
+  # The workers used atima's cache; rbiom no longer keeps one.
   cache_dir <- file.path(REQ$CONFIG$data_dir, "cache")
-  expect_setequal(list.dirs(cache_dir, full.names = FALSE, recursive = FALSE), c("atima", "rbiom"))
+  expect_identical(list.dirs(cache_dir, full.names = FALSE, recursive = FALSE), "atima")
   expect_true(any(grepl("^biom_[0-9a-f]{64}\\.rds$", list.files(file.path(cache_dir, "atima")))))
-  expect_gt(length(list.files(file.path(cache_dir, "rbiom"))), 0)
   expect_length(list.files(cache_dir, pattern = "\\.tmp$", recursive = TRUE), 0)
 })
 
@@ -346,7 +342,7 @@ test_that("the heartbeat is answered promptly over HTTP while a slow job runs", 
   s <- local_async_app()
 
   local_handlers(list(
-    "/api/project/rarefy" = function (REQ, args) eval_job(quote({ Sys.sleep(5); "slow" }), function (result) list(result = unbox(result)))))
+    "/api/metadata/change_class" = function (REQ, args) eval_job(quote({ Sys.sleep(5); "slow" }), function (result) list(result = unbox(result)))))
 
   server <- httpuv::startServer("127.0.0.1", httpuv::randomPort(), list(call = function (req) handle_request(req, s$app)))
   withr::defer(httpuv::stopServer(server))
@@ -368,7 +364,7 @@ test_that("the heartbeat is answered promptly over HTTP while a slow job runs", 
       cookie = paste0("auth_token=", s$session$auth_token),
       key    = s$session$session_key ))
 
-  slow <- client("/api/project/rarefy", '{"depth": 1}', 1)
+  slow <- client("/api/metadata/change_class", '{"col_num": 2}', 1)
   expect_true(wait_until(function () pool$busy == 1L))
 
   beats <- client("/api/session/heartbeat", "{}", 5)

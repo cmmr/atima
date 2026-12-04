@@ -60,7 +60,7 @@ test_that("a local install records nothing and has no usage route", {
   expect_identical(handle_request(fake_request("POST", "/api/tree/create", list(node_id = "#"), session), setup$app)$status, 200L)
   expect_identical(handle_request(fake_request("GET", "/"), setup$app)$status, 200L)
   expect_identical(handle_request(fake_request("GET", "/api/health"), setup$app)$status, 200L)
-  handle_request(fake_request("POST", "/api/plot", list(plot_fn = "nonsense"), session), setup$app)
+  handle_request(fake_request("POST", "/api/page/run", list(page = "nonsense"), session), setup$app)
 
   for (table in usage_tables)
     expect_identical(nrow(usage_rows(DB, table)), 0L, info = table)
@@ -105,8 +105,7 @@ test_that("every route that is an action says what kind, and the rest say nothin
   expect_true(all(usage_analyses %in% usage_kinds))
 
   expect_identical(kinds[["POST /api/session/init"]], "visit")
-  expect_identical(kinds[["POST /api/plot"]], "plot")
-  expect_identical(kinds[["POST /api/metadata/add_clusters"]], "clusters")
+  expect_identical(kinds[["POST /api/page/run"]], "plot")
   expect_identical(kinds[["POST /api/project/upload"]], "upload")
   expect_identical(kinds[["POST /api/project/export"]], "export")
   expect_identical(kinds[["POST /api/project/save"]], "save")
@@ -135,17 +134,16 @@ test_that("an action is recorded once, with its kind, function, interface and ou
 
   ada <- setup$sessions$ada
 
-  expect_identical(setup$post("/api/plot", list(plot_fn = "bdiv_ord_plot", plot_args = list(), depth = 1000), ada)$status, 200L)
-  expect_identical(setup$post("/api/metadata/add_clusters", list(cluster_fn = "taxa_clusters", name = "Groups"), ada)$status, 200L)
+  expect_identical(setup$post("/api/page/run", list(page = "ordination", request = list()), ada)$status, 200L)
   expect_identical(setup$post("/api/project/export", list(what = "metadata"), ada)$status, 200L)
   expect_identical(setup$post("/api/project/save", list(title = "My study", description = "<p>x</p>"), ada)$status, 200L)
   expect_identical(setup$post("/api/session/heartbeat", list(), ada)$status, 200L)
 
   events <- usage_rows(DB)
 
-  expect_identical(events$kind, c("plot", "clusters", "export", "save"))
-  expect_identical(events$fn,   c("bdiv_ord_plot", "taxa_clusters", NA, NA))
-  expect_identical(events$area, c("beta", "taxa", NA, NA))
+  expect_identical(events$kind, c("plot", "export", "save"))
+  expect_identical(events$fn,   c("ordination", NA, NA))
+  expect_identical(events$area, c("beta", NA, NA))
   expect_true(all(events$interface == "ui"))
   expect_true(all(events$outcome == "done"))
   expect_true(all(events$class == "user"))
@@ -155,7 +153,7 @@ test_that("an action is recorded once, with its kind, function, interface and ou
   expect_true(all(events$total_ms >= 0))
 
   # Every request is counted, the heartbeat too; only actions are rows.
-  expect_identical(usage_rows(DB, "usage_requests")$requests, 5L)
+  expect_identical(usage_rows(DB, "usage_requests")$requests, 4L)
 
   # A guest is a person without an account.
   expect_identical(setup$post("/api/project/export", list(what = "metadata"), setup$sessions$guest)$status, 200L)
@@ -172,7 +170,7 @@ test_that("how a request ended is recorded: rejected, denied, failed", {
   ada   <- setup$sessions$ada
 
   # A wrong argument, before any handler.
-  expect_identical(setup$post("/api/plot", list(plot_fn = "no_such_plot", plot_args = list(), depth = 10), ada)$status, 400L)
+  expect_identical(setup$post("/api/page/run", list(page = "no_such_page", request = list()), ada)$status, 400L)
   # No session.
   expect_identical(setup$post("/api/project/export", list(what = "metadata"))$status, 401L)
   # The handler fails.
@@ -293,10 +291,10 @@ test_that("nothing from a request's arguments or from a project reaches the reco
   DBI::dbExecute(DB, "UPDATE projects SET title = 'PRIVATETITLE', description = 'PRIVATEDESCRIPTION'")
   DBI::dbExecute(DB, "UPDATE users SET email = 'ada@private.example', full_name = 'PRIVATENAME' WHERE user_id = ?", params = list(setup$users$ada))
 
-  setup$post("/api/plot", list(plot_fn = "adiv_boxplot", plot_args = list(x = "PRIVATEFIELD"), depth = 12345,
-    subset_args = list(cat = list(PRIVATEFIELD = list("PRIVATEVALUE")))), ada, address = "203.0.113.99")
+  setup$post("/api/page/run", list(page = "ordination", request = list(
+    steps       = list(test = list(model = list(terms = list("PRIVATEFIELD")))),
+    preparation = list(samples = list(cat = list(PRIVATEFIELD = list("PRIVATEVALUE")))) )), ada, address = "203.0.113.99")
   setup$post("/api/project/save", list(title = "PRIVATETITLE two", description = "<p>PRIVATEDESCRIPTION</p>"), ada)
-  setup$post("/api/metadata/add_clusters", list(cluster_fn = "taxa_clusters", name = "PRIVATECLUSTERS"), ada)
   setup$post("/api/sharing/user_search", list(query = "PRIVATEQUERY"), ada)
 
   usage_rollup(DB)
@@ -350,7 +348,7 @@ test_that("administrators, crawlers, load tests and health checks are told apart
     "atima-loadtest/1" = "loadtest" )
 
   for (agent in names(agents))
-    expect_identical(usage_who(DB, setup$users$ada, agent, "/api/plot")$class, agents[[agent]], info = agent)
+    expect_identical(usage_who(DB, setup$users$ada, agent, "/api/page/run")$class, agents[[agent]], info = agent)
 
   expect_identical(usage_who(DB, NULL, "", "/")$class, "anonymous")
   expect_identical(usage_who(DB, 999999L, NULL, "/")$class, "anonymous")
@@ -436,7 +434,7 @@ test_that("a tool call from an AI app is recorded with the mcp interface, the ap
   refused <- call_as(setup$app, grant$access_token, "describe_project", list(project = "nosuchkey"))
   expect_true(refused$isError)
 
-  described <- call_as(setup$app, grant$access_token, "describe_function", list(`function` = "adiv_stats"))
+  described <- call_as(setup$app, grant$access_token, "list_projects")
   expect_false(isTRUE(described$isError))
 
   # Not tool calls: listed nowhere but in the count of requests.
@@ -451,8 +449,8 @@ test_that("a tool call from an AI app is recorded with the mcp interface, the ap
   expect_identical(events$user_id, rep(setup$users$ada, 3))
   expect_identical(events$outcome[c(1, 3)], c("done", "done"))
   expect_true(events$outcome[[2]] %in% c("denied", "rejected"))
-  expect_identical(events$fn, c(NA, NA, "adiv_stats"))
-  expect_identical(events$area, c(NA, NA, "alpha"))
+  expect_true(all(is.na(events$fn)))
+  expect_true(all(is.na(events$area)))
 
   expect_identical(sum(usage_rows(DB, "usage_requests")$requests), 5L)
   expect_no_match(usage_dump(DB), grant$access_token, fixed = TRUE)
@@ -514,10 +512,10 @@ fill_usage <- function (DB) {
 
   # Person 101: active on two days, an account.
   add("2026-03-01 10:00:00", 101, "visit", is_account = TRUE)
-  add("2026-03-01 10:01:00", 101, "plot", fn = "adiv_boxplot", queue_ms = 100, run_ms = 900, is_account = TRUE)
-  add("2026-03-01 10:02:00", 101, "plot", fn = "adiv_boxplot", queue_ms = 300, run_ms = 700, is_account = TRUE)
-  add("2026-03-01 10:03:00", 101, "plot", fn = "bdiv_ord_plot", outcome = "rejected", is_account = TRUE)
-  add("2026-03-03 09:00:00", 101, "stats", fn = "taxa_stats", interface = "mcp", app = "Example Assistant", queue_ms = 20000, run_ms = 100, is_account = TRUE)
+  add("2026-03-01 10:01:00", 101, "plot", fn = "alpha", queue_ms = 100, run_ms = 900, is_account = TRUE)
+  add("2026-03-01 10:02:00", 101, "plot", fn = "alpha", queue_ms = 300, run_ms = 700, is_account = TRUE)
+  add("2026-03-01 10:03:00", 101, "plot", fn = "ordination", outcome = "rejected", is_account = TRUE)
+  add("2026-03-03 09:00:00", 101, "stats", fn = "da-test", interface = "mcp", app = "Example Assistant", queue_ms = 20000, run_ms = 100, is_account = TRUE)
 
   # Person 102: looked on one day, active on the next.
   add("2026-03-01 23:59:59", 102, "visit")
@@ -566,8 +564,8 @@ test_that("the roll-ups match the raw rows", {
   }
 
   plots <- actions[actions$day == "2026-03-01" & actions$kind == "plot" & actions$class == "user", ]
-  expect_identical(plots$n[plots$fn == "adiv_boxplot" & plots$outcome == "done"], 2L)
-  expect_identical(plots$area[plots$fn == "bdiv_ord_plot"], "beta")
+  expect_identical(plots$n[plots$fn == "alpha" & plots$outcome == "done"], 2L)
+  expect_identical(plots$area[plots$fn == "ordination"], "beta")
 
   # One row per person per day they were seen.
   days <- usage_rows(DB, "usage_person_days")
@@ -986,10 +984,10 @@ test_that("the report counts people, leaves the others out, and says where and w
 
   # What for: what ran to the end, people only.
   fns <- r$what$functions
-  expect_identical(fns$fn, c("adiv_boxplot", "taxa_stats"))
+  expect_identical(fns$fn, c("alpha", "da-test"))
   expect_identical(as.integer(fns$n), c(2L, 1L))
   expect_identical(as.integer(fns$apps), c(0L, 1L))
-  expect_identical(r$what$areas$area, c("alpha", "taxa"))
+  expect_identical(r$what$areas$area, c("alpha", "da"))
   expect_identical(as.integer(c(r$what$interfaces$browser, r$what$interfaces$apps)), c(3L, 1L))
   expect_identical(r$what$apps$name, "Example Assistant")
   expect_setequal(r$what$outcomes$outcome, c("done", "rejected", "busy"))

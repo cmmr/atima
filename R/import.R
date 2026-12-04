@@ -31,7 +31,7 @@ unread_kind <- function (infile) {
   head <- tryCatch(readBin(infile, "raw", 4L), error = function (e) raw(0))
   if (identical(head, as.raw(c(0x50, 0x4B, 0x03, 0x04)))) return ("qiime2")
   first <- tryCatch(readLines(infile, n = 1L, warn = FALSE), error = function (e) character(0))
-  if (length(first) == 1 && grepl("^label\tGroup\tnumOtus(\t|$)", first)) return ("mothur")
+  if (length(first) == 1 && grepl("^label\tGroup\tnumOtus(\t|$)", first, useBytes = TRUE)) return ("mothur")
   NULL
 }
 

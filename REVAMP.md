@@ -357,7 +357,7 @@ and pushes its work to `main` when the step's tests pass.
 | # | Step | Depends on | Status |
 |---|---|---|---|
 | R1 | Design and decisions | | done (2026-12-03) |
-| R2 | **The slice.** Page registry, chain runner, devices, cache, the one page type in the browser; migration 009; upload confirmation; preparation line; the Ordination page, end to end | R1 | not started |
+| R2 | **The slice.** Page registry, chain runner, devices, cache, the one page type in the browser; migration 009; upload confirmation; preparation line; the Ordination page, end to end | R1 | done (2026-12-04) |
 | R3 | Alpha diversity, Beta diversity, Composition, Data check | R2 | not started |
 | R4 | Differential abundance | R2 | not started |
 | R5 | Longitudinal, Associations, Prediction, Ecology, Planning | R2 | not started |
@@ -372,14 +372,32 @@ steps" what the next step needs to know.
 
 ### mieco
 
-Built against `cmmr/mieco` `main`. At `9f57dca` (2026-12-03) the schema
+Built against `cmmr/mieco` `main`. At `6dd9f8a` (2026-12-04) the schema
 has what the design uses: `count_values` on every function (`counts`,
 `proportions`, `abundances`, or `method` where the chosen method
 decides), plain-text descriptions, and rules between arguments for 56
-functions. Still to come: `tier` and `use_when`, which only R7 needs.
+functions, and `tier` and `use_when` on every method.
 atima writes the R code from a result's `history` itself.
 
 
 ## Notes from the steps
 
-(none yet)
+### R2 (2026-12-04)
+
+- Built against mieco `6dd9f8a`, which has `tier` and `use_when` on every
+  method; rbiom 3.1.0 and ecodive 2.3.1 from CRAN.
+- One page is built (`built_pages()` is `"ordination"`); the other 35 are in
+  the registry and refused until their step builds them.
+- The routes are `POST /api/page/schema`, `/api/page/run`, `/api/page/status`
+  and `/api/project/state`. `/api/plot`, `/api/table`, `/api/project/rarefy`
+  and `/api/metadata/add_clusters` are gone. A project has one stored file;
+  the depth is part of the preparation in its state.
+- The usage record's `fn` is now the page id and `area` the page's area.
+- MCP keeps the tools that do not run an analysis; `describe_function`,
+  `run_stats` and `make_plot` come back in R8 on top of the page registry.
+- What rbiom 3.1.0 does not read, and is refused with what to upload
+  instead: QIIME 2 artifacts (`.qza`) and mothur `.shared` files. It also
+  drops, without a word, columns of a delimited table that are not all
+  numbers; the upload notes name them.
+- Tests are run with `LC_ALL=C.UTF-8`; two checks that depended on the
+  locale were made independent of it.

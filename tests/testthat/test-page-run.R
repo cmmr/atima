@@ -201,8 +201,9 @@ test_that("a figure is drawn as PNG, SVG and PDF, at the size the browser asks f
   expect_match(paste(head, collapse = ""), "width='400(\\.00)?pt'|width='300(\\.00)?pt'")
   expect_match(paste(readLines(svg, warn = FALSE), collapse = ""), figure_font(), fixed = TRUE)
   expect_identical(rawToChar(readBin(pdf, "raw", 5)), "%PDF-")
-  pdf_text <- rawToChar(readBin(pdf, "raw", file.size(pdf)), multiple = TRUE)
-  expect_match(paste(pdf_text, collapse = ""), gsub(" ", "", figure_font()), fixed = TRUE)
+  pdf_bytes <- readBin(pdf, "raw", file.size(pdf))
+  pdf_text  <- rawToChar(pdf_bytes[pdf_bytes >= as.raw(0x20) & pdf_bytes < as.raw(0x7f)])   # its ASCII, whatever the locale
+  expect_match(pdf_text, gsub(" ", "", figure_font()), fixed = TRUE)
 
   # No device is left open.
   expect_identical(grDevices::dev.cur()[[1]], 1L)

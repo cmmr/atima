@@ -168,6 +168,13 @@ test_that("the health check is found before the routes that take any word", {
 
 test_that("the test's valid arguments cover every route", {
 
+  # A state is checked against the open project, which there is none of here
+  # (test-project-state.R tests that check).
+  local_mocked_bindings(
+    known_summary      = function (REQ) list(),
+    check_state        = function (x, summary) x,
+    check_page_request = function (page, x, summary, state) x )
+
   for (r in route_table()) {
 
     args <- valid_args[[r$endpoint]] %||% list()
@@ -311,6 +318,9 @@ test_that("every route refuses arguments of the wrong type", {
 
     for (key in names(r$args)) {
       if (r$args[[key]]$type == "json") next
+      # With no project open, a page request is passed on for the worker to
+      # check (test-page-schema.R).
+      if (r$args[[key]]$type == "page_request") next
       for (value in wrong) {
         # Several strings are what a list of strings is; whether these two
         # are refused is up to its pattern (the values of a field may be
@@ -454,14 +464,6 @@ test_that("allow-lists in the route table are enforced", {
   refused("/api/project/export", list(what = "biom", format = "exe"))
   for (what in c("alpha", "beta", "taxa", "original"))
     refused("/api/project/export", list(what = what), what)
-  for (method in c("nosuch", "Bray", "bray; q()", "", "../etc"))
-    refused("/api/project/export", list(what = "beta", method = method), method)
-  for (rank in list("", strrep("a", 101), c("Genus", "Phylum"), 3))
-    expect_error(check("/api/project/export", list(what = "taxa", rank = rank)), class = "atima_http_error")
-
-  # Clustering functions
-  for (cluster_fn in c("adiv_boxplot", "kmeans", "taxa_clusters()", ""))
-    refused("/api/metadata/add_clusters", list(cluster_fn = cluster_fn, name = "Cluster"), cluster_fn)
 
   # Sharing
   for (permissions in c("owner", "admin", "EDIT", "", "view,edit"))
@@ -536,8 +538,11 @@ test_that("every route enforces its permission level before calling its handler"
 
   # The rules that look at arguments are tested on their own (test-access.R).
   local_mocked_bindings(
-    check_rule   = function (...) invisible(TRUE),
-    call_handler = function (route, REQ, args) {
+    check_rule    = function (...) invisible(TRUE),
+    known_summary = function (REQ) list(),
+    check_state   = function (x, summary) x,
+    check_page_request = function (page, x, summary, state) x,
+    call_handler  = function (route, REQ, args) {
       called <<- route$endpoint
       list(ok = TRUE)
     })
