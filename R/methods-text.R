@@ -5,7 +5,8 @@
 # result's history, with its references. A page that draws several results
 # (an ordination and a test of the same distances) gets one paragraph: the
 # sentences of each, in order, without repeats, and the references of all.
-# atima adds what it did that mieco never saw: which samples it kept.
+# atima adds what it did that mieco never saw: which samples it kept; and
+# it cites itself, in the words of the "How to cite" page (js/pages/cite.js).
 #______________________________________________________________________________
 
 
@@ -34,10 +35,24 @@ page_methods <- function (results, before = character(0)) {
   # mieco ends each paragraph with the versions of the software; once, last.
   versions  <- grepl("^Analyses were run with ", sentences)
   sentences <- c(sentences[!versions], utils::tail(sentences[versions], 1))
+  sentences <- c(sentences, sprintf(
+    "The analyses were run through ATIMA %s (Smith %s), a web interface to mieco.",
+    as.character(utils::packageVersion("atima")), format(Sys.Date(), "%Y") ))
+
+  references <- unique(trimws(gsub("[[:space:]]+", " ", c(references, atima_reference()))))
 
   list(
     text       = paste(sentences, collapse = " "),
-    references = sort(unique(trimws(gsub("[[:space:]]+", " ", references)))) )
+    references = references[order(tolower(references), method = "radix")] )
+}
+
+
+#' ATIMA's reference, as the "How to cite" page words it.
+#' @noRd
+atima_reference <- function () {
+  sprintf(
+    "Smith DP (%s). ATIMA: Agile Toolkit for Incisive Microbial Analyses. Version %s. https://github.com/cmmr/atima",
+    format(Sys.Date(), "%Y"), as.character(utils::packageVersion("atima")) )
 }
 
 
