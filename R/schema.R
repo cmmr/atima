@@ -162,6 +162,9 @@ choice_disabled <- function (choice, ctx) {
   if ((isTRUE(choice[['tree']]) || isTRUE(choice[['phylo']])) && !isTRUE(ctx[['tree']]))
     return ("Needs a phylogenetic tree, which this project does not have.")
 
+  # What the step's own function cannot do with a method (`step(unavailable)`).
+  if (is.function(ctx[['unavailable']])) return (ctx[['unavailable']](choice))
+
   NULL
 }
 
@@ -284,6 +287,7 @@ step_schema <- function (name, step, ctx, wired) {
   fn     <- step[['fn']][[1]]
   sel    <- selector_of(fn)
   params <- offered_params(mieco_entry(fn)[['params']], step[['hide']])
+  ctx[['unavailable']] <- step[['unavailable']]
 
   # Defaults: atima's for the step, then those from the roles.
   for (arg in intersect(names(params), names(step[['defaults']])))
@@ -561,6 +565,7 @@ check_step <- function (step, given, wired, data, ctx) {
 
   fn  <- step[['fn']][[1]]
   sel <- selector_of(fn)
+  ctx[['unavailable']] <- step[['unavailable']]
 
   offered <- names(offered_params(mieco_entry(fn)[['params']], step[['hide']]))
 

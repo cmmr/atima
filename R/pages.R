@@ -63,9 +63,13 @@ page_areas <- list(
 #'                  it never offers, `page_hidden`).
 #' @param on        For an optional step: is it switched on when the page
 #'                  opens?
+#' @param unavailable  A function of a method's registry row that says why
+#'                  the step's function cannot run that method, or `NULL`
+#'                  if it can: such a method is shown, disabled, with the
+#'                  reason.
 #' @return A list of class `page_step`.
 #' @noRd
-step <- function (fn, ..., optional = FALSE, defaults = list(), fixed = list(), hide = character(0), on = FALSE) {
+step <- function (fn, ..., optional = FALSE, defaults = list(), fixed = list(), hide = character(0), on = FALSE, unavailable = NULL) {
   stopifnot(is.character(fn), length(fn) >= 1)
   stopifnot(all(fn %in% getNamespaceExports("mieco")))
   structure(class = "page_step", list(
@@ -75,7 +79,8 @@ step <- function (fn, ..., optional = FALSE, defaults = list(), fixed = list(), 
     on       = isTRUE(on),
     defaults = defaults,
     fixed    = fixed,
-    hide     = hide ))
+    hide     = hide,
+    unavailable = unavailable ))
 }
 
 

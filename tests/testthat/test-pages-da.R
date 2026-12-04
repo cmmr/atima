@@ -259,3 +259,95 @@ test_that("Test runs other methods: a group method, ANCOM, ANCOM-BC2 and DESeq2,
   msg <- da_refused(op, "da-test", list(steps = list(test = list(test = "da_wilcoxon", norm = "rle"))))
   expect_match(msg, "failed|cannot|must", ignore.case = TRUE)
 })
+
+
+#______________________________________________________________________________
+# Sensitivity
+
+test_that("Sensitivity: its controls, and the methods it cannot vary shown unavailable with the reason", {
+
+  summary <- da_hmp50()
+  state   <- da_state(summary, roles = list(group = "Sex", covariates = c("Age")))
+  schema  <- page_schema("sensitivity", summary, state)
+
+  expect_true("sensitivity" %in% built_pages())
+  expect_match(page_unmet(page_def("sensitivity"), da_state(summary)), "sample groups")
+  expect_match(schema$preparation, "counts before rarefying")
+
+  sens <- da_step(schema, "sens")
+  expect_identical(sens$selector, "test")
+  expect_identical(da_param(sens, "test")$default, "ancombc2")
+  expect_identical(da_param(sens, "pseudocounts")$default, c(0.1, 0.5, 1))
+  expect_true(all(c("zeros", "scale_sds", "crossed") %in% vapply(sens$params, `[[`, "", "name")))
+
+  # The base run's design is the method's own arguments, from the roles.
+  groups <- Filter(function (p) p$name == "groups", sens$methods$linda)[[1]]
+  expect_identical(groups$default, "Sex")
+  expect_true(groups$wired)
+
+  choices <- da_param(sens, "test")$choices
+  find    <- function (id) Filter(function (ch) ch$id == id, choices)[[1]]
+  expect_match(find("deseq2")$disabled, "no setting to vary")
+  expect_match(find("edger")$disabled, "no setting to vary")
+  for (id in c("ancombc2", "linda", "da_wilcoxon", "dirmult_ttest", "lefse")) expect_null(find(id)$disabled, info = id)
+  expect_error(check_page_request("sensitivity", list(steps = list(sens = list(test = "deseq2"))), summary, state), "no setting to vary")
+
+  # A model method without `given` takes the covariates in a model built from parts.
+  args <- check_page_request("sensitivity", list(), summary, state)$steps$sens$args
+  expect_identical(args[c("test", "groups", "formula")], list(test = "ancombc2", groups = "Sex", formula = "~ Sex + Age"))
+  expect_null(check_page_request("sensitivity", list(steps = list(sens = list(test = "da_wilcoxon"))), summary, state)$steps$sens$args$formula)
+})
+
+
+test_that("Sensitivity runs on the demo data with ANCOM-BC2, a Wilcoxon test and the Dirichlet-multinomial t-test", {
+
+  op <- local_open_project()
+  da_set_state(op, roles = list(group = list("Sex")))
+
+  body <- da_run(op, "sensitivity")
+  expect_identical(body$plot, list(step = "sens", type = "heatmap"))
+  expect_gt(file.size(da_image(op, body)), 5000)
+  expect_setequal(unlist(body$plots[[1]]$types), c("heatmap", "curve"))
+
+  tab <- body$tables[[1]]
+  expect_true(all(c("feature", "run", "setting", "effect", "reject") %in% unlist(tab$columns)))
+
+  # Methods: the base run's method and references, then the runs.
+  expect_match(body$methods$text, "ANCOM-BC2|ANCOMBC2|bias correction", ignore.case = TRUE)
+  expect_match(body$methods$text, "Sensitivity", ignore.case = TRUE)
+  expect_true(any(grepl("Lin", unlist(body$methods$references))))
+
+  # The code runs on its own, with the base run's groups and data.
+  expect_match(body$code, "da_sensitivity\\(counts,\\s+test = \"ancombc2\"")
+  expect_match(body$code, "groups = \"Sex\"", fixed = TRUE)
+  expect_match(body$code, "data = metadata", fixed = TRUE)
+  env <- da_eval_code(op, body$code)
+  ran <- as.data.frame(env$sens)
+  expect_identical(nrow(ran), tab$n_rows)
+  expect_identical(as.character(ran$setting), da_table_df(tab)$setting)
+
+  # The curve, and SVG and PDF.
+  curve <- da_run(op, "sensitivity", list(plot = list(step = "sens", type = "curve")))
+  expect_gt(file.size(da_image(op, curve)), 3000)
+  svg <- da_run(op, "sensitivity", image = list(format = "svg", width = 600, height = 480))
+  pdf <- da_run(op, "sensitivity", image = list(format = "pdf", width = 600, height = 480))
+  expect_match(paste(readLines(da_image(op, svg), warn = FALSE), collapse = ""), "<svg")
+  expect_identical(rawToChar(readBin(da_image(op, pdf), "raw", 5)), "%PDF-")
+
+  # Other methods: a Wilcoxon test over pseudocounts, and the
+  # Dirichlet-multinomial t-test over scale uncertainties.
+  wil <- da_run(op, "sensitivity", list(steps = list(sens = list(test = "da_wilcoxon"))))
+  expect_match(wil$code, "da_sensitivity\\(counts,\\s+test = \"da_wilcoxon\"")
+  expect_match(wil$methods$text, "Wilcoxon")
+  env <- da_eval_code(op, wil$code)
+  expect_identical(nrow(as.data.frame(env$sens)), wil$tables[[1]]$n_rows)
+
+  dir <- da_run(op, "sensitivity", list(steps = list(sens = list(test = "dirmult_ttest", pseudocounts = NA, scale_sds = c(0, 0.5)))))
+  expect_match(dir$code, "scale_sds = c(0, 0.5)", fixed = TRUE)
+  expect_no_match(dir$code, "pseudocounts", fixed = TRUE)
+  expect_gt(file.size(da_image(op, dir)), 3000)
+
+  # A setting the method has no use for: mieco's reason, as the page's error.
+  msg <- da_refused(op, "sensitivity", list(steps = list(sens = list(test = "maaslin2"))))
+  expect_match(msg, "pseudocount")
+})

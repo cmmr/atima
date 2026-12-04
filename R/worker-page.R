@@ -86,7 +86,7 @@ work_page <- function (ctx, file, out_dir, page, request, state, image, checked 
       inputs[[name]]   <- from[[arg]]
     }
     if ("counts" %in% takes && !"counts" %in% names(from)) call_args[['counts']] <- prepared[['counts']]
-    if ("data" %in% takes) call_args[['data']] <- prepared[['metadata']]
+    if (step_takes_data(s)) call_args[['data']] <- prepared[['metadata']]
     if ("tree" %in% takes && !is.null(prepared[['tree']])) call_args[['tree']] <- prepared[['tree']]
 
     keys[[name]] <- hash_key("step", list(mieco_schema_hash(), s[['fn']], s[['args']], in_keys))
@@ -94,7 +94,7 @@ work_page <- function (ctx, file, out_dir, page, request, state, image, checked 
     out <- with_cache(cache, keys[[name]], run_captured(function () with_cpus(ctx, getExportedValue("mieco", s[['fn']]), call_args)))
     if (!is.null(out[['error']])) stop_user(sprintf("Step '%s' (%s) failed: %s", name, s[['fn']], out[['error']]))
 
-    results[[name]] <- out[['value']]
+    results[[name]] <- complete_history(out[['value']], s[['fn']], s[['args']], step_takes_data(s))
     warnings        <- c(warnings, out[['warnings']])
   }
 
@@ -115,7 +115,7 @@ work_page <- function (ctx, file, out_dir, page, request, state, image, checked 
   tables <- lapply(drawn, function (name) result_table(name, results[[name]]))
 
   n       <- list(start = prepared[['n_start']], kept = prepared[['n_kept']] %||% nrow(prepared[['counts']]), rarefied = nrow(prepared[['counts']]))
-  methods <- page_methods(results[drawn], prep_methods(prep, state, n))
+  methods <- page_methods(methods_results(results[drawn]), prep_methods(prep, state, n))
 
   code <- page_code(
     file     = code_file,

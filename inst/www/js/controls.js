@@ -96,18 +96,24 @@ function numberBox(p, value, emit, id, integer) {
   return el;
 }
 
-/** A text box for several numbers, "1, 2". */
+/**
+ * A text box for several numbers, "1, 2". A default of several numbers is
+ * shown as the text, so that an empty box means none (sent as null).
+ */
 function numbersBox(p, value, emit, id, integer) {
-  const def = S.defaultOf(p);
-  const el  = h('input', {
-    id, type: 'text', value: Array.isArray(value) ? value.join(', ') : '',
-    placeholder: Array.isArray(def) ? def.join(', ') : (def === null ? '' : String(def)),
+  const def  = S.defaultOf(p);
+  const many = Array.isArray(def) && def.length > 0;
+  const el   = h('input', {
+    id, type: 'text', value: Array.isArray(value) ? value.join(', ') : (value === UNSET && many ? def.join(', ') : ''),
+    placeholder: value === null || many ? 'None' : (def === null ? '' : String(def)),
     oninput: () => {
       const text = el.value.trim();
       const ns   = text === '' ? [] : text.split(/[\s,]+/).map(Number);
       const bad  = ns.some(n => !Number.isFinite(n) || (integer && !Number.isInteger(n)) || (p.min !== undefined && n < p.min));
       el.classList.toggle('invalid', bad);
-      if (!bad) emit(ns.length === 0 || S.same(ns, def) ? UNSET : ns);
+      if (bad) return;
+      if (ns.length === 0) emit(many ? null : UNSET);
+      else emit(S.same(ns, def) ? UNSET : ns);
     } });
   return el;
 }
@@ -130,13 +136,15 @@ const editors = {
       onchange: e => emit(e.target.checked === (def === true) ? UNSET : e.target.checked) });
   },
 
+  // One number, or several where mieco takes several (no `max_n` of 1).
   number(p, env, value, emit, id) {
-    if (p.max_n === 1 || !Array.isArray(S.defaultOf(p))) return numberBox(p, value, emit, id, false);
+    if (p.max_n === 1) return numberBox(p, value, emit, id, false);
     return numbersBox(p, value, emit, id, false);
   },
 
+  // One number, or several where mieco takes several (no `max_n` of 1).
   integer(p, env, value, emit, id) {
-    if (p.max_n === 1 || !Array.isArray(S.defaultOf(p))) return numberBox(p, value, emit, id, true);
+    if (p.max_n === 1) return numberBox(p, value, emit, id, true);
     return numbersBox(p, value, emit, id, true);
   },
 

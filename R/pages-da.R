@@ -27,6 +27,17 @@ da_wired <- function () list(
   random = role("subject") )
 
 
+#' Why `da_sensitivity()` cannot run a method, from mieco's own description
+#' of it: a method with no pseudocount and no scale model, that models the
+#' counts (so its zeros cannot be replaced), has nothing to vary.
+#' @noRd
+da_sensitivity_unavailable <- function (choice) {
+  m <- tryCatch(mieco::match_da_test(choice[['id']]), error = function (e) NULL)
+  if (is.null(m) || any(c("pseudocount", "scale_sd") %in% m[['params']]) || isTRUE(m[['zero_free_ok']])) return (NULL)
+  sprintf("%s has no pseudocount or scale model, and models the counts, so there is no setting to vary.", choice[['name']] %||% choice[['id']])
+}
+
+
 #' @noRd
 pages_da <- function () list(
 
@@ -45,6 +56,22 @@ pages_da <- function () list(
     prep   = da_prep(),
     aspect = 1.25 ),
 
-  sensitivity = page(area = "da", label = "Sensitivity", fns = c("da_sensitivity")),
+  # One method of `da_test()`, run again over the settings that have no
+  # right value (pseudocounts, zero replacements, scale uncertainties):
+  # which decisions hold in every run. ANCOM-BC2's authors recommend its
+  # pseudocount sensitivity analysis, which is the default.
+  sensitivity = page(
+    area   = "da",
+    label  = "Sensitivity",
+    needs  = page_needs(roles = "group"),
+    chain  = list(
+      sens = step("da_sensitivity",
+        defaults    = list(test = "ancombc2", pseudocounts = c(0.1, 0.5, 1)),
+        hide        = c("term"),
+        unavailable = da_sensitivity_unavailable) ),
+    result = "sens",
+    wired  = da_wired(),
+    prep   = da_prep(),
+    aspect = 1.25 ),
 
   `log-ratios` = page(area = "da", label = "Log ratios", fns = c("log_ratio", "balance")) )

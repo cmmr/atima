@@ -157,3 +157,59 @@ step_failure <- function (error) {
   msg <- sub("\\. Start from the untransformed table.*$", "", msg)
   paste0(msg, ". Choose \"none\" as the method's transformation, or another preparation for this page")
 }
+
+
+#______________________________________________________________________________
+#' A result's history, with what the call was given through `...` when the
+#' function recorded only its named arguments (`da_sensitivity()` records
+#' `test` and `pseudocounts`, not the `groups` and `data` of the base run it
+#' passes on), so that the R code written from it runs. A function that
+#' recorded the method it called (`da_test()` records `linda()`) is left as
+#' it is.
+#'
+#' @param x     The step's result.
+#' @param fn    The function the step called.
+#' @param args  The arguments it was given, as checked (without the data).
+#' @param data  Was it given the metadata?
+#' @return `x`, with its history completed.
+#' @noRd
+complete_history <- function (x, fn, args, data = FALSE) {
+  info <- attr(x, ".mieco", exact = TRUE)
+  n    <- length(info[['history']])
+  if (!is.list(info) || n == 0 || !identical(info[['history']][[n]][['fn']], fn)) return (x)
+  entry   <- info[['history']][[n]]
+  missing <- setdiff(names(args), c(names(entry[['args']]), names(formals(getExportedValue("mieco", fn)))))
+  if (length(missing) == 0 && (!data || "data" %in% unlist(entry[['omitted']]))) return (x)
+  entry[['args']] <- c(entry[['args']], args[missing])
+  if (data && !"data" %in% unlist(entry[['omitted']]))
+    entry[['omitted']] <- c(unlist(entry[['omitted']]), "data")
+  info[['history']][[n]] <- entry
+  attr(x, ".mieco") <- info
+  x
+}
+
+
+#' The results a Methods paragraph describes, for the results a page drew:
+#' a result made of several fits of one method (`da_sensitivity()`'s
+#' `fits`, the base run first) is described after its base run, whose
+#' paragraph names the method and its references.
+#' @noRd
+methods_results <- function (results) {
+  unname(unlist(recursive = FALSE, lapply(results, function (x) {
+    fits <- attr(x, "fits", exact = TRUE)
+    if (is.list(fits) && length(fits) > 0 && !is.null(attr(fits[[1]], ".mieco", exact = TRUE))) list(fits[[1]], x) else list(x)
+  })))
+}
+
+
+#' Does a step's call take the metadata: its function, or the method its
+#' function passes its `...` on to (`da_sensitivity()`'s base run)?
+#' @param s  A checked step, `list(fn, own, args)`.
+#' @noRd
+step_takes_data <- function (s) {
+  takes <- names(formals(getExportedValue("mieco", s[['fn']])))
+  if ("data" %in% takes) return (TRUE)
+  own <- s[['own']]
+  "..." %in% takes && is_scalar_character(own) && !is.na(own) && own %in% getNamespaceExports("mieco") &&
+    "data" %in% names(formals(getExportedValue("mieco", own)))
+}
