@@ -88,7 +88,7 @@ export async function editPreparation(prep, { allowPage = true } = {}) {
       h('p.hint', 'What every result starts from. Changing it here changes it for every page of this project, and is saved with the project; or for this page only.'),
       h('h3', 'Samples to keep'),
       keepRows.length ? keepRows : h('p.hint', 'This project has no categorical columns to choose samples by.'),
-      (state.roles || {}).control ? h('p.hint', 'Control samples are left out, as the project\'s roles say.') : null,
+      (state.roles || {}).control ? h('p.hint', 'Control samples are left out, as the project\'s roles say. Until you choose a depth, the depth is the default, chosen from the samples that are not controls.') : null,
       h('h3', 'Features'),
       h('div.prep-row', h('label', { for: rankId }, 'Sum to rank'), rank),
       h('h3', 'Depth'),

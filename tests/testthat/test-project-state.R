@@ -249,3 +249,73 @@ test_that("a state is made to fit the file again when the file changes under it"
   # Nothing confirmed stays nothing confirmed.
   expect_identical(state_fit(list(), list())$state, list())
 })
+
+
+test_that("the default depth leaves the control samples out, and follows the control role until a depth is chosen", {
+
+  op   <- local_controls_project()
+  file <- controls_biom_file()
+  biom <- rbiom::read_biom(file)
+  sums <- colSums(as.matrix(biom$counts))
+  type <- as.character(biom$metadata[['Sample Type']])[match(names(sums), biom$metadata[['.sample']])]
+
+  # The state in force, to send back as the browser does (a rank of NULL
+  # would go out as {}).
+  back <- function (BIOM) { s <- BIOM$state; s$preparation$rank <- NULL; s }
+
+  everyone <- default_depth(sums)
+  samples  <- default_depth(sums[type != "Blank"])
+  expect_gt(samples, everyone)       # the blanks pulled the old default down
+
+  # No control role: the default of every sample.
+  BIOM <- r5_set_state(op, list(confirmed = TRUE))
+  expect_identical(BIOM$state$preparation$depth$depth, everyone)
+  expect_identical(BIOM$detected$depth, everyone)
+  expect_null(BIOM$detected$depths_by)                   # the server's own
+
+  # The confirmation screen sends the state in force, the default depth with
+  # it; with the control role set, that depth was only shown, so it is not
+  # stored, and the default is now the other samples'.
+  control <- list(column = "Sample Type", levels = list("Blank"))
+  sent    <- back(BIOM)
+  sent$roles <- list(control = control)
+  BIOM <- r5_set_state(op, sent)
+  expect_null(BIOM$stored$preparation$depth)
+  expect_identical(BIOM$state$preparation$depth, list(route = "rarefy", depth = samples, seed = 0L))
+  expect_match(BIOM$preparation, sprintf("controls left out · rarefied to %s (controls not counted)", format(samples, big.mark = ",")), fixed = TRUE)
+
+  # Cleared again, it follows back.
+  sent <- back(BIOM)
+  sent$roles <- json_empty()
+  BIOM <- r5_set_state(op, sent)
+  expect_identical(BIOM$state$preparation$depth$depth, everyone)
+  expect_no_match(BIOM$preparation, "controls")
+
+  # A depth the user chose stays, whatever the roles, and nothing is said.
+  sent <- back(BIOM)
+  sent$preparation$depth <- list(route = "rarefy", depth = 800L, seed = 0L)
+  BIOM <- r5_set_state(op, sent)
+  sent <- back(BIOM)
+  sent$roles <- list(control = control)
+  BIOM <- r5_set_state(op, sent)
+  expect_identical(BIOM$state$preparation$depth$depth, 800L)
+  expect_match(BIOM$preparation, "rarefied to 800$")
+
+  # A depth stored as the old default (the confirmation screen stored it for
+  # every project it confirmed) counts as the default.
+  stored <- list(confirmed = TRUE, roles = list(control = list(column = "Sample Type", levels = "Blank")),
+                 preparation = list(depth = list(route = "rarefy", depth = everyone, seed = 0L)))
+  detected <- memo_get(local({ R <- op$REQ; R$SESSION <- list(bf_id = db_query(op$DB, "SELECT bf_id FROM drafts ORDER BY draft_id DESC LIMIT 1", "TDep1")); R }))$detected
+  expect_identical(state_effective(stored, detected)$preparation$depth$depth, samples)
+  stored$preparation$depth$seed <- 4L
+  expect_identical(state_effective(stored, detected)$preparation$depth$depth, everyone)
+
+  # The pages that need the controls still have them: Contaminants runs on
+  # the counts before rarefying, with the blanks.
+  sent <- back(BIOM)
+  sent$preparation$depth <- NULL
+  BIOM <- r5_set_state(op, sent)
+  ran  <- r5_run(op, "contaminants")
+  expect_match(ran$preparation, "before rarefying")
+  expect_false(any(grepl("left out by rarefying", unlist(ran$warnings))))
+})

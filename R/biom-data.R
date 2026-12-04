@@ -86,6 +86,7 @@ session_biom <- function (REQ, data) {
 
   # The reads by column value are for the server's own defaults.
   data[['level_reads']] <- NULL
+  data[['detected']][['depths_by']] <- NULL
   c(BIOM, data)
 }
 
@@ -157,6 +158,11 @@ update_draft <- function (REQ, file, data) {
 #' @param state  A state, as `check_state()` returned it.
 #' @noRd
 update_state <- function (REQ, state) {
+
+  # A depth that is only the default stays out, so that it follows the roles.
+  detected <- known_summary(REQ)[['detected']]
+  if (!is.null(detected))
+    state <- state_keep_default_depth(state, state_parse(REQ[['SESSION']][['state']]), detected)
 
   owner <- working_copy(REQ[['SESSION']])
 

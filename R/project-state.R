@@ -135,11 +135,91 @@ state_effective <- function (stored, detected) {
       if (key %in% names(stored[['preparation']]))
         out[['preparation']][key] <- list(stored[['preparation']][[key]])
 
+  # A depth the user never chose is the default, and the default leaves the
+  # control samples out of its choice (`state_default_depth()`).
+  if (identical(out[['data_type']], "counts") && depth_is_default(stored, detected)) {
+    depth <- state_default_depth(detected, out[['roles']])
+    out[['preparation']][['depth']] <- if (is.null(depth)) list(route = "as_is") else list(route = "rarefy", depth = depth, seed = 0L)
+  }
+
   # Only whole numbers can be rarefied.
   if (!identical(out[['data_type']], "counts"))
     out[['preparation']][['depth']] <- list(route = "as_is")
 
   out
+}
+
+
+#______________________________________________________________________________
+#' The default rarefying depth of a project with these roles: the rule of
+#' `default_depth()`, applied to the samples that are not controls when the
+#' control role is set (blanks have few reads, and would pull the default
+#' down to theirs). Controls are left out of the pages that rarefy anyway.
+#'
+#' @param detected  From `detect_project()`, with `depths_by`, the samples'
+#'                  totals by value of each categorical column. A summary
+#'                  made before it had them gives the default over all
+#'                  samples.
+#' @param roles     The roles in force.
+#' @return A number of reads, or `NULL` when no sample has any.
+#' @noRd
+state_default_depth <- function (detected, roles = list()) {
+
+  all     <- if (!is.null(detected[['depth']])) as.integer(detected[['depth']])
+  control <- roles[['control']]
+  by      <- detected[['depths_by']][[as.character(control[['column']] %||% "")]]
+
+  if (is.null(control) || is.null(by)) return (all)
+
+  levels <- as.character(unlist(control[['levels']]))
+  sums   <- c(unlist(by[['by']][setdiff(names(by[['by']]), levels)]), unlist(by[['na']]))
+  default_depth(as.numeric(sums)) %||% all
+}
+
+
+#' Is the depth of a stored state the default, which follows the roles?
+#'
+#' A state that leaves the depth out has the default. So does one whose
+#' depth is the default over all samples with seed 0: until the default
+#' left the controls out, the confirmation screen stored that number for
+#' every project it confirmed, though nobody had chosen it.
+#' @noRd
+depth_is_default <- function (stored, detected) {
+  prep <- stored[['preparation']]
+  if (!is.list(prep) || !("depth" %in% names(prep)) || is.null(prep[['depth']])) return (TRUE)
+  depth <- prep[['depth']]
+  !is.null(detected[['depth']]) && identical(depth[['route']], "rarefy") &&
+    identical(as.integer(depth[['depth']]), as.integer(detected[['depth']])) &&
+    identical(as.integer(depth[['seed']] %||% 0L), 0L)
+}
+
+
+#' A state about to be stored, with its depth left out when it is only the
+#' default the user was shown, so that it goes on following the roles (the
+#' confirmation screen, the preparation editor and a tool all send the
+#' state whole, the default depth with it). A depth the user chose, or a
+#' seed other than 0, is kept.
+#'
+#' @param state   The new state (`check_state()`).
+#' @param before  The stored state it replaces (`state_parse()`).
+#' @noRd
+state_keep_default_depth <- function (state, before, detected) {
+
+  depth <- state[['preparation']][['depth']]
+  if (is.null(depth) || !identical(depth[['route']], "rarefy") || !identical(as.integer(depth[['seed']] %||% 0L), 0L))
+    return (state)
+
+  # The default the user was shown: under the roles stored before (if they
+  # had no depth of their own), or under the new roles.
+  shown <- c(
+    if (depth_is_default(before, detected)) state_default_depth(detected, before[['roles']] %||% list()),
+    state_default_depth(detected, state[['roles']] %||% list()),
+    if (depth_is_default(before, detected)) detected[['depth']] )
+
+  if (as.integer(depth[['depth']]) %in% as.integer(shown))
+    state[['preparation']][['depth']] <- NULL
+
+  state
 }
 
 
@@ -423,7 +503,7 @@ state_fit <- function (stored, summary) {
 
     depth <- prep[['depth']]
     if (!is.null(depth) && !fits(list(data_type = type, preparation = list(depth = depth)))) {
-      fallback <- plain_detected(summary[['detected']])[['depth']]
+      fallback <- state_default_depth(summary[['detected']], out[['roles']] %||% list())
       if (identical(depth[['route']], "rarefy") && identical(type, "counts") && !is.null(fallback)) {
         prep[['depth']] <- list(route = "rarefy", depth = as.integer(fallback), seed = as.integer(depth[['seed']] %||% 0L))
         notes <- c(notes, sprintf(
@@ -481,7 +561,10 @@ preparation_text <- function (state, summary = NULL) {
 
   depth <- prep[['depth']]
   parts <- c(parts, if (identical(depth[['route']], "rarefy"))
-    paste("rarefied to", format(depth[['depth']], big.mark = ",", scientific = FALSE))
+    paste0("rarefied to ", format(depth[['depth']], big.mark = ",", scientific = FALSE),
+      # The default, chosen from the samples that are not controls.
+      if (!is.null(control) && !is.null(summary) && identical(as.integer(depth[['seed']] %||% 0L), 0L) &&
+          identical(as.integer(depth[['depth']]), state_default_depth(summary[['detected']], state[['roles']]))) " (controls not counted)")
   else
     paste(data_type_short(state[['data_type']]), "as is"))
 
@@ -509,11 +592,36 @@ detect_project <- function (counts, metadata) {
 
   type <- detect_data_type(counts)
 
+  sums <- Matrix_row_sums(counts)
+
   list(
     data_type = type,
     columns   = guess_columns(metadata),
     roles     = guess_roles(metadata),
-    depth     = if (type == "counts") default_depth(Matrix_row_sums(counts)) )
+    depth     = if (type == "counts") default_depth(sums),
+    depths_by = if (type == "counts") depths_by(metadata, sums) )
+}
+
+
+#' The samples' totals by value of each categorical column, for the default
+#' depth of the samples a role does not pick (`state_default_depth()`):
+#' `list(<column> = list(by = list(<value> = totals), na = totals))`. A
+#' column with more than `level_reads_max` values is left out, as no role
+#' picks samples by one. For the server only: `session_biom()` leaves it out
+#' of what the browser gets.
+#' @noRd
+depths_by <- function (metadata, sums) {
+  out  <- list()
+  sums <- as.numeric(sums)
+  for (name in setdiff(colnames(metadata), ".sample")) {
+    values <- metadata[[name]]
+    if (is.numeric(values)) next
+    values <- as.character(values)
+    have   <- !is.na(values)
+    if (!any(have) || length(unique(values[have])) > level_reads_max) next
+    out[[name]] <- list(by = lapply(split(sums[have], values[have]), sort), na = sort(sums[!have]))
+  }
+  out
 }
 
 
