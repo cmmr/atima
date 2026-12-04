@@ -803,7 +803,9 @@ check_data <- function (summary, state, made = list()) {
 
   fields  <- summary_fields(summary)
   classes <- state[['columns']] %||% list()
-  columns <- list()
+  # Named even when empty: a project with no metadata, or none that is
+  # not ignored, has no columns, which mieco_check() reads from `{}`.
+  columns <- structure(list(), names = character(0))
 
   for (name in setdiff(names(fields), ".sample")) {
     f     <- fields[[name]]
@@ -967,7 +969,7 @@ check_page_request <- function (id, request, summary, state) {
     if (is.null(out[[name]])) out[[name]] <- check_one(name, list())
 
   if (length(needs) > 0)
-    return (list(needs = needs, preparation = preparation, made = made))
+    return (list(needs = needs_no_metadata(needs, data), preparation = preparation, made = made))
 
   plot <- tryCatch(
     expr = check_plot(def, out[needed], request[['plot']], wired, data, state),
@@ -976,7 +978,7 @@ check_page_request <- function (id, request, summary, state) {
       NULL
     })
   if (length(needs) > 0)
-    return (list(needs = needs, preparation = preparation, made = made))
+    return (list(needs = needs_no_metadata(needs, data), preparation = preparation, made = made))
 
   list(
     steps       = out[needed],

@@ -478,7 +478,8 @@ validate_args <- function (route, args, REQ = NULL) {
 #' @noRd
 stop_arg <- function (key, e) {
   if (inherits(e, "atima_http_error")) stop(e)
-  stop_user("Argument '", key, "' ", conditionMessage(e), ".")
+  said <- conditionMessage(e)
+  stop_user("Argument '", key, "' ", said, if (!grepl("[.!?]$", said)) ".")
 }
 
 

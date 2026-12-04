@@ -289,6 +289,42 @@ test_that("a request is checked with mieco_check() before a worker is used", {
 })
 
 
+test_that("every page on a project with no metadata either runs or says it needs a metadata table", {
+
+  # A table of counts uploaded alone has no metadata columns. mieco reads
+  # the columns from `{}`, never from `[]`: the request checks used to fail
+  # with "`data$columns` must be a list named by column".
+  biom <- withCallingHandlers(rbiom::hmp50$clone(), warning = function (w) {
+    if (grepl("native encoding|translated to UTF-8", conditionMessage(w))) invokeRestart("muffleWarning") })
+  biom$metadata <- biom$metadata[, ".sample", drop = FALSE]
+  summary <- biom_summary(biom)
+  state   <- state_effective(list(), summary$detected)
+  expect_length(state$columns, 0L)
+
+  expect_identical(names(check_data(summary, state)$columns), character(0))
+
+  ran <- needs <- refused <- character(0)
+  for (id in built_pages()) {
+    r <- tryCatch(check_page_request(id, list(), summary, state), error = function (e) e)
+    if (inherits(r, "error")) {
+      expect_match(conditionMessage(r), "no sample metadata: add a metadata table", info = id)
+      refused <- c(refused, id)
+    } else if (!is.null(r$needs)) {
+      for (n in r$needs) expect_no_match(n$message, "must be a list named by column", info = id)
+      if (any(grepl("column|variable", vapply(r$needs, `[[`, "", "message"))))
+        expect_true(any(grepl("no sample metadata", vapply(r$needs, `[[`, "", "message"))), info = id)
+      needs <- c(needs, id)
+    } else {
+      expect_false(is.null(r$plot), info = id)
+      ran <- c(ran, id)
+    }
+  }
+  expect_true(all(c("ordination", "alpha", "stacked-bars") %in% c(ran, needs)))
+  expect_true("ordination" %in% ran)
+  expect_true(all(c("group-tests", "da-test") %in% refused))
+})
+
+
 test_that("image settings are checked and completed", {
 
   expect_equal(check_image(list()), list(format = "png", width = 720, height = 576, ratio = 1))

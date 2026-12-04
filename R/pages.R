@@ -217,17 +217,22 @@ page_needs <- function (roles = character(0), data_type = NULL, tree = FALSE, an
 #' @noRd
 needs_unmet <- function (n, state, tree = FALSE, what = "page") {
 
+  # A project with no metadata (a table of counts uploaded alone) has no
+  # column to give a role to: it needs a metadata table first.
+  how <- if ("columns" %in% names(state) && length(state[['columns']]) == 0)
+    "This project has no sample metadata: add a metadata table to it first, then set the roles."
+
   missing <- Filter(function (r) length(state[['roles']][[r]]) == 0, n[['roles']])
   if (length(missing) > 0)
     return (sprintf(
-      "This %s needs to know which column holds the %s. Set it with the project's roles.",
-      what, paste(state_role_labels[missing], collapse = " and ") ))
+      "This %s needs to know which column holds the %s. %s",
+      what, paste(state_role_labels[missing], collapse = " and "), how %||% "Set it with the project's roles." ))
 
   any_roles <- n[['any_roles']] %||% character(0)
   if (length(any_roles) > 0 && all(vapply(any_roles, function (r) length(state[['roles']][[r]]) == 0, logical(1))))
     return (sprintf(
-      "This %s needs to know which column holds the %s. Set one with the project's roles.",
-      what, paste(state_role_labels[any_roles], collapse = " or ") ))
+      "This %s needs to know which column holds the %s. %s",
+      what, paste(state_role_labels[any_roles], collapse = " or "), how %||% "Set one with the project's roles." ))
 
   if (!is.null(n[['data_type']]) && !state[['data_type']] %in% n[['data_type']])
     return (sprintf(

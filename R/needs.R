@@ -172,6 +172,20 @@ need_entry <- function (def, name, need) {
 }
 
 
+#' On a project with no metadata columns (a table of counts uploaded
+#' alone), a need for a column cannot be met by choosing one: say so.
+#' @param data  From `check_data()`.
+#' @noRd
+needs_no_metadata <- function (needs, data) {
+  if (length(data[['columns']]) > 0) return (needs)
+  lapply(needs, function (n) {
+    if (grepl("column|variable", n[["message"]]))
+      n[['message']] <- paste(n[['message']], "This project has no sample metadata: add a metadata table to it first.")
+    n
+  })
+}
+
+
 #' A method's name for a need's message: the registry's name of the method
 #' a step runs, if it has one.
 #' @noRd
