@@ -120,3 +120,35 @@ export function parseHash(hash) {
 export function buildHash(page, arg = null, state = '') {
   return '#/' + [page, arg === null ? null : encodeURIComponent(arg), state || null].filter(part => part !== null).join('/');
 }
+
+/**
+ * A page's settings (`cleanState()`'s shape) as they are kept: in the
+ * address, and as a guided workflow's progress (`{v, o, p, q, r}`).
+ */
+export function storedState(st) {
+  const s = st || {};
+  return { v: s.values || {}, o: s.on || {}, p: s.plot || null, q: s.plotValues || {}, r: s.preparation || null };
+}
+
+/**
+ * Settings in one form that does not depend on the order of their keys,
+ * with what is empty left out: for telling whether two sets of settings are
+ * the same.
+ */
+export function canonical(x) {
+  if (Array.isArray(x)) return x.map(canonical);
+  if (x === null || typeof x !== 'object') return x;
+  const out = {};
+  for (const key of Object.keys(x).sort()) {
+    const v = canonical(x[key]);
+    if (v === null || v === undefined) continue;
+    if (typeof v === 'object' && !Array.isArray(v) && Object.keys(v).length === 0) continue;
+    out[key] = v;
+  }
+  return out;
+}
+
+/** Are two pages' settings (`cleanState()`'s shape) the same? */
+export function sameState(a, b) {
+  return JSON.stringify(canonical(storedState(a))) === JSON.stringify(canonical(storedState(b)));
+}

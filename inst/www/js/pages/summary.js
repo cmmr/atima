@@ -102,6 +102,12 @@ export function show(container) {
 
       tiles,
 
+      // Not sure where to start: a workflow walks through the pages.
+      h('div.card.guided-invite',
+        h('div', h('h2', icon('route'), ' Guided Analysis'),
+          h('p.hint', 'Answer a few questions about your study and go through a complete analysis step by step, keeping the results you want for the report.')),
+        button('Guided Analysis', () => go('#/guided'), { icon: 'route', kind: 'primary' })),
+
       h('div.card.prep-card',
         h('div.card-head',
           h('h2', 'Data type and roles'),

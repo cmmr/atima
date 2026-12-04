@@ -106,7 +106,8 @@ report_items_json <- function (rows) {
       who      = unbox(r$who),
       workflow = if (!is.na(r$workflow)) unbox(r$workflow),
       workflow_step  = if (!is.na(r$workflow_step)) unbox(r$workflow_step),
-      workflow_label = if (!is.null(w <- workflow_label(r$workflow, r$workflow_step))) unbox(w) )
+      workflow_label = if (!is.null(w <- workflow_label(r$workflow, r$workflow_step))) unbox(w),
+      workflow_title = if (!is.null(w <- workflow_label(r$workflow))) unbox(sub("^Guided Analysis: ", "", w)) )
   })
 }
 

@@ -101,6 +101,7 @@ export function show(container) {
             button('', () => move(i, 1), { icon: 'arrow-down', title: 'Move down', disabled: i === made.length - 1 }),
             button('', () => remove(it), { icon: 'trash', title: 'Take this result out of the report' }))),
         h('p.report-from', h('a', { href: `#/page/${it.page}` }, it.label), ' · ', it.summary || 'the page’s defaults'),
+        it.workflow_label ? h('p.report-workflow', icon('route'), ' From ', it.workflow_label) : null,
         it.error
           ? h('p.warning', icon('triangle-exclamation'), ' This result could not be made again: ', it.error)
           : [h('img.report-figure', { src: it.image_url, alt: `${it.caption || it.label}.` }),
@@ -118,7 +119,15 @@ export function show(container) {
             h('span.hint', ` ${t.last_utc} UTC, ${t.who || 'someone'}${t.n_runs > 1 ? `, ${t.n_runs} runs` : ''}`)))))
       : null;
 
+    // The guided workflows the results were kept from, by name.
+    const flows = [...new Set(items.map(it => it.workflow_title).filter(Boolean))];
+    const flowLine = flows.length
+      ? h('p.report-workflows', icon('route'), ` Results kept while following the guided workflow${flows.length > 1 ? 's' : ''} `,
+          flows.map((t, i) => [i ? '; ' : '', h('strong', t)]), '.')
+      : null;
+
     fill(body,
+      flowLine,
       cards,
       h('section.card', h('h2', 'Methods'), methodsBlock(view.methods)),
       h('section.card', h('h2', 'R script'),

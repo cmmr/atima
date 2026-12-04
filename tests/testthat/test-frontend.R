@@ -252,7 +252,10 @@ test_that("the navigation lists the ten areas and their pages, with short labels
   expect_true(all(c("Import", "Privacy", "Cite", "Roles") %in% labels))
   labels <- c(labels, all_matches(main, "navOutside\\([A-Z_]{1,20}, '\\K[^']+(?=')"))
   expect_true(all(c("Docs", "GitHub") %in% labels))
-  expect_true(all(nchar(labels) <= 12L), info = paste(labels[nchar(labels) > 12L], collapse = ", "))
+  # Short, apart from "Guided Analysis", the one link that stands out.
+  expect_true("Guided Analysis" %in% labels)
+  expect_true(all(nchar(labels) <= 15L), info = paste(labels[nchar(labels) > 15L], collapse = ", "))
+  expect_true(all(nchar(setdiff(labels, "Guided Analysis")) <= 12L), info = paste(labels[nchar(labels) > 12L], collapse = ", "))
 })
 
 

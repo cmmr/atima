@@ -7,6 +7,12 @@
 // from the page registry and mieco's own descriptions); nothing here knows
 // a particular page. Settings are kept in the address (`address.js`), so
 // that a reload or a bookmark comes back to the same result.
+//
+// A guided workflow's stepper (`pages/guided.js`) shows the same page,
+// embedded: its settings start from the step's (the suggested ones, or the
+// user's changes to them) and go to the stepper rather than to the address,
+// "Reset" goes back to the suggested settings, and each run and kept result
+// says which workflow and step it came from.
 
 import { h, fill, icon, button, debounce, download } from '../dom.js';
 import { call, abortJobs } from '../api.js';
@@ -34,16 +40,31 @@ const blank = () => ({ values: {}, on: {}, plot: null, plotValues: {}, preparati
  * @param {HTMLElement} container
  * @param {string} id               The page's id, from the address.
  * @param {string|null} settings    Its settings, from the address.
+ * @param {object} [embed]          Embedded in a guided workflow's step:
+ *   `initial` and `suggested`, settings in `cleanState()`'s shape (the
+ *   step's as the user left them, and the workflow's); `workflow` and
+ *   `step`, said with each run and kept result; `onChange({stored,
+ *   changed})` when the settings change (`changed`: from the suggested
+ *   ones); `onKeep({kept, ready})` when the result is kept or taken out,
+ *   or can or cannot be kept.
  */
-export function show(container, id, settings = null) {
+export function show(container, id, settings = null, embed = null) {
 
   let schema = null;      // the page schema for the open project
   let st     = blank();   // the page's settings
   let gone   = false;
 
-  const saved = store.get('pages')[id];
-  const fromAddress = settings ? A.cleanState(A.decodeState(settings)) : null;
-  st = { ...blank(), ...(fromAddress || saved || {}) };
+  // The suggested settings of a workflow's step, as they suit the page.
+  let suggested = embed ? { ...blank(), ...(embed.suggested || {}) } : null;
+
+  if (embed) st = { ...blank(), ...(embed.initial || embed.suggested || {}) };
+  else {
+    const saved = store.get('pages')[id];
+    const fromAddress = settings ? A.cleanState(A.decodeState(settings)) : null;
+    st = { ...blank(), ...(fromAddress || saved || {}) };
+  }
+  // What a run and a kept result say of where they came from.
+  const from = embed && embed.workflow ? { workflow: embed.workflow, workflow_step: embed.step } : {};
 
   fill(container, spinner('Loading the page...'));
 
@@ -105,6 +126,10 @@ export function show(container, id, settings = null) {
 
   function keep() {
     if (gone) return;
+    if (embed) {
+      if (embed.onChange) embed.onChange({ stored: A.storedState(st), changed: !!schema && !A.sameState(st, suggested) });
+      return;
+    }
     store.set('pages', { ...store.get('pages'), [id]: st });
     const hash = A.buildHash('page', id, A.encodeState({
       v: st.values, o: st.on, p: st.plot, q: st.plotValues, r: st.preparation }));
@@ -195,7 +220,7 @@ export function show(container, id, settings = null) {
       tabButton('table', 'Table', 'table', () => showTab('table'), tab === 'table'),
       tabButton('methods', 'Methods', 'book-open', () => showTab('methods'), tab === 'methods'),
       tabButton('code', 'R code', 'code', () => showTab('code'), tab === 'code'),
-      h('div.plot-tools', keepBtn, format, size, downloadBtn, moreDownloads));
+      h('div.plot-tools', embed ? null : keepBtn, format, size, downloadBtn, moreDownloads));
     for (const [key, pane] of Object.entries(panes)) pane.hidden = key !== tab;
   }
 
@@ -262,8 +287,10 @@ export function show(container, id, settings = null) {
     fill(aside,
       h('div.plot-controls-head',
         h('h2', { title: schema.label }, schema.label),
-        button('', () => { st = { ...blank(), preparation: st.preparation }; shown = null; drawControls(); changed(); },
-          { icon: 'rotate-left', title: 'Put every control of this page back to its default' })),
+        embed
+          ? button('', resetSettings, { icon: 'rotate-left', title: 'Put every control back to the suggested settings' })
+          : button('', () => { st = { ...blank(), preparation: st.preparation }; shown = null; drawControls(); changed(); },
+            { icon: 'rotate-left', title: 'Put every control of this page back to its default' })),
       steps, plotBox);
     markNeeds();
   }
@@ -345,6 +372,7 @@ export function show(container, id, settings = null) {
     for (const body of [tableBody, methodsBody, codeBody]) if (needs.length) fill(body, needsBlock());
     markNeeds();
     downloadBtn.disabled = keepBtn.disabled = needs.length > 0;
+    tellKeep();
   }
 
   async function run() {
@@ -370,7 +398,7 @@ export function show(container, id, settings = null) {
     }, R.ASK_SECONDS * 1000);
 
     try {
-      const resp = await call('/api/page/run', { page: id, request: S.request(schema, { ...st, plot: askedPlot() }), image },
+      const resp = await call('/api/page/run', { page: id, request: S.request(schema, { ...st, plot: askedPlot() }), image, ...from },
         { signal: controller.signal });
       if (mine !== seq) return;
       if (resp.needs && resp.needs.length) { showNeeds(resp.needs); drawPrep(resp.preparation); }
@@ -382,6 +410,7 @@ export function show(container, id, settings = null) {
       else if (err.status === 503 || err.status === 504) showMessage(err.message, { retry: true });
       else { showMessage(err.message, { id: err.id, retry: true }); console.error(err); }
       downloadBtn.disabled = keepBtn.disabled = true;
+      tellKeep();
     }
     finally {
       clearInterval(watch);
@@ -479,6 +508,21 @@ export function show(container, id, settings = null) {
     keepBtn.setAttribute('aria-pressed', String(!!keptId));
     keepBtn.querySelector('span').textContent = keptId ? 'Kept for the report' : 'Keep for the report';
     keepBtn.title = keptId ? 'This result is in the project\'s Report. Click to take it out.' : 'Keep this result, with its settings, for the project\'s Report';
+    tellKeep();
+  }
+
+  /** Tell a workflow's stepper whether the result is kept, and whether it can be. */
+  function tellKeep() {
+    if (embed && embed.onKeep) embed.onKeep({ kept: !!keptId, ready: !keepBtn.disabled });
+  }
+
+  /** Back to a workflow step's suggested settings. */
+  function resetSettings() {
+    if (!schema) return;
+    st = { ...suggested };
+    shown = null;
+    drawControls(); drawPrep(null);
+    changed();
   }
 
   async function toggleKeep() {
@@ -488,7 +532,7 @@ export function show(container, id, settings = null) {
         keptId = null;
         notify('Taken out of the report.');
       } else {
-        const resp = await call('/api/report/keep', { ...current(), visit_id: visitId });
+        const resp = await call('/api/report/keep', { ...current(), visit_id: visitId, ...from });
         keptId = resp.item_id;
         notify(`Kept for the report (${resp.n_items} result${resp.n_items === 1 ? '' : 's'}).`, 'info', { detail: null });
       }
@@ -532,6 +576,7 @@ export function show(container, id, settings = null) {
     }
 
     st = S.prune(schema, st, store.get('biom'));
+    if (embed) suggested = S.prune(schema, { ...blank(), ...(embed.suggested || {}) }, store.get('biom'));
 
     fill(container, h('div.plot-page.analysis',
       h('section.plot-main', prepBox, h('div.tabbed', tabBar, Object.values(panes))),
@@ -569,5 +614,10 @@ export function show(container, id, settings = null) {
       watcher.disconnect();
       if (controller) { controller.abort(); abortJobs(); }
     },
+    // For a workflow's stepper: its own "Keep for the report" and "Reset to
+    // suggested", and the settings on screen.
+    toggleKeep() { if (!keepBtn.disabled) toggleKeep(); },
+    reset: resetSettings,
+    stored: () => A.storedState(st),
   };
 }

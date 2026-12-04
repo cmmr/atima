@@ -26,6 +26,7 @@ import * as cite      from './pages/cite.js';
 import * as apps      from './pages/apps.js';
 import * as usage     from './pages/usage.js';
 import * as report    from './pages/report.js';
+import * as guided    from './pages/guided.js';
 
 const pages = {
   home:     { show: home.show },
@@ -42,6 +43,7 @@ const pages = {
   apps:     { show: apps.show },
   usage:    { show: usage.show },
   report:   { show: report.show },
+  guided:   { show: guided.show },
 };
 
 // Where the documentation and the source code are.
@@ -114,6 +116,10 @@ function buildNav() {
       navLink('#/taxonomy', 'Taxonomy'),
       navLink('#/confirm', 'Roles', null, 'Data type and roles of the metadata columns'),
       store.hasAccounts() ? navLink('#/sharing', 'Sharing') : null),
+    // Explore: the analysis pages, chosen by the user. Beside it, Guided
+    // Analysis walks through them, one workflow at a time.
+    h('div.nav-heading', h('span', 'Explore'),
+      navLink('#/guided', 'Guided Analysis', 'route', 'Workflows that walk you through an analysis, step by step')),
     groups,
     // The results kept from the pages, made into one report.
     navLink('#/report', 'Report', 'file-lines', 'The results kept for this project\'s report'),
@@ -171,8 +177,10 @@ function markNav() {
   // The page, whatever settings the address carries after it.
   const { page, arg } = A.parseHash(window.location.hash);
   const here = A.buildHash(page, arg);
+  // A guided workflow's questions and steps are under Guided Analysis.
+  const top  = page === 'guided' ? A.buildHash(page) : here;
   for (const a of nav.querySelectorAll('a.nav-link')) {
-    const on = a.dataset.hash === here;
+    const on = a.dataset.hash === here || a.dataset.hash === top;
     a.classList.toggle('active', on);
     if (on) { a.setAttribute('aria-current', 'page'); const group = a.closest('details'); if (group) group.open = true; }
     else a.removeAttribute('aria-current');
