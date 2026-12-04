@@ -402,8 +402,10 @@ export function show(container, id, settings = null) {
 
     showNeeds([]);
     img.hidden = false;
+    // A run of the same settings that left before a Keep answers without
+    // it: the item kept meanwhile still stands.
+    keptId  = resp.kept || (resp.visit_id && resp.visit_id === visitId ? keptId : null);
     visitId = resp.visit_id || null;
-    keptId  = resp.kept || null;
     drawKeep();
     img.src = resp.image_url;
     img.style.width = `${image.width}px`;

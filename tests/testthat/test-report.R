@@ -1,5 +1,5 @@
 # The visit log, the downloads of a page, and the Report (R/report.R,
-# R/downloads.R, R/report-items.R, R/worker-report.R).
+# R/page-downloads.R, R/report-items.R, R/worker-report.R).
 
 J <- function (resp) {
   if (resp$status != 200L) stop("answered ", resp$status, ": ", resp$body)
@@ -54,12 +54,19 @@ test_that("a run that fails is in the log with its reason; one that needs settin
 
   op <- local_open_project()
 
-  # A preparation that keeps one sample fails in the worker.
-  resp <- op$post("/api/page/run", list(page = "alpha", request = c(alpha_req, list(preparation = list(samples = list(`Body Site` = list("Stool")))))))
+  # Rarefying deeper than all but one sample fails in the worker.
+  deep <- list(preparation = list(depth = list(route = "rarefy", depth = 20000L)))
+  resp <- op$post("/api/page/run", list(page = "ordination", request = deep))
   expect_identical(resp$status, 400L)
   v <- visits_of(op)
   expect_identical(v$outcome, "failed")
-  expect_match(v$message, "fewer than two samples")
+  expect_match(v$message, "Fewer than two samples have enough reads", fixed = TRUE)
+
+  # Keeping only one body site leaves Compare's groups one value: a need,
+  # in mieco's words, and no entry.
+  one <- J(op$post("/api/page/run", list(page = "alpha", request = c(alpha_req, list(preparation = list(samples = list(`Body Site` = list("Stool"))))))))
+  expect_match(one$needs[[1]]$message, "at least two different values ('Groups' in the Test box)", fixed = TRUE)
+  expect_identical(nrow(visits_of(op)), 1L)
 
   # Needs: no entry.
   J(op$post("/api/page/run", list(page = "random-forest", request = list())))
