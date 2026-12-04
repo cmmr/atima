@@ -7,8 +7,8 @@
 #
 #  * PNG, for the screen: `ragg::agg_png()`;
 #  * SVG: `svglite::svglite()`;
-#  * PDF: `grDevices::cairo_pdf()`. An R without cairo (macOS without
-#    XQuartz) has only `grDevices::pdf()`, which knows its own short list of
+#  * PDF: `grDevices::cairo_pdf()`. An R whose cairo does not load (macOS
+#    without XQuartz) has only `grDevices::pdf()`, which knows its own short list of
 #    families: there a PDF is drawn in Helvetica.
 #
 # The browser says how large the figure is on the screen, in CSS pixels,
@@ -37,10 +37,23 @@ figure_font <- function () {
 }
 
 
-#' Can this R open a cairo device? (A function of its own so that a test can
-#' say no.)
+#' Can this R open a cairo PDF device? Found by opening one, once:
+#' `capabilities("cairo")` says yes on a macOS whose cairo library then fails
+#' to load, where `cairo_pdf()` warns and opens the plain device instead.
 #' @noRd
-has_cairo <- function () isTRUE(capabilities("cairo"))
+has_cairo <- function () {
+  schema_once("has_cairo", {
+    before <- grDevices::dev.list()
+    file   <- tempfile(fileext = ".pdf")
+    ok     <- tryCatch(
+      expr    = { grDevices::cairo_pdf(filename = file, width = 2, height = 2); TRUE },
+      warning = function (w) FALSE,
+      error   = function (e) FALSE )
+    for (device in setdiff(grDevices::dev.list(), before)) grDevices::dev.off(device)
+    unlink(file)
+    ok
+  })
+}
 
 
 #' Draw a figure to a file.
