@@ -202,7 +202,9 @@ test_that("an app is connected for reading, used, refreshed and disconnected", {
   expect_identical(result$cacheScope, "private")
   expect_identical(
     vapply(result$tools, function (t) t$name, character(1)),
-    c("list_projects", "describe_project", "export") )
+    c("list_projects", "describe_project", "list_pages", "describe_page", "run_page",
+      "download_page", "list_workflows", "describe_workflow", "list_report",
+      "download_report", "export" ) )
 
   expect_identical(response_json(handle_request(mcp_as(tokens$access_token, "server/discover"), s$app))$result$cacheScope, "public")
 

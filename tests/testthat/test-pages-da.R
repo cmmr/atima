@@ -225,6 +225,8 @@ test_that("Test runs on the demo data: figures, table, Methods and R code that g
   got <- da_table_df(tab)
   ran <- as.data.frame(env$test)
   expect_identical(nrow(ran), tab$n_rows)
+  # (The browser gets the first rows that fit in table_max_cells.)
+  ran <- utils::head(ran, nrow(got))
   expect_identical(as.character(ran$feature), got$feature)
   expect_equal(signif(ran$p_value, 6), as.numeric(got$p_value), tolerance = 1e-6)
 
@@ -347,7 +349,8 @@ test_that("Sensitivity runs on the demo data with ANCOM-BC2, a Wilcoxon test and
   env <- da_eval_code(op, body$code)
   ran <- as.data.frame(env$sensitivity)
   expect_identical(nrow(ran), tab$n_rows)
-  expect_identical(as.character(ran$setting), da_table_df(tab)$setting)
+  shown <- da_table_df(tab)
+  expect_identical(as.character(utils::head(ran, nrow(shown))$setting), shown$setting)
 
   # The curve, and SVG and PDF.
   curve <- da_run(op, "sensitivity", list(plot = list(step = "sensitivity", type = "curve")))

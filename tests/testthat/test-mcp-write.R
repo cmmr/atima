@@ -691,7 +691,9 @@ test_that("with changes switched off the tools that change data do not exist", {
   listed <- response_json(handle_request(mcp_request("tools/list"), app))$result$tools
   expect_identical(
     vapply(listed, function (t) t$name, character(1)),
-    c("list_projects", "describe_project", "export") )
+    c("list_projects", "describe_project", "list_pages", "describe_page", "run_page",
+      "download_page", "list_workflows", "describe_workflow", "list_report",
+      "download_report", "export" ) )
 
   before <- snapshot(mcp$DB)
 
