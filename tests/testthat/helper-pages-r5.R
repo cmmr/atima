@@ -158,7 +158,7 @@ expect_page_works <- function (op, page, request = list(), plots = TRUE) {
   for (t in body$tables) {
     expect_true(exists(t$step, envir = env, inherits = FALSE), info = paste(page, t$step))
     parts <- def$tables[[t$step]]
-    part  <- if (is.character(parts)) parts[[which(vapply(parts, function (p) endsWith(t$title, gsub("_", " ", p)), logical(1)))[[1]]]]
+    part  <- if (identical(parts, ".row")) ".row" else if (is.character(parts)) parts[[which(vapply(parts, function (p) endsWith(t$title, gsub("_", " ", p)), logical(1)))[[1]]]]
     mine  <- result_table(t$step, env[[t$step]], part = part, title = t$title)
     mine  <- jsonlite::fromJSON(jsonlite::toJSON(mine, auto_unbox = TRUE, null = "null", na = "null", digits = NA), simplifyVector = FALSE)
     expect_identical(mine$n_rows, t$n_rows, label = paste(page, t$title))

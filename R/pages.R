@@ -187,10 +187,14 @@ prep_instead <- function (why, depth = NULL) {
 #'             call, which the navigation names. A built page's functions
 #'             are its chain's.
 #' @param tables  By step: the part(s) of its result to show as tables
-#'                (`"importance"` of a random forest), or `FALSE` for none;
-#'                a step not named shows `as.data.frame()` of its result.
+#'                (`"importance"` of a random forest), `".row"` for a
+#'                result of a few named values, shown as one row, or
+#'                `FALSE` for none; a step not named shows
+#'                `as.data.frame()` of its result.
 #' @param plot_defaults  By step: values for the controls of its plots
-#'                (those of its plot types that have the argument).
+#'                (those of its plot types that have the argument). A
+#'                `role()` for an argument only R can give is the data
+#'                frame of the role's columns (a map's `coords`).
 #' @noRd
 page <- function (area, label, needs = page_needs(), chain = NULL, result = NULL,
                   draw = result, wired = list(), prep = NULL, aspect = 1.25, fns = character(0),

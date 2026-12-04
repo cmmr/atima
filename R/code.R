@@ -23,7 +23,9 @@
 #'                 `list(result, inputs)`, where `inputs` names, by
 #'                 argument, the step each input came from, or `"counts"`
 #'                 for the prepared table.
-#' @param plot     `list(fn, step, args)`: the plot drawn.
+#' @param plot     `list(fn, step, args, data, frames)`: the plot drawn;
+#'                 `frames` names, by argument, metadata columns it takes
+#'                 as a data frame.
 #' @param derived  Columns made from the project's roles
 #'                 (`role_columns()`).
 #' @return A string.
@@ -97,7 +99,8 @@ page_code <- function (file, prep, state, retyped, prepared, steps, plot, derive
   }
 
   # The figure.
-  lines <- c(lines, "", call_line(plot[['fn']], plot[['step']], plot[['args']], data = plot[['data']]))
+  frames <- vapply(names(plot[['frames']]), function (arg) sprintf("%s = metadata[, %s, drop = FALSE]", arg, r_literal(plot[['frames']][[arg]])), character(1))
+  lines  <- c(lines, "", call_line(plot[['fn']], plot[['step']], plot[['args']], data = plot[['data']], extra = unname(frames)))
 
   paste(lines, collapse = "\n")
 }
@@ -169,8 +172,8 @@ history_call <- function (entry, input, taxa = FALSE, extra = character(0)) {
 #' A call of a plot function.
 #' @param data  Does the plot take the metadata?
 #' @noRd
-call_line <- function (fn, input, args, data = FALSE) {
-  call_text(fn, input, args, if (isTRUE(data)) "data = metadata")
+call_line <- function (fn, input, args, data = FALSE, extra = character(0)) {
+  call_text(fn, input, args, c(if (isTRUE(data)) "data = metadata", extra))
 }
 
 

@@ -567,7 +567,7 @@ check_page_request <- function (id, request, summary, state) {
   list(
     steps       = out[needed],
     needed      = needed,
-    plot        = check_plot(def, out[needed], request[['plot']], wired, data),
+    plot        = check_plot(def, out[needed], request[['plot']], wired, data, state),
     preparation = preparation,
     derived     = derived )
 }
@@ -640,7 +640,7 @@ check_step <- function (step, given, wired, data, ctx, state = list()) {
 #'               result's default plot.
 #' @return `list(step, type, fn, kind, args)`.
 #' @noRd
-check_plot <- function (def, steps, plot, wired, data) {
+check_plot <- function (def, steps, plot, wired, data, state = list()) {
 
   if (is.null(plot)) plot <- list()
   if (!is.list(plot) || (length(plot) > 0 && is.null(names(plot)))) stop("must give the plot as a step, a type and its arguments")
@@ -664,6 +664,14 @@ check_plot <- function (def, steps, plot, wired, data) {
   own  <- def[['plot_defaults']][[step]]
   args <- list()
   for (arg in intersect(names(own), offered)) args[[arg]] <- own[[arg]]
+
+  # An argument only R can give that the page fills with columns of the
+  # metadata, from the roles (a map's `coords`): their names, which the
+  # worker turns into those columns.
+  frames <- list()
+  for (arg in intersect(names(own), vapply(kinds[[kind]][['args']], `[[`, "", "name")))
+    if (inherits(own[[arg]], "page_role") && !arg %in% offered)
+      if (!is.null(value <- role_value(own[[arg]], state))) frames[[arg]] <- value
   for (arg in intersect(names(wired), offered)) args[[arg]] <- wired[[arg]]
   given <- plot[['args']] %||% list()
   if (!is.list(given) || (length(given) > 0 && is.null(names(given)))) stop("must give the plot's arguments by name")
@@ -673,7 +681,7 @@ check_plot <- function (def, steps, plot, wired, data) {
     expr  = mieco_check(plot_fn, args, data = data, kind = kind),
     error = function (e) stop(call. = FALSE, "has a problem in the plot: ", plain_message(e)) )
 
-  list(step = step, type = type, fn = plot_fn, kind = kind, args = args)
+  list(step = step, type = type, fn = plot_fn, kind = kind, args = args, frames = frames)
 }
 
 

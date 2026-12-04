@@ -135,7 +135,7 @@ work_page <- function (ctx, file, out_dir, page, request, state, image, checked 
     prepared = attr(prepared[['counts']], ".mieco")[['history']],
     derived  = request[['derived']],
     steps    = lapply(stats::setNames(nm = names(results)), function (name) list(result = results[[name]], inputs = inputs[[name]])),
-    plot     = list(fn = plot[['fn']], step = step, args = plot[['args']], data = plot_takes_data(plot)) )
+    plot     = list(fn = plot[['fn']], step = step, args = plot[['args']], data = plot_takes_data(plot), frames = plot[['frames']]) )
 
   list(
     file        = fig[['file']],
@@ -335,6 +335,7 @@ draw_page_plot <- function (out_dir, key, result, plot, metadata, image) {
 
   args <- c(list(result), plot[['args']])
   if (plot_takes_data(plot)) args[['data']] <- metadata
+  for (arg in names(plot[['frames']])) args[[arg]] <- metadata[, plot[['frames']][[arg]], drop = FALSE]
 
   out <- run_captured(function () draw_figure(path, image, function () {
     do.call(getExportedValue("mieco", plot[['fn']]), args)
@@ -362,10 +363,10 @@ result_title <- function (x, fallback) {
 
 #' A result as a table for the browser: `as.data.frame()` of it, or its
 #' matrix (an ordination's coordinates) with the row names as a column.
-#' A result that is a list of single values (a nestedness's three indices)
-#' is one row.
 #'
-#' @param part   A part of the result to show instead (`"importance"`).
+#' @param part   A part of the result to show instead (`"importance"`), or
+#'               `".row"` for a result that is a few named values (a
+#'               nestedness's three indices), as one row.
 #' @param title  What the result is called.
 #' @return `list(step, title, columns, rows, n_rows)`; at most
 #'         `table_max_rows` rows are sent.
@@ -373,15 +374,14 @@ result_title <- function (x, fallback) {
 result_table <- function (name, x, part = NULL, title = NULL) {
 
   title <- title %||% result_title(x, name)
-  if (!is.null(part)) {
+  df    <- NULL
+  if (identical(part, ".row")) {
+    df <- as.data.frame(as.list(stats::setNames(as.vector(unclass(x)), names(x))), check.names = FALSE, stringsAsFactors = FALSE)
+  } else if (!is.null(part)) {
     x     <- x[[part]]
     title <- paste0(title, ": ", gsub("_", " ", part, fixed = TRUE))
   }
 
-  df <- NULL
-  if (is.list(x) && !is.data.frame(x) && length(x) > 0 && !is.null(names(x)) &&
-      all(vapply(x, function (v) is.atomic(v) && length(v) == 1, logical(1))))
-    df <- as.data.frame(lapply(unclass(x), unname), check.names = FALSE, stringsAsFactors = FALSE)
   if (is.null(df)) df <- tryCatch(as.data.frame(x), error = function (e) NULL)
   if (is.null(df) && is.matrix(x)) df <- as.data.frame(unclass(x))
   if (is.null(df)) df <- data.frame()
