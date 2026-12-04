@@ -555,7 +555,8 @@ step_frames <- function (step, x, title, drawing = FALSE) {
 #'               result that is a few named values (a nestedness's three
 #'               indices), as one row.
 #' @return `list(step, title, columns, rows, n_rows)`; at most
-#'         `table_max_rows` rows are sent. The whole table, as a data
+#'         `table_max_rows` rows, and `table_max_cells` cells, are sent
+#'         (`table_rows_sent()`). The whole table, as a data
 #'         frame, is `result_frame()`'s.
 #' @noRd
 result_table <- function (name, x, title = NULL, part = NULL) {
@@ -614,7 +615,7 @@ result_frame <- function (x, part = NULL) {
 table_json <- function (name, title, df) {
 
   n  <- nrow(df)
-  df <- utils::head(df, table_max_rows)
+  df <- utils::head(df, table_rows_sent(df))
 
   list(
     step    = unbox(name),
@@ -630,8 +631,20 @@ table_json <- function (name, title, df) {
     n_rows  = unbox(n) )
 }
 
-# The most rows of a result table sent to the browser.
-table_max_rows <- 5000L
+# The most rows of a result table sent to the browser, and the most cells.
+# The main process turns a run's answer into JSON, at roughly 50
+# microseconds a cell, and answers nobody else meanwhile: a distance matrix
+# of 1,000 samples (a million cells) held the server up for 50 seconds in
+# the load test. A wide table is therefore sent in part; its download has
+# every row.
+table_max_rows  <- 5000L
+table_max_cells <- 20000L
+
+#' How many of a table's rows are sent to the browser.
+#' @noRd
+table_rows_sent <- function (df) {
+  min(table_max_rows, max(1L, table_max_cells %/% max(1L, ncol(df))))
+}
 
 
 #' Several distance matrices of the same samples as one table: the two

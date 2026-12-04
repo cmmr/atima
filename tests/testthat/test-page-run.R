@@ -243,3 +243,24 @@ test_that("rarefying says which samples it left out, and too few left is the use
   expect_identical(resp$status, 400L)
   expect_match(response_json(resp)$error$message, "Fewer than two samples")
 })
+
+
+test_that("a wide table is sent in part, so that its JSON is quick to make", {
+
+  # A distance matrix of 1,000 samples: a million cells. The browser gets
+  # as many rows as fit in table_max_cells; the download has them all.
+  wide <- as.data.frame(matrix(runif(1000 * 1000), 1000))
+  t    <- table_json("dist", "Distances", wide)
+  expect_identical(t$n_rows, unbox(1000L))
+  expect_length(t$rows, table_max_cells %/% 1000L)
+  expect_length(t$rows[[1]], 1000L)
+  expect_lt(system.time(jsonlite::toJSON(t, null = "null", digits = NA))[["elapsed"]], 5)
+
+  # A long, narrow table: at most table_max_rows rows.
+  long <- data.frame(a = seq_len(9000), b = 1, c = "x")
+  expect_length(table_json("x", "x", long)$rows, table_max_rows)
+
+  # And always one row at least.
+  expect_identical(table_rows_sent(as.data.frame(matrix(0, 2, table_max_cells * 2))), 1L)
+  expect_identical(table_rows_sent(data.frame(a = 1:3)), table_max_rows)
+})
