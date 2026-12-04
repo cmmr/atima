@@ -91,7 +91,7 @@ expect_page_result <- function (op, page, body, steps, words = character(0), cal
   def <- page_def(page)
   for (t in body$tables) {
     expect_true(exists(t$step, envir = env, inherits = FALSE), label = paste(label, "code makes", t$step))
-    mine <- result_table(t$step, get(t$step, envir = env), t$title, def$chain[[t$step]]$table)
+    mine <- result_table(t$step, get(t$step, envir = env), title = t$title, part = def$chain[[t$step]]$table)
     expect_identical(unlist(mine$columns), unlist(t$columns), label = paste(label, t$step, "columns"))
     expect_equal(table_rows(mine$rows), t$rows, tolerance = 1e-5, label = paste(label, t$step, "rows"))
   }

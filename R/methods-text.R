@@ -14,10 +14,11 @@
 #'
 #' @param results  mieco results, in the order they are described.
 #' @param before   Sentences that go first (atima's own preparation).
+#' @param after    Sentences that follow mieco's (how a figure was drawn).
 #' @return `list(text, references)`: the paragraph, and the references as
 #'         plain text, each once, sorted.
 #' @noRd
-page_methods <- function (results, before = character(0)) {
+page_methods <- function (results, before = character(0), after = character(0)) {
 
   sentences  <- before
   references <- character(0)
@@ -30,6 +31,7 @@ page_methods <- function (results, before = character(0)) {
     references <- c(references, unname(m[names(m) != "text"]))
   }
 
+  sentences <- c(sentences, after)
   sentences <- sentences[!duplicated(sentences)]
 
   # mieco ends each paragraph with the versions of the software; once, last.
@@ -90,7 +92,7 @@ prep_methods <- function (prep, state, n) {
   control <- state[['roles']][['control']]
   if (!is.null(control))
     out <- c(out, sprintf(
-      "Control samples (%s %s) were left out.",
+      if (identical(prep[['controls']], "keep")) "Control samples were those whose %s was %s." else "Control samples (%s %s) were left out.",
       control[['column']], words_or(sprintf("'%s'", control[['levels']])) ))
 
   if (n[['kept']] < n[['start']])

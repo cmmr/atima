@@ -79,6 +79,8 @@ function unmet(page, biom) {
   if (needs.tree && !(biom && biom.tree)) return 'Needs a phylogenetic tree.';
   const roles = (needs.roles || []).filter(r => !(state.roles || {})[r]);
   if (roles.length) return `Needs the ${roles.join(' and ')} role${roles.length > 1 ? 's' : ''}: set it under Dataset, Roles.`;
+  const any = needs.any_roles || [];
+  if (any.length && !any.some(r => (state.roles || {})[r])) return `Needs the ${any.join(' or ')} role: set one under Dataset, Roles.`;
   return null;
 }
 

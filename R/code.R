@@ -54,29 +54,36 @@ page_code <- function (file, prep, state, retyped, prepared, steps, plot) {
   for (col in names(prep[['samples']]))
     keep <- c(keep, sprintf("metadata[[%s]] %%in%% %s", r_literal(col), r_literal(prep[['samples']][[col]])))
   control <- state[['roles']][['control']]
-  if (!is.null(control))
+  if (!is.null(control) && identical(prep[['controls']], "keep"))
+    lines <- c(lines, sprintf(
+      "metadata[[%s]] <- metadata[[%s]] %%in%% %s", r_literal(flag_column("control")),
+      r_literal(control[['column']]), r_literal(control[['levels']]) ))
+  else if (!is.null(control))
     keep <- c(keep, sprintf("!metadata[[%s]] %%in%% %s", r_literal(control[['column']]), r_literal(control[['levels']])))
   if (length(keep) > 0)
     lines <- c(lines, "",
       sprintf("keep     <- %s", paste(keep, collapse = " & ")),
       "keep     <- rownames(metadata)[!is.na(keep) & keep]",
       "counts   <- counts[keep, , drop = FALSE]",
-      "metadata <- metadata[keep, , drop = FALSE]" )
+      "metadata <- droplevels(metadata[keep, , drop = FALSE])" )
+
+  # Features none of the samples has any of.
+  lines <- c(lines, "", "counts   <- counts[, Matrix::colSums(counts) > 0, drop = FALSE]")
 
   # The preparation mieco did (rolling up to a rank, rarefying).
   if (!is.null(prep[['rank']]))
-    lines <- c(lines, "",
-      sprintf("taxa     <- biom$taxonomy[match(colnames(counts), biom$taxonomy$.otu), %s, drop = TRUE]", r_literal(prep[['rank']])),
+    lines <- c(lines,
+      sprintf("taxa     <- as.character(biom$taxonomy[[%s]][match(colnames(counts), biom$taxonomy$.otu)])", r_literal(prep[['rank']])),
       sprintf("taxa[is.na(taxa) | taxa == ''] <- %s", r_literal(feature_unclassified)) )
 
   prep_lines <- history_lines(prepared, "counts", "counts", taxa = !is.null(prep[['rank']]))
   if (length(prep_lines) > 0) {
-    lines <- c(lines, if (is.null(prep[['rank']])) "", prep_lines)
-    lines <- c(lines, "metadata <- metadata[rownames(counts), , drop = FALSE]")
+    lines <- c(lines, prep_lines)
+    lines <- c(lines, "metadata <- droplevels(metadata[rownames(counts), , drop = FALSE])")
   }
 
   # The steps.
-  lines <- c(lines, "")
+  if (length(steps) > 0) lines <- c(lines, "")
   for (name in names(steps)) {
     s     <- steps[[name]]
     input <- s[['input']]
@@ -129,6 +136,13 @@ history_call <- function (entry, input, taxa = FALSE) {
   args    <- entry[['args']] %||% list()
   omitted <- as.character(unlist(entry[['omitted']]))
   extra   <- character(0)
+
+  # The prepared table given beside another input (`enterotype(dist,
+  # counts = )`): mieco records it under `inputs`, with its own history, or
+  # as omitted.
+  first <- tryCatch(names(formals(getExportedValue("mieco", entry[['fn']])))[[1]], error = function (e) "counts")
+  if (!identical(first, "counts") && "counts" %in% c(names(entry[['inputs']]), omitted))
+    extra <- c(extra, "counts = counts")
 
   if ("data" %in% omitted)    extra <- c(extra, "data = metadata")
   if ("tree" %in% omitted)    extra <- c(extra, "tree = tree")

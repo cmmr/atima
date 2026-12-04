@@ -476,7 +476,7 @@ preparation_text <- function (state, summary = NULL) {
   parts <- c(parts, if (length(kept)) paste(paste(kept, collapse = ", "), "samples") else "all samples")
 
   control <- state[['roles']][['control']]
-  if (!is.null(control)) parts <- c(parts, "controls left out")
+  if (!is.null(control)) parts <- c(parts, if (identical(prep[['controls']], "keep")) "controls kept" else "controls left out")
 
   depth <- prep[['depth']]
   parts <- c(parts, if (identical(depth[['route']], "rarefy"))

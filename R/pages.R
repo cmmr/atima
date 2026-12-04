@@ -74,9 +74,20 @@ page_areas <- list(
 #' @param omit      Data arguments atima does not give the step, although
 #'                  its function takes them (`counts` of `envfit()`, which
 #'                  would otherwise fit every feature too).
-#' @param table     The component of the step's result that is its table,
-#'                  for a result that is a list of tables.
+#' @param table     The part of the step's result that is its table, instead
+#'                  of `as.data.frame()` of it: an element of a list (a
+#'                  result that is a list of tables, or what a plot function
+#'                  returns), or else an attribute.
 #' @return A list of class `page_step`.
+#'
+#' A step whose function is one of mieco's plot functions (`plot_*()`)
+#' draws its input itself rather than making a result that has plots: it
+#' is a *drawing step* (`draws_itself()`). The figure is that call; the
+#' step's table is a part of what the call returns (`table`).
+#'
+#' A step of several functions none of which chooses a method from a
+#' registry (`c("enterotype", "dmm")`) gets a selector of its own,
+#' `fn_selector`, whose choices are the functions.
 #' @noRd
 step <- function (fn, ..., optional = FALSE, defaults = list(), fixed = list(), hide = character(0), on = FALSE,
                   title = NULL, only = NULL, labels = list(), omit = character(0), table = NULL) {
@@ -100,6 +111,14 @@ step <- function (fn, ..., optional = FALSE, defaults = list(), fixed = list(), 
 }
 
 
+#' Does a step's function draw its input itself (one of mieco's `plot_*()`
+#' functions), rather than make a result that has plots?
+#' @noRd
+draws_itself <- function (fn) {
+  startsWith(fn[[1]], "plot_")
+}
+
+
 # Arguments no page offers: atima passes the data with samples in rows,
 # mieco's default (`margin = 1`).
 page_hidden <- c("margin")
@@ -107,36 +126,53 @@ page_hidden <- c("margin")
 
 #' A default taken from one of the project's roles (`R/project-state.R`).
 #' For a role that holds several columns (`group`), the first; for a role
-#' that holds a column and some of its values (`control`), the column.
+#' that holds a column and some of its values (`control`), the column, or,
+#' with `flag`, a logical column that atima adds to the metadata: `TRUE`
+#' for the samples whose value is one of the role's levels (`flag_column()`).
 #' @param class  For an argument that takes only columns of one class
 #'               (`"numeric"`): the role's first column of that class, else
 #'               the project's first column of that class, which the control
 #'               shows as its default.
+#' @param flag   For a role that holds a column and some of its values: the
+#'               logical column of the samples that have one of the values.
 #' @noRd
-role <- function (name, class = NULL) {
-  stopifnot(is_one_of(name, state_roles), is.null(class) || is_one_of(class, c("categorical", "numeric")))
-  structure(list(role = name, class = class), class = "page_role")
+role <- function (name, class = NULL, flag = FALSE) {
+  stopifnot(
+    is_one_of(name, state_roles), is.null(class) || is_one_of(class, c("categorical", "numeric")),
+    !isTRUE(flag) || name %in% state_roles_levels )
+  structure(list(role = name, class = class, flag = isTRUE(flag)), class = "page_role")
 }
+
+
+#' The name of the logical column atima adds to the metadata for a role
+#' that holds a column and some of its values, such as `.control`: what a
+#' `role(flag = TRUE)` default names. Only a page that keeps those samples
+#' (`prep_instead(controls = "keep")`) has it.
+#' @noRd
+flag_column <- function (name) paste0(".", name)
 
 
 #' What a project must have for a page to be offered.
 #' @param roles      Roles that must be set.
 #' @param data_type  Data types the page can use; `NULL` for any.
 #' @param tree       Must the project have a phylogenetic tree?
+#' @param any_roles  Roles of which at least one must be set.
 #' @noRd
-page_needs <- function (roles = character(0), data_type = NULL, tree = FALSE) {
-  list(roles = roles, data_type = data_type, tree = isTRUE(tree))
+page_needs <- function (roles = character(0), data_type = NULL, tree = FALSE, any_roles = character(0)) {
+  list(roles = roles, data_type = data_type, tree = isTRUE(tree), any_roles = any_roles)
 }
 
 
 #' What a page uses instead of the shared preparation, and why: a sentence
 #' the preparation line shows. Only the parts given are replaced.
-#' @param depth  `"as_is"` for a page that needs the counts before
-#'               rarefying.
+#' @param depth     `"as_is"` for a page that needs the counts before
+#'                  rarefying.
+#' @param controls  `"keep"` for a page that needs the control samples,
+#'                  which every other page leaves out.
 #' @noRd
-prep_instead <- function (why, depth = NULL) {
-  stopifnot(is_scalar_character(why), is.null(depth) || identical(depth, "as_is"))
-  list(why = why, depth = if (!is.null(depth)) list(route = depth))
+prep_instead <- function (why, depth = NULL, controls = NULL) {
+  stopifnot(is_scalar_character(why), is.null(depth) || identical(depth, "as_is"), is.null(controls) || identical(controls, "keep"))
+  list(why = why, depth = if (!is.null(depth)) list(route = depth), controls = controls)
 }
 
 
@@ -222,6 +258,12 @@ page_unmet <- function (def, state, tree = FALSE) {
       "This page needs to know which column holds the %s. Set it with the project's roles.",
       paste(state_role_labels[missing], collapse = " and ") ))
 
+  any_roles <- n[['any_roles']] %||% character(0)
+  if (length(any_roles) > 0 && all(vapply(any_roles, function (r) length(state[['roles']][[r]]) == 0, logical(1))))
+    return (sprintf(
+      "This page needs to know which column holds the %s. Set one with the project's roles.",
+      paste(state_role_labels[any_roles], collapse = " or ") ))
+
   if (!is.null(n[['data_type']]) && !state[['data_type']] %in% n[['data_type']])
     return (sprintf(
       "This page needs %s, and this project holds %s.",
@@ -291,6 +333,7 @@ pages_overview <- function () {
           aspect = unbox(def[['aspect']]),
           needs = list(
             roles     = as.list(def[['needs']][['roles']]),
+            any_roles = as.list(def[['needs']][['any_roles']]),
             data_type = as.list(def[['needs']][['data_type']]),
             tree      = unbox(def[['needs']][['tree']]) ))
       }))
