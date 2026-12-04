@@ -94,8 +94,10 @@ test_that("a guest signs in, keeps their work, and gets a new cookie", {
   expect_identical(project_access(s$DB, mine$project_id, all$user_id), "editor")
   expect_identical(db_query(s$DB, "SELECT user_id FROM collections WHERE collection_id = ?", "T1", list(folder)), all$user_id)
 
-  # The guest's cookie and tab no longer work; the new cookie does.
+  # The guest's cookie no longer works; its tab goes on under the new one.
   expect_identical(handle_request(fake_request("POST", "/api/session/heartbeat", list(), session), s$app)$status, 401L)
+  moved <- list(auth_token = result$cookies$auth_token, session_key = session$session_key)
+  expect_identical(handle_request(fake_request("POST", "/api/session/heartbeat", list(), moved), s$app)$status, 200L)
 
   init <- handle_request(fake_request("POST", "/api/session/init", list(), list(auth_token = result$cookies$auth_token)), s$app)
   expect_identical(init$status, 200L)
@@ -108,6 +110,125 @@ test_that("a guest signs in, keeps their work, and gets a new cookie", {
   # exactly what was needed.
   expect_length(ls(s$REQ$AUTH$pending), 0)
   expect_identical(mock$requests, c("/.well-known/openid-configuration", "/token", "/jwks"))
+})
+
+
+test_that("a guest's tabs keep their working copies through sign-in, unsaved changes included", {
+
+  skip_if_not(pandoc::pandoc_available(), "pandoc is not installed")
+  op   <- local_open_project()
+  mock <- local_mock_issuer()
+  key  <- op$BIOM$project_key
+  post <- function (path, args, session) handle_request(fake_request("POST", path, args, session), op$app)
+  init <- function (cookie, args = list()) {
+    resp <- handle_request(fake_request("POST", "/api/session/init", args, list(auth_token = cookie)), op$app)
+    expect_identical(resp$status, 200L)
+    list(resp = resp, data = response_json(resp), key = resp$headers[["x-session-key"]])
+  }
+  guest_cookie <- op$session$auth_token
+  tab1 <- op$session
+  guest <- auth_token_find(op$DB, guest_cookie)$user_id
+
+  # Ada signed in on another computer, with a tab of her own on the same
+  # project, with unsaved changes.
+  mock_ada  <- sign_in_through(op$app, mock)
+  ada_tab   <- init(mock_ada$cookies$auth_token, list(access_key = key))
+  ada       <- ada_tab$data$CONF$user_id
+  ada_sess  <- list(auth_token = mock_ada$cookies$auth_token, session_key = ada_tab$key)
+  expect_identical(post("/api/project/state", list(state = list(roles = list(group = "Sex"))), ada_sess)$status, 200L)
+
+  # The guest's tab: a role given, a result kept, a workflow started; and
+  # a second tab with its own unsaved change.
+  expect_identical(post("/api/project/state", list(state = list(confirmed = TRUE, roles = list(group = "Body Site"))), tab1)$status, 200L)
+  kept <- post("/api/report/keep", list(page = "ordination", request = list()), tab1)
+  expect_identical(kept$status, 200L)
+  started <- post("/api/workflow/start", list(workflow = "compare-groups", answers = list(group = "Body Site")), tab1)
+  expect_identical(started$status, 200L)
+  expect_identical(post("/api/workflow/progress", list(workflow = "compare-groups", step = 2L), tab1)$status, 200L)
+  second <- init(guest_cookie, list(access_key = key))
+  tab2   <- list(auth_token = guest_cookie, session_key = second$key)
+  expect_identical(post("/api/project/state", list(state = list(roles = list(subject = "Sex"))), tab2)$status, 200L)
+
+  report_of   <- function (session) response_json(post("/api/report/list", list(), session))$items
+  progress_of <- function (session) response_json(post("/api/workflow/list", list(), session))
+  before <- list(report = report_of(tab1), progress = progress_of(tab1))
+  expect_length(before$report, 1L)
+  run <- Filter(function (w) w$id == "compare-groups", before$progress$workflows)[[1]]$run
+  expect_false(is.null(run))
+
+  # Tab 1 goes to the provider and comes back signed in, as Ada.
+  signed <- sign_in_through(op$app, mock, cookies = list(auth_token = guest_cookie), return_to = paste0("/", key))
+  expect_identical(signed$callback$headers[["Location"]], paste0("/", key))
+  ada_cookie <- signed$cookies$auth_token
+  expect_false(identical(ada_cookie, guest_cookie))
+  expect_identical(db_query(op$DB, "SELECT COUNT(*) FROM users WHERE is_guest = 1", "TOGst"), 0L)
+
+  # The page loads again and takes its session up: the same project, the
+  # same unsaved working copy, its kept result and its workflow step.
+  back <- init(ada_cookie, list(access_key = key, resume = tab1$session_key))
+  expect_true(back$data$resumed)
+  expect_identical(back$key, tab1$session_key)
+  expect_identical(back$data$CONF$user_id, ada)
+  expect_false(back$data$CONF$is_guest)
+  expect_identical(back$data$BIOM$project_key, key)
+  expect_false(back$data$BIOM$is_saved)
+  expect_identical(unlist(back$data$BIOM$state$roles$group), "Body Site")
+  moved1 <- list(auth_token = ada_cookie, session_key = tab1$session_key)
+  expect_identical(report_of(moved1), before$report)
+  expect_identical(progress_of(moved1), before$progress)
+
+  # The other tab goes on with its own unsaved change under the new cookie
+  # (the browser sends the new one from the next request on).
+  moved2 <- list(auth_token = ada_cookie, session_key = tab2$session_key)
+  expect_identical(post("/api/session/heartbeat", list(), moved2)$status, 200L)
+  expect_identical(post("/api/project/state", list(state = list(roles = list(subject = "Sex"))), moved2)$status, 200L)
+  expect_identical(post("/api/session/heartbeat", list(), tab2)$status, 401L)
+
+  # Ada's own tab elsewhere is a copy of its own, and keeps its change.
+  ada_state <- db_query(op$DB, "SELECT d.state FROM sessions s JOIN drafts d USING (draft_id) WHERE s.session_key = ?", "TOAda", list(ada_tab$key))
+  expect_identical(state_parse(ada_state)$roles$group, "Sex")
+  expect_identical(post("/api/session/heartbeat", list(), ada_sess)$status, 200L)
+
+  # Save writes the guest's tab's work into a project of Ada's.
+  saved <- post("/api/project/save_as", list(title = "From the guest's tab", description = ""), moved1)
+  expect_identical(saved$status, 200L)
+  expect_identical(length(report_of(moved1)), 1L)
+
+  # A session is taken up only by its own browser, under the cookie it
+  # moved to, and on its project.
+  expect_null(init(ada_cookie, list(resume = random_string(24)))$data$resumed)
+  expect_null(init(ada_cookie, list(access_key = "gems", resume = tab2$session_key))$data$resumed)
+  other <- init(NULL, list(access_key = key, resume = tab2$session_key))
+  expect_null(other$data$resumed)
+  expect_false(identical(other$key, tab2$session_key))
+  expect_true(other$data$CONF$is_guest)
+  expect_null(init(guest_cookie, list(resume = tab2$session_key))$data$resumed)
+  # With nothing in the address, its own project.
+  again <- init(ada_cookie, list(resume = tab2$session_key))
+  expect_true(again$data$resumed)
+  expect_identical(unlist(again$data$BIOM$state$roles$subject), "Sex")
+})
+
+
+test_that("signing in as someone else closes the tabs of whoever was signed in", {
+
+  s    <- local_oidc_app()
+  mock <- local_mock_issuer()
+
+  ada     <- sign_in_through(s$app, mock)
+  ada_id  <- db_query(s$DB, "SELECT user_id FROM users WHERE sub = 'sub-ada'", "TOAda2")
+  project <- db_query(s$DB, "SELECT project_id FROM projects LIMIT 1", "TOPrj")
+  token   <- auth_token_find(s$DB, ada$cookies$auth_token)
+  sid     <- db_insert(s$DB, "sessions", "TOSes", auth_token_id = token$auth_token_id, user_id = ada_id,
+                       draft_id = create_draft(s$DB, project), ip_address = "127.0.0.1", session_key = "1abcdefghijklmnopqrstuvwx")
+
+  mock$identity <- list(sub = "sub-bob", name = "Bob Babbage", email = "bob@example.org")
+  bob <- sign_in_through(s$app, mock, cookies = list(auth_token = ada$cookies$auth_token))
+  expect_identical(bob$callback$status, 302L)
+
+  # Ada's tab is closed, and is not Bob's to take up.
+  expect_false(is.na(db_query(s$DB, "SELECT logout_utc FROM sessions WHERE session_id = ?", "TOOut", list(sid))))
+  expect_false(session_resumable(s$DB, auth_token_find(s$DB, bob$cookies$auth_token)$auth_token_id, "1abcdefghijklmnopqrstuvwx"))
 })
 
 

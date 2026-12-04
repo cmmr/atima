@@ -2,7 +2,7 @@
 // than one page: upload, save, publish, a new share link, sign in and out.
 
 import { h, fill, icon, button, serverHtml, newId } from './dom.js';
-import { call, startSession, ApiError } from './api.js';
+import { call, startSession, rememberForSignIn, ApiError } from './api.js';
 import { dialog, confirm, notify, showError } from './widgets.js';
 import * as store from './store.js';
 
@@ -267,17 +267,52 @@ export async function copyText(text, what = 'Copied.') {
   catch (err) { notify('Copying is not allowed here; select the text and copy it yourself.', 'error'); }
 }
 
-/** Go to the sign-in page. Unsaved changes do not survive it, so ask first. */
-export async function signIn() {
-  const biom = store.get('biom');
-  if (biom && !biom.is_saved) {
-    const sure = await confirm('Sign in now?',
-      'Your working copy has changes that are not saved. They are lost when you sign in. Save a copy first to keep them.',
-      { ok: 'Sign in anyway', danger: true });
-    if (!sure) return;
-  }
+/**
+ * Go to the sign-in page. The server moves this browser's tabs, with their
+ * working copies and unsaved changes, to the account; this tab notes its
+ * session so that it takes it up again when it comes back.
+ */
+export function signIn() {
+  const conf = store.get('conf');
+  rememberForSignIn(conf && conf.is_guest);
   const here = /^\/[A-Za-z0-9-]{0,40}$/.test(window.location.pathname) ? window.location.pathname : '/';
   window.location.assign('/auth/login?return_to=' + encodeURIComponent(here));
+}
+
+/**
+ * After the page loads: if this tab is back from signing in with its own
+ * session, go back to the page it showed and say what was kept; and tell
+ * the browser's other tabs, which go on under the new cookie, to take up
+ * their sessions again so that they show the account.
+ */
+export function afterSignIn(data) {
+  const was = data && data.remembered;
+  if (!was || !data.resumed) {
+    if (was && data.CONF && !data.CONF.is_guest && was.guest)
+      notify('You have signed in. What you had as a guest is in your account; this tab opened the project afresh.', 'info');
+    return;
+  }
+  if (was.hash && !window.location.hash) window.history.replaceState(null, '', window.location.pathname + was.hash);
+  if (was.guest && data.CONF && !data.CONF.is_guest) {
+    const unsaved = data.BIOM && !data.BIOM.is_saved;
+    notify(unsaved
+      ? 'You have signed in, and this tab kept its working copy with its unsaved changes. Save, or Save as, to keep them in a project.'
+      : 'You have signed in, and this tab kept its working copy. What you had as a guest is now in your account.', 'ok', { ms: 10000 });
+  }
+  if (tabs) tabs.postMessage({ signedIn: true });
+}
+
+// The browser's other tabs of this site. (A channel does not hear its own
+// messages.) Old browsers have none: their other tabs catch up on reload.
+const tabs = (() => { try { return new BroadcastChannel('atima'); } catch { return null; } })();
+
+/** Another tab signed in: take up this tab's session again, to show the account. */
+export function followSignIns() {
+  if (!tabs) return;
+  tabs.onmessage = e => {
+    const key = store.get('sessionKey');
+    if (e.data && e.data.signedIn && key) startSession({ resume: key }).catch(() => {});
+  };
 }
 
 /** Sign out, then load the page again as a guest. */

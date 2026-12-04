@@ -37,7 +37,8 @@ route_table <- function () {
     # did. It is only looked at by usage monitoring, on a shared server.
     route("POST /api/session/init", "api_init_session", "public", "compute", usage = "visit", args = list(
       access_key = arg_string(max = 40L, optional = TRUE),
-      referrer   = arg_string(max = 2000L, optional = TRUE) )),
+      referrer   = arg_string(max = 2000L, optional = TRUE),
+      resume     = arg_string(max = 64L, optional = TRUE) )),
 
     route("POST /api/session/heartbeat", "api_heartbeat", "session", "fast"),
 

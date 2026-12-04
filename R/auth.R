@@ -363,16 +363,26 @@ sign_in <- function (REQ, issuer, sub, profile, is_admin = NULL) {
     db_update(DB, "users", user_id, "SIn4", is_admin = isTRUE(is_admin))
 
 
-  # Whoever this browser was before, it is not any more.
+  token <- auth_token_new(DB, user_id, REQ[['CONFIG']][['signin_ttl']])
+
+  # Whoever this browser was before, it is not any more. A guest's tabs (or
+  # the same person's, signing in again) go on under the new token, with
+  # their working copies as they are, unsaved changes included: the guest's
+  # work becomes the user's (`adopt_guest()`), and the tab that went to
+  # the provider takes its session up again when it comes back
+  # (`api_init_session()`'s `resume`). Another person's tabs are closed.
   previous <- auth_token_find(DB, REQ[['CLIENT']][['auth_token']])
 
   if (!is.null(previous)) {
+    carry <- previous[['is_guest']] || identical(as.integer(previous[['user_id']]), user_id)
+    if (carry) {
+      sql <- "UPDATE sessions SET auth_token_id = ? WHERE auth_token_id = ? AND logout_utc IS NULL AND for_tools = 0"
+      db_query(DB, sql, "SIn5", list(token[['auth_token_id']], previous[['auth_token_id']]))
+    }
     auth_token_revoke(DB, previous[['auth_token_id']])
-    if (previous[['is_guest']] && !identical(previous[['user_id']], user_id))
+    if (previous[['is_guest']] && !identical(as.integer(previous[['user_id']]), user_id))
       adopt_guest(DB, previous[['user_id']], user_id)
   }
-
-  token <- auth_token_new(DB, user_id, REQ[['CONFIG']][['signin_ttl']])
 
   list(auth_token = token[['auth_token']], user_id = user_id)
 }

@@ -37,9 +37,16 @@ api_abort <- function (REQ) {
 #'                    key, or a private key (a share link).
 #' @param referrer    The page that sent the browser here. Not used here:
 #'                    the router passes it to usage monitoring.
+#' @param resume      The session key this tab had before it left the page
+#'                    to sign in (`signIn()` in `js/actions.js`). If that
+#'                    session is still open under this browser's cookie
+#'                    (`sign_in()` moves a guest's tabs to the new one), and
+#'                    is on the project the address names, the tab takes it
+#'                    up again, with its working copy as it was, unsaved
+#'                    changes included, instead of a new one.
 #' @return <response:session_data>
 #' @noRd
-api_init_session <- function (REQ, access_key = NULL, referrer = NULL) {
+api_init_session <- function (REQ, access_key = NULL, referrer = NULL, resume = NULL) {
 
   DB     <- REQ[['DB']]
   CONFIG <- REQ[['CONFIG']]
@@ -75,6 +82,16 @@ api_init_session <- function (REQ, access_key = NULL, referrer = NULL) {
       db_update(
         DB, "auth_tokens", auth_token_id, "AISess4",
         expires_utc = sql_time(Sys.time() + CONFIG[['guest_ttl']]) )
+  }
+
+
+  #________________________________________________________
+  # The tab's own session, if it comes back to it.
+  #________________________________________________________
+  if (!is.null(token) && session_resumable(DB, auth_token_id, resume, access_key)) {
+    resume_session(REQ, auth_token, resume)
+    REQ[['SESSION']][['resumed']] <- TRUE
+    return (get_session_data(REQ))
   }
 
 
@@ -135,6 +152,26 @@ api_init_session <- function (REQ, access_key = NULL, referrer = NULL) {
   return (resp)
 }
 
+
+
+#______________________________________________________________________________
+#' May a tab take up its session again (`api_init_session()`'s `resume`)?
+#' Only a tab's own session that is open under this cookie's token, and
+#' only if the address names its project or none.
+#' @noRd
+session_resumable <- function (DB, auth_token_id, session_key, access_key = NULL) {
+
+  if (!isTRUE(grepl("^[0-9]+[A-Za-z0-9]{24}$", session_key))) return (FALSE)
+
+  sql <- paste(
+    "SELECT d.project_id FROM sessions s JOIN drafts d USING (draft_id)",
+    "WHERE s.session_key = ? AND s.auth_token_id = ? AND s.logout_utc IS NULL AND s.for_tools = 0" )
+  project_id <- db_query(DB, sql, "SResu1", list(session_key, auth_token_id))
+  if (is.null(project_id)) return (FALSE)
+
+  if (is.null(access_key) || !nzchar(access_key)) return (TRUE)
+  identical(as.integer(key_project(DB, access_key)[['project_id']]), as.integer(project_id))
+}
 
 
 #______________________________________________________________________________
@@ -293,6 +330,9 @@ get_session_data <- function (REQ) {
           # Is use of this server recorded (`R/usage.R`)?
           usage      = unbox(usage_on(REQ[['CONFIG']])) ),
         shared_server_conf(REQ[['CONFIG']]) ))
+
+    # The tab took up its own session again (`api_init_session()`).
+    if (isTRUE(REQ[['SESSION']][['resumed']])) body[['resumed']] <- unbox(TRUE)
 
     response(body, cookie_hdr, sess_header)
   })

@@ -9,7 +9,7 @@
 import { h, fill, icon, button } from './dom.js';
 import { startSession, loadSchema, startHeartbeat, call } from './api.js';
 import { showError, menu } from './widgets.js';
-import { uploadProject, saveProject, signIn, signOut } from './actions.js';
+import { uploadProject, saveProject, signIn, signOut, afterSignIn, followSignIns } from './actions.js';
 import * as A from './address.js';
 import * as store from './store.js';
 
@@ -316,8 +316,9 @@ function projectChanged(biom, before) {
 // Start
 
 async function start() {
+  let session;
   try {
-    await Promise.all([startSession(), loadSchema()]);
+    [session] = await Promise.all([startSession(), loadSchema()]);
   } catch (err) {
     fill(main, h('div.page.narrow', h('h1', 'ATIMA could not start'),
       h('p', err.message || 'The server did not answer.'),
@@ -328,6 +329,10 @@ async function start() {
 
   store.on('biom', projectChanged);
   store.on('conf', () => { buildNav(); buildTopbar(); markNav(); });
+
+  // Back from signing in: the page this tab showed, and what was kept.
+  afterSignIn(session);
+  followSignIns();
 
   buildNav();
   startNav();

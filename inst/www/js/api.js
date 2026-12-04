@@ -80,22 +80,52 @@ async function send(path, { body = {}, form = null, signal = null, keepalive = f
   return data;
 }
 
+// Where this tab was when it left to sign in (`signIn()` in actions.js):
+// its session key, the page it showed, and whether it was a guest. Kept in
+// sessionStorage, which is this tab's own and lasts while it goes to the
+// sign-in provider and back. Read once, by the first session start.
+const RESUME_KEY = 'atima.resume';
+
+/** Remember this tab's session for when it comes back from signing in. */
+export function rememberForSignIn(guest) {
+  const key = store.get('sessionKey');
+  if (!key) return;
+  try {
+    window.sessionStorage.setItem(RESUME_KEY, JSON.stringify({ key, hash: window.location.hash, guest: !!guest }));
+  } catch { /* no storage: the tab starts afresh, its work stays in the account */ }
+}
+
+function takeRemembered() {
+  try {
+    const saved = window.sessionStorage.getItem(RESUME_KEY);
+    window.sessionStorage.removeItem(RESUME_KEY);
+    const out = saved ? JSON.parse(saved) : null;
+    return out && typeof out.key === 'string' ? out : null;
+  } catch { return null; }
+}
+
 /**
  * Start this tab's session. The server decides who the browser is (by its
  * cookie) and which project to open (the key in the address, else the last
- * one viewed, else the first public one).
+ * one viewed, else the first public one). A tab back from signing in, or
+ * told that another tab signed in (`resume`), takes up its own session
+ * again: the server moved it to the new cookie, working copy and all, and
+ * the answer says `resumed`. The answer also carries `remembered`, what
+ * the tab had noted before it left.
  */
-export function startSession() {
+export function startSession({ resume = null } = {}) {
   if (!starting) {
+    const remembered = resume ? null : takeRemembered();
     store.set('sessionKey', null);
     const key  = urlKey();
     const body = key ? { access_key: key } : {};
+    if (resume || remembered) body.resume = resume || remembered.key;
     // The page on another site that sent the browser here, if one did. A
     // shared server counts where its visitors come from; nothing else uses it.
     const from = externalReferrer();
     if (from) body.referrer = from;
     starting = send('/api/session/init', { body })
-      .then(data => { absorb(data); return data; })
+      .then(data => { absorb(data); return { ...data, remembered }; })
       .finally(() => { starting = null; });
   }
   return starting;
