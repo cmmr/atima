@@ -68,6 +68,8 @@ work_page <- function (ctx, file, out_dir, page, request, state, image, checked 
   results <- list()
   keys    <- list()
   inputs  <- list()
+  drawing <- list()   # what each drawing step draws (`draws_itself()`)
+  extras  <- list()
 
   for (name in request[['needed']]) {
 
@@ -86,10 +88,20 @@ work_page <- function (ctx, file, out_dir, page, request, state, image, checked 
       inputs[[name]]   <- from[[arg]]
     }
     if ("counts" %in% takes && !"counts" %in% names(from)) call_args[['counts']] <- prepared[['counts']]
+
+    # The prepared table given beside another step's result (`enterotype(dist,
+    # counts = )`), which the result's history does not record.
+    extras[[name]] <- if ("counts" %in% names(call_args) && length(from) > 0 && !identical(takes[[1]], "counts")) "counts = counts"
     if ("data" %in% takes) call_args[['data']] <- prepared[['metadata']]
     if ("tree" %in% takes && !is.null(prepared[['tree']])) call_args[['tree']] <- prepared[['tree']]
 
     keys[[name]] <- hash_key("step", list(mieco_schema_hash(), s[['fn']], s[['args']], in_keys))
+
+    # A drawing step is not run here: the figure is its call.
+    if (draws_itself(s[['fn']])) {
+      drawing[[name]] <- if (length(from) > 0) results[[from[[1]]]] else prepared[['counts']]
+      next
+    }
 
     out <- with_cache(cache, keys[[name]], run_captured(function () with_cpus(ctx, getExportedValue("mieco", s[['fn']]), call_args)))
     if (!is.null(out[['error']])) stop_user(sprintf("Step '%s' (%s) failed: %s", name, s[['fn']], out[['error']]))
@@ -98,33 +110,44 @@ work_page <- function (ctx, file, out_dir, page, request, state, image, checked 
     warnings        <- c(warnings, out[['warnings']])
   }
 
-  # The plots each drawn result has.
-  drawn <- intersect(def[['draw']], names(results))
+  # The plots each drawn result has; a drawing step has its own.
+  drawn <- intersect(def[['draw']], c(names(results), names(drawing)))
   plots <- lapply(drawn, function (name) list(
     step  = unbox(name),
-    title = unbox(attr(results[[name]], ".mieco")[['title']] %||% name),
-    types = as.character(unlist(attr(results[[name]], ".mieco")[['plots']])) ))
+    title = unbox(attr(results[[name]], ".mieco")[['title']] %||% (if (name %in% names(drawing)) def[['label']]) %||% name),
+    types = if (name %in% names(drawing)) sub("^plot_", "", request[['steps']][[name]][['fn']])
+            else as.character(unlist(attr(results[[name]], ".mieco")[['plots']])) ))
 
-  # The figure.
-  plot <- request[['plot']]
-  step <- plot[['step']] %||% def[['result']]
-  fig  <- draw_page_plot(out_dir, keys[[step]], results[[step]], plot, prepared[['metadata']], image)
+  # The figure. A drawing step's is drawn from its input, and what the plot
+  # function returns is its result.
+  plot  <- request[['plot']]
+  step  <- plot[['step']] %||% def[['result']]
+  draws <- step %in% names(drawing)
+  fig   <- draw_page_plot(
+    out_dir, keys[[step]], if (draws) drawing[[step]] else results[[step]], plot, prepared[['metadata']], image,
+    cache = if (draws) cache, cpus = if (draws) as.integer(ctx[['cpus']]) )
   warnings <- c(warnings, fig[['warnings']])
+  if (draws) results[[step]] <- fig[['value']]
 
   # Tables, Methods, code.
-  tables <- lapply(drawn, function (name) result_table(name, results[[name]]))
+  tables <- lapply(intersect(drawn, names(results)), function (name)
+    result_table(name, results[[name]], def[['chain']][[name]][['table']], title = if (name %in% names(drawing)) def[['label']]))
 
   n       <- list(start = prepared[['n_start']], kept = prepared[['n_kept']] %||% nrow(prepared[['counts']]), rarefied = nrow(prepared[['counts']]))
-  methods <- page_methods(results[drawn], prep_methods(prep, state, n))
+  methods <- page_methods(
+    results = lapply(drawn, function (name) if (name %in% names(drawing)) drawing[[name]] else results[[name]]),
+    before  = prep_methods(prep, state, n),
+    after   = if (draws) sprintf("The figure was drawn with %s.", call_text(plot[['fn']], character(0), plot[['args']]))[[1]] )
 
+  ran  <- setdiff(names(results), names(drawing))
   code <- page_code(
     file     = code_file,
     prep     = prep,
     state    = state,
     retyped  = prepared[['retyped']],
     prepared = attr(prepared[['counts']], ".mieco")[['history']],
-    steps    = lapply(stats::setNames(nm = names(results)), function (name) list(result = results[[name]], input = inputs[[name]])),
-    plot     = list(fn = plot[['fn']], step = step, args = plot[['args']], data = plot_takes_data(plot)) )
+    steps    = lapply(stats::setNames(nm = ran), function (name) list(result = results[[name]], input = inputs[[name]], extra = extras[[name]])),
+    plot     = list(fn = plot[['fn']], step = if (draws) inputs[[step]] %||% "counts" else step, args = plot[['args']], data = plot_takes_data(plot)) )
 
   list(
     file        = fig[['file']],
@@ -174,18 +197,27 @@ prepare_table <- function (ctx, file, state, prep) {
     n_start  <- nrow(counts)
     warnings <- character(0)
 
-    # Samples kept, and controls left out.
+    # Samples kept, and controls left out; or, on a page that keeps them,
+    # marked in a logical column of their own (`flag_column()`).
     keep <- rep(TRUE, nrow(metadata))
     for (col in names(prep[['samples']]))
       keep <- keep & as.character(metadata[[col]]) %in% prep[['samples']][[col]]
     control <- state[['roles']][['control']]
-    if (!is.null(control) && control[['column']] %in% names(metadata))
-      keep <- keep & !as.character(metadata[[control[['column']]]]) %in% control[['levels']]
+    if (!is.null(control) && control[['column']] %in% names(metadata)) {
+      is_control <- as.character(metadata[[control[['column']]]]) %in% control[['levels']]
+      if (identical(prep[['controls']], "keep")) metadata[[flag_column("control")]] <- is_control
+      else keep <- keep & !is_control
+    }
     samples <- rownames(metadata)[keep]
     n_kept  <- length(samples)
     if (length(samples) < 2)
       stop_user("The preparation keeps fewer than two samples. Choose other samples to keep.")
     counts <- counts[samples, , drop = FALSE]
+
+    # Features none of the samples kept has any of are left out (before
+    # mieco's first step: subsetting a matrix drops the history mieco keeps
+    # on it).
+    counts <- counts[, colSums(counts) > 0, drop = FALSE]
 
     # Features summed to a rank.
     if (!is.null(prep[['rank']])) {
@@ -194,10 +226,6 @@ prepare_table <- function (ctx, file, state, prep) {
       groups[is.na(groups) | !nzchar(groups)] <- feature_unclassified
       counts <- count_rollup(counts, feature_groups = groups, cpus = as.integer(ctx[['cpus']]))
     }
-
-    # Features none of the samples kept has any of are left out (before
-    # rarefying: subsetting a matrix drops the history mieco keeps on it).
-    counts <- counts[, colSums(counts) > 0, drop = FALSE]
 
     # Rarefied, or as is.
     depth <- prep[['depth']]
@@ -216,7 +244,7 @@ prepare_table <- function (ctx, file, state, prep) {
     list(
       key      = key,
       counts   = counts,
-      metadata = metadata[rownames(counts), , drop = FALSE],
+      metadata = droplevels(metadata[rownames(counts), , drop = FALSE]),
       tree     = parts[['tree']],
       n_start  = n_start,
       n_kept   = n_kept,
@@ -288,7 +316,8 @@ hash_key <- function (prefix, values) {
 #' Does a plot function take the metadata, for the kind of result drawn?
 #' @noRd
 plot_takes_data <- function (plot) {
-  args <- mieco_entry(plot[['fn']])[['kinds']][[plot[['kind']]]][['args']]
+  args <- if (is.null(plot[['kind']])) mieco_entry(plot[['fn']])[['params']]   # a drawing step's
+          else mieco_entry(plot[['fn']])[['kinds']][[plot[['kind']]]][['args']]
   any(vapply(args, function (a) identical(a[['name']], "data"), logical(1)))
 }
 
@@ -296,21 +325,36 @@ plot_takes_data <- function (plot) {
 #' Draw a plot of a result to a file in the session's temporary directory.
 #' The file's name is a hash of the result's key, the plot and the image
 #' settings, so the same figure is drawn once.
-#' @return `list(file, warnings)`: the file's name in `out_dir`.
+#'
+#' @param cache  For a drawing step (`draws_itself()`): the worker's cache,
+#'               where what the plot function returns is kept with its
+#'               warnings, under the step's key, so that a figure that is
+#'               not drawn again still has its result.
+#' @param cpus   For a drawing step: the threads it may use.
+#' @return `list(file, warnings, value)`: the file's name in `out_dir`, and,
+#'         with `cache`, what the plot function returned.
 #' @noRd
-draw_page_plot <- function (out_dir, key, result, plot, metadata, image) {
+draw_page_plot <- function (out_dir, key, result, plot, metadata, image, cache = NULL, cpus = NULL) {
 
-  name <- paste0(hash_key("fig", list(key, plot, image, figure_font())), ".", image[['format']])
-  path <- file.path(out_dir, name)
-  if (file.exists(path) && file.size(path) > 0) return (list(file = name, warnings = character(0)))
+  name  <- paste0(hash_key("fig", list(key, plot, image, figure_font())), ".", image[['format']])
+  path  <- file.path(out_dir, name)
+  vkey  <- hash_key("drawn", list(key))
+  if (file.exists(path) && file.size(path) > 0) {
+    if (is.null(cache)) return (list(file = name, warnings = character(0)))
+    kept <- cache_get(cache, vkey)
+    if (!is.null(kept)) return (list(file = name, warnings = kept[['warnings']], value = kept[['value']]))
+  }
 
   dir.create(out_dir, showWarnings = FALSE, recursive = TRUE)
 
+  fn   <- getExportedValue("mieco", plot[['fn']])
   args <- c(list(result), plot[['args']])
   if (plot_takes_data(plot)) args[['data']] <- metadata
+  if (!is.null(cpus) && "cpus" %in% names(formals(fn))) args[['cpus']] <- cpus
 
-  out <- run_captured(function () draw_figure(path, image, function () {
-    do.call(getExportedValue("mieco", plot[['fn']]), args)
+  value <- NULL
+  out   <- run_captured(function () draw_figure(path, image, function () {
+    value <<- do.call(fn, args)
     invisible(NULL)
   }))
 
@@ -319,7 +363,8 @@ draw_page_plot <- function (out_dir, key, result, plot, metadata, image) {
     stop_user("The plot could not be drawn: ", out[['error']])
   }
 
-  list(file = name, warnings = out[['warnings']])
+  if (!is.null(cache)) cache_put(cache, vkey, list(value = value, warnings = out[['warnings']]))
+  list(file = name, warnings = out[['warnings']], value = value)
 }
 
 
@@ -327,10 +372,24 @@ draw_page_plot <- function (out_dir, key, result, plot, metadata, image) {
 #' A result as a table for the browser: `as.data.frame()` of it, or its
 #' matrix (an ordination's coordinates) with the row names as a column.
 #'
+#' @param part   The part of the result that is its table (`step(table)`):
+#'               an element of a list, or else an attribute. A named vector
+#'               is a table of its names and values.
+#' @param title  The table's title, when the result has none of its own.
 #' @return `list(step, title, columns, rows, n_rows)`; at most
 #'         `table_max_rows` rows are sent.
 #' @noRd
-result_table <- function (name, x) {
+result_table <- function (name, x, part = NULL, title = NULL) {
+
+  title   <- attr(x, ".mieco")[['title']] %||% title %||% name
+  samples <- is.matrix(x)   # an ordination's coordinates: samples in rows
+
+  if (!is.null(part)) {
+    x <- if (is.list(x) && !is.data.frame(x) && part %in% names(x)) x[[part]] else attr(x, part, exact = TRUE)
+    if (is.atomic(x) && is.null(dim(x)) && !is.null(names(x)))
+      x <- stats::setNames(data.frame(names(x), unname(x), check.names = FALSE), c("", part))
+    samples <- FALSE
+  }
 
   df <- tryCatch(as.data.frame(x), error = function (e) NULL)
   if (is.null(df) && is.matrix(x)) df <- as.data.frame(unclass(x))
@@ -338,7 +397,7 @@ result_table <- function (name, x) {
 
   if (!is.null(rownames(df)) && !identical(rownames(df), as.character(seq_len(nrow(df))))) {
     df <- cbind(data.frame(.row = rownames(df), check.names = FALSE), df)
-    names(df)[1] <- if (is.matrix(x)) "sample" else ""
+    names(df)[1] <- if (samples) "sample" else ""
   }
   rownames(df) <- NULL
 
@@ -347,7 +406,7 @@ result_table <- function (name, x) {
 
   list(
     step    = unbox(name),
-    title   = unbox(attr(x, ".mieco")[['title']] %||% name),
+    title   = unbox(title),
     columns = names(df),
     rows    = unname(lapply(seq_len(nrow(df)), function (i) unname(lapply(df[i, , drop = FALSE], function (v) {
       v <- v[[1]]
