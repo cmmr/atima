@@ -276,9 +276,14 @@ about it in order: `describe_project`, `describe_page`, `run_page`, and
 - A local atima (`auth = "none"`) lets in any app on the computer that is
   given the address, as you. On a shared server (`auth = "oidc"`) each
   person signs in and approves an app, and chooses whether it may only
-  read or may also change things.
-- The app is given eleven tools that read and compute and, unless
-  `mcp_writes` is `FALSE`, tools that change data. Sharing, publishing
+  read or may also change things; an app that has not signed in is a
+  guest, with the public projects.
+- Like a browser tab, the app works on its own working copy of a
+  project: the results it keeps are its own until it saves them, and
+  saving keeps what others saved meanwhile.
+- The app is given the tools that read and compute and those that
+  change its working copy and, unless `mcp_writes` is `FALSE`, tools that
+  save it and that change data. Sharing, publishing
   and deleting act only when the app confirms them; a deleted project can
   be restored for `trash_days`; every change an app makes is listed on
   the "Connected apps" page; and one app can make

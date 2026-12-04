@@ -219,9 +219,22 @@ allow it, upload, change, share, publish and delete projects. [Connecting an AI 
 people who use the server; this section is what you need to know to run
 it. There is nothing to switch on: the endpoint is `<public address>/mcp`.
 
+**Apps that have not signed in.** Signing in is optional for apps, as it
+is for the browser. A request to `/mcp` with no token is answered as a
+guest would be in the browser: the public projects, and a working copy of
+them that the app can save as a project of its own. Such an app becomes a
+guest (a row of `users` with `is_guest`, forgotten after `ATIMA_GUEST_DAYS`)
+at its first change, and is named by a `guest_key` that it sends with
+later calls, in place of a browser's cookie. Its jobs count against that
+guest, or, before it is one, against its address, so apps that have not
+signed in and reach you from one hosted app's servers share
+`ATIMA_JOBS_PER_USER` until they are guests.
+
 **How an app gets in.** atima is the OAuth 2.1 authorization server for
 its own `/mcp` endpoint, as the MCP specification describes. An app's
-first request is answered 401 with a pointer to
+request for a tool that needs someone signed in (or its call of
+`sign_in`), and any request with a token that is not valid, is answered
+401 with a pointer to
 `/.well-known/oauth-protected-resource/mcp`; from there the app finds
 `/.well-known/oauth-authorization-server`, sends the person's browser to
 `/oauth/authorize`, and exchanges the code it is returned with at
@@ -254,10 +267,10 @@ which is kept for a year. All of it is in the database, so it is in your
 backups.
 
 **Switching changes off.** `ATIMA_MCP_WRITES=false` offers every app the
-eleven tools that read and compute and nothing else (the analysis pages,
-the guided workflows' plans, the Report's list and download, and the
-exports), and removes the second
-choice from the approval page. Apps that were approved for changes
+tools that read and compute (the analysis pages, the guided workflows,
+the Report's list and download, and the exports) and those that change
+only the app's own working copy, which it then cannot save, and removes
+the second choice from the approval page. Apps that were approved for changes
 before lose those tools at once.
 
 **Hosted apps reach you from the internet.** A chat website's requests
@@ -351,10 +364,10 @@ wait.
 | `ATIMA_LIMIT_API` | 1200 | `/api/` as a whole | A ceiling. |
 
 `/mcp` itself has no limit by address, because everyone who uses a hosted
-AI app reaches the server from that app's maker. atima answers nothing
-there without a valid token, counts an app's jobs against its person's
-`ATIMA_JOBS_PER_USER`, and lets one connected app make
-`ATIMA_APP_CHANGES_PER_HOUR` changes an hour.
+AI app reaches the server from that app's maker. atima counts an app's
+jobs against its person's `ATIMA_JOBS_PER_USER` (for an app that has not
+signed in, its guest's, or its address's), and lets one connected app
+make `ATIMA_APP_CHANGES_PER_HOUR` changes an hour.
 
 A lecture room of people may share one address, so the defaults are
 generous. If a class is turned away with status 429 when everyone opens the

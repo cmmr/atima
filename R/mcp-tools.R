@@ -37,7 +37,9 @@
 # `write` scope). `tool_call()` then holds every change to two more rules,
 # for all such tools alike: one connection may make only so many changes an
 # hour, and every change is written to the record the person can read
-# (`R/apps.R`).
+# (`R/apps.R`). Tools that change only the caller's own working copy
+# (`R/mcp-copies.R`), as a browser tab changes its draft, need no more
+# than reading, and are neither capped nor recorded; saving the copy is.
 #
 # The tools that expose data or cannot be undone (sharing, publishing,
 # deleting, a new share link) act only when called with `confirm: true`;

@@ -300,8 +300,10 @@ minutes. This needs the 'bcrypt' package.
 
 The server is also a Model Context Protocol (MCP) server, at the path
 \verb{/mcp} (for example \verb{http://127.0.0.1:8080/mcp}). An AI app that is given
-that address can list and describe a person's projects and export
-data. Unless \code{mcp_writes} is \code{FALSE},
+that address can list and describe a person's projects, run analysis
+pages and export data, and, like a browser tab, keep results in its own
+working copy of a project, which it can save. Unless \code{mcp_writes} is
+\code{FALSE},
 it can also upload files, change, copy, share, publish and delete
 projects, as that person can in the browser. Every change an app makes
 is recorded and shown on the app's "Connected apps" page, one app may
@@ -311,8 +313,9 @@ app, which may send it to its provider's servers, so connect an app
 only if the data may leave the computer that way.
 
 With \code{auth = "none"} any app that is given the address is let in, as the
-local user. With \code{auth = "oidc"} the app must be approved by the person
-it works for: the server is an OAuth 2.1 authorization server for its
+local user. With \code{auth = "oidc"} an app that has not signed in is a
+guest, with the public projects, as a browser is; to act for a person,
+the app must be approved by that person: the server is an OAuth 2.1 authorization server for its
 own \verb{/mcp} endpoint, the person signs in as they do in the browser and
 chooses whether the app may only read or may also change things, and can
 disconnect it again. An app identifies itself with a Client ID Metadata
