@@ -108,8 +108,20 @@ export function show(container, id, settings = null) {
     changed();
   }
 
-  function currentPlot() {
+  // The plot the server drew last, when the user has not chosen one: a
+  // result's own first plot can depend on the result.
+  let shown = null;
+
+  /** The plot to ask for: the user's, else the one last drawn, else none (the result's first). */
+  function askedPlot() {
     if (st.plot && S.plotFor(schema, st.plot.step, st.plot.type)) return st.plot;
+    if (shown && S.plotFor(schema, shown.step, shown.type)) return shown;
+    return null;
+  }
+
+  function currentPlot() {
+    const asked = askedPlot();
+    if (asked) return asked;
     const first = (schema.plots || []).find(p => p.step === schema.result);
     return first ? { step: first.step, type: first.type } : null;
   }
@@ -183,7 +195,7 @@ export function show(container, id, settings = null) {
     fill(aside,
       h('div.plot-controls-head',
         h('h2', { title: schema.label }, schema.label),
-        button('', () => { st = { ...blank(), preparation: st.preparation }; drawControls(); changed(); },
+        button('', () => { st = { ...blank(), preparation: st.preparation }; shown = null; drawControls(); changed(); },
           { icon: 'rotate-left', title: 'Put every control of this page back to its default' })),
       steps, plotBox);
   }
@@ -245,7 +257,7 @@ export function show(container, id, settings = null) {
     }, R.ASK_SECONDS * 1000);
 
     try {
-      const resp = await call('/api/page/run', { page: id, request: S.request(schema, { ...st, plot: currentPlot() }), image },
+      const resp = await call('/api/page/run', { page: id, request: S.request(schema, { ...st, plot: askedPlot() }), image },
         { signal: controller.signal });
       if (mine !== seq) return;
       showResult(resp, image);
@@ -285,6 +297,11 @@ export function show(container, id, settings = null) {
     figureBox.classList.add('fitted');
     downloadBtn.disabled = false;
 
+    // The plot drawn: the result's own first, or another than was asked
+    // for when the result does not have that one.
+    shown = { step: resp.plot.step, type: resp.plot.type };
+    if (st.plot && (st.plot.step !== shown.step || st.plot.type !== shown.type)) { st = { ...st, plot: shown }; keep(); drawControls(); }
+
     lastPlots = (resp.plots || []).flatMap(p => (p.types || []).map(type => ({ step: p.step, type, title: p.title })));
     img.alt = `${S.plotLabel(resp.plot.type)} of ${(lastPlots.find(p => p.step === resp.plot.step) || {}).title || schema.label}.`;
     drawTabs(lastPlots);
@@ -307,7 +324,7 @@ export function show(container, id, settings = null) {
     const note = notify(`Preparing the ${fmt.toUpperCase()} file...`, 'info', { ms: 0 });
     note.classList.add('working');
     try {
-      const resp = await call('/api/page/run', { page: id, request: S.request(schema, { ...st, plot: currentPlot() }), image: imageArgs(fmt) });
+      const resp = await call('/api/page/run', { page: id, request: S.request(schema, { ...st, plot: askedPlot() }), image: imageArgs(fmt) });
       const pl = resp.plot || {};
       download(resp.image_url, `${id}_${pl.type || 'figure'}.${fmt}`);
     }
@@ -377,7 +394,7 @@ export function show(container, id, settings = null) {
     // The project changed: its state (a new preparation, new roles), or
     // another project altogether. The schema depends on both.
     onBiom(biom, before) {
-      if (before && biom.node_id !== before.node_id) st = blank();
+      if (before && biom.node_id !== before.node_id) { st = blank(); shown = null; }
       load();
     },
     destroy() {

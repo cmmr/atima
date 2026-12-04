@@ -670,7 +670,9 @@ check_step <- function (step, given, wired, data, ctx) {
 #' @param steps  The checked steps that run, by name.
 #' @param plot   `list(step, type, args)`, any of them left out: the
 #'               result's default plot.
-#' @return `list(step, type, fn, kind, args)`.
+#' @return `list(step, type, fn, kind, args, chosen)`: `chosen` says
+#'         whether the request named the type (else the worker draws the
+#'         result's own first plot, `result_plot()`).
 #' @noRd
 check_plot <- function (def, steps, plot, wired, data) {
 
@@ -712,7 +714,7 @@ check_plot <- function (def, steps, plot, wired, data) {
     expr  = mieco_check(plot_fn, args, data = data, kind = kind),
     error = function (e) stop(call. = FALSE, "has a problem in the plot: ", plain_message(e)) )
 
-  list(step = step, type = type, fn = plot_fn, kind = kind, args = args)
+  list(step = step, type = type, fn = plot_fn, kind = kind, args = args, chosen = !is.null(plot[['type']]))
 }
 
 

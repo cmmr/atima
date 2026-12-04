@@ -123,6 +123,10 @@ work_page <- function (ctx, file, out_dir, page, request, state, image, checked 
   plot  <- request[['plot']]
   step  <- plot[['step']] %||% def[['result']]
   draws <- step %in% names(drawing)
+  if (!draws) {
+    plot     <- result_plot(plot, results[[step]], request[['steps']][[step]][['fn']])
+    warnings <- c(warnings, attr(plot, "note"))
+  }
   fig   <- draw_page_plot(
     out_dir, keys[[step]], if (draws) drawing[[step]] else results[[step]], plot, prepared[['metadata']], image,
     cache = if (draws) cache, cpus = if (draws) as.integer(ctx[['cpus']]) )
@@ -313,6 +317,37 @@ hash_key <- function (prefix, values) {
 
 
 #______________________________________________________________________________
+#' The plot a result is drawn with: the one asked for, if the result has it;
+#' else the result's own first (`attr(x, ".mieco")$plots`, which can depend
+#' on the result, such as an UpSet plot before a Venn diagram for many
+#' groups), with the arguments of the one asked for that it also takes.
+#'
+#' @param plot  From `check_plot()`.
+#' @param fn    The function that made the result.
+#' @return The plot, as `check_plot()` gives it; with attribute `note` when
+#'         the plot asked for by name could not be drawn.
+#' @noRd
+result_plot <- function (plot, result, fn) {
+
+  own <- as.character(unlist(attr(result, ".mieco")[['plots']]))
+  if (length(own) == 0 || identical(plot[['type']], own[[1]]) || (isTRUE(plot[['chosen']]) && plot[['type']] %in% own))
+    return (plot)
+
+  type    <- own[[1]]
+  plot_fn <- paste0("plot_", type)
+  kinds   <- mieco_entry(plot_fn)[['kinds']]
+  kind    <- intersect(unlist(mieco_entry(fn)[['returns']][['kind']]), names(kinds))
+  if (length(kind) == 0) return (plot)
+  offered <- names(offered_params(kinds[[kind[[1]]]][['args']]))
+
+  out <- utils::modifyList(plot, list(type = type, fn = plot_fn, kind = kind[[1]]))
+  out['args'] <- list(plot[['args']][intersect(names(plot[['args']]), offered)])
+  if (isTRUE(plot[['chosen']]))
+    attr(out, "note") <- sprintf("This result has no %s plot, so it is drawn as %s.", plot[['type']], type)
+  out
+}
+
+
 #' Does a plot function take the metadata, for the kind of result drawn?
 #' @noRd
 plot_takes_data <- function (plot) {
