@@ -358,7 +358,7 @@ and pushes its work to `main` when the step's tests pass.
 |---|---|---|---|
 | R1 | Design and decisions | | done (2026-12-03) |
 | R2 | **The slice.** Page registry, chain runner, devices, cache, the one page type in the browser; migration 009; upload confirmation; preparation line; the Ordination page, end to end | R1 | done (2026-12-04) |
-| R3 | Alpha diversity, Beta diversity, Composition, Data check | R2 | not started |
+| R3 | Alpha diversity, Beta diversity, Composition, Data check | R2 | done (2026-12-04) |
 | R4 | Differential abundance | R2 | done (2026-12-04) |
 | R5 | Longitudinal, Associations, Prediction, Ecology, Planning | R2 | not started |
 | R6 | Methods, R code, downloads, the Report, the visit log | R3, R4 | not started |
@@ -419,13 +419,44 @@ atima writes the R code from a result's `history` itself.
 - Defaults from roles, and the metadata, are not given where mieco's rules
   forbid them; a one-condition rule reaches the browser as a `when`. A
   plot is checked against the chosen method's `returns`, and the worker
-  falls back to the result's own first plot. An optional step that is `on`
+  falls back to the result's own first plot (integration: one fallback
+  with R3b's and R4's, `check_plot()` then `result_plot()`). An optional step that is `on`
   runs when a request leaves it out.
 - What explains it leaves out `varpart()`: its sets of variables are `...`,
   which only R can give.
 - mieco's `methods_text()` gives no references for functions outside its
   registries (`hill_extrapolation()`, `simper()`, `beta_partition()`, ...),
   so those pages cite only mieco and atima until mieco does.
+
+### R3b: Composition and Data check (2026-12-04)
+
+- Built: `stacked-bars`, `heat-map`, `core`, `shared`, `community-types`,
+  `ternary` (`R/pages-composition.R`); `reads`, `zeros`, `contaminants`,
+  `batch` (`R/pages-data.R`). Tests in `test-pages-composition.R` and
+  `test-pages-data.R`, with `page_check()` in `helper-page-checks.R`.
+- Drawing steps: a step whose function is one of mieco's `plot_*()`
+  (`draws_itself()`) is not run; the figure is its call on its input, the
+  plot's controls are the step's, and its table is a part of what the plot
+  function returns (`step(table = )`: a list element, else an attribute).
+- A step of several functions without a registry (`c("enterotype",
+  "dmm", "valencia")`) gets a selector of its own whose choices are the
+  functions, named and explained from their help pages, each with its own
+  controls under `methods`. (Integration: the selector is `method`, shared
+  with R4's log ratios.)
+- `page_needs(any_roles = )`: at least one of some roles (Contaminants:
+  the control samples or the DNA concentration).
+- `prep_instead(controls = "keep")` keeps the control samples, marked in
+  a logical column `.control` that `role("control", flag = TRUE)` wires
+  (`neg` of `decontam()`); the R code writes that column.
+- A default method the data rule out falls back to the first they allow
+  (`usable_default()`), and a default from the roles also reaches an
+  argument the step hides.
+- The plot of a result is its own first plot unless another is asked for;
+  a plot asked for by name that the result cannot have is drawn as its
+  first, with a note (`result_plot()`). The browser keeps the plot the
+  server drew.
+- Fixed from R2: zero-count features are dropped before the rank rollup,
+  so the table keeps mieco's history and the R code writes the rollup.
 
 ### R4 (2026-12-04)
 
@@ -443,9 +474,13 @@ atima writes the R code from a result's `history` itself.
   result (`step(defaults_from = from_result(step, fn, parts))`: the
   log-ratio features from the ranking). A step of several functions
   (`c("log_ratio", "balance")`) gets a `method` selector named from the Rd
-  titles.
-- A step whose function returns the chosen method's result (`da_test()`,
-  `plots_depend`) draws that result's plots; the schema gives each plot
+  titles (integration: the same selector as R3b's community types; the
+  controls both functions describe alike are the step's, the others each
+  function's own).
+- A step whose function returns the chosen method's result (`da_test()`;
+  integration: decided by the wrapper's `kind` being one of its methods',
+  not by `plots_depend`, so that `dist_test()` qualifies too) draws that
+  result's plots; the schema gives each plot
   the union of the methods' controls, a control marked with the methods
   whose results take it. The page schema's `covariates` names the
   controls a method that compares one grouping does not use.
@@ -455,5 +490,6 @@ atima writes the R code from a result's `history` itself.
   (`complete_history()`), so the R code reproduces `da_sensitivity()`.
 - Fixed from R2: subsetting out zero-count features lost the table's
   history (the rank rollup was missing from the R code); the R code now
-  drops those features too.
+  drops those features too. (Integration: R3b's fix is the one kept, the
+  features dropped before the rollup, so no history needs restoring.)
 - Every DA method is a native port in mieco: nothing extra is installed.

@@ -166,6 +166,15 @@ test_that("Test: the design follows the method, from the roles", {
   # changed under a plot that its result does not have.
   r <- check_page_request("da-test", list(steps = list(test = list(test = "ancom")), plot = list(step = "test", type = "volcano")), summary, state)
   expect_identical(r$plot[c("type", "fn", "kind")], list(type = "dotchart", fn = "plot_dotchart", kind = "ancom"))
+  expect_match(r$plot$note, "no volcano plot")
+
+  # The schema says which methods' results have a plot, so that the browser
+  # does not ask for one the chosen method cannot draw.
+  plots <- page_schema("da-test", summary, state)$plots
+  dot   <- Filter(function (p) p$type == "dotchart", plots)[[1]]
+  expect_true("ancom" %in% unlist(dot$methods))
+  expect_false("linda" %in% unlist(dot$methods))
+  expect_false("ancom" %in% unlist(Filter(function (p) p$type == "volcano", plots)[[1]]$methods))
   r <- check_page_request("da-test", list(steps = list(test = list(test = "da_wilcoxon")), plot = list(step = "test", type = "ma", args = list(covariate = "x", labels = 5))), summary, state)
   expect_identical(r$plot$args$labels, 5L)
   expect_null(r$plot$args$covariate)                                       # not an argument of this result's plot
@@ -244,6 +253,7 @@ test_that("Test runs other methods: a group method, ANCOM, ANCOM-BC2 and DESeq2,
   # ANCOM, whose result is a dot chart, asked for while the volcano was shown.
   anc <- da_run(op, "da-test", list(steps = list(test = list(test = "ancom")), plot = list(step = "test", type = "volcano")))
   expect_identical(anc$plot$type, "dotchart")
+  expect_true(any(grepl("no volcano plot", unlist(anc$warnings))))
   expect_identical(unlist(anc$plots[[1]]$types), "dotchart")
   expect_gt(file.size(da_image(op, anc)), 3000)
   expect_match(anc$code, "plot_dotchart(test", fixed = TRUE)
@@ -381,6 +391,14 @@ test_that("Log ratios: the function is a choice, and the features come from a ra
   expect_identical(vapply(method$choices, `[[`, "", "name"), c("Log Ratio of Summed Abundances", "Isometric Log-Ratio Balance"))
   for (ch in method$choices) expect_true(nzchar(ch$use_when), info = ch$id)
   expect_match(da_param(ratio, "numerator")$wired_note, "log_ratio_features")
+
+  # The controls both functions describe alike are the step's; each one's
+  # own pseudocount is its own (log_ratio() adds 0, balance() none unless
+  # there are zeros).
+  expect_false("pseudocount" %in% vapply(ratio$params, `[[`, "", "name"))
+  pc <- lapply(ratio$methods, function (m) Filter(function (p) p$name == "pseudocount", m)[[1]])
+  expect_identical(pc$log_ratio$default, 0)
+  expect_null(pc$balance$default)
 
   # A ranking needs effects with a direction.
   sel <- da_param(da_step(schema, "ranking"), "test")$choices

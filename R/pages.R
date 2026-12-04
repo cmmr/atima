@@ -46,10 +46,12 @@ page_areas <- list(
 #______________________________________________________________________________
 #' One step of a page's chain.
 #'
-#' @param fn        The mieco function the step calls, or several wrappers
-#'                  (`c("dist_ord", "count_ord")`) of which the chosen
-#'                  method decides: the step's selector (`method`, `metric`
-#'                  or `test`) offers the methods of all of them.
+#' @param fn        The mieco function the step calls, or several of which
+#'                  the chosen method decides: wrappers whose selector
+#'                  (`method`, `metric` or `test`) offers the methods of all
+#'                  of them (`c("dist_ord", "count_ord")`), or functions
+#'                  without one, which atima's selector `method` offers
+#'                  (`c("log_ratio", "balance")`).
 #' @param ...       Inputs taken from other steps, by argument name:
 #'                  `dm = "dist"` gives the result of step `dist` as `dm`.
 #'                  An argument for a count table that is not named here is
