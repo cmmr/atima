@@ -6,15 +6,23 @@
 [![R-CMD-check](https://github.com/cmmr/atima/actions/workflows/R-CMD-check.yaml/badge.svg)](https://github.com/cmmr/atima/actions/workflows/R-CMD-check.yaml)
 <!-- badges: end -->
 
-atima is an R package that serves a web interface for the
-[rbiom](https://github.com/cmmr/rbiom) microbiome package. Users upload their
-counts (a BIOM file, QIIME 2 or mothur output, or a plain table; see
-[What you can upload](#what-you-can-upload)) and explore alpha diversity,
-beta diversity and taxa abundance plots in their browser. Projects are stored in an SQLite database on the machine
-running the server.
+atima is an R package that serves a web interface for microbiome analysis
+with the [mieco](https://github.com/cmmr/mieco) package. Users upload their
+counts (a BIOM file or a plain table; see
+[What you can upload](#what-you-can-upload)), confirm what the columns of
+their metadata mean, and run analysis pages in their browser: data checks,
+composition, alpha and beta diversity, differential abundance,
+longitudinal and association analyses, prediction, ecology and power.
+Each page gives a figure, its tables, a Methods paragraph with references
+and the R code that reproduces it. Guided workflows walk through a
+research question one page at a time, and the results worth keeping go
+into a Report that downloads as HTML, Word or a zip. Projects are stored
+in an SQLite database on the machine running the server.
 
-> atima 5 is a pre-release: it has not been released yet, and details may
-> still change.
+![The Ordination page of the hmp50 example: the preparation line, the figure with its Table, Methods and R code tabs, and the controls of each step](man/figures/ordination.png)
+
+> This is the development version of atima 6. It has not been released
+> yet, and details may still change.
 
 Documentation: <https://cmmr.github.io/atima/>
 
@@ -28,8 +36,9 @@ Documentation: <https://cmmr.github.io/atima/>
 
 ## Installation
 
-atima needs R 4.3 or later and rbiom 4.0.0 or later. rbiom 4 is not on CRAN
-yet, so both are installed from GitHub:
+atima needs R 4.3 or later and the mieco package. mieco is not on CRAN
+yet, so both are installed from GitHub (pak reads the `Remotes:` field of
+atima's `DESCRIPTION` and installs mieco from `cmmr/mieco`):
 
 ```r
 # install.packages("pak")
@@ -37,7 +46,8 @@ pak::pak("cmmr/atima")
 ```
 
 [Pandoc](https://pandoc.org/installing.html) must also be installed; it is
-used to convert project descriptions. RStudio ships with a copy.
+used to convert project descriptions and to make the Report as a Word
+document. RStudio ships with a copy.
 
 
 ## Usage
@@ -50,31 +60,49 @@ atima::run()
 
 This starts the server on <http://127.0.0.1:8080>, opens it in a browser when
 R is interactive, and blocks the R session until it is interrupted. On first
-start it creates the data directory and loads two example projects from rbiom
+start it creates the data directory and loads two example projects
 (`hmp50` and `gems`).
+
+When a project is opened for the first time, atima shows what it detected
+in the file (whole-number counts, proportions or other abundances) and
+its guesses at the roles of the metadata columns: the sample groups, the
+subject each sample came from, time, batch, controls and so on. Once they
+are confirmed, every page takes its defaults from them.
+
+![The confirmation screen of the hmp50 example, with the detected data type and the guessed sample groups](man/figures/confirm.png)
+
+Guided Analysis asks a few questions about the study and then walks
+through the pages that answer it, one step at a time, each with a short
+text on how to read its result:
+
+![The questions of the "Compare groups of samples" workflow](man/figures/guided-questions.png)
 
 
 ## What you can upload
 
 A project starts from one file of counts. The rest can be in that file or
-be added afterwards, one part at a time. rbiom reads the files and tells
-them apart by their content, so the file's name does not matter, and a file
+be added afterwards, one part at a time. The
+[rbiom](https://cran.r-project.org/package=rbiom) package reads the files
+and tells them apart by their content, so the file's name does not matter, and a file
 compressed with gzip or bzip2 is read as it is.
 
 | Part | Files |
 |------|-------|
-| A new project (counts) | A BIOM file, version 1.0 (JSON) or 2.1 (HDF5), with whatever metadata, taxonomy and tree it holds. A QIIME 2 feature table (`.qza`). A mothur `.shared` file with one label. A table as tab- or comma-separated text: taxa in rows, samples in columns, and optionally a `taxonomy` column of lineages (`Bacteria; Firmicutes; ...`). |
-| Sample metadata | A table as CSV or tab-separated text (or Excel, where the `readxl` package is installed), with the sample names in the first column. QIIME 2's metadata files are such tables. |
-| Taxonomy | A table with the taxon names in the first column, and a column for each rank or one column of lineages. A QIIME 2 taxonomy artifact (`.qza`). A mothur `.cons.taxonomy` file. |
-| Phylogenetic tree | A Newick file, or a QIIME 2 phylogeny artifact (`.qza`). It needs a tip for every taxon of the project; other tips are left out. |
+| A new project (counts) | A BIOM file, version 1.0 (JSON) or 2.1 (HDF5), with whatever metadata, taxonomy and tree it holds. A table as tab- or comma-separated text: taxa in rows, samples in columns, and optionally a `taxonomy` column of lineages (`Bacteria; Firmicutes; ...`). |
+| Sample metadata | A table as CSV or tab-separated text (or an Excel workbook), with the sample names in the first column. QIIME 2's metadata files are such tables. |
+| Taxonomy | A table with the taxon names in the first column, and a column for each rank or one column of lineages. |
+| Phylogenetic tree | A Newick file. It needs a tip for every taxon of the project; other tips are left out. |
+
+QIIME 2 artifacts (`.qza`) and mothur `.shared` files are not read: they
+are recognised and refused with the command that exports them as a BIOM
+file or a table (`qiime tools export`, mothur's `make.biom`).
 
 Samples that new metadata does not list, and taxa that a new taxonomy does
 not list, leave the project; atima says which. Counts that are not whole
 numbers (relative abundances) can be scaled up to whole numbers, after a
 warning about what that costs. A file that cannot be read is refused with
 the reason: sample names that do not match, tree tips that do not match,
-decimal commas, an Excel workbook where text is needed, a QIIME 2 artifact
-of another kind. A BIOM file whose tree does not match its counts becomes a
+decimal commas, an Excel workbook where text is needed. A BIOM file whose tree does not match its counts becomes a
 project without a tree.
 
 The largest file accepted is 50 MB unless `max_upload_mb` says otherwise.
@@ -105,7 +133,7 @@ default is used if none is set.
 | `contact` | `ATIMA_CONTACT` | none | With `auth = "oidc"`: an email address or `https://` page for reaching whoever runs the server. |
 | `data_dir` | `ATIMA_DATA_DIR` | `tools::R_user_dir("atima", "data")` | Database, stored BIOM files and cache. |
 | `temp_dir` | `ATIMA_TEMP_DIR` | a new directory under `tempdir()` | Temporary files, figures and exports. Must be outside `data_dir`; old files here are deleted. |
-| `cpus` | `ATIMA_CPUS` | every CPU core | The most CPU cores the server may use: the process that answers requests and the worker processes that run jobs (plots, uploads, exports) together. |
+| `cpus` | `ATIMA_CPUS` | every CPU core | The most CPU cores the server may use: the process that answers requests and the worker processes that run jobs (analyses, uploads, exports) together. |
 | `time_limit` | `ATIMA_TIME_LIMIT` | none with `auth = "none"`, `60` with `auth = "oidc"` | Longest a job may run, in seconds. |
 | `jobs_per_user` | `ATIMA_JOBS_PER_USER` | `16` | With `auth = "oidc"`: the most jobs one person or guest may have waiting or running at once. |
 | `cache_size_mb` | `ATIMA_CACHE_SIZE_MB` | `100` | Upper limit for the cache of computed results, in MB. |
@@ -126,13 +154,12 @@ The R option for a setting is `atima.<argument>`, for example
 `options(atima.port = 8081)`.
 
 The R session that calls `run()` answers requests and owns the database.
-Everything that reads a BIOM file or calls rbiom runs in the worker
-processes, so the server keeps answering while a plot is drawn. One of
+Everything that reads a BIOM file or runs an analysis runs in the worker
+processes, so the server keeps answering while an analysis runs. One of
 the `cpus` cores is kept for the process that answers requests, and there
 is a worker process for each of the others (but no more than one for
 every 2 GB of memory), so with `cpus = 8` up to seven jobs run at the
-same time. A job that calls an rbiom function with a `cpus` argument
-(most plots, statistics and tables) is told it may use the cores that
+same time. An analysis page's run is told it may use the cores that
 are free when it starts, and they are reserved for it until it ends;
 every other job has one core. A job that runs past `time_limit` is stopped; a local install has
 no time limit unless you set one, so an analysis that a shared server stops
@@ -185,8 +212,8 @@ wait for a worker. Every chart's numbers download as CSV, and the page
 writes a summary of a chosen period for a report.
 
 What is recorded is counts, not content: for each action the time, the
-number that stands for the user, the kind of action, the name of the rbiom
-function, how it ended and how long it took. No network address, name,
+number that stands for the user, the kind of action, which analysis page
+it was, how it ended and how long it took. No network address, name,
 email address, project or setting is recorded, no cookie is set for it, and
 nothing is sent anywhere. The country and the owner of a visitor's network
 are looked up in files on the server itself, which you supply with
@@ -230,9 +257,10 @@ comes over, and what to watch for.
 
 atima is also a
 [Model Context Protocol](https://modelcontextprotocol.io) (MCP) server, so
-an AI app that speaks MCP can explore your projects, run statistics and
-make figures when you ask it to, and, if you allow it, upload files and
-change, copy, share, publish and delete projects. The endpoint is the
+an AI app that speaks MCP can explore your projects, run the analysis
+pages and guided workflows and keep results for the Report when you ask
+it to, and, if you allow it, upload files and change, copy, share,
+publish and delete projects. The endpoint is the
 server's address followed by `/mcp`; `run()` prints it when it starts.
 With [Claude Code](https://claude.com/claude-code), for example:
 
@@ -240,21 +268,23 @@ With [Claude Code](https://claude.com/claude-code), for example:
 claude mcp add --transport http atima http://127.0.0.1:8080/mcp
 ```
 
-Then ask in plain words: "List my atima projects", "Draw an ordination of
-hmp50 colored by body site". What to know:
+Then ask in plain words: "List my atima projects", "Is body site
+associated with community composition in hmp50?". The app is told to go
+about it in order: `describe_project`, `describe_page`, `run_page`, and
+`keep_result` for a result worth keeping. What to know:
 
 - A local atima (`auth = "none"`) lets in any app on the computer that is
   given the address, as you. On a shared server (`auth = "oidc"`) each
   person signs in and approves an app, and chooses whether it may only
   read or may also change things.
-- The app is given six tools that read and compute and, unless
+- The app is given eleven tools that read and compute and, unless
   `mcp_writes` is `FALSE`, tools that change data. Sharing, publishing
   and deleting act only when the app confirms them; a deleted project can
   be restored for `trash_days`; every change an app makes is listed on
   the "Connected apps" page; and one app can make
   `app_changes_per_hour` changes an hour.
 - **Your data goes where the app sends it.** What a tool returns
-  (metadata values, statistics, figures) is handed to the AI app, and
+  (metadata values, tables, figures) is handed to the AI app, and
   most apps send it on to their provider's servers. If the data must stay
   where it is, use an app that runs its model locally, or do not connect
   one.

@@ -158,9 +158,23 @@ person must wait, and so must anyone else who tries that old account.
 | Comes over | Does not come over |
 |------------|--------------------|
 | Samples, counts, metadata, taxonomy and tree, as the project last had them on the old site, including edits made there. | The old account itself. The person's name on the new server comes from the sign-in provider. |
-| The project's name, creation date and rarefaction depth. | Sessions and cached results. |
+| The project's name, creation date and rarefaction depth, which becomes the depth its pages rarefy to. | Sessions and cached results. |
 | Sharing, as people arrive (see below). | The old site's public example projects, except for people who could edit them. |
 | | Projects that were deleted on the old site. |
+
+### The first time an imported project is opened
+
+atima 2 knew nothing about what a project's columns mean. So an imported
+project arrives with nothing confirmed: atima detects what kind of values
+its table holds (whole-number counts, proportions or other abundances)
+and guesses the roles of its metadata columns (which column holds the
+sample groups, the subject, the time points, the controls), and its old
+rarefaction depth becomes its preparation's depth. The first time an
+editor opens it, atima shows the confirmation screen with these guesses,
+as it does after an upload. Until they are confirmed, the analysis pages
+use none of the guessed roles: a page that needs one, such as a
+comparison of groups, says so. A viewer is not shown the screen and sees
+the project as it is.
 
 ### How sharing carries over
 
@@ -211,7 +225,7 @@ address may call the paths under `/api/legacy/`; see
 [Running a shared server](server.html).
 
 Imports count towards `jobs_per_user`, and wait their turn in the same
-queue as figures. When the queue is full, an import waits and tries again
+queue as analyses. When the queue is full, an import waits and tries again
 every five seconds.
 
 

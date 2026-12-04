@@ -19,8 +19,9 @@ this mode there are no accounts, and other computers cannot connect.
 | What | Version | Notes |
 |------|---------|-------|
 | [R](https://cran.r-project.org) | 4.3 or later | |
-| [rbiom](https://github.com/cmmr/rbiom) | 4.0.0 or later | The R package that does the analyses. It is installed together with atima. |
-| [Pandoc](https://pandoc.org/installing.html) | any recent | A document converter. atima uses it for project descriptions. |
+| [mieco](https://github.com/cmmr/mieco) | 0.1.0 or later | The R package that does the analyses. It is installed together with atima. |
+| [rbiom](https://cran.r-project.org/package=rbiom) | from CRAN | Reads and writes BIOM files. Installed together with atima. |
+| [Pandoc](https://pandoc.org/installing.html) | any recent | A document converter. atima uses it for project descriptions and for the Report as a Word document. |
 | A web browser | a current one | The interface runs in the browser. |
 
 atima runs on Windows, macOS and Linux.
@@ -28,13 +29,21 @@ atima runs on Windows, macOS and Linux.
 
 ## Installing
 
-rbiom 4 is not on CRAN yet, so atima and rbiom are both installed from
-GitHub. The `pak` package does this in one step:
+mieco is not on CRAN yet, so atima and mieco are both installed from
+GitHub; everything else comes from CRAN. The `pak` package does this in
+one step:
 
 ```{r}
 install.packages("pak")
 pak::pak("cmmr/atima")
 ```
+
+(`pak` reads atima's list of packages and installs mieco from
+`cmmr/mieco` on GitHub. With `remotes` instead:
+`remotes::install_github(c("cmmr/mieco", "cmmr/atima"))`. Without access
+to GitHub, install mieco from a source tarball with
+`install.packages("mieco_0.1.0.tar.gz", repos = NULL, type = "source")`,
+then atima the same way.)
 
 Then check that R can find Pandoc:
 
@@ -81,8 +90,7 @@ Rscript -e "atima::run()"
 ### What the first start does
 
 The first time it starts, atima creates its data directory, creates an empty
-database in it, and loads two example projects that come with rbiom, `hmp50`
-and `gems`. Later starts find the database and skip this.
+database in it, and loads two example projects, `hmp50` and `gems`. Later starts find the database and skip this.
 
 ### Stopping
 
@@ -111,7 +119,7 @@ It holds:
 | Path | Contents |
 |------|----------|
 | `sqlite.db` | The database: projects, their titles and descriptions, and your project tree. While the server runs there are also `sqlite.db-wal` and `sqlite.db-shm`, which belong to it. |
-| `files/` | The uploaded BIOM files and the versions atima derives from them. |
+| `files/` | The uploaded files, one stored file per project, as BIOM files. |
 | `cache/` | Results kept so that they need not be computed twice. It can be deleted while the server is stopped. |
 | `sqlite.db.v<N>.<date>.bak` | Copies of the database made before an upgrade changed it (see "Upgrading"). |
 
@@ -150,50 +158,40 @@ them all.
 | `port` | `ATIMA_PORT` | `8080` | The port in the address, `http://127.0.0.1:<port>`. Change it if another program uses 8080. |
 | `data_dir` | `ATIMA_DATA_DIR` | see above | Where the database, stored files and cache are kept. |
 | `temp_dir` | `ATIMA_TEMP_DIR` | a new directory in R's temporary directory | Figures, exports and uploads in progress. It must not be `data_dir`, or inside it, or contain it: atima deletes old files here. |
-| `cpus` | `ATIMA_CPUS` | every CPU core | The most CPU cores atima may use, for answering the browser and for its jobs (figures, uploads, exports) together. |
-| `time_limit` | `ATIMA_TIME_LIMIT` | no limit | The longest a job may run, in seconds. On your own computer there is no limit unless you set one: a figure or test may take as long as it needs. (A shared server stops a job after 60 seconds, so that one person's long analysis does not hold up everyone else.) |
+| `cpus` | `ATIMA_CPUS` | every CPU core | The most CPU cores atima may use, for answering the browser and for its jobs (analyses, uploads, exports) together. |
+| `time_limit` | `ATIMA_TIME_LIMIT` | no limit | The longest a job may run, in seconds. On your own computer there is no limit unless you set one: an analysis may take as long as it needs. (A shared server stops a job after 60 seconds, so that one person's long analysis does not hold up everyone else.) |
 | `max_upload_mb` | `ATIMA_MAX_UPLOAD_MB` | `50` | The largest file accepted, in megabytes. |
 | `cache_size_mb` | `ATIMA_CACHE_SIZE_MB` | `100` | Upper limit for `cache/`, in megabytes. |
 | `session_hours` | `ATIMA_SESSION_HOURS` | `24` | Unsaved changes in a browser tab, and that tab's figures and exports, are deleted when the tab has not been heard from for this many hours. |
 | `open` | `ATIMA_OPEN` | `TRUE` when R is interactive | Whether to open the browser when the server is up. |
 
 Jobs are run by worker processes: separate R processes, each with its own
-copy of R and rbiom in memory. One core is kept for the process that
+copy of R and mieco in memory. One core is kept for the process that
 answers the browser, and atima starts a worker for each of the others, but
 no more than one for every 2 GB of your computer's memory. So the page
-stays quick while a slow figure is drawn: lists and tables do not wait
+stays quick while a slow analysis runs: lists and tables do not wait
 behind it.
 
-Most figures, statistics and tables are computed by rbiom functions that
-can use several cores. Such a job is given all the cores that are free
-when it starts, and keeps them until it is done. Jobs that arrive
+An analysis page's run can use several cores. Such a job is given all
+the cores that are free when it starts, and keeps them until it is done. Jobs that arrive
 meanwhile wait for it if it took every core. Other jobs, such as uploads
 and edits, have one core.
 
 With `cpus = 1` or `2` jobs run one after another. That is enough for one
 person who is in no hurry, and uses the least memory.
 
-A figure is drawn again after every change of a setting. With a large
-dataset that can mean waiting several times on the way to the figure you
-want. The box that appears while a figure is drawn has a checkbox,
-**Re-render automatically**. Untick it, and a change of a setting no
-longer draws anything: the figure on screen is greyed out and marked
-"Settings changed", and the **Download** button is switched off, until
-you press **Render**. The same button reads **Stop** while a figure is
-being drawn. A page you open then waits for **Render** too. The box goes
-away once the figure is drawn and up to date, but not while the mouse is
-over it, so a quick figure does not take the checkbox away before you
-can click it. It is back with the next change of a setting, and ticking
-it then draws the figure at once. The browser remembers the choice for
-every kind of figure.
+An analysis page runs again a moment after every change of a setting.
+While it runs, the page says whether it is waiting for a worker (and its
+place in the queue) or running, and a **Stop** button stops it; a change
+of a setting then runs it again. A run that is replaced by a newer one is
+stopped.
 
-A figure's page keeps the figure's settings in its address, after the
-`#`: the controls, the sample filter, the image settings and, if it is
-not the one the project was saved with, the rarefaction depth. A reload,
-a bookmark or a link brings back the same settings and draws the figure
-again; the link opens only for someone who can open the project. When
-every worker is busy, the box says where the figure is in the queue.
-Leaving the page stops the figure; the address brings it back.
+A page keeps its settings in its address, after the `#`: the controls,
+the plot's controls and, if it is not the project's own, the
+preparation. A reload, a bookmark or a link brings back the same
+settings and runs the page again; the link opens only for someone who
+can open the project. Leaving the page stops the run; the address brings
+it back.
 
 An example for a laptop with little memory and a large dataset:
 
@@ -204,26 +202,21 @@ atima::run(cpus = 4, max_upload_mb = 200)
 
 ## Optional packages
 
-Some features need an R package that rbiom does not install by itself.
+Some features need an R package that atima does not install by itself.
 Without the package, atima does not offer the feature. Install the ones
 you want and start atima again.
 
 | Package | What it switches on |
 |---------|---------------------|
-| `readxl` | Uploading sample metadata as an Excel workbook. |
 | `openxlsx` | Exporting a project as an Excel workbook. |
-| `zip` | Exporting a project as files for QIIME 2 or mothur. (`openxlsx` installs it too.) |
 | `phyloseq` | Exporting a project as a phyloseq object. It is on Bioconductor, not CRAN. |
-| `fillpattern` | Patterns (hatching) to tell groups apart in a figure. |
-| `Rtsne` | tSNE ordinations. |
-| `uwot` | UMAP ordinations. |
-| `ggdensity` | The density layer of ordination plots. |
-| `lmerTest` | The `strata` option of the differential abundance forest plot. |
-| `svglite` | Saving figures as SVG. |
 | `bcrypt` | [Importing from an older atima](legacy-import.html). |
 
+(`zip` and `svglite`, once optional, are now installed with atima: the
+Report, downloads and SVG figures need them.)
+
 ```{r}
-install.packages(c("readxl", "openxlsx", "zip", "fillpattern", "Rtsne", "uwot", "ggdensity", "lmerTest", "svglite"))
+install.packages(c("openxlsx", "bcrypt"))
 
 # phyloseq, from Bioconductor
 install.packages("BiocManager")
@@ -240,6 +233,8 @@ with the same data directory:
 pak::pak("cmmr/atima")
 atima::run()
 ```
+
+This also installs a newer mieco when atima needs one.
 
 If the new version stores things differently, atima first saves a copy of
 the database next to it, named `sqlite.db.v<N>.<date>.bak`, where `<N>` is
@@ -261,6 +256,17 @@ user and no sign-in, so every project and collection that any account or
 guest had in that directory becomes the local user's, and the old accounts
 are removed. Nothing has to be claimed or imported.
 
+
+### Upgrading to atima 6
+
+atima 6 replaces the plot and table pages with analysis pages, guided
+workflows and a Report. Its database is upgraded on the first start. Each
+existing project keeps the counts as they were uploaded, and the first
+time you open it you see the confirmation screen: check the data type and
+the roles atima guessed for its columns (sample groups, subject, time and
+so on), and confirm. Pages that need a role say so until it is set. atima
+6 no longer reads QIIME 2 artifacts (`.qza`) or mothur `.shared` files:
+export them as BIOM first.
 
 ## Backing up
 
@@ -305,13 +311,12 @@ belong to the database that is being replaced.
 is still running in another R session. Stop that one, or choose another
 port: `atima::run(port = 8081)`.
 
-**`The installed rbiom is too old for this version of atima`.** rbiom's
-version number stays at 4.0.0 until it is on CRAN, so an early copy of
-rbiom 4 can be too old without its number saying so. Install the current
-one and start again:
+**`there is no package called 'mieco'`.** mieco was not installed with
+atima, for example because GitHub could not be reached. Install it, then
+start again:
 
 ```{r}
-pak::pak("cmmr/rbiom")
+pak::pak("cmmr/mieco")
 ```
 
 **An error that mentions Pandoc**, such as `Requested Pandoc binary is not
@@ -338,7 +343,7 @@ localhost".** You opened atima under a name other than `localhost`,
 address `run()` printed.
 
 **`That took longer than the 60 seconds allowed, and was stopped`**, in the
-browser. A figure, upload or export ran longer than `time_limit` seconds.
+browser. An analysis, upload or export ran longer than `time_limit` seconds.
 A local install has no limit unless one was set, so this means atima was
 started with `time_limit` (or `ATIMA_TIME_LIMIT`), or that you are using a
 shared server. Start your own without a limit, `atima::run()`, and run the

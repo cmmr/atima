@@ -40,10 +40,10 @@ By default the data directory is `tools::R_user_dir("atima", "data")`; the
 
 | Path | What it holds |
 |------|---------------|
-| `sqlite.db` | An SQLite database: each project's title, description, numbers of samples and taxa, metadata field names and keys; your project tree; and the browser sessions (when each started and was last heard from, and the address it came from, which is always this computer's). |
+| `sqlite.db` | An SQLite database: each project's title, description, numbers of samples and taxa, metadata field names and keys, and its state (its data type, the roles you gave its columns, and the preparation its pages start from); each project's visit log (which analysis pages were run with which settings, and whether they ran), the results kept for its Report (their settings, captions and notes) and where each guided workflow stands (your answers to its questions, and settings you changed); your project tree; and the browser sessions (when each started and was last heard from, and the address it came from, which is always this computer's). |
 | `sqlite.db-wal`, `sqlite.db-shm` | Part of the database while the server runs. |
-| `files/` | Your data: every uploaded file as you uploaded it, and the versions atima derives (the working version, and one rarefied to the project's depth) as BIOM files in HDF5 format (versions written by atima 5 are JSON). Each file is named by the SHA-256 hash of its contents. |
-| `cache/` | Results kept so that they are not computed twice, such as parsed files and rbiom's intermediate results. They are derived from your data and are as sensitive as it is. Its size is limited by `cache_size_mb`. |
+| `files/` | Your data: one file per project and working copy, the counts as you uploaded them with the metadata, taxonomy and tree, as BIOM files in HDF5 format (files written by atima 5 are JSON). Each file is named by the SHA-256 hash of its contents. |
+| `cache/` | Results kept so that they are not computed twice, such as parsed files, rarefied counts and the results of the steps of an analysis page. They are derived from your data and are as sensitive as it is. Its size is limited by `cache_size_mb`. |
 | `sqlite.db.v<N>.<date>.bak` | A copy of the whole database, made before an upgrade of atima changed its structure. atima never deletes these. |
 
 Sample metadata, counts, taxonomy and trees are in the files under
@@ -63,8 +63,9 @@ made for AI apps are under `mcp/`.
 ### In your browser
 
 atima sets one cookie, `auth_token`, a random string that tells the server
-which browser is asking. It holds no data. atima stores nothing else in
-the browser. Your browser may keep figures and pages in its own cache and
+which browser is asking. It holds no data. In the browser's local
+storage atima keeps two preferences and nothing else: whether the menu is
+open, and whether the Report shows what else was tried. Your browser may keep figures and pages in its own cache and
 history, as it does for any site, and files you download are wherever you
 saved them.
 
@@ -155,12 +156,12 @@ that file.
 
 | Line | What it holds |
 |------|---------------|
-| One line per request | The time, the method, which of atima's routes answered (such as `/api/plot`), the status, how long it took, and the internal number of the user. For requests from an AI app, the name of the tool. |
+| One line per request | The time, the method, which of atima's routes answered (such as `/api/page/run`), the status, how long it took, and the internal number of the user. For requests from an AI app, the name of the tool. |
 | One line per error | An id that is also shown in the browser, the message, the route or the path that was asked for, and for an internal error the details needed to find the fault: the failing database statement with its values (shortened), and the call stack. |
 | Start-up, shutdown and housekeeping | Worker processes starting and stopping, a job stopped at the time limit, how many old items a cleanup removed, a database backup or upgrade. |
 
-Request bodies are never logged, so what you upload, the options of a
-figure and the arguments of an AI app's tool calls are not in the log. An
+Request bodies are never logged, so what you upload, the settings of an
+analysis and the arguments of an AI app's tool calls are not in the log. An
 error line can contain a value from the request that failed, such as a
 project's key or title, or a field name. Read a log before you send it to
 anyone.

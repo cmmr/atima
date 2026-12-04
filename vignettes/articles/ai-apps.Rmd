@@ -8,8 +8,9 @@ knitr::opts_chunk$set(eval = FALSE)
 ```
 
 atima can be used by an AI app as well as through the browser. You ask the
-app a question in plain words, and it looks at your projects, runs
-statistics and draws figures by calling atima. If you allow it, it can
+app a question in plain words, and it looks at your projects, runs the
+same analysis pages and guided workflows as the browser, and keeps
+results for a project's Report, by calling atima. If you allow it, it can
 also upload files and change, copy, share, publish and delete projects for
 you. This works with an atima on your own computer and with a shared
 server that you sign in to. This article explains how to connect an app,
@@ -112,8 +113,8 @@ signing in once in the browser.
    ORCID.
 3. atima shows an approval page. It names the app, says where you will
    be returned to, and asks what the app may do:
-   - **See your projects and run analyses.** The app gets the six tools
-     that read and compute.
+   - **See your projects and run analyses.** The app gets the eleven
+     tools that read and compute.
    - **Also upload, change, share, publish and delete your projects.**
      The app gets the tools that change data too.
 
@@ -148,50 +149,74 @@ network, so the server must be reachable from the internet at an
 Ask in plain words. Name the project if you have several. For example:
 
 - "List my atima projects."
-- "Describe the hmp50 project. Which metadata fields does it have?"
-- "Which metadata fields of hmp50 are related to alpha diversity?"
+- "Describe the hmp50 project. Which metadata fields does it have, and
+  what has been confirmed about it?"
+- "Which analyses can I run on hmp50?"
 - "Is body site associated with community composition in hmp50? Use
   Bray-Curtis."
-- "Draw an ordination of hmp50 colored by body site."
-- "Which genera differ most between body sites? Show the ten with the
-  smallest p-values."
-- "Give me the R code for that last figure."
-- "Write a methods paragraph for that figure, with references."
-- "Export the genus-level abundances of hmp50 as a table."
+- "Draw an ordination of hmp50 and tell me how to read it."
+- "Which genera differ most between body sites?"
+- "Give me the R code and a Methods paragraph for that last figure."
+- "Download the whole table of that result as CSV."
+- "Walk me through comparing the groups of my gut study."
+- "Export the counts of hmp50 as an Excel workbook."
 
 And, with an app that may change things:
 
+- "Mark 'Body Site' as the sample groups of my gut study."
+- "Keep that figure for the Report, with the caption 'Figure 2'."
+- "Make the Report of my gut study as a Word document."
 - "Upload `gut_study.biom` from my Downloads folder as a new project."
 - "Save a copy of hmp50 with only the stool samples, called 'Stool only'."
-- "Cluster the samples of my gut study into three groups by Bray-Curtis
-  and add that as a field called 'Groups'."
-- "Set the saved rarefaction depth of my gut study to 2,000."
 - "Share my gut study with Maria Example so that she can view it."
 
-Each figure comes with its statistics table, the rbiom code that makes
-it, and a methods paragraph with its references, so you can check what
-was done and repeat it in R.
+Each result comes with its tables, the R code that reproduces it with
+the mieco package, and a Methods paragraph with its references, so you
+can check what was done and repeat it in R.
 
 An AI app can misread a result or choose an unsuitable test. Treat what
-it tells you as you would a colleague's first look: check the statistics
-table and the code before you rely on a conclusion.
+it tells you as you would a colleague's first look: check the tables and
+the code before you rely on a conclusion.
 
+### How an app goes about it
+
+The tools are meant to be used in this order, and atima's instructions
+to the app say so:
+
+1. `describe_project`: what the project holds, what has been confirmed
+   about it (its data type and the roles of its columns, such as the
+   sample groups or the subject), and what atima guessed.
+2. `list_pages` and `describe_page`: which analysis pages the project can
+   use, and one page's settings, exactly as the browser shows them, with
+   the defaults already filled in from the roles.
+3. `run_page`: runs the page and returns its figure, its tables, the
+   Methods and the R code. A page whose settings are not complete runs
+   nothing and answers what is missing, in the browser's words.
+4. `keep_result`: keeps a result for the project's Report;
+   `download_report` makes the Report.
+
+A guided workflow does the choosing of pages for the app:
+`list_workflows`, then `describe_workflow` with the person's answers to
+its questions (this stores nothing), then `start_workflow`, which stores
+the roles the answers name and says which ones it set, and returns the
+steps to run one by one with `run_page`. Each step has a short text, in
+plain words, that says what its result shows; the app is asked to tell
+it to you beside the result.
 
 ## From a script
 
 The endpoint is not only for AI apps: any program that can send a POST
 can call the same tools. An example in Python, with nothing outside
-Python's standard library, lists your projects, compares Shannon
-diversity between the groups of a metadata field (`run_stats`), and
-saves an ordination with its caption, R code and methods paragraph
-(`make_plot`). Download
+Python's standard library, lists your projects, reads an analysis page's
+settings (`describe_page`) and runs it (`run_page`), and saves the figure
+with its tables, Methods paragraph and R code. Download
 it from the home page of your atima ("An example script"), or from
 [GitHub](https://github.com/cmmr/atima/blob/main/inst/www/examples/atima_mcp.py),
 and run it while atima is running:
 
 ```sh
 python atima_mcp.py --url http://127.0.0.1:8080/mcp
-python atima_mcp.py --url http://127.0.0.1:8080/mcp --project hmp50 --field "Body Site" --out hmp50.png
+python atima_mcp.py --url http://127.0.0.1:8080/mcp --project hmp50 --page ordination --metric jaccard --out hmp50.png
 ```
 
 Each request is one JSON-RPC message, which also says in three headers
@@ -204,20 +229,25 @@ person has approved (see "Connecting to a shared server" above).
 
 ## The tools that read and compute
 
-Every connected app has these six.
+Every connected app has these eleven.
 
 | Tool | What it does |
 |------|--------------|
 | `list_projects` | Lists the projects you can open, with their keys and titles. |
-| `describe_project` | A project's samples, sequencing depths, metadata fields and their values, taxonomic ranks, most abundant taxa, and whether it has a tree. |
-| `describe_function` | The arguments of an rbiom statistics, table, plot or clustering function, as a JSON Schema, so that the app knows what it may ask for. |
-| `run_stats` | Runs `adiv_stats()`, `bdiv_stats()`, `taxa_stats()` or `taxa_da()` and returns the table. Also `taxa_top()` (the most abundant taxa of each group or sample) and `taxa_shared()` (which taxa each group has, and which groups share them), whose table is the result itself. With the table come the R code and a methods paragraph with its references. |
-| `make_plot` | Draws any of the plots the web interface offers and returns the image, its caption, its statistics table, the R code, and a methods paragraph with its references. |
-| `export` | Writes a file and returns a link to it: the BIOM file, an Excel workbook, or a table of the metadata, taxonomy, alpha diversity, beta diversity or taxa abundances, or the tree; or the project as files for QIIME 2 or mothur, or as a phyloseq object. |
+| `describe_project` | A project's samples, taxa, metadata fields and their values, taxonomic ranks and most abundant taxa, whether it has a tree, and its state: its data type, the roles of its columns, the preparation every page starts from, whether that was confirmed, and what atima guessed from the file. |
+| `list_pages` | The analysis pages by area, and for a project why it cannot use a page, if it cannot. |
+| `describe_page` | One page's settings for a project, exactly as the browser gets them: its steps, their controls and choices, which choices the data rule out and why, and notes on when to use each method. |
+| `run_page` | Runs a page, as the browser does, and returns the figure (a PNG image), its tables (the first 20 rows and columns of each), the Methods paragraph with its references, the R code and any warnings. If the settings are not complete, nothing is run and the answer says what to set. |
+| `download_page` | A file of a page's result, as a link: every table as CSV, one table, the Methods, the R script, or all of it with the figure as PNG, SVG and PDF in a zip. |
+| `list_workflows` | The guided workflows, and for a project whether it has what each needs. |
+| `describe_workflow` | One workflow's questions and its steps worked out for a project; with answers, the steps for those answers, and the roles they would set. Stores nothing. |
+| `list_report` | The results kept for a project's Report, and the pages and settings tried. |
+| `download_report` | The Report, as a link: one HTML page, a Word document, or a zip with every figure and table. |
+| `export` | Writes a file and returns a link to it: the BIOM file, an Excel workbook, the metadata or taxonomy as CSV, the tree; or the project as files for QIIME 2 or mothur, or as a phyloseq object. |
 
-`run_stats` and `make_plot` can rarefy to another depth, or use only some
-of the samples, for that one call. Nothing in the project changes.
-
+`run_page` and `download_page` can use another preparation (other
+samples, a rank, another rarefying depth) for that one call. Nothing in
+the project changes.
 
 ## The tools that change data
 
@@ -231,8 +261,11 @@ project only if you can edit it, and can copy any project you can open.
 | `upload_project` | Starts the upload of a file as a new private project of yours. See "Uploading a file". |
 | `upload_component` | Starts the upload of a file that replaces a project's metadata, taxonomy or tree. |
 | `upload_status` | Says what became of an upload: the new project's key and anything the file lost on the way in, or why the file was refused. |
-| `edit_project` | Changes a project's title, description, or the rarefaction depth it is saved with. |
-| `add_clusters` | Groups the samples into clusters (`bdiv_clusters()` or `taxa_clusters()`) and adds the result to the metadata as a new field. |
+| `set_project_state` | Sets what the project knows about itself, as its confirmation screen does: its data type, the roles of its columns and the preparation every page starts from. |
+| `start_workflow` | Starts a guided workflow with the answers to its questions, stores the roles the answers name, and says which it set. |
+| `keep_result` | Keeps a page's result for the project's Report, with a caption and a note. |
+| `remove_result` | Takes a result out of the Report. |
+| `edit_project` | Changes a project's title or description. |
 | `set_field_type` | Makes a metadata field numeric or categorical. |
 | `set_level_order` | Puts a categorical field's values in an order, which every figure then follows. |
 | `set_group_colors` | Gives the groups of a categorical field colors of their own, which every figure colored by that field then uses; or puts them back to the defaults. |
@@ -248,10 +281,22 @@ Each tool's result says in one sentence exactly what changed, for example
 `Title changed from "My gut study" to "Gut study, cleaned".`
 
 **The tools work on saved projects.** In the browser you change a working
-copy and save it later. A tool has no working copy: `edit_project`,
-`add_clusters`, `set_field_type`, `set_level_order`,
-`set_group_colors` and `upload_component` change the saved project at once. A browser tab that has the project open keeps showing
-its own working copy until it is reloaded.
+copy and save it later. A tool has no working copy: `set_project_state`,
+`start_workflow`, `keep_result`, `remove_result`, `edit_project`,
+`set_field_type`, `set_level_order`, `set_group_colors` and
+`upload_component` change the saved project at once. That is why
+keeping a result or starting a workflow needs edit access to the
+project, where in the browser anyone who can open a project may do it in
+their own working copy. A browser tab that has the project open keeps
+showing its own working copy until it is reloaded, and saving that
+working copy replaces what the tools changed in the meantime, the
+Report's results among it.
+
+**A run from an app is counted and logged like one from the browser.**
+On a shared server it is one analysis in the server's usage record, and
+when the app may change the project (you can edit it, and you allowed
+changes), the run goes into the project's visit log, which the Report
+uses to say what else was tried.
 
 ### Uploading a file
 
@@ -360,7 +405,8 @@ or have the app make a copy with `copy_project` first.
   collections, or choose where a public project is listed.
 - They cannot edit single metadata values. Replace the whole metadata
   table with `upload_component`.
-- They do not make PDF or SVG figures. Use the web interface for those.
+- They return figures as PNG. `download_page` with `zip` gives the same
+  figure as SVG and PDF.
 - They cannot fetch a file from a web address.
 
 
@@ -368,9 +414,8 @@ or have the app make a copy with `copy_project` first.
 
 | What | Limit |
 |------|-------|
-| Rows of a statistics table in a result | 50 by default; the app can ask for up to 500. Rows come smallest p-value first. The result says how many rows there are in all and links to the whole table as a CSV file. |
-| Numbers in a result's table | Rounded to four significant digits. The CSV file has them in full. |
-| Figures | PNG images, 900 by 600 pixels unless the app asks otherwise, 200 to 2,000 pixels a side. |
+| Tables in a `run_page` result | The first 20 rows and 20 columns of each, with a note saying how large the table is. `download_page` gives whole tables as CSV. |
+| Figures | PNG images, 800 pixels wide in the page's own proportions unless the app asks otherwise, 150 to 2,000 pixels a side. |
 | Projects in `list_projects` | 200. |
 | Values listed per metadata field in `describe_project` | 50. |
 | Time for one tool call | On a shared server, the server's `time_limit` (60 seconds by default): a call that takes longer is stopped and the app is told, as for a figure in the browser. None on a local install, unless atima was started with `time_limit`. |
@@ -507,7 +552,7 @@ link in the browser once. After `new_share_link`, a private project has a
 new key.
 
 **A tool call is refused with a message about an argument.** The message
-comes from rbiom and names the option and its valid choices. Apps usually
+names the setting and its valid choices (`describe_page` lists them). Apps usually
 correct the call themselves. If one does not, tell it which field or
 option you meant.
 
@@ -522,7 +567,7 @@ after `session_hours`, and when atima is restarted with a new temporary
 directory, which is the default.
 
 In atima's log, each request from an app is a `request` line for `/mcp`
-with an `rpc` field that names the tool, such as `tools/call make_plot`.
+with an `rpc` field that names the tool, such as `tools/call run_page`.
 The arguments of a call are not logged, and neither are tokens or upload
 tickets. Each change an app makes is an `app_change` line with the tool
 and the internal numbers of the user and the project.

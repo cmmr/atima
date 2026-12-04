@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
 """Use ATIMA from a script, through its MCP endpoint.
 
-The script lists the projects you can open, runs a statistical test on one
-of them, and saves a figure with its caption, the R code that makes it and
-a methods paragraph for a manuscript.
+The script lists the projects you can open, reads the settings of an
+analysis page, runs it on one project and saves the figure, with its
+tables, a Methods paragraph for a manuscript and the R code that
+reproduces it.
 It needs Python 3.8 or later and nothing outside Python's standard library.
 
     python atima_mcp.py
-    python atima_mcp.py --url http://127.0.0.1:8080/mcp --project hmp50 --field "Body Site"
+    python atima_mcp.py --url http://127.0.0.1:8080/mcp --project hmp50 --page ordination --metric jaccard
 
 ATIMA must be running on this computer: start it in R with `atima::run()`,
 which prints the endpoint's address ("AI apps can connect to ..."). An ATIMA
@@ -20,8 +21,10 @@ ATIMA's endpoint speaks the Model Context Protocol (MCP), revision
 2026-07-28: every request is one JSON-RPC message in a POST, which says in
 its `_meta` and in three headers which revision it speaks, what it asks for
 and, for a tool call, which tool. `tools/list` gives every tool with a
-description of its arguments; `describe_function` gives the arguments of an
-rbiom function. Change the calls in `main()` to ask other questions.
+description of its arguments; `list_pages` lists the analysis pages and
+`describe_page` gives one page's settings. The order is describe_project,
+describe_page, run_page, and keep_result to keep a result for the
+project's Report. Change the calls in `main()` to ask other questions.
 """
 
 import argparse
@@ -97,7 +100,7 @@ class Atima:
 
 
 def print_table(data, max_rows=10):
-    """Print a table from run_stats or make_plot: `columns` and `rows`."""
+    """Print a table from run_page: `columns` and `rows`."""
     columns, rows = data["columns"], data["rows"][:max_rows]
     cells = [[("" if v is None else str(v)) for v in row] for row in rows]
     widths = [max([len(c)] + [len(r[i]) for r in cells]) for i, c in enumerate(columns)]
@@ -109,11 +112,12 @@ def print_table(data, max_rows=10):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="List projects, run a test and save a figure, through ATIMA's MCP endpoint.")
+    parser = argparse.ArgumentParser(description="List projects, read an analysis page's settings and run it, through ATIMA's MCP endpoint.")
     parser.add_argument("--url", default="http://127.0.0.1:8080/mcp", help="the endpoint (default: %(default)s)")
     parser.add_argument("--project", help="a project's key (default: the first one listed)")
-    parser.add_argument("--field", help="a categorical metadata field to compare groups by (default: the first that suits)")
-    parser.add_argument("--out", default="ordination.png", help="where to save the figure (default: %(default)s)")
+    parser.add_argument("--page", default="ordination", help="an analysis page, by its id (default: %(default)s)")
+    parser.add_argument("--metric", help="for a page with a distance step: the distance metric, by its id (default: the page's)")
+    parser.add_argument("--out", default="figure.png", help="where to save the figure (default: %(default)s)")
     opts = parser.parse_args()
 
     if hasattr(sys.stdout, "reconfigure"):
@@ -136,52 +140,49 @@ def main():
     for p in projects:
         print("  {:<12} {} ({} samples, {} taxa)".format(p["project"], p["title"], p["samples"], p["taxa"]))
 
+    # 2. One project: what it holds, and what every page starts from.
     project = opts.project or projects[0]["project"]
     about = atima.call("describe_project", project=project)["structuredContent"]
-    print("\nUsing '{}', saved at a rarefaction depth of {}.".format(about["title"], about["depth"]["saved"]))
-
-    # A field whose values make groups worth comparing.
-    fields = [f for f in about["fields"] if f["class"] == "categorical" and f["name"] != ".sample"]
-    if opts.field:
-        field = opts.field
+    print("\nUsing '{}': {}.".format(about["title"], about["preparation"]["text"]))
+    roles = about.get("roles") or {}
+    if roles:
+        print("Roles: " + "; ".join("{}: {}".format(k, v) for k, v in roles.items()))
     else:
-        suits = [f["name"] for f in fields if 2 <= f["n_values"] <= 8]
-        if not suits:
-            sys.exit("This project has no categorical field with 2 to 8 values. Name one with --field.")
-        field = suits[0]
-    print("Comparing groups by '{}'.".format(field))
+        print("No column has a role yet (the confirmation screen in the browser sets them).")
 
-    # 2. A statistical test: Shannon diversity, compared between each pair of groups.
-    stats = atima.call("run_stats", project=project, function="adiv_stats", args={"adiv": "shannon", "stat.by": field})
-    stats = stats["structuredContent"]
-    print("\nShannon diversity by '{}':".format(field))
-    model = stats.get("model") or []
-    for line in (model.values() if isinstance(model, dict) else model):
-        print("  Model: {}".format(line))
-    print_table(stats)
-    print("  The whole table: " + stats["table_url"])
+    # 3. The page's settings for this project: its steps and their controls.
+    page = atima.call("describe_page", project=project, page=opts.page)["structuredContent"]["page"]
+    if page.get("unmet"):
+        sys.exit("This project cannot use the page: " + page["unmet"])
+    print("\nThe page '{}' runs these steps:".format(page.get("label", opts.page)))
+    for step in page["steps"]:
+        print("  {} ({})".format(step["name"], ", ".join(step.get("fns", []))))
 
-    # 3. A figure: an ordination of Bray-Curtis distances, with a PERMANOVA.
-    plot = atima.call(
-        "make_plot", project=project, function="bdiv_ord_plot",
-        args={"bdiv": "bray", "ord": "PCoA", "stat.by": field},
-        image={"width": 900, "height": 600, "dpi": 100})
-    images = [c for c in plot["content"] if c.get("type") == "image"]
+    # 4. Run it. Anything left out of `request` takes the page's default.
+    request = {"steps": {"dist": {"metric": opts.metric}}} if opts.metric else {}
+    run = atima.call("run_page", project=project, page=opts.page, request=request)
+    result = run["structuredContent"]
+    if result.get("needs"):
+        print("\nThe page needs more settings first:")
+        for need in result["needs"]:
+            print("  " + need.get("message", json.dumps(need)))
+        return
+
+    images = [c for c in run["content"] if c.get("type") == "image"]
     with open(opts.out, "wb") as f:
         f.write(base64.b64decode(images[0]["data"]))
-    figure = plot["structuredContent"]
     print("\nSaved the figure as {}.".format(opts.out))
-    # The caption says what the figure was made from and how.
-    if figure.get("caption"):
-        print("Caption: " + " ".join(figure["caption"].split("\n")))
-    if figure.get("stats"):
-        print("Its statistics:")
-        print_table(figure["stats"])
-    print("\nThe R code that makes it:\n" + figure["code"]["rbiom"])
-    # A paragraph for a manuscript's methods section, and its references.
-    if figure.get("methods"):
-        print("\nMethods:\n" + figure["methods"]["text"])
-        print("\nReferences:\n" + "\n".join(figure["methods"]["references"]))
+    print("Prepared: " + result["preparation"])
+    for table in result.get("tables", []):
+        print("\nTable {}: {}".format(table["table"], table["title"]))
+        print_table(table)
+    for warning in result.get("warnings", []):
+        print("Warning: " + warning)
+    # A paragraph for a manuscript's Methods section, and its references.
+    print("\nMethods:\n" + result["methods"]["text"])
+    if result["methods"]["references"]:
+        print("\nReferences:\n" + "\n".join(result["methods"]["references"]))
+    print("\nThe R code that reproduces it:\n" + result["code"])
 
 
 if __name__ == "__main__":
