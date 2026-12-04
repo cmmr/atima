@@ -3,7 +3,7 @@
 #
 #   Rscript loadtest/summarise.R loadtest/results
 #
-# Columns: the run; page runs (plots, before atima 6) and table pages asked
+# Columns: the run; page runs (plots, before the analysis pages) and table pages asked
 # for while browsing; how many
 # were answered (status 200), refused because the queue was full (503),
 # stopped at the time limit (504); the response time of those answered

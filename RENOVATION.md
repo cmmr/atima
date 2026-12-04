@@ -4314,7 +4314,7 @@ the same text from `make_plot` and `run_stats`.
 
 ### Step 15I: Projects stored as HDF5; order of a field's levels
 
-Decided by Daniel on 2026-11-15: atima 6 stores projects as HDF5 BIOM
+Decided by Daniel on 2026-11-15: the next release stores projects as HDF5 BIOM
 from now on, not JSON.
 
 - `R/worker.R` writes the stored files with `write_biom(format =

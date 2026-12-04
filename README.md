@@ -21,8 +21,8 @@ in an SQLite database on the machine running the server.
 
 ![The Ordination page of the hmp50 example: the preparation line, the figure with its Table, Methods and R code tabs, and the controls of each step](man/figures/ordination.png)
 
-> This is the development version of atima 6. It has not been released
-> yet, and details may still change.
+> This is a development version of atima. It has not been released yet,
+> and details may still change.
 
 Documentation: <https://cmmr.github.io/atima/>
 

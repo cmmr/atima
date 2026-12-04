@@ -257,15 +257,16 @@ guest had in that directory becomes the local user's, and the old accounts
 are removed. Nothing has to be claimed or imported.
 
 
-### Upgrading to atima 6
+### Upgrading from the earlier design
 
-atima 6 replaces the plot and table pages with analysis pages, guided
+The current development version replaces the plot and table pages of
+atima 5.0 with analysis pages, guided
 workflows and a Report. Its database is upgraded on the first start. Each
 existing project keeps the counts as they were uploaded, and the first
 time you open it you see the confirmation screen: check the data type and
 the roles atima guessed for its columns (sample groups, subject, time and
 so on), and confirm. Pages that need a role say so until it is set. atima
-6 no longer reads QIIME 2 artifacts (`.qza`) or mothur `.shared` files:
+no longer reads QIIME 2 artifacts (`.qza`) or mothur `.shared` files:
 export them as BIOM first.
 
 ## Backing up

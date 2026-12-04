@@ -883,13 +883,13 @@ atima writes the R code from a result's `history` itself.
   `openxlsx bcrypt` (zip and svglite are imports now; the rbiom plot
   extras went); the ecodive work-around went with rbiom 4 from GitHub.
   The Caddy download matcher names `full.` only. The server article has
-  "Upgrading to atima 6": back up, rebuild (mieco from GitHub, the token
+  "Upgrading from the earlier design": back up, rebuild (mieco from GitHub, the token
   if rate-limited), start (migrations 9, 10, 11, with `db_backup` and
   `db_migration` lines), confirm the projects, tell users (no `.qza` or
   mothur `.shared`, `make_plot` is `run_page`), and move anything that
   called `/api/plot` or the rarefaction route to `/api/page/run`.
 - **Articles.** README, ai-apps, data-handling, legacy-import,
-  local-install and server describe atima 6; the example script
+  local-install and server describe the revamped atima; the example script
   (`inst/www/examples/atima_mcp.py`) uses describe_project, describe_page
   and run_page and was run against a local server. Three screenshots in
   `man/figures/` (taken with Playwright from a local server).

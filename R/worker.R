@@ -178,7 +178,7 @@ read_levels <- function (biom, path) {
 #' (`write_levels()`). A project whose
 #' metadata has a
 #' field name HDF5 cannot hold (see `hdf5_problem()`) is stored as
-#' bzip2-compressed JSON instead, as every project was before atima 6.
+#' bzip2-compressed JSON instead, as every project was before HDF5.
 #' `read_biom()` reads either: rbiom tells them apart by their content, so
 #' the name in the store, `<sha256>.biom`, does not say which.
 #'
