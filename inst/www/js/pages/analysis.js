@@ -168,7 +168,7 @@ export function show(container, id, settings = null) {
           h('div.step-head', h('h3', stepTitle(step)), h('label.inline.step-toggle', { title: step.unmet },
             h('input', { type: 'checkbox', checked: false, disabled: true }), 'Run')),
           h('p.hint', step.unmet));
-      if (!used)
+      if (!step.optional && !used)
         return h('div.step.off', h('div.step-head', h('h3', stepTitle(step))),
           h('p.hint', 'Used by a step that is off.'));
       const toggle = step.optional ? h('label.inline.step-toggle', { title: on ? 'Leave this step out' : 'Run this step too' },

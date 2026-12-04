@@ -69,9 +69,9 @@ param_labels <- c(
   n_axes     = "Axes",
   axes       = "Axes shown",
   p_adjust   = "P adjustment",
-  conf_level = "Ellipse level",
+  conf_level = "Confidence level",
   pch        = "Point symbols",
-  col        = "Point colours" )
+  col        = "Colours" )
 
 #' @noRd
 param_label <- function (name) {
