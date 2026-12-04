@@ -100,11 +100,12 @@
 		}
 	}
 
-	# Downloads by key in the URL, /<key>/<file> and /unsaved/<key>/<file>:
-	# no session, so anyone who knows a key can queue work.
+	# Downloads by key in the URL, /<key>/full.<format> and
+	# /unsaved/<key>/full.<format>: no session, so anyone who knows a key
+	# can queue work.
 	@downloads {
 		method GET
-		path_regexp ^/(unsaved/)?[^/]+/(rare|full)\.
+		path_regexp ^/(unsaved/)?[^/]+/full\.
 	}
 	rate_limit @downloads {
 		zone downloads {

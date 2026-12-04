@@ -13,9 +13,10 @@ ARG R_VERSION=4.6
 FROM rocker/r-ver:${R_VERSION}
 
 # What the R packages need at run time: pandoc turns a BIOM file's comment
-# into a description, the image libraries draw figures (ragg, svglite),
-# cmake and the rest compile the few packages that have no binary. curl is
-# for the health check, and dumb-init passes stop signals on to R.
+# into a description and makes the Report's Word (.docx) download, the
+# image libraries draw figures (ragg, svglite), cmake and the rest compile
+# the few packages that have no binary. git fetches mieco from GitHub. curl
+# is for the health check, and dumb-init passes stop signals on to R.
 RUN apt-get update \
  && apt-get install -y --no-install-recommends \
       cmake \
@@ -38,27 +39,21 @@ RUN apt-get update \
  && rm -rf /var/lib/apt/lists/*
 
 # An image for an older R takes its packages from a CRAN snapshot of that
-# R's time, which can be too old for rbiom 4. CRAN_REPO names another
+# R's time, which can be too old for atima's packages. CRAN_REPO names another
 # repository, e.g. https://p3m.dev/cran/__linux__/noble/latest
 ARG CRAN_REPO=""
 RUN if [ -n "$CRAN_REPO" ]; then       echo "options(repos = c(CRAN = '$CRAN_REPO'))" >> "$(R RHOME)/etc/Rprofile.site";     fi
 
-# Packages that rbiom and atima only suggest, but that decide what a server
-# offers. Without one of these atima quietly leaves out what needs it, so
-# this list is the place to get right:
-#   openxlsx     Excel export
-#   zip          QIIME 2 and mothur exports
-#   fillpattern  the `patterns` parameter of the plots
-#   Rtsne, uwot  tSNE and UMAP ordinations
-#   ggdensity    the density layer of ordinations
-#   lmerTest     `strata` in taxa_forest
-#   ggbeeswarm, ggrepel   nicer layers (rbiom has fallbacks)
-#   svglite      SVG figures
+# Packages that atima only suggests, but that decide what a server offers.
+# Without one of these atima quietly leaves out what needs it, so this list
+# is the place to get right:
+#   openxlsx     the Excel export
 #   bcrypt       importing from atima 2 (the server refuses to start with a
 #                legacy file and no bcrypt)
 # Not in the list: phyloseq (the phyloseq export). It is a Bioconductor
-# package, large, and this step installs from CRAN only.
-ARG OPTIONAL_PACKAGES="openxlsx zip fillpattern Rtsne uwot ggdensity lmerTest ggbeeswarm ggrepel svglite bcrypt"
+# package, large, and this step installs from CRAN only. (zip and svglite,
+# once in this list, are now required: atima imports them.)
+ARG OPTIONAL_PACKAGES="openxlsx bcrypt"
 
 # (A build argument is an environment variable while a RUN step runs.)
 RUN Rscript -e 'pkgs <- strsplit(Sys.getenv("OPTIONAL_PACKAGES"), " ")[[1]]; \
@@ -67,19 +62,18 @@ RUN Rscript -e 'pkgs <- strsplit(Sys.getenv("OPTIONAL_PACKAGES"), " ")[[1]]; \
       if (length(missing)) stop("Not installed: ", paste(missing, collapse = ", "))'
 
 # What atima imports, in a layer of its own so that a change to atima's code
-# does not install it all again. rbiom 4 comes from GitHub (the Remotes
-# field in DESCRIPTION) until it is on CRAN. An optional GitHub token,
-# passed as a build secret and never stored in the image, only raises
-# GitHub's rate limit:  docker build --secret id=github_pat,env=GITHUB_PAT ...
-# While rbiom needs a newer ecodive than CRAN has, rbiom brings it from
-# GitHub too, and the CRAN packages installed after it put CRAN's older one
-# back; the second line installs the newer one again when rbiom cannot load.
+# does not install it all again. mieco, which runs every analysis, comes
+# from GitHub (the Remotes field in DESCRIPTION, cmmr/mieco) until it is on
+# CRAN; everything else comes from CRAN. An optional GitHub token, passed
+# as a build secret and never stored in the image, only raises GitHub's
+# rate limit:  docker build --secret id=github_pat,env=GITHUB_PAT ...
 COPY DESCRIPTION /src/atima/
 
 RUN --mount=type=secret,id=github_pat,required=false \
     GITHUB_PAT="$(cat /run/secrets/github_pat 2>/dev/null || true)" \
     Rscript -e 'remotes::install_deps("/src/atima", dependencies = c("Depends", "Imports", "LinkingTo"), upgrade = "never")' \
- && Rscript -e 'if (inherits(try(loadNamespace("rbiom"), silent = TRUE), "try-error")) remotes::install_github("cmmr/ecodive", upgrade = "never", force = TRUE)'  && Rscript -e 'library(rbiom)'  && rm -rf /tmp/*
+ && Rscript -e 'library(mieco); library(rbiom); library(zip); library(svglite)' \
+ && rm -rf /tmp/*
 
 # atima itself.
 COPY NAMESPACE LICENSE /src/atima/
@@ -88,7 +82,7 @@ COPY inst /src/atima/inst
 COPY man  /src/atima/man
 
 RUN Rscript -e 'remotes::install_local("/src/atima", dependencies = FALSE, upgrade = "never")' \
- && Rscript -e 'message("atima ", packageVersion("atima"), " with rbiom ", packageVersion("rbiom"))' \
+ && Rscript -e 'message("atima ", packageVersion("atima"), " with mieco ", packageVersion("mieco"), " and rbiom ", packageVersion("rbiom"))' \
  && rm -rf /src /tmp/*
 
 COPY deploy/entrypoint.sh deploy/backup.R /opt/atima/

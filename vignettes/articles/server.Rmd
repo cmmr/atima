@@ -213,9 +213,9 @@ sign in, upload them, and publish them.
 
 People can connect an AI app (Claude, ChatGPT and others that speak the
 [Model Context Protocol](https://modelcontextprotocol.io)) to their
-account, and have it explore their projects, run statistics and draw
-figures, and, if they allow it, upload, change, share, publish and delete
-projects. [Connecting an AI app](ai-apps.html) is the article for the
+account, and have it explore their projects, run any analysis page or
+guided workflow, and keep results for the project's Report, and, if they
+allow it, upload, change, share, publish and delete projects. [Connecting an AI app](ai-apps.html) is the article for the
 people who use the server; this section is what you need to know to run
 it. There is nothing to switch on: the endpoint is `<public address>/mcp`.
 
@@ -254,7 +254,9 @@ which is kept for a year. All of it is in the database, so it is in your
 backups.
 
 **Switching changes off.** `ATIMA_MCP_WRITES=false` offers every app the
-six tools that read and compute and nothing else, and removes the second
+eleven tools that read and compute and nothing else (the analysis pages,
+the guided workflows' plans, the Report's list and download, and the
+exports), and removes the second
 choice from the approval page. Apps that were approved for changes
 before lose those tools at once.
 
@@ -266,6 +268,15 @@ apps the server must be reachable from the internet, over HTTPS, on port
 address ranges Claude connects from, if your firewall needs a list. A
 server that is only reachable inside your institution works with apps
 that run on people's own computers, such as Claude Code.
+
+**What a tool may do.** A tool applies the same access rules as the
+browser's route for the same thing, and is counted in the usage record
+the same way (a `run_page` call is an analysis, as a run in the browser
+is). A tool works on the saved project, not on a working copy, so the
+tools that change what is kept with a project (its roles and other state,
+a started workflow, results kept for the Report) need the person to be an
+editor of the project and the app to be allowed changes, where in the
+browser anyone who can see the project may try them in their own copy.
 
 **What an administrator cannot see.** Tool calls are logged by tool name
 only (`rpc` in a `request` line), never with their arguments, and tokens
@@ -425,8 +436,8 @@ server, from where and for what; and is the server still big enough.
 - **Where from.** Countries, the organisations that own the networks
   people connect from, the institutions the sign-in provider names, and
   the sites and pages that link to the server.
-- **What for.** Analyses per month by kind of diversity, each rbiom
-  function ranked, browser against AI apps, uploads, exports and
+- **What for.** Analyses per month by kind of diversity, each analysis
+  page ranked, browser against AI apps, uploads, exports and
   published projects per month.
 - **Capacity.** One sentence at the top says whether the server keeps up,
   by a stated rule: it does not if, on more than 3 of the last 30 days,
@@ -451,13 +462,13 @@ job, a load test's too, since they describe the server.
 For each action (opening the app, a plot, a statistic, an upload, an
 export and so on): the time, the number of the user's row in the database,
 whether the browser or an AI app was used and the app's name, the kind of
-action, the name of the rbiom function, how it ended, and how long it
+action, which analysis page it was, how it ended, and how long it
 waited and ran. For a visit: the site and page the browser was sent from
 (without the query string), and the country and network owner if lookup
 files are set.
 
 Not recorded: a network address, a name or email address, which project,
-or anything from a request other than the name of an rbiom function. No
+or anything from a request other than which analysis page it was. No
 cookie is set and no other site is contacted. Requests that carry no
 cookie (crawlers, scripts that download by link) are counted once a day
 by a hash of address, user agent and a secret that is made new every day
@@ -505,7 +516,7 @@ countries and networks.
 People who run atima on their own computer are invisible by design: a
 local install records nothing and reports nothing. For a fuller picture,
 set the page's numbers beside the ones that come from elsewhere: papers
-that cite atima and rbiom (a citation index), downloads of the packages
+that cite atima and mieco (a citation index), downloads of the packages
 (CRAN's or r-universe's download counts), and stars and forks of the
 source repository.
 
@@ -574,6 +585,57 @@ the server, restore the last backup from before the upgrade (below), and
 start the older image. The backup service keeps the three newest of these
 upgrade copies.
 
+#### Upgrading to atima 6
+
+atima 6 replaces the plot and table pages with analysis pages, guided
+workflows and a Report, computed by the mieco package instead of rbiom's
+plots. For a server built from `deploy/`:
+
+1. Make a backup and keep it somewhere safe:
+   `docker compose run --rm backup backup`.
+2. Pull and rebuild: `git pull`, then `docker compose build`. The image
+   now installs mieco from GitHub (`cmmr/mieco`, named in `Remotes:` in
+   `DESCRIPTION`); the build needs to reach github.com, and a GitHub token
+   passed as a build secret only raises GitHub's rate limit
+   (`docker compose build --secret id=github_pat,env=GITHUB_PAT`, or
+   `GITHUB_PAT=... docker compose build`). zip and svglite are now
+   required packages and pandoc is used for the Report's Word download;
+   the image has all three. The packages that only rbiom's plots used
+   (fillpattern, Rtsne, uwot, ggdensity, lmerTest, ggbeeswarm, ggrepel)
+   are no longer installed.
+3. Start it: `docker compose up -d`. The database is upgraded to schema
+   version 11 (atima 5.0.1 has version 8), after a copy of it is saved
+   (`sqlite.db.v8.<date>.bak`): migration 9 keeps one stored file per
+   project, the counts as uploaded, and gives each project a `state` (its
+   data type, the roles of its columns and its preparation); the rarefied
+   copies become a cache and their stored files are removed by the
+   cleanup timer. Migration 10 adds the visit log and the Report's results
+   (`page_visits`, `report_items`), migration 11 where each guided
+   workflow stands (`workflow_runs`). The log shows a `db_backup` line and
+   a `db_migration` line for each step.
+4. Check `docker compose ps` (healthy) and open a project you can edit:
+   it shows the confirmation screen, where an editor confirms the data
+   type and the roles of the columns (sample groups, subject, time and so
+   on) that atima guessed. Every existing project shows it once to its
+   editors. Until the roles are confirmed, a page that needs one (a
+   comparison of groups needs the sample groups) says so instead of
+   running.
+5. Tell your users what changed: uploads of QIIME 2 artifacts (`.qza`)
+   and mothur `.shared` files are no longer read (convert them to BIOM
+   first), the old plot and table pages and their links are gone, and AI
+   apps that called `make_plot` should call `run_page` (an app reads the
+   new tool list itself when it reconnects).
+6. If anything outside atima called `/api/plot` or the rarefaction route,
+   it must move to `/api/page/run`; those routes no longer exist.
+
+To go back, stop the server, restore the backup from step 1 (or the
+`sqlite.db.v8...bak` copy the upgrade made) and start the older image.
+
+Without containers, the same steps apply: install mieco with
+`remotes::install_github("cmmr/mieco")` (or from a source tarball with
+`R CMD INSTALL`), then install atima, make sure pandoc is on the server's
+`PATH` for the Word download, and restart.
+
 ### Backups
 
 The `backup` container makes a backup every night at `ATIMA_BACKUP_HOUR`
@@ -639,9 +701,10 @@ the server at least three cores (two workers) while people are importing.
 
 ## How large a server
 
-Memory: each worker is an R process with rbiom loaded. On the development
-machine a worker held 500 to 650 MB after drawing plots of the larger
-example project (1,006 samples), and the main process 400 MB. atima starts
+Memory: each worker is an R process with mieco and rbiom loaded. On the
+development machine a worker held 500 to 650 MB after drawing plots of the
+larger example project (1,006 samples), and the main process 400 MB
+(measured with atima 5). atima starts
 no more workers than one for every 2 GB of the container's memory;
 datasets near the upload limit will need more.
 
@@ -649,8 +712,7 @@ CPU: `ATIMA_CPUS` is the number of cores the server may use, and defaults
 to all the container has (atima reads a CPU limit you set with Docker).
 One core is kept for the process that answers requests, and there is a
 worker for each of the others, so a server with 8 cores runs up to 7 jobs
-at the same time. A job that calls an rbiom function with a `cpus`
-argument (most plots, statistics and tables) is told it may use up to
+at the same time. A page run (most analyses) is told it may use up to
 half of the cores that are free when it starts, or its share of them if
 other jobs are waiting; every other job has one core. Those cores are reserved for
 the job until it ends, and only then are they free for other jobs. A job
@@ -659,12 +721,12 @@ never waits for more than one core.
 atima counts the cores it has handed out; it does not measure what a
 job uses. R in the container uses OpenBLAS for linear algebra, which
 starts a thread for every core, whatever a job was told it may use, and
-those threads make the ordinations slower, not faster. Unless your rbiom
-limits them itself, start the server with `OPENBLAS_NUM_THREADS=1` in
-its environment, or it can use more than `ATIMA_CPUS` cores.
+those threads make the ordinations slower, not faster. Start the server
+with `OPENBLAS_NUM_THREADS=1` in its environment, or it can use more than
+`ATIMA_CPUS` cores.
 
 What happens when the server is too small: requests that need a worker
-wait in a queue of ten per worker. A plot that would take one second takes
+wait in a queue of ten per worker. A run that would take one second takes
 longer because it waits; when the queue is full, new requests are answered
 503 ("The server is busy") until there is room. Requests that need no
 worker (loading the page, the project list, signing in) are answered by
@@ -690,6 +752,11 @@ containers on that one machine, so five workers):
   were stopped at the time limit; with one thread, none was.
 - Ten sign-ins at once through a provider that took two seconds to answer
   did not slow the server for anyone else.
+
+Those runs were made with atima 5. A first run of atima 6 (4 December
+2026, a four-core virtual machine, three workers, ten people) answered
+half of the page runs within half a second and 19 in 20 within about 3
+seconds, while the probe was answered within 0.8 seconds throughout.
 
 `loadtest/README.md` in the repository has the method and the full
 tables, and says how to run the test against your own server before you
