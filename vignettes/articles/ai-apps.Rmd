@@ -145,25 +145,53 @@ Whoever runs the server can switch off the tools that change data
 Signing in is optional, as it is in the browser. An app that connects to
 `/mcp` without signing in is treated as a guest is in the browser: it can
 read and analyse the server's public projects, keep results in a working
-copy of them, and save that copy as a new project of its own with
-`save_project_as`. It cannot see anyone's private projects, upload, or
-change a project's data.
+copy of them, save that copy as a new project with `save_project_as`,
+copy a public project with `copy_project`, and upload its own datasets
+(see "Uploading a file"). It cannot see anyone's private projects, share
+or publish anything, or change the data of a project it did not make.
 
-A browser keeps a guest's cookie; an app keeps a `guest_key` instead. The
-first change it makes (keeping a result, for example) makes it a guest,
-and the result gives the key, which the app sends with every later call.
-Without the key it cannot reach its working copies or what it saved. The
-key is kept for `guest_days` (30 by default) after it was last used, like
-a guest in the browser.
+A browser is told apart from other browsers by its cookie; an app is told
+apart by its MCP session. The server gives the app a session id (the
+`Mcp-Session-Id` header) when it connects, and the app sends it with
+every request after; apps do this by themselves. The first time the app
+needs somewhere to keep something (a result in a working copy, a saved
+project, an upload), the session becomes a guest, and everything the app
+keeps belongs to that guest and is reached only through that session.
+Another app, or another session of the same app, is another guest and
+sees none of it.
 
-To use your own projects, the app calls `sign_in`, which answers with the
-server's request to sign in; the app then takes you through the steps
-above. What a guest kept is not carried over to your account. To keep
-it, have the app save it with `save_project_as`, then open the new
-project's address (the server's address, a slash and the project's key,
-for example `https://atima.example.org/Xk3pQ9wLm2Za`) in the browser
-while you are signed in: the project is then among yours, to view, and
-Save as in the browser makes a copy that you can edit.
+**What a guest keeps lasts only as long as its session.** The session ends
+when the app ends it (most apps do when they close), or when it has not
+been used for `guest_days` (30 by default). Then the guest's working
+copies and the projects it saved, copied or uploaded are deleted, and
+nobody can reach them again, the app included. An app that loses its
+session, because it was restarted for example, starts a new one with
+nothing in it. Each result tells the app this, under
+`working_copy.guest_note`.
+
+There are two ways to keep a guest's work:
+
+- **Save as.** As in the browser, `save_project_as` turns the working
+  copy's unsaved changes into a project of the guest's, which then lasts
+  as long as the session rather than `session_hours` (24 hours by
+  default).
+- **Signing in.** The app calls `sign_in`, which answers with the
+  server's request to sign in, and the app takes you through the steps
+  above. Everything the guest had then becomes yours: the projects it
+  saved, copied or uploaded, and its working copies with their unsaved
+  changes, under the same project keys, so the app can go on where it
+  was. The approval page says so before you connect. The app's next
+  result lists what came over, under `signed_in`.
+
+Signing in keeps the guest's work whichever way the app goes about it.
+Some apps keep their session and send the new access token with it: the
+first such request moves the guest's work. Others start a new session
+once they have a token: for them, the server's request to sign in names a
+one-time code (a scope `guest:...`) that the app sends on to the approval
+page. The code works once, for ten minutes, for the app that first brings
+it to the approval page, and moves the guest's work only when that app
+exchanges its sign-in for a token. After the move, the old session id
+opens nothing without your access token.
 
 This has been tried with Claude Code and with Claude's own apps (a
 custom connector), and with no other app yet. Apps that run on a
@@ -257,10 +285,15 @@ python atima_mcp.py --url http://127.0.0.1:8080/mcp --project hmp50 --page ordin
 Each request is one JSON-RPC message, which also says in three headers
 which revision of MCP it speaks, what it asks for and which tool it
 calls; the script's `Atima` class does this, and `main()` is where to
-ask other questions. The script does not sign in: on your own computer
-it acts as you, and on a shared server as a guest, with the public
-projects. With `--keep` it also keeps the result in its working copy and
-shows the `guest_key` a shared server gives it.
+ask other questions. It opens a session as an app of the 2025 revisions
+does, sends the session's id with every request, and ends the session
+when it is done. The script does not sign in: on your own computer it
+acts as you, and on a shared server as a guest, with the public projects.
+With `--keep` it also keeps the result in its working copy, and with
+`--upload FILE` it uploads a dataset and describes it. On a shared
+server, what a guest keeps or uploads is deleted when the script ends its
+session; `--keep-session` leaves the session open and prints its id, and
+`--session ID` uses it again in a later run.
 
 
 ## The tools that read and compute
@@ -346,6 +379,9 @@ An app has these only if the server allows changes (`mcp_writes`, on by
 default) and, on a shared server, if you chose the second option on the
 approval page. The permissions are the browser's: an app can change a
 project only if you can edit it, and can copy any project you can open.
+An app that has not signed in has what a guest has in the browser:
+`upload_project`, `upload_component` (for its own projects),
+`upload_status`, `save_project`, `save_project_as` and `copy_project`.
 
 | Tool | What it does |
 |------|--------------|
@@ -353,7 +389,7 @@ project only if you can edit it, and can copy any project you can open.
 | `upload_component` | Starts the upload of a file that replaces a project's metadata, taxonomy or tree. |
 | `upload_status` | Says what became of an upload: the new project's key and anything the file lost on the way in, or why the file was refused. |
 | `save_project` | Saves the app's working copy into the project. See "Your working copy". |
-| `save_project_as` | Saves the app's working copy as a new private project of yours. An app that has not signed in has this one too. |
+| `save_project_as` | Saves the app's working copy as a new private project of yours. |
 | `edit_project` | Changes a project's title or description. |
 | `set_field_type` | Makes a metadata field numeric or categorical. |
 | `set_level_order` | Puts a categorical field's values in an order, which every figure then follows. |
@@ -383,9 +419,9 @@ Report uses to say what else was tried, and which is saved with the copy.
 
 ### Uploading a file
 
-A tool call cannot carry a file. So `upload_project` and
-`upload_component` return a command that sends the file, with a ticket in
-it:
+A tool call is a poor carrier for a file. So `upload_project` and
+`upload_component` return where to send it: an address (`url`) and a
+ticket, and a command that sends the file with them:
 
 ```sh
 curl -F "ticket=atu_..." -F "file=@PATH_TO_FILE" https://atima.example.org/api/upload
@@ -397,8 +433,15 @@ command and you run it yourself in a terminal. Any tool that sends a
 multipart form with the fields `ticket` and `file` works in place of
 curl. Then the app calls `upload_status` to learn the new project's key.
 
+A small table (up to 100,000 characters: a table of counts as tab- or
+comma-separated text, or a BIOM file in JSON) can instead be sent as text
+in the call, `upload_project` with `content`. The project is then made in
+that call, and the result gives its key.
+
 The ticket works once and for 15 minutes, and only for what it was made
-for: a new project of yours, or one part of one project. The file is held
+for: a new project of yours, or one part of one project. Whoever sends
+the file, the project is made for the one the ticket was made for; for an
+app that has not signed in, that is its session's guest. The file is held
 to the server's upload limit (`max_upload_mb`, 50 MB by default). The
 files that are accepted are the ones the browser takes; the README lists
 them under
@@ -506,8 +549,8 @@ or have the app make a copy with `copy_project` first.
 | Calls at once | Each call is a job that waits for a free worker. On a shared server one person, with all their apps and browser tabs together, may have 16 jobs waiting or running (`jobs_per_user`); the next call is told to wait. On a local install an app that calls many tools at once fills the queue, and further calls are told that the server is busy. |
 | Changes | 60 an hour for each connected app (`app_changes_per_hour`). Reading, analysing and changes to the app's working copy are not counted; saving it is. |
 | A working copy | Kept for `session_hours` (24 by default) after it was last used. |
-| An app that has not signed in | Its jobs count against its guest, or, before it is one, against its address, as a person's do (`jobs_per_user`). Its `guest_key` is kept for `guest_days` after it was last used. |
-| Uploads | The server's `max_upload_mb`. A ticket lasts 15 minutes, and an app can hold 10 unused tickets. |
+| An app that has not signed in | Its jobs count against its guest, or, before it is one, against its address, as a person's do (`jobs_per_user`). Its session, and with it everything the guest kept, is kept for `guest_days` (30 by default) after it was last used. One address may start `guests_per_hour` guests an hour (100 by default), browsers and apps together. |
+| Uploads | The server's `max_upload_mb`. A ticket lasts 15 minutes, and an app can hold 10 unused tickets. A table sent as text in the call: 100,000 characters. |
 | Links to figures, tables and exports | They work for `session_hours`, 24 by default, and only while atima runs. Save what you want to keep. |
 | A connection to a shared server | Ends when the app has not been used for 30 days (`app_days`). |
 
@@ -579,10 +622,23 @@ the app act without asking.
 ## Protocol revisions
 
 atima speaks revision **2026-07-28** of the MCP specification, over
-Streamable HTTP, without sessions. It also answers apps that only know
-the revisions of 2025 (2025-11-25, 2025-06-18 and 2025-03-26), which open
-with an `initialize` handshake. An app that names some other revision is
-told which ones atima speaks.
+Streamable HTTP. It also answers apps that only know the revisions of
+2025 (2025-11-25, 2025-06-18 and 2025-03-26), which open with an
+`initialize` handshake. An app that names some other revision is told
+which ones atima speaks.
+
+Sessions are a feature of the 2025 revisions: on a shared server, the
+answer to `initialize` carries an `Mcp-Session-Id`, which the app sends
+with every request after. A request without it is answered 400, one with
+an id the server does not know (made up, ended, or unused for
+`guest_days`) is answered 404, after which the app starts a new session,
+and `DELETE /mcp` with the header ends the session. A local install, and
+any app that speaks 2026-07-28, which has no sessions, needs none.
+
+Because the session is what holds a guest's work, an app that speaks
+2026-07-28 and has not signed in can read and run analyses but cannot
+keep anything: a tool that would keep something (a result, a saved
+project, an upload) answers with the request to sign in, which says why.
 
 On a shared server, signing in follows the specification's
 "Authorization": OAuth 2.1 with PKCE, with atima as the authorization
@@ -610,10 +666,25 @@ connected, its connection ended after 30 days without use, or you
 disconnected it; or it has not signed in and called a tool that needs it.
 Connect it again from the app.
 
-**"Argument 'guest_key' is unknown or has expired."** An app that has not
-signed in sent a key that the server does not know: it was mistyped, or
-was not used for `guest_days`. The app calls again without it and gets a
-new one; what the old key had cannot be reached.
+**404, "Session not found".** A shared server: the app sent a session id
+that the server does not know. The app, or someone, ended the session,
+or it was not used for `guest_days`. Apps start a new session by
+themselves. What an app that had not signed in kept in the old session
+cannot be reached any more.
+
+**400, "the Mcp-Session-Id header is missing".** A shared server: the app
+speaks a 2025 revision but did not send the session id it was given. A
+script has to send it (see "From a script").
+
+**401 when an app that has not signed in keeps a result, saves or
+uploads, "this app speaks a revision of MCP that has none".** The app
+speaks revision 2026-07-28, which has no sessions, so the server has
+nowhere to keep a guest's work. Sign in.
+
+**"Too many people have started to use this server from your network in
+the last hour without signing in."** The limit on new guests per address
+(`guests_per_hour`). Sign in, wait, or have the server's administrator
+raise it.
 
 **"There is no project with that key, or you do not have access to it."**
 To an app that has not signed in, a private project and a key that is no

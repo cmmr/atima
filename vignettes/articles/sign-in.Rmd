@@ -185,7 +185,8 @@ set is used. On a server, environment variables are the usual way.
 | `oidc_client_secret` | `ATIMA_OIDC_CLIENT_SECRET` | none, required | The client secret from the registration. |
 | `admins` | `ATIMA_ADMINS` | not set | The `sub` values of the administrators, separated by commas. See "Administrators". |
 | `signin_days` | `ATIMA_SIGNIN_DAYS` | `30` | How long a sign-in lasts. |
-| `guest_days` | `ATIMA_GUEST_DAYS` | `30` | A guest who has not visited for this many days is forgotten, with the projects only they could open. |
+| `guest_days` | `ATIMA_GUEST_DAYS` | `30` | A guest who has not visited for this many days is forgotten, with the projects only they could open. An AI app's session is kept as long after its last use. |
+| `guests_per_hour` | `ATIMA_GUESTS_PER_HOUR` | `100` | The most guests that browsers and AI apps from one address may start in an hour. A 429 answers the next one. Raise it where many people share one address. |
 | `forwarded_proto_header` | `ATIMA_FORWARDED_PROTO_HEADER` | not set | The name of a header in which your reverse proxy says whether the visitor used HTTPS, usually `X-Forwarded-Proto`. Not needed when `public_url` starts with `https://`. If you set it, the proxy must overwrite that header on every request, so that a visitor cannot send their own. |
 | `jobs_per_user` | `ATIMA_JOBS_PER_USER` | `16` | The most jobs one person, or one guest, may have waiting or running at once. |
 | `operator` | `ATIMA_OPERATOR` | not set | Who runs the server, as the words that finish "This server is run by ...". Shown on the app's "Privacy and terms" page. |
@@ -271,12 +272,16 @@ straight back in.
 are deleted `guest_days` after the guest's last visit, and are lost
 earlier if the browser's cookies are cleared. A guest cannot share a
 project with a named person, search for people, or publish a project.
+An AI app that has not signed in is a guest too, tied to its MCP session
+in place of a cookie (see [Connecting an AI app](ai-apps.html)): its
+projects go when the session ends.
 
 **What happens to a guest's data at sign-in.** When a guest signs in from
 the same browser, everything they saved as a guest becomes theirs: their
 projects, their collections, and the access they had to other projects.
 The guest is then deleted. Unsaved changes in the open tab are not carried
-over.
+over. An AI app that signs in brings its guest's work the same way, and
+its working copies with their unsaved changes too.
 
 **A sign-in must be finished within ten minutes** of choosing "Sign in",
 in the same browser. If the server is restarted in between, the person

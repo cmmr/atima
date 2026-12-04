@@ -167,7 +167,8 @@ from `.env`:
 | `ATIMA_JOBS_PER_USER` | 16 | Jobs one account may have waiting or running. |
 | `ATIMA_MAX_UPLOAD_MB` | 50 | Largest upload. Caddy enforces the same number. |
 | `ATIMA_CACHE_SIZE_MB` | 100 | Size of the cache of computed results. |
-| `ATIMA_SESSION_HOURS`, `ATIMA_GUEST_DAYS`, `ATIMA_SIGNIN_DAYS` | 24, 30, 30 | How long an idle tab, a guest and a sign-in last. |
+| `ATIMA_SESSION_HOURS`, `ATIMA_GUEST_DAYS`, `ATIMA_SIGNIN_DAYS` | 24, 30, 30 | How long an idle tab, a guest and a sign-in last. An AI app's session lasts as long as a guest. |
+| `ATIMA_GUESTS_PER_HOUR` | 100 | The most guests (people who have not signed in, in browsers and AI apps together) that one address may start in an hour. Raise it if many people share one address, such as a lecture room or a hosted AI app's servers. |
 | `ATIMA_TRASH_DAYS` | 30 | How long a deleted project can still be restored. |
 | `ATIMA_MCP_WRITES` | true | May AI apps change data, for people who let them? `false` offers reading and analysing only. See [AI apps](#ai-apps). |
 | `ATIMA_APP_DAYS` | 30 | An AI app stays connected until it has not been used for this many days. |
@@ -221,14 +222,44 @@ it. There is nothing to switch on: the endpoint is `<public address>/mcp`.
 
 **Apps that have not signed in.** Signing in is optional for apps, as it
 is for the browser. A request to `/mcp` with no token is answered as a
-guest would be in the browser: the public projects, and a working copy of
-them that the app can save as a project of its own. Such an app becomes a
-guest (a row of `users` with `is_guest`, forgotten after `ATIMA_GUEST_DAYS`)
-at its first change, and is named by a `guest_key` that it sends with
-later calls, in place of a browser's cookie. Its jobs count against that
-guest, or, before it is one, against its address, so apps that have not
-signed in and reach you from one hosted app's servers share
-`ATIMA_JOBS_PER_USER` until they are guests.
+guest would be in the browser: the public projects, a working copy of
+them that the app can save as a project of its own, copies of public
+projects, and uploads. What tells one such app from another is its MCP
+session, as a cookie tells browsers apart: an app of the 2025 revisions
+of MCP is given an id in the `Mcp-Session-Id` header of the answer to
+`initialize`, which it sends with every request after. The id is a
+random 64-character secret stored as SHA-256 only (a row of
+`mcp_sessions`), and is kept for `ATIMA_GUEST_DAYS` after its last use.
+The first time the app keeps something, the session becomes a guest (a
+row of `users` with `is_guest`), and everything the guest keeps is
+reached only through that session. When the app ends the session
+(`DELETE /mcp`) or it runs out, the guest goes with it and the cleanup
+erases what it saved or uploaded. A request without the id is answered
+400, one with an id that is unknown or ended 404, as the specification
+asks. An app that speaks revision 2026-07-28, which has no sessions, can
+read and run analyses without signing in, but is asked to sign in for
+anything that would be kept.
+
+Jobs count against the guest, or, before there is one, against the
+address, so apps that have not signed in and reach you from one hosted
+app's servers share `ATIMA_JOBS_PER_USER` until they are guests. One
+address may start `ATIMA_GUESTS_PER_HOUR` guests an hour (100 by
+default), browsers and apps together; every guest has its own limits, so
+new guests without end would get around them. Raise it if many people
+reach you from one address, as from a lecture room or a hosted app's
+servers.
+
+**When a guest's app signs in**, everything the guest had (its projects,
+its working copies with their unsaved changes, its uploads) becomes the
+account's, as when a browser guest signs in. Either the app sends its new
+access token with the guest's session id, or, for apps that start a new
+session once they have a token, the 401 that asks a guest's session to
+sign in names a one-time scope `guest:<code>`: the approval page says
+that the guest's work will come along, and it moves when that
+authorization's code is exchanged for a token (PKCE). The code lasts ten
+minutes, works once, and belongs to the first app that brings it to the
+approval page. After the move, the session's id opens nothing without
+the account's token.
 
 **How an app gets in.** atima is the OAuth 2.1 authorization server for
 its own `/mcp` endpoint, as the MCP specification describes. An app's
@@ -620,7 +651,7 @@ plots. For a server built from `deploy/`:
    (fillpattern, Rtsne, uwot, ggdensity, lmerTest, ggbeeswarm, ggrepel)
    are no longer installed.
 3. Start it: `docker compose up -d`. The database is upgraded to schema
-   version 13 (atima 5.0.1 has version 8), after a copy of it is saved
+   version 14 (atima 5.0.1 has version 8), after a copy of it is saved
    (`sqlite.db.v8.<date>.bak`): migration 9 keeps one stored file per
    project, the counts as uploaded, and gives each project a `state` (its
    data type, the roles of its columns and its preparation); the rarefied
@@ -628,8 +659,10 @@ plots. For a server built from `deploy/`:
    cleanup timer. Migration 10 adds the visit log and the Report's results
    (`page_visits`, `report_items`), migration 11 where each guided
    workflow stands (`workflow_runs`), migration 12 what each kept result
-   was made from, and migration 13 the working copies of AI apps and what
-   each draft started from. The log shows a `db_backup` line and
+   was made from, migration 13 the working copies of AI apps and what
+   each draft started from, and migration 14 the sessions of AI apps
+   that have not signed in (`mcp_sessions`) and the record of new guests
+   per address (`guest_starts`). The log shows a `db_backup` line and
    a `db_migration` line for each step.
 4. Check `docker compose ps` (healthy) and open a project you can edit:
    it shows the confirmation screen, where an editor confirms the data

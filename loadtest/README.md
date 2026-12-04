@@ -74,6 +74,10 @@ their jobs count against their one address together
 six answers, and repeat five times, each call a page that needs no roles
 (Stacked bars, Ordination, Heat map or Richness) on `hmp50` with its
 default settings. Every answer carries the figure as a PNG in base64.
+They speak revision 2026-07-28, which has no MCP sessions: running a page
+keeps nothing, so it needs no session and makes no guest. (An app of the
+2025 revisions would first open a session with `initialize`; that adds
+one request per app and changes nothing in what is measured.)
 
 For every request the generator records the time from sending to the last
 byte of the answer and, for requests that used a worker, what the server

@@ -1023,3 +1023,102 @@ most of the gaps atima had worked around (the list sent to mieco, items
   are made, as in the browser. (5) The visit log counts as an unsaved
   change. (6) Migrations 12 and 13 may clash with other work in progress;
   the server article's upgrade steps name 9 to 11 only.
+
+
+### MCP sessions for apps that have not signed in (2026-12-04)
+
+- **The owner's decision.** "Use the MCP session id (`Mcp-Session-Id`
+  header) to identify app sessions as the equivalent of a cookie for
+  browser sessions. It's fine being limited to a single ai session.
+  Provide a way for an ai session to upgrade from an MCP session id to
+  an oauth id by logging in, preserving their active project. Also allow
+  guest app mode to upload new datasets, the way that guest browser users
+  can." `guest_key` is gone, with no fallback.
+- **Sessions** (`R/mcp-session.R`, migration 14, `mcp_sessions`). On a
+  server with accounts, an app of the handshake era (2025-03-26 to
+  2025-11-25) gets an id in the answer to `initialize`. Streamable HTTP's
+  rules: a request without it is 400 (`-32600`), an unknown, expired or
+  ended one 404 (`-32001`), a notification needs none but a bad one is
+  404, and `DELETE /mcp` ends it (204; 405 without accounts). The id is
+  `bearer_new()` (64 letters and digits, the auth cookie's form), kept as
+  `bearer_sha()` only, and kept `guest_days` after its last use, which
+  also touches the guest's `seen_utc`. The guest is made lazily, by the
+  first tool that needs one (`tool()`'s new `needs_user`: a working
+  copy's change, Save as, an upload, a copy), inside the call's
+  transaction, so a call that fails makes nobody. The browser still makes
+  its guest at `api_init_session`. Ending a guest's session deletes the
+  guest and its working copies; its projects then have no holder and the
+  cleanup erases them. Revision 2026-07-28 has no sessions (SEP-2567), so
+  its requests ignore the header, as that revision asks; an anonymous
+  2026 app reads and runs pages, and a tool that would keep something
+  answers the 401 sign-in request saying why. A local install gives no
+  sessions.
+- **Signed-in apps.** `initialize` with a token gives an id tied to the
+  account; the id alone gets the 401 sign-in request, the id with
+  another account's token 404, and DELETE needs the token. Every guest
+  path checks `is_guest`, so no session id reaches an account's data.
+- **Signing in keeps the guest's work**, through `adopt_guest()`, which
+  the browser uses, extended to move tool working copies (the guest's
+  wins over the account's own copy of the same project), `app_uploads`,
+  `app_changes` and `mcp_sessions`. Two ways: (a) a request with a valid
+  token and a guest's session id (also on a new `initialize`); (b) for
+  apps that start a new session after signing in, the 401 a guest's
+  session gets (sign_in, or a tool that needs it) adds the scope
+  `guest:<43-char code>` (in memory, `oauth$links`, ten minutes, one live
+  code per session). `/oauth/authorize` lets the first request that
+  brings it hold it (`oauth_link_claim()`: no other live holder; the
+  first client_id binds it), the approval page says the guest's work
+  will move, approval binds it to the code's SHA-256 (cancel releases
+  it), and `/oauth/token` with that code (PKCE) moves the work
+  (`oauth_link_use()`). The token's scope never includes `guest:`. What
+  came over is noted in `app_grants.carried` and added once to the next
+  tool result as `signed_in` (note, projects, working copies with their
+  unsaved parts).
+- **Uploads and copies for guests.** `upload_project`,
+  `upload_component` (a guest's own projects), `upload_status` and
+  `copy_project` are offered to guests. The ticket result gains `url`
+  and `fields`; `upload_project` takes `content` (up to 100,000
+  characters) and `filename` to make a project in the call, through
+  `work_import()` and `add_project()` as a browser upload. A guest's
+  tickets have no grant, and are counted and found by user.
+- **Guest cap.** `guest_new()` makes every guest, browser and app: one
+  address may make `guests_per_hour` an hour (default 100, `run()`
+  setting and `ATIMA_GUESTS_PER_HOUR`; `guest_starts`, rows kept an
+  hour), else 429 (a tool error for an app). Caddy's `/api/session/init`
+  limit stays.
+- **Shared machinery changed.** `adopt_guest()`, `bearer_new()` and
+  `bearer_sha()` (auth tokens use them), `guest_new()` in
+  `api_init_session()`, `route()` allows `DELETE` for raw routes only,
+  `check_origin()` covers DELETE, httpuv's first check moved to
+  `check_request_headers()` and lets a bodiless DELETE to `/mcp` through,
+  and the cleanup (`cleanup_apps()` removes expired sessions and old
+  `guest_starts` rows; `cleanup_guests()` keeps a guest that has a
+  session).
+- **Security tests** in `test-mcp-session.R` and `test-mcp-copies.R`:
+  made-up, malformed, expired and ended ids and a browser cookie as an
+  id (one 404 for all); an id used after the upgrade (401); one session
+  reaching another's copy, report items, uploads, upload status and
+  projects; a signed-in session's id alone, with another's token, and
+  for DELETE; a private project and a missing one, to a session with and
+  without a guest; link codes reused, expired, made up, cancelled, held
+  by another app, and used after the session ended; an upload ticket
+  reused and used by someone else (the project is the issuer's); the
+  guest cap for browsers and apps together, per address, per hour.
+- **Run end to end** against a local server with accounts and the mock
+  provider: the example script as a guest (BIOM upload by ticket, a
+  table inline, run and keep, `--keep-session`, `--session`, DELETE, a
+  404 after it), then with an access token minted in the database and
+  the guest's session (the guest's project and working copy moved, and
+  `signed_in` printed). The link code was not run end to end: an app
+  needs a Client ID Metadata Document at a public `https://` address.
+  This found that httpuv's first check refused DELETE.
+- **Open questions.** (1) Revision 2026-07-28 recommends server-minted
+  handles passed as tool arguments for state, which is what `guest_key`
+  was; anonymous 2026 apps now cannot keep anything. (2) Option (b)'s
+  residual risk: whoever sees the sign-in request's scope before the
+  person's own app brings it to the approval page can take the guest's
+  work into their own account (ten minutes, once, first app wins).
+  (3) Hosted apps share an address, so `guests_per_hour` may need
+  raising for them. (4) Apps make their guest lazily, browsers eagerly.
+  (5) A guest's working copies are carried over at sign-in for apps but
+  a browser's open tab is not.
