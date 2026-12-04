@@ -9,11 +9,11 @@ grace_login <- function (app) list(source = app$source, email = "grace@example.o
 
 n_rows <- function (DB, table) DBI::dbGetQuery(DB, sprintf("SELECT COUNT(*) FROM %s", table))[[1]]
 
-# The stored full dataset of a project, read back with rbiom.
+# The stored dataset of a project, read back as atima reads it.
 project_biom <- function (REQ, project_id) {
-  sql  <- "SELECT file FROM biom_files WHERE biom_file_id = (SELECT full_bf_id FROM projects WHERE project_id = ?)"
+  sql  <- "SELECT file FROM biom_files WHERE biom_file_id = (SELECT bf_id FROM projects WHERE project_id = ?)"
   file <- DBI::dbGetQuery(REQ$DB, sql, params = list(project_id))[[1]]
-  rbiom::as_rbiom(file.path(REQ$CONFIG$data_dir, "files", file))
+  read_stored_biom(file.path(REQ$CONFIG$data_dir, "files", file))
 }
 
 by_id <- function (projects) stats::setNames(projects, vapply(projects, function (p) p$id, character(1)))
@@ -330,10 +330,11 @@ test_that("a project is imported once, readable by rbiom, with its old level and
   expect_true("Edited" %in% biom$fields)
   expect_false(is.null(biom$tree))
 
-  # The depth atima 2 had the project at.
-  sql  <- "SELECT file FROM biom_files WHERE biom_file_id = (SELECT rare_bf_id FROM projects WHERE project_id = ?)"
-  rare <- rbiom::as_rbiom(file.path(app$REQ$CONFIG$data_dir, "files", DBI::dbGetQuery(app$DB, sql, params = list(record$project_id))[[1]]))
-  expect_true(all(rbiom::sample_sums(rare) == 1200))
+  # The depth atima 2 had the project at: the preparation's, until the
+  # user confirms the project's state.
+  state <- jsonlite::fromJSON(project$state)
+  expect_identical(state$preparation$depth, list(route = "rarefy", depth = 1200L, seed = 0L))
+  expect_null(state$confirmed)
 
   # Again: no second project.
   expect_identical(states(ada$import(ada_login(app), "11")), c(`11` = "have"))
@@ -358,23 +359,26 @@ test_that("a batch imports several projects, each with its own outcome", {
   app <- local_legacy_app(legacy_file)
   ada <- app$sign_in("Ada New")
 
-  # Hers are 11, 12 (counts that are not whole numbers) and 17 (damaged);
+  # Hers are 11, 12 (values that are not whole numbers) and 17 (damaged);
   # 13 is someone else's and is left out.
   body <- ada$import(ada_login(app), c("11", "12", "13", "17"))
 
-  expect_identical(states(body), c(`11` = "imported", `12` = "needs_scaling", `17` = "failed"))
+  # Values that are not whole numbers are kept as they are, as for an
+  # upload, and the project says what they were detected to be.
+  expect_identical(states(body), c(`11` = "imported", `12` = "imported", `17` = "failed"))
 
   problems <- by_id(body$projects)
-  expect_match(problems[['12']]$message, "not whole numbers")
   expect_match(problems[['17']]$message, "damaged")
   expect_null(problems[['11']]$message)
+  expect_null(problems[['12']]$message)
 
-  expect_identical(n_rows(app$DB, "legacy_imports"), 1L)
+  expect_identical(n_rows(app$DB, "legacy_imports"), 2L)
   expect_identical(n_rows(app$DB, "legacy_attempts"), 0L)
 
-  # With the user's agreement the counts are scaled, as for an upload.
-  expect_identical(states(ada$import(ada_login(app), "12", inflate = TRUE)), c(`12` = "imported"))
-  expect_identical(n_rows(app$DB, "legacy_imports"), 2L)
+  twelve <- DBI::dbGetQuery(app$DB, "SELECT project_id FROM legacy_imports WHERE old_project = '12'")[[1]]
+  biom   <- project_biom(app$REQ, twelve)
+  expect_false(all(as.matrix(biom$counts) == round(as.matrix(biom$counts))))
+  expect_true(detect_data_type(t(as.matrix(biom$counts))) %in% c("proportions", "abundances"))
 })
 
 

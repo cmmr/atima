@@ -217,8 +217,8 @@ local_legacy_app <- function (file, env = parent.frame(), pool = NULL) {
     }
 
     # Start an import of old projects `ids` and wait for it.
-    import <- function (login, ids, inflate = FALSE) {
-      resp <- post("/api/legacy/start", c(login, list(projects = as.list(ids), inflate = inflate)))
+    import <- function (login, ids) {
+      resp <- post("/api/legacy/start", c(login, list(projects = as.list(ids))))
       if (resp$status != 200L) stop("The import was not started: ", resp$status, " ", response_json(resp)$error$message)
       wait()
     }
