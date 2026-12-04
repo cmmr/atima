@@ -33,9 +33,10 @@
 # A caller who has not signed in, on a server with accounts, is what a
 # browser is before it signs in: they can read public projects and work on
 # a copy of them, and are a guest (`users.is_guest`) from the first change
-# they make. The guest is their MCP session's, as a browser's is its auth
-# cookie's (`R/mcp-session.R`): the session id names the guest on every
-# later call, and when the session ends, so does the guest. Such a caller
+# they make. The guest is named by their MCP session or by the `guest_id`
+# argument, as a browser's is by its auth cookie (`R/mcp-session.R`): the
+# id names the guest on every later call, and when it ends, so does the
+# guest. Such a caller
 # can do what a guest can in a tab, and no more: no tool that needs the
 # `write` scope is offered to them except those a guest may use
 # (`guests`: Save as, Save into a project the guest saved as theirs,
@@ -165,8 +166,8 @@ tool_copy_status <- function (REQ) {
   tools   <- names(mcp_tools(REQ[['CONFIG']], caller))
 
   can_save    <- "save_project" %in% tools && identical(session[['access']], "editor")
-  # Save as makes a caller who has not signed in their session's guest.
-  can_save_as <- "save_project_as" %in% tools && (!is.null(caller[['user_id']]) || !is.null(REQ[['MCP_SESSION']]))
+  # Save as makes a caller who has not signed in a guest.
+  can_save_as <- "save_project_as" %in% tools
 
   row <- if (!is.null(copy)) db_query(DB, paste(
     "SELECT s.heartbeat_utc, d.state, p.state AS proj_state FROM sessions s",
@@ -230,27 +231,40 @@ tool_copy_parts <- function (DB, draft_id, row = NULL) {
 }
 
 
-#' What a caller who has not signed in is told about keeping their work.
+#' What a caller who has not signed in is told about keeping their work:
+#' the same for both carriers of a guest id, but for how the guest is
+#' named and how it ends.
 #' @noRd
 tool_guest_note <- function (REQ) {
-
-  if (is.null(REQ[['MCP_SESSION']]))
-    return (paste(
-      "This app has not signed in, and the revision of MCP it speaks has no sessions, so this server cannot keep",
-      "a working copy, a saved project or an upload for it: tools read the saved projects. Call sign_in to keep",
-      "your work." ))
 
   days  <- round(mcp_session_ttl(REQ[['CONFIG']]) / 86400)
   hours <- round((REQ[['CONFIG']][['session_ttl']] %||% 86400) / 3600)
   span  <- function (n, unit) if (n == 1) paste("a", unit) else sprintf("%i %ss", as.integer(n), unit)
+  kept  <- paste(
+    sprintf("Unsaved changes in a working copy are dropped after %s without use;", span(hours, "hour")),
+    "save_project_as keeps them as a project of the guest's." )
+  keep  <- "To keep them for good, call sign_in: they then become the account's, unsaved changes included."
+
+  # A session (2025 revisions) names the guest.
+  if (!is.null(REQ[['MCP_SESSION']]) && is.null(REQ[['GUEST_ID']]))
+    return (paste(
+      "This app has not signed in, so it works as a guest of this MCP session only.", kept,
+      "That project, and any project uploaded or copied, last as long as the session: when it ends (the app ends it,",
+      sprintf("or does not use it for %s), they are deleted, and nobody can reach them again, this app included.", span(days, "day")),
+      keep ))
+
+  # Revision 2026-07-28: the guest id argument names the guest.
+  if (is.null(REQ[['GUEST_ID']]))
+    return (paste(
+      "This app has not signed in and is not a guest yet: tools read the saved projects. The first change you make",
+      "(keep_result, set_project_state, save_project_as, an upload, ...) makes you a guest, and its result gives you",
+      "a guest_id: send it with every later call in this conversation, and this server keeps your work under it.",
+      "Or call sign_in to use your own projects." ))
 
   paste(
-    "This app has not signed in, so it works as a guest of this MCP session only.",
-    sprintf("Unsaved changes in a working copy are dropped after %s without use;", span(hours, "hour")),
-    "save_project_as keeps them as a project of the session's guest. That project, and any project uploaded or",
-    sprintf("copied, last as long as the session: when it ends (the app ends it, or does not use it for %s),", span(days, "day")),
-    "they are deleted, and nobody can reach them again, this app included. To keep them for good, call sign_in:",
-    "they then become the account's, unsaved changes included." )
+    "This app has not signed in, so it works as the guest its guest_id names: send guest_id with every call.", kept,
+    sprintf("What the guest has is kept for %s after the guest_id was last used, then deleted.", span(days, "day")),
+    keep )
 }
 
 
@@ -340,10 +354,11 @@ mcp_copy_tools <- function (project) {
       title       = "Sign in",
       description = paste(
         "Sign in to this server, to use your own projects and those shared with you, and to keep your work. An app",
-        "that has not signed in works as a guest of its MCP session, which ends with the session; signing in moves",
-        "what the guest had (working copies with their unsaved changes, projects it saved or uploaded) to the",
-        "account, under the same project keys, and the next result lists it under `signed_in`. Calling this asks the",
-        "app to sign in: it answers with the server's sign-in request, which the app takes the person through." ),
+        "that has not signed in works as a guest, which is deleted after a while unused; signing in moves what the",
+        "guest had (working copies with their unsaved changes, projects it saved or uploaded) to the account, under",
+        "the same project keys, and the next result lists it under `signed_in`. Send guest_id with this call if you",
+        "have one. Calling this asks the app to sign in: it answers with the server's sign-in request, which the app",
+        "takes the person through." ),
       permission  = "session",
       modes       = "oidc" ) )
 }

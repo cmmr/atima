@@ -227,7 +227,7 @@ mcp_tool_table <- function () {
         title       = "List projects",
         description = paste(
           "List the projects (microbiome datasets) you can open: the caller's own and the public examples; for an",
-          "app that has not signed in, the public ones and those it saved or uploaded in this session.",
+          "app that has not signed in, the public ones and those it saved, copied or uploaded as a guest.",
           "Each has a key, which the other tools take as `project`, a title, and its numbers of samples and taxa." ),
         permission  = "session" ),
 
@@ -313,12 +313,28 @@ mcp_tools <- function (config = list(), caller = NULL) {
 
 
 #______________________________________________________________________________
-#' A tool as `tools/list` shows it.
+#' The `guest_id` argument every tool takes on a server with accounts
+#' (`R/mcp-session.R`). It is not one of a tool's own arguments:
+#' `mcp_take_guest_id()` takes it out of a call before they are checked.
 #' @noRd
-tool_definition <- function (tool, caller = NULL) {
+guest_id_arg <- function () list(
+  type        = "string",
+  description = paste(
+    "Your guest id, exactly as an earlier result of this server gave it (`guest_id`). Once a result has given you",
+    "one, send it with every tool call in this conversation, unchanged: it is how this server finds the work of an",
+    "app that has not signed in. Leave it out if no result has given you one; never make one up." ))
+
+
+#______________________________________________________________________________
+#' A tool as `tools/list` shows it.
+#' @param guests  Does the server have guests, so that the tool takes
+#'                `guest_id`?
+#' @noRd
+tool_definition <- function (tool, caller = NULL, guests = FALSE) {
 
   args     <- tool[['args']]
   required <- names(args)[!vapply(args, function (a) a[['optional']], logical(1))]
+  props    <- c(lapply(args, function (a) a[['json']]), if (isTRUE(guests)) list(guest_id = guest_id_arg()))
 
   list(
     name        = tool[['name']],
@@ -326,7 +342,7 @@ tool_definition <- function (tool, caller = NULL) {
     description = tool[['description']],
     inputSchema = c(
       list(type = "object"),
-      if (length(args) > 0)     list(properties = lapply(args, function (a) a[['json']])),
+      if (length(props) > 0)    list(properties = props),
       if (length(required) > 0) list(required = as.list(required)),
       list(additionalProperties = FALSE) ),
     # Hints for the app, which may ask its user before a call it is told
@@ -389,10 +405,11 @@ tool_call <- function (REQ, tool, args) {
   usage_tool(REQ, tool)
 
   # A working copy, an upload or a saved project is someone's: a caller
-  # who has not signed in becomes their session's guest the first time
-  # they need one (`R/mcp-session.R`). A page run alone does not make them
-  # one; its run is then in no visit log. If the call fails, the guest is
-  # undone with everything else it wrote.
+  # who has not signed in becomes a guest the first time they need one
+  # (`R/mcp-session.R`), their session's or, without a session, one with a
+  # new guest id that the result gives back. A page run alone does not
+  # make them one; its run is then in no visit log. If the call fails, the
+  # guest is undone with everything else it wrote.
   caller <- mcp_caller(REQ)
   if (isTRUE(tool[['needs_user']]) && is.null(caller[['user_id']]) && isTRUE(caller[['anonymous']]))
     caller <- tool_new_guest(REQ, caller)
@@ -453,7 +470,7 @@ tool_run <- function (REQ, tool, args, caller) {
   record <- function (out) {
     if (!is.null(out[['change']]) && tool_changes_data(tool))
       record_change(DB, caller, tool[['name']], out[['change']], out[['project_id']] %||% REQ[['SESSION']][['project_id']])
-    tool_signed_in_result(REQ, tool_copy_result(REQ, tool, out))
+    tool_guest_result(REQ, tool_signed_in_result(REQ, tool_copy_result(REQ, tool, out)))
   }
 
   handler <- get(tool[['handler']], envir = asNamespace("atima"), mode = "function")
@@ -501,8 +518,8 @@ tool_session <- function (REQ, caller, key, level, copy = "none") {
       if (isTRUE(caller[['anonymous']]) && inherits(e, "atima_http_error") && identical(as.integer(e[['status']]), 404L))
         stop_not_found(paste(
           "There is no project with that key, or you do not have access to it.",
-          "This app has not signed in, so it can use public projects and those it saved in this session;",
-          "call sign_in to use a person's own projects." ))
+          "This app has not signed in, so it can use public projects and those it saved, copied or uploaded as",
+          "a guest; call sign_in to use a person's own projects." ))
       stop(e)
     })
 

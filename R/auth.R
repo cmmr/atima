@@ -379,15 +379,25 @@ sign_in <- function (REQ, issuer, sub, profile, is_admin = NULL) {
 
 
 #______________________________________________________________________________
-#' Give everything a guest has to a user, then delete the guest.
+#' Give everything a guest has to a user, then delete the guest: the one
+#' function that signing in uses, from a browser or from an AI app.
 #'
 #' Collections and grants move over. Where both have a grant on the same
 #' project the user keeps theirs, raised to editor if the guest was one.
-#' So do what an AI app did as the guest (`R/mcp-session.R`): its working
-#' copies, with their unsaved changes (where both have one of the same
-#' project, the guest's is kept: it is the one in use, and the user's is
-#' dropped), its uploads, its record of changes and its MCP sessions, which
-#' from then on open nothing without the user's access token.
+#' So do the guest's working copies, with their unsaved changes (state,
+#' Report items, visit log, workflow progress): a browser tab's
+#' (`sessions` with a session key, which `sign_in()` also moves to the new
+#' auth token, so that the tab goes on as it was) and an AI app's
+#' (`for_tools`). The rule where the account has its own copy of the same
+#' project: the guest's copy is kept as it is, and nothing is merged into
+#' it. A tab is a copy of its own, as two tabs of one person are, so the
+#' account's other tabs keep theirs; an app has one copy per project, so
+#' the account's own is dropped, and returned for the app to be told. And
+#' what an AI app did as the guest (`R/mcp-session.R`): its uploads, its
+#' record of changes and its guest ids and sessions, which from then on
+#' open nothing without the user's access token.
+#' @return `list(replaced)`, invisibly: the account's own app copies that
+#'         gave way (`tool_copies_described()`).
 #' @noRd
 adopt_guest <- function (DB, guest_id, user_id) {
 
@@ -419,11 +429,13 @@ adopt_guest <- function (DB, guest_id, user_id) {
     " WHERE s.for_tools = 1 AND s.user_id = ? AND d.project_id IN (",
     "   SELECT d2.project_id FROM sessions s2 JOIN drafts d2 USING (draft_id)",
     "    WHERE s2.for_tools = 1 AND s2.user_id = ?)" )
-  older <- db_query(DB, sql, "AGst6", list(user_id, guest_id), simplify = FALSE)
+  older    <- db_query(DB, sql, "AGst6", list(user_id, guest_id), simplify = FALSE)
+  replaced <- if (nrow(older) > 0) tool_copies_described(DB, user_id, older[['session_id']]) else list()
   for (i in seq_len(nrow(older)))
     tool_copy_drop(DB, older[['session_id']][[i]], older[['draft_id']][[i]])
 
-  db_query(DB, "UPDATE sessions SET user_id = ? WHERE user_id = ? AND for_tools = 1", "AGst7", list(user_id, guest_id))
+  # Browser tabs and app copies alike.
+  db_query(DB, "UPDATE sessions SET user_id = ? WHERE user_id = ?", "AGst7", list(user_id, guest_id))
   db_query(DB, "UPDATE app_uploads SET user_id = ? WHERE user_id = ?", "AGst8", list(user_id, guest_id))
   db_query(DB, "UPDATE app_changes SET user_id = ? WHERE user_id = ?", "AGst9", list(user_id, guest_id))
   db_query(DB, "UPDATE mcp_sessions SET user_id = ? WHERE user_id = ?", "AGst10", list(user_id, guest_id))
@@ -431,7 +443,7 @@ adopt_guest <- function (DB, guest_id, user_id) {
   # What is left of the guest (duplicate grants, tokens) goes with the row.
   db_query(DB, "DELETE FROM users WHERE user_id = ? AND is_guest = 1", "AGst5", list(guest_id))
 
-  invisible(NULL)
+  invisible(list(replaced = replaced))
 }
 
 

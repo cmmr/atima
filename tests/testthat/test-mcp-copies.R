@@ -48,7 +48,7 @@ test_that("a caller's working copy is found again while it is used, and goes whe
 
   # The instructions tell an app how its changes are kept.
   expect_match(mcp_instructions, "working_copy.*save_project.*save_project_as.*discard_changes")
-  expect_match(mcp_instructions, "guest of this MCP session.*sign_in")
+  expect_match(mcp_instructions, "When a result contains `guest_id`, send that value unchanged as the `guest_id` argument of every later tool call.*sign_in")
 
   # Reading makes no copy, and says so.
   listed <- mcp$call("list_report", list(project = "hmp50"))$structuredContent

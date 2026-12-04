@@ -146,7 +146,7 @@ test_that("a session is given by initialize, needed after it, and unknown once i
 })
 
 
-test_that("an app of revision 2026-07-28 has no session: it reads, and is asked to sign in to keep anything", {
+test_that("an app of revision 2026-07-28 has no session: it reads without a guest, and is given a guest id to keep anything", {
 
   s <- local_sessions()
 
@@ -158,25 +158,30 @@ test_that("an app of revision 2026-07-28 has no session: it reads, and is asked 
   expect_false(isTRUE(response_json(resp)$result$isError))
   expect_null(resp$headers[["Mcp-Session-Id"]])
   expect_identical(n_sessions(s$DB), 0L)
+  expect_null(response_json(resp)$result$structuredContent$guest_id)
 
-  # Reading and running say plainly that nothing can be kept.
+  # Reading and running make nobody, and say how to become a guest.
   ran <- call_as(s$app, NULL, "run_page", list(project = "hmp50", page = "alpha", request = alpha_request))
-  expect_match(ran$structuredContent$working_copy$guest_note, "has no sessions")
-  expect_false(ran$structuredContent$working_copy$can_save_as)
+  expect_match(ran$structuredContent$working_copy$guest_note, "its result gives you a guest_id")
+  expect_true(ran$structuredContent$working_copy$can_save_as)
+  expect_null(ran$structuredContent$guest_id)
+  expect_identical(n_guests(s$DB), 0L)
 
-  # A tool that needs a guest is answered with the sign-in request, which
-  # says why; nobody is made.
+  # Each tool that needs a guest makes one (here, one each, since none
+  # sends the id back) and gives its guest id.
   for (name in c("keep_result", "save_project_as", "upload_project", "copy_project")) {
     args <- switch(name,
       keep_result     = list(project = "hmp50", page = "ordination", request = json_empty()),
       save_project_as = list(project = "hmp50", title = "Mine"),
       upload_project  = json_empty(),
       copy_project    = list(project = "hmp50", title = "Mine") )
-    resp <- handle_request(mcp_as(NULL, "tools/call", list(name = name, arguments = args)), s$app)
-    expect_identical(resp$status, 401L, info = name)
-    expect_match(resp$headers[["WWW-Authenticate"]], "revision of MCP that has none", info = name)
+    out <- call_as(s$app, NULL, name, args)
+    expect_false(isTRUE(out$isError), info = name)
+    expect_match(out$structuredContent$guest_id, "^[A-Za-z0-9]{64}$", info = name)
+    expect_identical(names(out$structuredContent)[1:2], c("guest_id", "guest_id_note"), info = name)
   }
-  expect_identical(n_guests(s$DB), 0L)
+  expect_identical(n_guests(s$DB), 4L)
+  expect_identical(n_sessions(s$DB), 4L)
 })
 
 
