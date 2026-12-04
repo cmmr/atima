@@ -137,6 +137,20 @@ choice_context <- function (summary, state) {
 }
 
 
+#' The same, for one page: with the page's own preparation; and a page that
+#' uses the counts before rarefying because its methods model sequencing
+#' depth themselves (`prep_instead(depth = "as_is")`) does not warn that
+#' they are not rarefied.
+#' @param override  The user's preparation for this page alone, if any.
+#' @noRd
+page_choice_context <- function (def, summary, state, override = NULL) {
+  prep <- if (is.null(override)) page_preparation(def, state) else state[['preparation']]
+  ctx  <- choice_context(summary, utils::modifyList(state, list(preparation = prep), keep.null = TRUE))
+  if (!is.null(def[['prep']][['depth']])) ctx[['as_is']] <- FALSE
+  ctx
+}
+
+
 #' Why the project cannot use a registry row (a metric, method or test), or
 #' `NULL` if it can. Such a choice is shown, disabled, with the reason.
 #' @noRd
@@ -201,7 +215,7 @@ wired_defaults <- function (wired, state) {
   for (name in names(wired)) {
     value <- state[['roles']][[wired[[name]][['role']]]]
     if (is.list(value)) value <- value[['column']]
-    if (length(value) > 0) out[[name]] <- as.character(value)[[1]]
+    if (length(value) > 0) out[[name]] <- if (isTRUE(wired[[name]][['all']])) as.character(value) else as.character(value)[[1]]
   }
   out
 }
@@ -293,10 +307,17 @@ step_schema <- function (name, step, ctx, wired) {
         own <- offered_params(mieco_entry(ch[['fn']])[['params']], c(step[['hide']], names(params)))
         for (arg in intersect(names(own), names(step[['defaults']])))
           own[[arg]][['default']] <- step[['defaults']][[arg]]
+        for (arg in intersect(names(own), names(wired))) {
+          own[[arg]][['default']] <- wired[[arg]]
+          own[[arg]][['wired']]   <- TRUE
+        }
+        if (!is.null(own[['formula']])) own[['formula']][['wired_note']] <- design_note(wired)
         methods[[ch[['id']]]] <- unname(own)
       }
     }
   }
+
+  if (!is.null(params[['formula']])) params[['formula']][['wired_note']] <- design_note(wired)
 
   list(
     name     = name,
@@ -307,7 +328,8 @@ step_schema <- function (name, step, ctx, wired) {
     selector = sel,
     params   = unname(params),
     methods  = methods,
-    design   = as.list(intersect(design_params, names(params))) )
+    design   = as.list(intersect(design_params, names(params))),
+    covariates = as.list(intersect(c("given", "formula"), names(params))) )
 }
 
 
@@ -316,6 +338,10 @@ step_schema <- function (name, step, ctx, wired) {
 #' A result's plots are its own (`attr(x, ".mieco")$plots`), which only the
 #' worker sees; here are all the plots the functions of each drawn step can
 #' give, so that the browser has the controls of whichever the result has.
+#' A wrapper that returns its method's result has the plots of every
+#' method's result (`step_returns()`); where the methods' results of one
+#' type of plot take different arguments, the plot has all of them, and
+#' each is used where the result drawn takes it.
 #'
 #' @param def    The page's definition.
 #' @param wired  The page's defaults from roles.
@@ -326,11 +352,8 @@ plot_schemas <- function (def, wired) {
 
   plots <- list()
 
-  for (step in def[['draw']]) for (fn in def[['chain']][[step]][['fn']]) {
-    returns <- mieco_entry(fn)[['returns']]
+  for (step in def[['draw']]) for (returns in step_returns(def[['chain']][[step]])) {
     for (type in unlist(returns[['plots']])) {
-      have <- vapply(plots, function (p) paste(p[['step']], p[['type']]), character(1))
-      if (paste(step, type) %in% have) next
       plot_fn <- paste0("plot_", type)
       kinds   <- mieco_entry(plot_fn)[['kinds']]
       kind    <- intersect(unlist(returns[['kind']]), names(kinds))
@@ -339,6 +362,13 @@ plot_schemas <- function (def, wired) {
       for (arg in intersect(names(params), names(wired))) {
         params[[arg]][['default']] <- wired[[arg]]
         params[[arg]][['wired']]   <- TRUE
+      }
+      have <- vapply(plots, function (p) paste(p[['step']], p[['type']]), character(1))
+      if (paste(step, type) %in% have) {
+        i     <- match(paste(step, type), have)
+        known <- vapply(plots[[i]][['params']], function (p) p[['name']], character(1))
+        plots[[i]][['params']] <- c(plots[[i]][['params']], unname(params[setdiff(names(params), known)]))
+        next
       }
       plots[[length(plots) + 1]] <- list(step = step, type = type, fn = plot_fn, kind = kind[[1]], params = unname(params))
     }
@@ -370,7 +400,7 @@ page_schema <- function (id, summary, state) {
 
   if (is.null(def[['chain']])) return (base)
 
-  ctx   <- choice_context(summary, state)
+  ctx   <- page_choice_context(def, summary, state)
   wired <- wired_defaults(def[['wired']], state)
 
   c(base, list(
@@ -486,7 +516,7 @@ check_page_request <- function (id, request, summary, state) {
     preparation <- check_preparation(request[['preparation']], summary, state[['data_type']])
 
   prep_state <- utils::modifyList(state, list(preparation = page_preparation(def, state, preparation)), keep.null = TRUE)
-  ctx        <- choice_context(summary, prep_state)
+  ctx        <- page_choice_context(def, summary, prep_state, preparation)
   wired      <- wired_defaults(def[['wired']], state)
   data       <- check_data(summary, prep_state)
 
@@ -545,24 +575,36 @@ check_step <- function (step, given, wired, data, ctx) {
   hidden <- intersect(names(args), c(page_hidden, step[['hide']]))
   if (length(hidden) > 0) stop("`", hidden[[1]], "` is not an argument this page offers")
 
+  own <- NULL
+
   if (!is.null(sel)) {
     method <- step_method(step, args[[sel]])
     if (is.null(method))
       stop(sprintf("`%s` is not one of the choices this page offers", sel))
     fn          <- method[['fn']]
+    own         <- method[['choice']][['fn']]
     args[[sel]] <- method[['id']]
     if (!is.null(why <- choice_disabled(method[['choice']], ctx)))
       stop(sprintf("`%s = \"%s\"` cannot be used. %s", sel, method[['id']], why))
+
+    # The method's own arguments, passed on by the wrapper, take their
+    # defaults from the roles too.
+    passed <- setdiff(intersect(names(wired), method_own_params(step, method[['choice']], offered)), names(given))
+    for (arg in passed) args[[arg]] <- wired[[arg]]
+    wired_here <- c(wired_here, passed)
 
     # A method with no model of the samples takes no groups; a default
     # from the roles does not apply to it.
     if (identical(method[['choice']][['design']], "none"))
       args <- args[setdiff(names(args), intersect(wired_here, design_params))]
+
+    args <- finish_design(args, method[['choice']], wired, wired_here, given,
+      c(offered, method_own_params(step, method[['choice']], offered)))
   }
 
   args <- c(args[setdiff(names(args), names(step[['fixed']]))], step[['fixed']])
 
-  list(fn = fn, args = mieco_check(fn, args, data = data))
+  list(fn = fn, own = own, args = mieco_check(fn, args, data = data))
 }
 
 
@@ -583,9 +625,20 @@ check_plot <- function (def, steps, plot, wired, data) {
   if (!is_one_of(step, intersect(def[['draw']], names(steps))))
     stop("asks for a plot of a step, '", log_truncate(as.character(step), 40L), "', that is not drawn or does not run")
 
-  returns <- mieco_entry(steps[[step]][['fn']])[['returns']]
+  returns <- checked_returns(steps[[step]])
   types   <- unlist(returns[['plots']])
   type    <- plot[['type']] %||% types[[1]]
+  given   <- plot[['args']] %||% list()
+  if (!is.list(given) || (length(given) > 0 && is.null(names(given)))) stop("must give the plot's arguments by name")
+
+  # A plot that another method's result has, but not this one's: this
+  # result's first plot (the browser asked for the plot it was showing
+  # before the method changed).
+  others <- unlist(lapply(step_returns(def[['chain']][[step]]), function (r) unlist(r[['plots']])))
+  if (!is_one_of(type, types) && is_one_of(type, others)) {
+    type  <- types[[1]]
+    given <- list()
+  }
   if (!is_one_of(type, types)) stop("asks for a plot, '", log_truncate(as.character(type), 40L), "', that this result cannot have")
 
   plot_fn <- paste0("plot_", type)
@@ -593,10 +646,13 @@ check_plot <- function (def, steps, plot, wired, data) {
   kind    <- intersect(unlist(returns[['kind']]), names(kinds))[[1]]
   offered <- names(offered_params(kinds[[kind]][['args']]))
 
+  # Arguments the plots of other methods' results take, but not this one.
+  shown <- unlist(lapply(Filter(function (p) p[['step']] == step && p[['type']] == type, plot_schemas(def, wired)),
+    function (p) vapply(p[['params']], function (q) q[['name']], character(1))))
+  given <- given[!names(given) %in% setdiff(shown, offered)]
+
   args <- list()
   for (arg in intersect(names(wired), offered)) args[[arg]] <- wired[[arg]]
-  given <- plot[['args']] %||% list()
-  if (!is.list(given) || (length(given) > 0 && is.null(names(given)))) stop("must give the plot's arguments by name")
   for (arg in names(given)) args[[arg]] <- given[[arg]]
 
   args <- tryCatch(

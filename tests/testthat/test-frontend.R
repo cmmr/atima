@@ -230,7 +230,7 @@ test_that("the navigation lists the ten areas and their pages, with short labels
   ids <- unlist(lapply(overview$areas, function (a) vapply(a$pages, `[[`, "", "id")))
   expect_setequal(ids, names(page_registry()))
   built <- unlist(lapply(overview$areas, function (a) Filter(function (p) isTRUE(p$built), a$pages)))
-  expect_identical(unname(built[names(built) == "id"]), "ordination")
+  expect_identical(unname(built[names(built) == "id"]), built_pages())
 
   main <- read_text(www("js", "main.js"))
   expect_match(main, "(schema.areas || []).map(area =>", fixed = TRUE)

@@ -286,6 +286,14 @@ export function show(container, id, settings = null) {
     downloadBtn.disabled = false;
 
     lastPlots = (resp.plots || []).flatMap(p => (p.types || []).map(type => ({ step: p.step, type, title: p.title })));
+    // The server draws the result's first plot when the one asked for is
+    // not one this result has (another method's); the page follows.
+    const now = currentPlot();
+    if (resp.plot && (!now || now.step !== resp.plot.step || now.type !== resp.plot.type)) {
+      st = { ...st, plot: { step: resp.plot.step, type: resp.plot.type } };
+      keep();
+      drawControls();
+    }
     img.alt = `${S.plotLabel(resp.plot.type)} of ${(lastPlots.find(p => p.step === resp.plot.step) || {}).title || schema.label}.`;
     drawTabs(lastPlots);
     drawPrep(resp.preparation);

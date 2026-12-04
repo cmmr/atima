@@ -67,6 +67,8 @@ export function stepControls(step, values) {
   return all.map(p => {
     if (choice && (step.design || []).includes(p.name) && choice.design === 'none')
       return { p, active: false, why: `${choice.name} has no model of the samples.` };
+    if (choice && (step.covariates || []).includes(p.name) && choice.design === 'groups')
+      return { p, active: false, why: `${choice.name} compares one grouping, with no covariates.` };
     if (!holds(p, value))
       return { p, active: false, why: whenText(p) };
     return { p, active: true, why: null };

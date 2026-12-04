@@ -268,7 +268,7 @@ run_captured <- function (fn) {
         invokeRestart("muffleMessage")
       }),
     atima_http_error = function (e) stop(e),
-    error = function (e) structure(list(message = plain_message(e)), class = "captured_error") )
+    error = function (e) structure(list(message = step_failure(e)), class = "captured_error") )
 
   if (inherits(value, "captured_error"))
     return (list(value = NULL, warnings = warnings, error = value[['message']]))

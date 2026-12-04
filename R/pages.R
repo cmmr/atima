@@ -85,12 +85,14 @@ page_hidden <- c("margin")
 
 
 #' A default taken from one of the project's roles (`R/project-state.R`).
-#' For a role that holds several columns (`group`), the first; for a role
-#' that holds a column and some of its values (`control`), the column.
+#' For a role that holds several columns (`group`), the first, or all of
+#' them with `all = TRUE` (`covariates`, for an argument that takes several
+#' columns); for a role that holds a column and some of its values
+#' (`control`), the column.
 #' @noRd
-role <- function (name) {
+role <- function (name, all = FALSE) {
   stopifnot(is_one_of(name, state_roles))
-  structure(list(role = name), class = "page_role")
+  structure(list(role = name, all = isTRUE(all)), class = "page_role")
 }
 
 

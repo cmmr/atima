@@ -157,14 +157,16 @@ const editors = {
     return dropdown(opts, shown, v => emit(S.same(v, def) ? UNSET : v), id);
   },
 
-  // Several metadata columns.
+  // Several metadata columns. A default (from the roles) is shown; clearing
+  // it sends none.
   columns(p, env, value, emit, id) {
     const cols = S.columns(env.biom, p.class || 'any');
+    const def  = [].concat(S.defaultOf(p) ?? []);
     const el = picker({
       id, multiple: true, placeholder: 'None',
       options: cols.map(c => ({ value: c.name, label: c.name, note: c.cls })),
-      value: Array.isArray(value) ? value : [],
-      onchange: v => emit(v.length ? v : UNSET) });
+      value: Array.isArray(value) ? value : (value === null ? [] : def),
+      onchange: v => emit(S.same(v, def) ? UNSET : (v.length ? v : (def.length ? null : UNSET))) });
     return { inline: el, below: el.chips };
   },
 
@@ -201,7 +203,8 @@ export function control(p, { value, set, active = true, why = null, env }) {
   const editor = editors[p.type];
   if (!editor) return null;
   const id   = newId('ctl');
-  const help = [noDot(p.desc), p.wired ? 'Its default comes from the project\'s roles.' : null, why].filter(Boolean).join('. ');
+  const help = [noDot(p.desc), p.wired ? 'Its default comes from the project\'s roles.' : null,
+    p.wired_note ? noDot(p.wired_note) : null, why].filter(Boolean).join('. ');
   const row  = controlRow({
     id, label: p.label || p.name, help: help ? `${help}.` : null,
     reset: value === UNSET ? null : { title: 'Back to the default', onclick: () => set(UNSET) } });
