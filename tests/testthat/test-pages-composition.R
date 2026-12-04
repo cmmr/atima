@@ -202,3 +202,27 @@ test_that("Ternary runs in features mode and in samples mode", {
   expect_identical(resp$status, 400L)
   expect_match(response_json(resp)$error$message, "3")
 })
+
+
+test_that("the Composition and Data check pages run on relative abundances", {
+
+  op   <- local_open_project()
+  biom <- withCallingHandlers(rbiom::hmp50$clone(), warning = function (w) invokeRestart("muffleWarning"))
+  biom$counts <- biom$counts / rep(Matrix::colSums(biom$counts), each = nrow(biom$counts))
+  file <- withr::local_tempfile(fileext = ".biom")
+  rbiom::write_biom(biom, file, format = "json")
+  expect_identical(op$upload(file, "props.biom")$status, 200L)
+  page_check_state(op, data_type = "proportions", roles = list(group = list("Body Site"), batch = "Sex"))
+
+  for (id in c("stacked-bars", "heat-map", "core", "shared", "community-types", "zeros", "batch")) {
+    body <- page_check_run(op, id)
+    expect_gt(file.size(file.path(op$temp, basename(body$image_url))), 3000)
+    expect_no_match(body$code, "rarefy(", fixed = TRUE)
+  }
+
+  # What needs counts is refused before a worker is used, saying why.
+  resp <- op$post("/api/page/run", list(page = "community-types", request = list(steps = list(types = list(fn = "dmm")))))
+  expect_identical(resp$status, 400L)
+  expect_match(response_json(resp)$error$message, "counts")
+  expect_identical(op$post("/api/page/run", list(page = "reads"))$status, 400L)
+})
