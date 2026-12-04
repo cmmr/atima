@@ -236,7 +236,7 @@ export function prune(schema, st, biom) {
 
 /** A plot type's name, for its tab: "scatter" -> "Scatter". */
 export function plotLabel(type) {
-  const words = { null: 'Null distribution', rank: 'Loadings', scatter: 'Scatter' };
+  const words = { null: 'Null distribution', rank: 'Loadings', scatter: 'Scatter', prc: 'Response curves', roc: 'ROC', cv: 'Cross-validation' };
   return words[type] || String(type).charAt(0).toUpperCase() + String(type).slice(1).replace(/_/g, ' ');
 }
 

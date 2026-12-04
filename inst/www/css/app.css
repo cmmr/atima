@@ -348,7 +348,7 @@ label.inline { display: flex; align-items: center; gap: 7px; font-weight: 400; f
 /* The navigation: a page not built yet, and one the project cannot use. */
 .nav-link.off { opacity: .45; cursor: default; }
 .nav-link.unmet { opacity: .7; }
-.tabs { display: flex; align-items: center; gap: 2px; min-width: 0; padding: 8px 14px 0; border-bottom: 1px solid var(--line); background: var(--card); }
+.tabs { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; min-width: 0; padding: 8px 14px 0; border-bottom: 1px solid var(--line); background: var(--card); }
 .tabs > button[role="tab"] { font: inherit; font-size: 13px; font-weight: 600; display: inline-flex; gap: 7px; align-items: center; padding: 8px 14px; border: 0; background: none; cursor: pointer; color: var(--text-soft); border-bottom: 2px solid transparent; margin-bottom: -1px; }
 .tabs > button[aria-selected="true"] { color: var(--navy-2); border-bottom-color: var(--navy-2); }
 .tabs > button[role="tab"] { white-space: nowrap; }

@@ -127,8 +127,17 @@ export function show(container, id, settings = null) {
     const plotTabs = plots.length ? plots : (now ? [{ step: now.step, type: now.type, title: '' }] : []);
     const tabButton = (key, label, ico, onclick, on, title = null) => h('button', {
       type: 'button', role: 'tab', 'aria-selected': String(on), title, onclick }, icon(ico), h('span', label));
+    // A kind of plot that two steps draw is named by its step, but for the
+    // step drawn first.
+    const count = {};
+    for (const pl of plotTabs) count[S.plotLabel(pl.type)] = (count[S.plotLabel(pl.type)] || 0) + 1;
+    const tabLabel = pl => {
+      const label = S.plotLabel(pl.type);
+      const step  = count[label] > 1 && pl.step !== plotTabs[0].step && schema.steps.find(s => s.name === pl.step);
+      return step ? `${stepTitle(step)}: ${label}` : label;
+    };
     fill(tabBar,
-      plotTabs.map(pl => tabButton(`${pl.step}/${pl.type}`, S.plotLabel(pl.type), 'chart-simple',
+      plotTabs.map(pl => tabButton(`${pl.step}/${pl.type}`, tabLabel(pl), 'chart-simple',
         () => choosePlot(pl), tab === 'figure' && now && pl.step === now.step && pl.type === now.type, pl.title || null)),
       tabButton('table', 'Table', 'table', () => showTab('table'), tab === 'table'),
       tabButton('methods', 'Methods', 'book-open', () => showTab('methods'), tab === 'methods'),

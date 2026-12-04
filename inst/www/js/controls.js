@@ -154,17 +154,24 @@ const editors = {
     const opts = [{ value: null, label: 'None', title: p.null ? noDot(p.null) : null }]
       .concat(cols.map(c => ({ value: c.name, label: c.name, title: `${c.name} (${c.cls})` })));
     const shown = value === UNSET ? def : value;
+    // A column a role gives (time points as numbers, say) is shown even when
+    // its class is not the one the control asks for.
+    const other = typeof shown === 'string' && !cols.some(c => c.name === shown)
+      ? S.columns(env.biom).find(c => c.name === shown) : null;
+    if (other) opts.push({ value: other.name, label: other.name, title: `${other.name} (${other.cls})` });
     return dropdown(opts, shown, v => emit(S.same(v, def) ? UNSET : v), id);
   },
 
   // Several metadata columns.
   columns(p, env, value, emit, id) {
+    const def  = S.defaultOf(p);
     const cols = S.columns(env.biom, p.class || 'any');
+    const shown = value === UNSET ? def : value;
     const el = picker({
       id, multiple: true, placeholder: 'None',
       options: cols.map(c => ({ value: c.name, label: c.name, note: c.cls })),
-      value: Array.isArray(value) ? value : [],
-      onchange: v => emit(v.length ? v : UNSET) });
+      value: Array.isArray(shown) ? shown : [],
+      onchange: v => emit(v.length && !S.same(v, def) ? v : UNSET) });
     return { inline: el, below: el.chips };
   },
 

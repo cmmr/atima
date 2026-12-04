@@ -111,3 +111,21 @@ test_that("Source tracking takes the sources from the role, and every other samp
   expect_match(body$code, "sources = \".source\"", fixed = TRUE)
   expect_no_match(body$code, "rarefy(counts", fixed = TRUE)
 })
+
+
+test_that("the browser shows the steps a page uses, and the optional steps to turn on", {
+
+  skip_if_not_installed("V8")
+  op <- local_r5_project(roles = list(latitude = "Latitude", longitude = "Longitude"))
+  js <- V8::v8()
+  src <- paste(readLines(system.file("www", "js", "schema.js", package = "atima"), warn = FALSE, encoding = "UTF-8"), collapse = "\n")
+  js$eval(gsub("(^|\n)export ", "\\1", src))
+  js$eval(paste0("const schema = (", op$post("/api/page/schema", list(page = "spatial"))$body, ").page;"))
+  js$eval("const used = on => schema.steps.filter(s => isUsed(schema, s, on)).map(s => s.name);")
+
+  # Alpha diversity only feeds Moran's I, which is off until turned on.
+  expect_identical(js$get("used({})"), c("dist", "corr"))
+  expect_identical(js$get("used({ moran: true })"), c("dist", "corr", "alpha", "moran"))
+  expect_identical(js$get("used({ mem: true })"), c("dist", "corr", "mem"))
+  expect_identical(js$get("plotLabel('prc')"), "Response curves")
+})
