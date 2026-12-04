@@ -218,6 +218,8 @@ step_choices <- function (step) {
     p <- Filter(function (p) identical(p[['name']], sel), mieco_entry(fn)[['params']])[[1]]
     lapply(p[['choices']], function (ch) c(ch, list(wrapper = fn)))
   }))
+  if (!is.null(step[['only']]))
+    choices <- Filter(function (ch) ch[['id']] %in% step[['only']], choices)
   tier <- vapply(choices, function (ch) ch[['tier']] %||% "standard", character(1))
   choices[order(match(tier, choice_tiers, nomatch = length(choice_tiers)))]
 }
@@ -269,7 +271,8 @@ step_schema <- function (name, step, ctx, wired) {
 
   fn     <- step[['fn']][[1]]
   sel    <- selector_of(fn)
-  params <- offered_params(mieco_entry(fn)[['params']], step[['hide']])
+  params <- relabel_params(offered_params(mieco_entry(fn)[['params']], step[['hide']]), step[['labels']])
+  params <- rules_as_when(fn, params)
 
   # Defaults: atima's for the step, then those from the roles.
   for (arg in intersect(names(params), names(step[['defaults']])))
@@ -290,7 +293,7 @@ step_schema <- function (name, step, ctx, wired) {
       methods <- list()
       for (ch in choices) {
         if (!passes_dots(ch[['wrapper']]) || is.na(ch[['fn']] %||% NA)) next
-        own <- offered_params(mieco_entry(ch[['fn']])[['params']], c(step[['hide']], names(params)))
+        own <- relabel_params(offered_params(mieco_entry(ch[['fn']])[['params']], c(step[['hide']], names(params))), step[['labels']])
         for (arg in intersect(names(own), names(step[['defaults']])))
           own[[arg]][['default']] <- step[['defaults']][[arg]]
         methods[[ch[['id']]]] <- unname(own)
@@ -298,7 +301,7 @@ step_schema <- function (name, step, ctx, wired) {
     }
   }
 
-  list(
+  out <- list(
     name     = name,
     fns      = as.list(step[['fn']]),
     optional = step[['optional']],
@@ -308,6 +311,67 @@ step_schema <- function (name, step, ctx, wired) {
     params   = unname(params),
     methods  = methods,
     design   = as.list(intersect(design_params, names(params))) )
+  out[['title']] <- step[['title']]
+  out
+}
+
+
+#' mieco's rules that forbid an argument when another has some value, as
+#' the conditions under which the argument has an effect (its `when`),
+#' which is what the browser reads. Only a rule of one condition can be
+#' turned around, and only on an argument whose other values are known: a
+#' logical, a choice, or one that is or is not `NULL`.
+#' @noRd
+rules_as_when <- function (fn, params) {
+  for (rule in mieco_entry(fn)[['rules']]) {
+    if (is.null(rule[['forbids']]) || length(rule[['when']]) != 1) next
+    cond <- rule[['when']][[1]]
+    on   <- params[[cond[['param']]]]
+    if (is.null(on)) next
+    is <- if (isTRUE(cond[['not_null']])) NA
+      else if (identical(on[['type']], "logical") && is.logical(cond[['is']]) && length(cond[['is']]) == 1) !cond[['is']]
+      else if (!is.null(on[['choices']]) && !is.list(on[['choices']])) setdiff(on[['choices']], cond[['is']])
+      else NULL
+    if (is.null(is) || length(is) == 0) next
+    for (arg in intersect(as.character(rule[['forbids']]), names(params)))
+      params[[arg]][['when']] <- c(params[[arg]][['when']], list(list(param = cond[['param']], is = is)))
+  }
+  params
+}
+
+
+#' The functions whose results a step can give, for their plots: its own,
+#' then those of the methods its selector offers, which say more precisely
+#' what their results can draw (a wrapper's are those all its methods
+#' share).
+#' @noRd
+step_plot_fns <- function (step) {
+  methods <- vapply(step_choices(step), function (ch) as.character(ch[['fn']] %||% NA), character(1))
+  methods <- methods[!is.na(methods) & methods %in% getNamespaceExports("mieco")]
+  methods <- Filter(function (fn) !is.null(tryCatch(mieco_entry(fn)[['returns']], error = function (e) NULL)), methods)
+  unique(c(step[['fn']], methods))
+}
+
+
+#' What a checked step's result can be: the `returns` of the method that
+#' runs, where mieco describes it, else of the step's function.
+#' @param s  The checked step, `list(fn, args)`.
+#' @noRd
+step_returns <- function (step, s) {
+  sel <- selector_of(s[['fn']])
+  if (!is.null(sel)) {
+    fn <- step_method(step, s[['args']][[sel]])[['choice']][['fn']]
+    if (is_scalar_character(fn) && fn %in% step_plot_fns(step)) return (mieco_entry(fn)[['returns']])
+  }
+  mieco_entry(s[['fn']])[['returns']]
+}
+
+
+#' Arguments' descriptions with the labels a step gives some of them.
+#' @noRd
+relabel_params <- function (params, labels) {
+  for (arg in intersect(names(params), names(labels))) params[[arg]][['label']] <- labels[[arg]]
+  params
 }
 
 
@@ -326,7 +390,7 @@ plot_schemas <- function (def, wired) {
 
   plots <- list()
 
-  for (step in def[['draw']]) for (fn in def[['chain']][[step]][['fn']]) {
+  for (step in def[['draw']]) for (fn in step_plot_fns(def[['chain']][[step]])) {
     returns <- mieco_entry(fn)[['returns']]
     for (type in unlist(returns[['plots']])) {
       have <- vapply(plots, function (p) paste(p[['step']], p[['type']]), character(1))
@@ -451,7 +515,8 @@ check_data <- function (summary, state) {
 #'                 list(step, type, args), preparation)`. A step's args name its
 #'                 arguments as mieco does, the method among them; an
 #'                 optional step that is `NULL`, `FALSE` or left out is not
-#'                 run. `plot` and `preparation` may be left out: the
+#'                 run, unless the page switches it on when it opens (its
+#'                 `on`) and the request leaves it out. `plot` and `preparation` may be left out: the
 #'                 result's default plot, and the shared preparation.
 #' @param summary  The project's summary.
 #' @param state    The project's state in force.
@@ -497,7 +562,7 @@ check_page_request <- function (id, request, summary, state) {
     step  <- def[['chain']][[name]]
     given <- steps[[name]]
 
-    if (step[['optional']] && (is.null(given) || isFALSE(given))) next
+    if (step[['optional']] && ((is.null(given) && !step[['on']]) || isFALSE(given))) next
     if (is.null(given) || isTRUE(given)) given <- list()
     if (!is.list(given) || (length(given) > 0 && is.null(names(given))))
       stop("must give step '", name, "' its arguments by name")
@@ -562,7 +627,34 @@ check_step <- function (step, given, wired, data, ctx) {
 
   args <- c(args[setdiff(names(args), names(step[['fixed']]))], step[['fixed']])
 
+  # Nor does a default from the roles apply where the other arguments rule
+  # it out (`groups` of `hill_extrapolation()` without `incidence`).
+  args <- args[setdiff(names(args), intersect(wired_here, rules_forbid(fn, args)))]
+
   list(fn = fn, args = mieco_check(fn, args, data = data))
+}
+
+
+#' The arguments that mieco's rules between arguments forbid, given some
+#' arguments (and the defaults of the others).
+#' @noRd
+rules_forbid <- function (fn, args) {
+  entry   <- mieco_entry(fn)
+  value   <- function (name) {
+    if (name %in% names(args)) return (args[[name]])
+    for (p in entry[['params']]) if (identical(p[['name']], name)) return (p[['default']])
+    NULL
+  }
+  holds <- function (cond) {
+    v <- value(cond[['param']])
+    if (isTRUE(cond[['not_null']])) return (!is.null(v))
+    !is.null(v) && length(v) == 1 && any(vapply(as.list(cond[['is']]), function (x) identical(as.character(x), as.character(v)), logical(1)))
+  }
+  out <- character(0)
+  for (rule in entry[['rules']])
+    if (!is.null(rule[['forbids']]) && length(rule[['when']]) > 0 && all(vapply(rule[['when']], holds, logical(1))))
+      out <- c(out, as.character(rule[['forbids']]))
+  unique(out)
 }
 
 
@@ -583,7 +675,7 @@ check_plot <- function (def, steps, plot, wired, data) {
   if (!is_one_of(step, intersect(def[['draw']], names(steps))))
     stop("asks for a plot of a step, '", log_truncate(as.character(step), 40L), "', that is not drawn or does not run")
 
-  returns <- mieco_entry(steps[[step]][['fn']])[['returns']]
+  returns <- step_returns(def[['chain']][[step]], steps[[step]])
   types   <- unlist(returns[['plots']])
   type    <- plot[['type']] %||% types[[1]]
   if (!is_one_of(type, types)) stop("asks for a plot, '", log_truncate(as.character(type), 40L), "', that this result cannot have")

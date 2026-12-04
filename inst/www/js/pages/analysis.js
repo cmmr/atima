@@ -21,9 +21,10 @@ import * as A from '../address.js';
 import * as R from '../render.js';
 import * as store from '../store.js';
 
-// What a step is called in the controls, by its name in the chain.
+// What a step is called in the controls: its title in the registry, else
+// by its name in the chain.
 const STEP_TITLES = { dist: 'Distances', ord: 'Ordination', test: 'Test' };
-const stepTitle = step => STEP_TITLES[step.name] || step.name.charAt(0).toUpperCase() + step.name.slice(1);
+const stepTitle = step => step.title || STEP_TITLES[step.name] || step.name.charAt(0).toUpperCase() + step.name.slice(1);
 
 /** A fresh set of settings. */
 const blank = () => ({ values: {}, on: {}, plot: null, plotValues: {}, preparation: null });

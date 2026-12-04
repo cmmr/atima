@@ -79,8 +79,11 @@ page_code <- function (file, prep, state, retyped, prepared, steps, plot) {
     lines <- c(lines, history_lines(own, input %||% "counts", name))
   }
 
-  # The figure.
-  lines <- c(lines, "", call_line(plot[['fn']], plot[['step']], plot[['args']], data = plot[['data']]))
+  # The figure. An argument that names a column of a plot that does not
+  # take the metadata is given the column's values.
+  args <- plot[['args']]
+  for (arg in plot[['columns']]) args[[arg]] <- structure(sprintf("metadata[[%s]]", r_literal(args[[arg]])), class = "r_code")
+  lines <- c(lines, "", call_line(plot[['fn']], plot[['step']], args, data = plot[['data']]))
 
   paste(lines, collapse = "\n")
 }
@@ -155,6 +158,7 @@ call_text <- function (fn, input, args, extra = character(0)) {
 #' @noRd
 r_literal <- function (x) {
   if (is.null(x)) return ("NULL")
+  if (inherits(x, "r_code")) return (unclass(x))
   if (is.list(x)) {
     inner <- vapply(seq_along(x), function (i) {
       n <- names(x)[i]

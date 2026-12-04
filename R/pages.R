@@ -63,11 +63,27 @@ page_areas <- list(
 #'                  it never offers, `page_hidden`).
 #' @param on        For an optional step: is it switched on when the page
 #'                  opens?
+#' @param title     What the step is called above its controls, and what its
+#'                  result is called when mieco gives it no title.
+#' @param only      For a step with a selector: the ids of the methods it
+#'                  offers, of all its functions' (a page that offers some
+#'                  of a wrapper's methods, and another page the others).
+#' @param labels    What some of the step's controls are called on this
+#'                  page, by argument, where the general name does not fit
+#'                  (`groups` of a Mantel test is the variable it tests).
+#' @param omit      Data arguments atima does not give the step, although
+#'                  its function takes them (`counts` of `envfit()`, which
+#'                  would otherwise fit every feature too).
+#' @param table     The component of the step's result that is its table,
+#'                  for a result that is a list of tables.
 #' @return A list of class `page_step`.
 #' @noRd
-step <- function (fn, ..., optional = FALSE, defaults = list(), fixed = list(), hide = character(0), on = FALSE) {
+step <- function (fn, ..., optional = FALSE, defaults = list(), fixed = list(), hide = character(0), on = FALSE,
+                  title = NULL, only = NULL, labels = list(), omit = character(0), table = NULL) {
   stopifnot(is.character(fn), length(fn) >= 1)
   stopifnot(all(fn %in% getNamespaceExports("mieco")))
+  stopifnot(is.null(title) || is_scalar_character(title), is.null(only) || is.character(only))
+  stopifnot(is.list(labels), is.character(omit), is.null(table) || is_scalar_character(table))
   structure(class = "page_step", list(
     fn       = fn,
     inputs   = list(...),
@@ -75,7 +91,12 @@ step <- function (fn, ..., optional = FALSE, defaults = list(), fixed = list(), 
     on       = isTRUE(on),
     defaults = defaults,
     fixed    = fixed,
-    hide     = hide ))
+    hide     = hide,
+    title    = title,
+    only     = only,
+    labels   = labels,
+    omit     = omit,
+    table    = table ))
 }
 
 

@@ -85,9 +85,10 @@ work_page <- function (ctx, file, out_dir, page, request, state, image, checked 
       in_keys          <- c(in_keys, keys[[from[[arg]]]])
       inputs[[name]]   <- from[[arg]]
     }
-    if ("counts" %in% takes && !"counts" %in% names(from)) call_args[['counts']] <- prepared[['counts']]
-    if ("data" %in% takes) call_args[['data']] <- prepared[['metadata']]
-    if ("tree" %in% takes && !is.null(prepared[['tree']])) call_args[['tree']] <- prepared[['tree']]
+    gives <- setdiff(takes, c(def[['chain']][[name]][['omit']], rules_forbid(s[['fn']], s[['args']])))
+    if ("counts" %in% gives && !"counts" %in% names(from)) call_args[['counts']] <- prepared[['counts']]
+    if ("data" %in% gives) call_args[['data']] <- prepared[['metadata']]
+    if ("tree" %in% gives && !is.null(prepared[['tree']])) call_args[['tree']] <- prepared[['tree']]
 
     keys[[name]] <- hash_key("step", list(mieco_schema_hash(), s[['fn']], s[['args']], in_keys))
 
@@ -99,20 +100,21 @@ work_page <- function (ctx, file, out_dir, page, request, state, image, checked 
   }
 
   # The plots each drawn result has.
-  drawn <- intersect(def[['draw']], names(results))
-  plots <- lapply(drawn, function (name) list(
+  drawn  <- intersect(def[['draw']], names(results))
+  titles <- lapply(stats::setNames(nm = drawn), function (name) result_title(def, name, request[['steps']][[name]], results[[name]]))
+  plots  <- lapply(drawn, function (name) list(
     step  = unbox(name),
-    title = unbox(attr(results[[name]], ".mieco")[['title']] %||% name),
+    title = unbox(titles[[name]]),
     types = as.character(unlist(attr(results[[name]], ".mieco")[['plots']])) ))
 
   # The figure.
-  plot <- request[['plot']]
+  plot <- plot_available(request[['plot']], results[[request[['plot']][['step']] %||% def[['result']]]])
   step <- plot[['step']] %||% def[['result']]
   fig  <- draw_page_plot(out_dir, keys[[step]], results[[step]], plot, prepared[['metadata']], image)
   warnings <- c(warnings, fig[['warnings']])
 
   # Tables, Methods, code.
-  tables <- lapply(drawn, function (name) result_table(name, results[[name]]))
+  tables <- lapply(drawn, function (name) result_table(name, results[[name]], titles[[name]], def[['chain']][[name]][['table']]))
 
   n       <- list(start = prepared[['n_start']], kept = prepared[['n_kept']] %||% nrow(prepared[['counts']]), rarefied = nrow(prepared[['counts']]))
   methods <- page_methods(results[drawn], prep_methods(prep, state, n))
@@ -124,7 +126,7 @@ work_page <- function (ctx, file, out_dir, page, request, state, image, checked 
     retyped  = prepared[['retyped']],
     prepared = attr(prepared[['counts']], ".mieco")[['history']],
     steps    = lapply(stats::setNames(nm = names(results)), function (name) list(result = results[[name]], input = inputs[[name]])),
-    plot     = list(fn = plot[['fn']], step = step, args = plot[['args']], data = plot_takes_data(plot)) )
+    plot     = list(fn = plot[['fn']], step = step, args = plot[['args']], data = plot_takes_data(plot), columns = plot_columns(plot)) )
 
   list(
     file        = fig[['file']],
@@ -293,6 +295,45 @@ plot_takes_data <- function (plot) {
 }
 
 
+#' The plot asked for, or the result's first own plot when the result
+#' cannot have it: what a function's description lists is what any of its
+#' methods can draw (a box plot of an alpha diversity test), and the
+#' result's own list is what this one can (a correlation test has only a
+#' scatter plot). The arguments the other plot does not take are dropped.
+#' @noRd
+plot_available <- function (plot, result) {
+  own <- as.character(unlist(attr(result, ".mieco")[['plots']]))
+  if (length(own) == 0 || plot[['type']] %in% own) return (plot)
+  type  <- own[[1]]
+  fn    <- paste0("plot_", type)
+  kinds <- mieco_entry(fn)[['kinds']]
+  kind  <- intersect(as.character(unlist(attr(result, ".mieco")[['kind']])), names(kinds))
+  if (length(kind) == 0) return (plot)
+  takes <- names(offered_params(kinds[[kind[[1]]]][['args']]))
+  plot[['args']] <- plot[['args']][intersect(names(plot[['args']]), takes)]
+  plot[['type']] <- type
+  plot[['fn']]   <- fn
+  plot[['kind']] <- kind[[1]]
+  plot
+}
+
+
+#' The arguments of a plot that name a column of the metadata although the
+#' plot does not take the metadata (`groups` of the scatter plot of
+#' `beta_partition()`, which takes one value per sample): atima gives them
+#' the column's values, in the samples' order.
+#' @noRd
+plot_columns <- function (plot) {
+  if (plot_takes_data(plot)) return (character(0))
+  args <- mieco_entry(plot[['fn']])[['kinds']][[plot[['kind']]]][['args']]
+  out  <- character(0)
+  for (a in args)
+    if (identical(a[['type']], "samples") && is_scalar_character(plot[['args']][[a[['name']]]]))
+      out <- c(out, a[['name']])
+  out
+}
+
+
 #' Draw a plot of a result to a file in the session's temporary directory.
 #' The file's name is a hash of the result's key, the plot and the image
 #' settings, so the same figure is drawn once.
@@ -308,6 +349,7 @@ draw_page_plot <- function (out_dir, key, result, plot, metadata, image) {
 
   args <- c(list(result), plot[['args']])
   if (plot_takes_data(plot)) args[['data']] <- metadata
+  for (arg in plot_columns(plot)) args[[arg]] <- metadata[[args[[arg]]]]
 
   out <- run_captured(function () draw_figure(path, image, function () {
     do.call(getExportedValue("mieco", plot[['fn']]), args)
@@ -324,15 +366,52 @@ draw_page_plot <- function (out_dir, key, result, plot, metadata, image) {
 
 
 #______________________________________________________________________________
+#' What a result is called: mieco's title, else the name of the method that
+#' ran, else the step's title, else its name.
+#' @param s  The step as checked: `list(fn, args)`.
+#' @noRd
+result_title <- function (def, name, s, x) {
+  title <- attr(x, ".mieco")[['title']]
+  if (is_scalar_character(title) && nzchar(title)) return (title)
+  step <- def[['chain']][[name]]
+  sel  <- selector_of(s[['fn']])
+  if (!is.null(sel) && !is.null(s[['args']][[sel]])) {
+    method <- step_method(step, s[['args']][[sel]])
+    if (!is.null(method[['choice']][['name']])) return (method[['choice']][['name']])
+  }
+  step[['title']] %||% name
+}
+
+
 #' A result as a table for the browser: `as.data.frame()` of it, or its
 #' matrix (an ordination's coordinates) with the row names as a column.
+#' Distances are a matrix of every pair of samples; several distance
+#' matrices of the same samples (the parts of `beta_partition()`), a row
+#' for each pair of samples and a column for each.
 #'
+#' @param title  What the result is called (`result_title()`).
+#' @param part   The component of the result that is its table, if any.
 #' @return `list(step, title, columns, rows, n_rows)`; at most
 #'         `table_max_rows` rows are sent.
 #' @noRd
-result_table <- function (name, x) {
+result_table <- function (name, x, title = name, part = NULL) {
 
-  df <- tryCatch(as.data.frame(x), error = function (e) NULL)
+  if (!is.null(part)) x <- x[[part]]
+
+  df <- NULL
+  if (inherits(x, "dist")) {
+    x  <- as.matrix(x)
+  } else if (is.list(x) && length(x) > 0 && !is.data.frame(x) && all(vapply(x, inherits, logical(1), "dist"))) {
+    df <- dist_pairs(x)
+  }
+
+  # A value for each sample (alpha diversity), whose `as.data.frame()`
+  # names its column after mieco's internals: named after the method.
+  if (is.null(df) && is.atomic(x) && is.null(dim(x)) && !is.null(names(x))) {
+    df <- stats::setNames(data.frame(as.vector(unclass(x)), row.names = names(x)), attr(x, ".mieco")[['fn']] %||% "value")
+  }
+
+  if (is.null(df)) df <- tryCatch(as.data.frame(x), error = function (e) NULL)
   if (is.null(df) && is.matrix(x)) df <- as.data.frame(unclass(x))
   if (is.null(df)) df <- data.frame()
 
@@ -347,7 +426,7 @@ result_table <- function (name, x) {
 
   list(
     step    = unbox(name),
-    title   = unbox(attr(x, ".mieco")[['title']] %||% name),
+    title   = unbox(title),
     columns = names(df),
     rows    = unname(lapply(seq_len(nrow(df)), function (i) unname(lapply(df[i, , drop = FALSE], function (v) {
       v <- v[[1]]
@@ -361,3 +440,16 @@ result_table <- function (name, x) {
 
 # The most rows of a result table sent to the browser.
 table_max_rows <- 5000L
+
+
+#' Several distance matrices of the same samples as one table: the two
+#' samples of each pair, and each matrix's distance.
+#' @noRd
+dist_pairs <- function (x) {
+  labels <- attr(x[[1]], "Labels") %||% as.character(seq_len(attr(x[[1]], "Size")))
+  ij     <- which(lower.tri(matrix(0, length(labels), length(labels))), arr.ind = TRUE)
+  df     <- data.frame(labels[ij[, 2]], labels[ij[, 1]], check.names = FALSE, stringsAsFactors = FALSE)
+  names(df) <- c("sample 1", "sample 2")
+  for (n in names(x)) df[[n]] <- as.vector(x[[n]])
+  df
+}
