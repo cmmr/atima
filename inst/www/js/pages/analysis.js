@@ -128,8 +128,13 @@ export function show(container, id, settings = null) {
     const plotTabs = plots.length ? plots : (now ? [{ step: now.step, type: now.type, title: '' }] : []);
     const tabButton = (key, label, ico, onclick, on, title = null) => h('button', {
       type: 'button', role: 'tab', 'aria-selected': String(on), title, onclick }, icon(ico), h('span', label));
+    // A plot of a step other than the result is named with the step too.
+    const tabLabel = pl => {
+      const step = pl.step !== schema.result && schema.steps.find(s => s.name === pl.step);
+      return step ? `${S.plotLabel(pl.type)} · ${stepTitle(step)}` : S.plotLabel(pl.type);
+    };
     fill(tabBar,
-      plotTabs.map(pl => tabButton(`${pl.step}/${pl.type}`, S.plotLabel(pl.type), 'chart-simple',
+      plotTabs.map(pl => tabButton(`${pl.step}/${pl.type}`, tabLabel(pl), 'chart-simple',
         () => choosePlot(pl), tab === 'figure' && now && pl.step === now.step && pl.type === now.type, pl.title || null)),
       tabButton('table', 'Table', 'table', () => showTab('table'), tab === 'table'),
       tabButton('methods', 'Methods', 'book-open', () => showTab('methods'), tab === 'methods'),

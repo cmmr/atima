@@ -71,7 +71,7 @@ param_labels <- c(
   p_adjust   = "P adjustment",
   conf_level = "Ellipse level",
   pch        = "Point symbols",
-  col        = "Point colours" )
+  col        = "Colours" )
 
 #' @noRd
 param_label <- function (name) {
@@ -201,7 +201,13 @@ wired_defaults <- function (wired, state) {
   for (name in names(wired)) {
     value <- state[['roles']][[wired[[name]][['role']]]]
     if (is.list(value)) value <- value[['column']]
-    if (length(value) > 0) out[[name]] <- as.character(value)[[1]]
+    value <- as.character(value)
+    class <- wired[[name]][['class']]
+    if (!is.null(class)) {
+      of    <- names(Filter(function (k) identical(as.character(k), class), state[['columns']] %||% list()))
+      value <- c(intersect(value, of), of)
+    }
+    if (length(value) > 0) out[[name]] <- value[[1]]
   }
   out
 }

@@ -108,10 +108,14 @@ page_hidden <- c("margin")
 #' A default taken from one of the project's roles (`R/project-state.R`).
 #' For a role that holds several columns (`group`), the first; for a role
 #' that holds a column and some of its values (`control`), the column.
+#' @param class  For an argument that takes only columns of one class
+#'               (`"numeric"`): the role's first column of that class, else
+#'               the project's first column of that class, which the control
+#'               shows as its default.
 #' @noRd
-role <- function (name) {
-  stopifnot(is_one_of(name, state_roles))
-  structure(list(role = name), class = "page_role")
+role <- function (name, class = NULL) {
+  stopifnot(is_one_of(name, state_roles), is.null(class) || is_one_of(class, c("categorical", "numeric")))
+  structure(list(role = name, class = class), class = "page_role")
 }
 
 
