@@ -25,18 +25,29 @@
 #'
 #' @param items    The kept results, in order: `list(item_id, page, label,
 #'                 caption, note, summary, request, image, state, workflow,
-#'                 workflow_title)`, the last two saying which guided
-#'                 workflow and step a result was kept from ("" if none).
+#'                 workflow_title, made_from, kept_utc)`: `workflow` and
+#'                 `workflow_title` say which guided workflow and step a
+#'                 result was kept from ("" if none); `made_from` and
+#'                 `kept_utc` what it was made from and when
+#'                 (`kept_changed_note()`).
 #' @param what     `"view"`, `"html"`, `"zip"` or `"docx"`.
 #' @param tried    What else was tried (`report_job()`), or `NULL`.
 #' @param project  The project's title.
 #' @param versions From `software_versions()`.
+#' @param file_hash  The hash of `file`'s content (`biom_files.hash`).
 #' @return For `"view"`: `list(items, methods, code, tried)`. Else
 #'         `list(file, filename)`.
 #' @noRd
-work_report <- function (ctx, file, out_dir, items, what, tried = NULL, project = "", versions = list(), code_file = "full.hdf5") {
+work_report <- function (ctx, file, out_dir, items, what, tried = NULL, project = "", versions = list(), code_file = "full.hdf5", file_hash = "") {
 
   worker_init(ctx)
+
+  # Which results are made from data that changed since they were kept.
+  if (any(!is.na(unlist(lapply(items, `[[`, "made_from"))))) {
+    detected <- cached_summary(ctx, file)[['detected']]
+    for (i in seq_along(items))
+      items[[i]][['changed']] <- kept_changed_note(items[[i]][['made_from']], file_hash, items[[i]][['state']], detected, items[[i]][['kept_utc']])
+  }
   full <- what == "zip"
   made <- lapply(items, function (it) report_make(ctx, file, out_dir, it, code_file, full))
   ok   <- vapply(made, function (m) is.null(m[['error']]), logical(1))

@@ -345,6 +345,9 @@ test_that("a kept result made again from data that changed since says so, everyw
   expect_identical(items[[1]]$data_changed, note)
   expect_null(items[[2]]$data_changed)
 
+  # The worker says so, with or without the summary in the main process's
+  # memory.
+  rm(list = ls(op$REQ$MEMO), envir = op$REQ$MEMO)
   view <- J(op$post("/api/report/view"))
   expect_identical(view$items[[1]]$data_changed, note)
   expect_null(view$items[[2]]$data_changed)

@@ -78,8 +78,31 @@ api_report_keep <- function (REQ, page, request, image = check_image(list()), vi
 #' @param detected  What was detected in that file (`detect_project()`).
 #' @noRd
 kept_fingerprint <- function (DB, bf_id, state, detected) {
-  hash <- db_query(DB, "SELECT hash FROM biom_files WHERE biom_file_id = ?", "RFing1", list(bf_id))
-  hash_key("kept", list(as.character(hash %||% ""), state_effective(state_parse(state %||% "{}"), detected)))
+  kept_hash(file_hash(DB, bf_id), state, detected)
+}
+
+#' @noRd
+file_hash <- function (DB, bf_id) {
+  as.character(db_query(DB, "SELECT hash FROM biom_files WHERE biom_file_id = ?", "RFing1", list(bf_id)) %||% "")
+}
+
+#' The fingerprint itself, from the file's hash; the worker makes it too.
+#' @noRd
+kept_hash <- function (hash, state, detected) {
+  hash_key("kept", list(hash, state_effective(state_parse(state %||% "{}"), detected)))
+}
+
+#' The note on a kept result made again from data that changed since it was
+#' kept, or `""`: none for an item with no fingerprint (kept before
+#' fingerprints were), or with the one it has now.
+#' @param kept  When it was kept (POSIXct, or text as SQLite writes it).
+#' @noRd
+kept_changed_note <- function (made_from, hash, state, detected, kept) {
+  if (length(made_from) != 1 || is.na(made_from) || !nzchar(made_from)) return ("")
+  if (identical(made_from, kept_hash(hash, state, detected))) return ("")
+  sprintf(
+    "Made again from the project's current data, which has changed since this result was kept on %s.",
+    format(as.POSIXct(kept, tz = "UTC"), "%Y-%m-%d", tz = "UTC") )
 }
 
 
@@ -94,16 +117,9 @@ report_changed_notes <- function (REQ, rows) {
   detected <- known_summary(REQ)[['detected']]
   if (nrow(rows) == 0 || is.null(detected) || is.null(rows[['made_from']])) return (out)
 
-  bf_id <- REQ[['SESSION']][['bf_id']]
-  for (i in seq_len(nrow(rows))) {
-    was <- rows[['made_from']][[i]]
-    if (is.na(was) || !nzchar(was)) next
-    if (!identical(was, kept_fingerprint(REQ[['DB']], bf_id, rows[['state']][[i]], detected)))
-      out[[i]] <- sprintf(
-        "Made again from the project's current data, which has changed since this result was kept on %s.",
-        format(rows[['kept_utc']][[i]], "%Y-%m-%d", tz = "UTC") )
-  }
-  out
+  hash <- file_hash(REQ[['DB']], REQ[['SESSION']][['bf_id']])
+  vapply(seq_len(nrow(rows)), FUN.VALUE = "", function (i)
+    kept_changed_note(rows[['made_from']][[i]], hash, rows[['state']][[i]], detected, rows[['kept_utc']][[i]]) )
 }
 
 
@@ -265,9 +281,9 @@ api_report_download <- function (REQ, format, tried = TRUE) {
 }
 
 
-#' The worker job behind the Report's view and downloads. The project's
-#' summary is fetched first if it is not in memory, for the notes on
-#' results whose data changed since they were kept.
+#' The worker job behind the Report's view and downloads. The worker says
+#' which results are made from data that changed since they were kept
+#' (`kept_changed_note()`), from the file's hash.
 #' @noRd
 report_job <- function (REQ, what, tried, finish) {
 
@@ -276,20 +292,11 @@ report_job <- function (REQ, what, tried, finish) {
   rows     <- report_rows(DB, working_copy(session))
   if (nrow(rows) == 0 && what != "view") stop_user("The report has no results yet. Keep a result on a page first.")
 
-  with_biom_data(REQ, function (BIOM) report_job_run(REQ, what, tried, finish, rows))
-}
-
-#' @noRd
-report_job_run <- function (REQ, what, tried, finish, rows) {
-
-  DB       <- REQ[['DB']]
-  session  <- REQ[['SESSION']]
-  changed  <- report_changed_notes(REQ, rows)
-
   items <- lapply(seq_len(nrow(rows)), function (i) {
     r <- rows[i, ]
     list(
-      changed = changed[[i]],
+      # What the worker needs to say whether the data changed since.
+      made_from = r$made_from, kept_utc = format(r$kept_utc, "%Y-%m-%d %H:%M:%S", tz = "UTC"),
       item_id = r$item_id, page = r$page, label = page_label(r$page), caption = r$caption, note = r$note,
       summary = r$summary, request = jsonlite::fromJSON(r$request, simplifyVector = FALSE),
       workflow = workflow_label(r$workflow, r$workflow_step) %||% "",
@@ -321,6 +328,7 @@ report_job_run <- function (REQ, what, tried, finish, rows) {
       file      = biom_path(REQ, session[['bf_id']]),
       out_dir   = session[['server_temp']],
       items     = items,
+      file_hash = file_hash(DB, session[['bf_id']]),
       what      = what,
       tried     = visits,
       project   = project,
