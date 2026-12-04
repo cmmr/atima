@@ -27,6 +27,7 @@ import * as apps      from './pages/apps.js';
 import * as usage     from './pages/usage.js';
 import * as report    from './pages/report.js';
 import * as guided    from './pages/guided.js';
+import { watchLabels } from './label-align.js';
 
 const pages = {
   home:     { show: home.show },
@@ -356,3 +357,4 @@ async function start() {
 }
 
 start();
+watchLabels();

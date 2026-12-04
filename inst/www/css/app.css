@@ -250,11 +250,13 @@ label.inline { display: flex; align-items: center; gap: 7px; font-weight: 400; f
    edge. Lines of its own (.control-more) only for what holds several values,
    and for a selector's note. The 16px on the left of every line is a gutter;
    .controls sits that far into its container's padding, so labels line up
-   with the text around them. */
+   with the text around them. A value starts right after its label; rows
+   next to each other whose labels are of about one width share that width
+   (--label-w, set by label-align.js), so their values line up. */
 
 .controls { display: flex; flex-direction: column; margin-left: -16px; }
 .control { min-width: 0; }
-.control-row { position: relative; display: grid; grid-template-columns: minmax(0, 45%) minmax(0, 1fr) 18px; align-items: center; column-gap: 6px; min-height: 28px; padding-left: 16px; }
+.control-row { position: relative; display: grid; grid-template-columns: minmax(0, var(--label-w, max-content)) minmax(40%, 1fr) 18px; align-items: center; column-gap: 6px; min-height: 28px; padding-left: 16px; }
 .control-name { display: flex; align-items: center; gap: 4px; min-width: 0; }
 .control-label { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; font-size: 12.5px; }
 .control-help { flex: none; color: #8f98a3; font-size: 11px; cursor: help; opacity: .4; border-radius: 50%; }
@@ -276,7 +278,7 @@ label.inline { display: flex; align-items: center; gap: 7px; font-weight: 400; f
 .control.inactive > .control-row .control-help { color: var(--warn); }
 
 .control-more > * { margin: 1px 18px 5px 16px; }
-.control-row.sub { padding-left: 0; min-height: 26px; grid-template-columns: minmax(0, 45%) minmax(0, 1fr); }
+.control-row.sub { padding-left: 0; min-height: 26px; grid-template-columns: minmax(0, var(--label-w, max-content)) minmax(40%, 1fr); }
 .control-row.sub .control-label { color: var(--text-soft); }
 .control-pair { display: flex; align-items: center; gap: 5px; }
 .control-pair > * { flex: 1; min-width: 0; }
@@ -735,8 +737,8 @@ ul.group-colors .level-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 
 .guided-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 16px; margin: 16px 0; }
 .guided-card { display: flex; flex-direction: column; margin: 0; }
-.guided-card h2 { margin: 2px 0 6px; font-size: 14px; color: var(--text-soft); font-weight: 600; }
-.guided-question { margin: 0; font-size: 17px; font-weight: 650; line-height: 1.3; color: var(--navy-2); }
+.guided-card h2 { margin: 0; font-size: 17px; font-weight: 650; line-height: 1.3; color: var(--navy-2); }
+.guided-question { margin: 2px 0 6px; font-size: 14px; color: var(--text-soft); font-weight: 600; }
 .guided-card .hint { flex: 1; }
 .guided-card-foot { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
 .guided-card-foot > :first-child { margin-right: auto; }

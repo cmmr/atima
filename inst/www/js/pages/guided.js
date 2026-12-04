@@ -71,8 +71,8 @@ function showList(container) {
     const card = w => {
       const words = runWords(w.run, w.n_steps);
       return h('section.card.guided-card', { dataset: { workflow: w.id } },
-        h('p.guided-question', w.question),
         h('h2', w.title),
+        h('p.guided-question', w.question),
         h('p.hint', w.description),
         h('div.guided-card-foot',
           words ? h('span.tag', words) : h('span.hint', `${w.n_steps} steps, ${w.n_asks} questions`),
