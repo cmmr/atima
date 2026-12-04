@@ -1,0 +1,173 @@
+# The pages of the area "Beta diversity" (`R/pages-beta.R`) other than
+# Ordination (`test-page-run.R`): their controls, and what each gives back
+# on the demo data, with its defaults and with other methods.
+
+
+test_that("Distances: a heat map of every pair, and the matrix", {
+
+  op <- local_open_project()
+  set_roles(op, list(group = "Body Site"))
+
+  schema <- page_schema_of(op, "distances")
+  expect_page_schema(schema, "dist")
+  heat <- Filter(function (p) p$type == "heatmap", schema$plots)[[1]]
+  expect_identical(Filter(function (p) p$name == "groups", heat$params)[[1]]$default, "Body Site")
+
+  body <- page_run(op, "distances")
+  expect_identical(body$plot, list(step = "dist", type = "heatmap"))
+  dist <- body$tables[[1]]
+  expect_identical(dist$columns[[1]], "sample")
+  expect_identical(length(dist$columns), dist$n_rows + 1L)
+  expect_page_result(op, "distances", body, "dist",
+    words = "Bray-Curtis", calls = c("bray(counts)", "plot_heatmap(dist, groups = \"Body Site\", data = metadata)"))
+  expect_page_formats(op, "distances")
+
+  # Another metric, with a tree.
+  body <- page_run(op, "distances", list(steps = list(dist = list(metric = "weighted_unifrac"))))
+  expect_page_result(op, "distances", body, "dist", words = "UniFrac", calls = "weighted_unifrac(counts, tree = tree)")
+})
+
+
+test_that("Group tests: PERMANOVA and PERMDISP by default, the other group tests, not the Mantel tests", {
+
+  op <- local_open_project()
+  expect_match(page_schema_of(op, "group-tests")$unmet, "sample groups")
+  set_roles(op, list(group = "Body Site"))
+
+  schema <- page_schema_of(op, "group-tests")
+  expect_page_schema(schema, c("dist", "test", "disp"))
+  test <- Filter(function (s) s$name == "test", schema$steps)[[1]]
+  ids  <- vapply(Filter(function (p) p$name == "test", test$params)[[1]]$choices, function (ch) ch$id, "")
+  expect_setequal(ids, dist_group_tests)
+  disp <- Filter(function (s) s$name == "disp", schema$steps)[[1]]
+  expect_true(disp$optional && disp$on)
+  expect_true(any(vapply(schema$plots, function (p) p$step == "disp" && p$type == "bar", logical(1))))
+
+  body <- page_run(op, "group-tests")
+  expect_identical(body$plot, list(step = "test", type = "null"))
+  expect_page_result(op, "group-tests", body, c("test", "disp"),
+    words = c("PERMANOVA|permutational", "dispersion"),
+    calls = c("permanova(dist, groups = \"Body Site\", data = metadata)", "permdisp(dist, groups = \"Body Site\", data = metadata)", "plot_null(test)"))
+  expect_page_formats(op, "group-tests")
+
+  # ANOSIM on Jaccard distances, and PERMDISP's bar chart.
+  body <- page_run(op, "group-tests", list(
+    steps = list(dist = list(metric = "jaccard"), test = list(test = "anosim")),
+    plot  = list(step = "disp", type = "bar") ))
+  expect_identical(body$plot, list(step = "disp", type = "bar"))
+  expect_page_result(op, "group-tests", body, c("test", "disp"),
+    words = c("Jaccard", "ANOSIM|similarities"), calls = c("anosim(dist", "plot_bar(disp)"))
+
+  # The Mantel tests are the Matrix correlation page's.
+  resp <- op$post("/api/page/run", list(page = "group-tests", request = list(steps = list(test = list(test = "mantel", groups = "Age")))))
+  expect_identical(resp$status, 400L)
+  expect_match(response_json(resp)$error$message, "not one of the choices")
+})
+
+
+test_that("What explains it: variables fitted onto an ordination, forward selection, BIO-ENV", {
+
+  op <- local_open_project()
+
+  schema <- page_schema_of(op, "explains")
+  expect_page_schema(schema, c("dist", "ord", "fit", "select", "subset"))
+
+  # Defaults: the metadata fitted onto a PCoA of Bray-Curtis, and forward
+  # selection by db-RDA. Only the metadata are fitted, not every feature.
+  body <- page_run(op, "explains")
+  expect_identical(body$plot, list(step = "fit", type = "envfit"))
+  fit <- body$tables[[1]]
+  expect_lt(fit$n_rows, 20)
+  expect_page_result(op, "explains", body, c("fit", "select"),
+    words = c("Bray-Curtis", "Principal Coordinates", "Forward Selection"),
+    calls = c("envfit(ord, data = metadata)", "forward_select(dist, data = metadata)", "plot_envfit(fit"))
+  expect_no_match(body$code, "envfit(ord, data = metadata, counts", fixed = TRUE)
+  expect_page_formats(op, "explains")
+
+  # NMDS, BIO-ENV switched on and drawn, forward selection off.
+  body <- page_run(op, "explains", list(
+    steps = list(ord = list(method = "nmds"), select = FALSE, subset = list(method = "pearson")),
+    plot  = list(step = "subset", type = "curve") ))
+  expect_identical(body$plot, list(step = "subset", type = "curve"))
+  expect_page_result(op, "explains", body, c("fit", "subset"),
+    words = c("Non-metric|NMDS", "BIOENV|BIO-ENV"), calls = c("nmds(dist", "bioenv(dist, method = \"pearson\", data = metadata)"))
+})
+
+
+test_that("Turnover and nestedness: the partition of each pair's dissimilarity", {
+
+  op <- local_open_project()
+  set_roles(op, list(group = "Body Site"))
+
+  schema <- page_schema_of(op, "turnover")
+  expect_page_schema(schema, "part")
+
+  # The groups from the roles colour the pairs within each group, although
+  # the plot takes them as values, not a column's name.
+  body <- page_run(op, "turnover")
+  expect_identical(body$plot, list(step = "part", type = "scatter"))
+  part <- body$tables[[1]]
+  expect_identical(unlist(part$columns), c("sample 1", "sample 2", "turnover", "nestedness", "total"))
+  expect_page_result(op, "turnover", body, "part", refs = 1,
+    calls = c("beta_partition(counts)", "plot_scatter(part, groups = metadata[[\"Body Site\"]])"))
+  expect_page_formats(op, "turnover")
+
+  # Abundances, by Bray-Curtis.
+  body <- page_run(op, "turnover", list(steps = list(part = list(index = "bray"))))
+  expect_page_result(op, "turnover", body, "part", refs = 1, calls = "beta_partition(counts, index = \"bray\")")
+  expect_identical(unlist(body$tables[[1]]$columns)[3:4], c("balanced", "gradient"))
+})
+
+
+test_that("What drives the difference: SIMPER between each pair of groups", {
+
+  op <- local_open_project()
+  expect_match(page_schema_of(op, "drivers")$unmet, "sample groups")
+  set_roles(op, list(group = "Sex"))
+
+  schema <- page_schema_of(op, "drivers")
+  expect_page_schema(schema, "contrib")
+
+  body <- page_run(op, "drivers")
+  expect_identical(body$plot, list(step = "contrib", type = "dotchart"))
+  expect_page_result(op, "drivers", body, "contrib", refs = 1,
+    words = "SIMPER", calls = c("simper(counts, groups = \"Sex\", data = metadata)", "plot_dotchart(contrib)"))
+  expect_page_formats(op, "drivers")
+
+  # Another grouping, fewer permutations, and fewer taxa in the plot.
+  body <- page_run(op, "drivers", list(
+    steps = list(contrib = list(groups = "Body Site", permutations = 99)),
+    plot  = list(args = list(n_taxa = 3)) ))
+  expect_page_result(op, "drivers", body, "contrib", refs = 1,
+    calls = c("permutations = 99", "plot_dotchart(contrib, n_taxa = 3)"))
+})
+
+
+test_that("Matrix correlation: a Mantel test of a variable, a partial one, and regression on distances", {
+
+  op <- local_open_project()
+
+  schema <- page_schema_of(op, "mantel")
+  expect_page_schema(schema, c("dist", "test", "regression"))
+  test <- Filter(function (s) s$name == "test", schema$steps)[[1]]
+  expect_setequal(vapply(Filter(function (p) p$name == "test", test$params)[[1]]$choices, function (ch) ch$id, ""), dist_mantel_tests)
+  expect_identical(Filter(function (p) p$name == "groups", test$params)[[1]]$label, "Variable")
+  expect_false("y" %in% vapply(unlist(test$methods, recursive = FALSE), function (p) p$name, ""))
+
+  body <- page_run(op, "mantel", list(steps = list(test = list(groups = "Age"))))
+  expect_identical(body$plot, list(step = "test", type = "null"))
+  expect_page_result(op, "mantel", body, "test",
+    words = "Mantel", calls = c("mantel(dist, y = \"Age\", data = metadata)", "plot_null(test)"))
+  expect_page_formats(op, "mantel", list(steps = list(test = list(groups = "Age"))))
+
+  # A partial Mantel test, Spearman, and a regression on two variables.
+  body <- page_run(op, "mantel", list(
+    steps = list(
+      test       = list(test = "mantel_partial", groups = "Age", given = "BMI", method = "spearman"),
+      regression = list(formula = "~ Age + BMI") ),
+    plot  = list(step = "regression", type = "dotchart") ))
+  expect_identical(body$plot, list(step = "regression", type = "dotchart"))
+  expect_page_result(op, "mantel", body, c("test", "regression"),
+    words = c("Partial Mantel|partial Mantel", "Regression on Distance"),
+    calls = c("mantel_partial(dist", "given = \"BMI\"", "method = \"spearman\"", "mantel_regression(dist, formula = \"~Age + BMI\", data = metadata)"))
+})

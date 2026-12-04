@@ -35,7 +35,13 @@ page_code <- function (file, prep, state, retyped, prepared, steps, plot) {
     "counts   <- Matrix::t(biom$counts)  # samples in rows",
     "metadata <- as.data.frame(biom$metadata)",
     "rownames(metadata) <- metadata$.sample",
+    "metadata$.sample <- NULL",
     "tree     <- biom$tree" )
+
+  # Columns the user chose to ignore, which a step that reads every column
+  # (`envfit()`) must not see either.
+  for (col in names(Filter(function (k) identical(k, "ignore"), state[['columns']] %||% list())))
+    lines <- c(lines, sprintf("metadata[[%s]] <- NULL", r_literal(col)))
 
   # Column classes the user changed from the file's.
   for (col in names(retyped))

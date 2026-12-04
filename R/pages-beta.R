@@ -5,6 +5,12 @@
 #______________________________________________________________________________
 
 
+# The tests of `dist_test()` that compare groups of samples (Group tests);
+# the others correlate distances with a variable (Matrix correlation).
+dist_group_tests <- c("permanova", "permdisp", "anosim", "mrpp", "mirkat")
+dist_mantel_tests <- c("mantel", "mantel_partial")
+
+
 #' @noRd
 pages_beta <- function () list(
 
@@ -24,14 +30,91 @@ pages_beta <- function () list(
     wired  = list(groups = role("group")),
     aspect = 1.25 ),
 
-  distances = page(area = "beta", label = "Distances", fns = c("beta_div", "plot_heatmap")),
+  # The distances themselves: a heat map of every pair of samples, ordered
+  # by the groups and clustered within them, and the matrix as the table.
+  distances = page(
+    area   = "beta",
+    label  = "Distances",
+    chain  = list(
+      dist = step("beta_div", defaults = list(metric = "bray"), hide = c("pairs", "clust")) ),
+    result = "dist",
+    wired  = list(groups = role("group")),
+    aspect = 1.25 ),
 
-  `group-tests` = page(area = "beta", label = "Group tests", needs = page_needs(roles = "group"), fns = c("dist_test")),
+  # Whether the groups differ: a test of the distances (PERMANOVA by
+  # default), and PERMDISP beside it, without which a PERMANOVA cannot be
+  # read (groups that differ only in spread also give a small p-value).
+  `group-tests` = page(
+    area   = "beta",
+    label  = "Group tests",
+    needs  = page_needs(roles = "group"),
+    chain  = list(
+      dist = step("beta_div", defaults = list(metric = "bray"), hide = c("pairs", "clust")),
+      test = step("dist_test", dm = "dist", title = "Test", only = dist_group_tests, defaults = list(test = "permanova")),
+      disp = step("dist_test", dm = "dist", title = "Spread of the groups", only = "permdisp",
+                  defaults = list(test = "permdisp"), optional = TRUE, on = TRUE) ),
+    result = "test",
+    draw   = c("test", "disp"),
+    wired  = list(groups = role("group")),
+    aspect = 1.25 ),
 
-  explains = page(area = "beta", label = "What explains it", fns = c("envfit", "varpart", "forward_select", "bioenv")),
+  # Which of the samples' variables line up with the differences between
+  # them: each variable fitted onto an ordination (`envfit()`), the figure;
+  # forward selection of the variables that explain the distances best
+  # (db-RDA); and the subset of numeric variables whose distances
+  # correlate best with them (BIO-ENV). Variation partitioning
+  # (`varpart()`) needs sets of variables that mieco takes only from R
+  # (`...`), so it is not offered.
+  explains = page(
+    area   = "beta",
+    label  = "What explains it",
+    chain  = list(
+      dist   = step("beta_div", defaults = list(metric = "bray"), hide = c("pairs", "clust")),
+      ord    = step(c("dist_ord", "count_ord"), dm = "dist", defaults = list(method = "pcoa")),
+      fit    = step("envfit", ord = "ord", title = "Fitted variables", omit = "counts"),
+      select = step("forward_select", x = "dist", title = "Forward selection", optional = TRUE, on = TRUE),
+      subset = step("bioenv", dm = "dist", title = "Best subset (BIO-ENV)", optional = TRUE) ),
+    result = "fit",
+    draw   = c("fit", "select", "subset"),
+    aspect = 1.25 ),
 
-  turnover = page(area = "beta", label = "Turnover and nestedness", fns = c("beta_partition")),
+  # How much of the dissimilarity between each pair of samples comes from
+  # replacing features (turnover) and how much from one having a subset of
+  # the other's (nestedness).
+  turnover = page(
+    area   = "beta",
+    label  = "Turnover and nestedness",
+    chain  = list(
+      part = step("beta_partition", title = "Partition", hide = c("pairs", "clust")) ),
+    result = "part",
+    wired  = list(groups = role("group")),
+    aspect = 1 ),
 
-  drivers = page(area = "beta", label = "What drives the difference", needs = page_needs(roles = "group"), fns = c("simper")),
+  # Which features contribute most to the dissimilarity between each pair
+  # of groups (SIMPER).
+  drivers = page(
+    area   = "beta",
+    label  = "What drives the difference",
+    needs  = page_needs(roles = "group"),
+    chain  = list(
+      contrib = step("simper", title = "Contributions") ),
+    result = "contrib",
+    wired  = list(groups = role("group")),
+    aspect = 0.8 ),
 
-  mantel = page(area = "beta", label = "Matrix correlation", fns = c("mantel", "mantel_partial", "mantel_regression")) )
+  # Whether the distances between samples follow the differences in a
+  # variable (a Mantel test, or a partial one that holds another variable
+  # constant), and optionally a regression of the distances on several
+  # (multiple regression on distance matrices).
+  mantel = page(
+    area   = "beta",
+    label  = "Matrix correlation",
+    chain  = list(
+      dist       = step("beta_div", defaults = list(metric = "bray"), hide = c("pairs", "clust")),
+      test       = step("dist_test", dm = "dist", title = "Mantel test", only = dist_mantel_tests,
+                        defaults = list(test = "mantel"), hide = "y",
+                        labels = list(groups = "Variable", given = "Holding constant")),
+      regression = step("mantel_regression", dm = "dist", title = "Regression on distances", optional = TRUE) ),
+    result = "test",
+    draw   = c("test", "regression"),
+    aspect = 1.25 ) )

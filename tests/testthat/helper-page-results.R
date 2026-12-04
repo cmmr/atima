@@ -70,7 +70,7 @@ expect_page_result <- function (op, page, body, steps, words = character(0), cal
 
   # Methods, with references and without repeats.
   text <- body$methods$text
-  for (w in words) expect_match(text, w, label = label)
+  for (w in words) expect_match(text, w, ignore.case = TRUE, label = label)
   expect_identical(anyDuplicated(split_sentences(text)), 0L, label = label)
   expect_gte(length(body$methods$references), refs, label = label)
 
