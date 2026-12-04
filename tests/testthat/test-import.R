@@ -120,7 +120,7 @@ test_that("a BIOM file is imported, as JSON and as HDF5", {
   rbiom::write_biom(biom, json, format = "json")
 
   out <- im$import(json, "gut.biom", title = "Gut")
-  expect_named(out, c("orig", "full", "rare", "data", "details", "notes"))
+  expect_named(out, c("file", "data", "details", "depth", "notes"))
   expect_identical(out$details[c("title", "n_samples", "n_taxa", "has_tree")], list(title = "Gut", n_samples = 8L, n_taxa = 30L, has_tree = TRUE))
   expect_identical(out$notes, character(0))
 
@@ -133,69 +133,78 @@ test_that("a BIOM file is imported, as JSON and as HDF5", {
 })
 
 
-test_that("a QIIME 2 feature table is imported, and its taxonomy and tree added from artifacts", {
+test_that("QIIME 2 artifacts and mothur files are refused, saying what to upload instead", {
 
-  im   <- local_import()
-  biom <- upload_biom()
+  # rbiom 3.1.0, which reads uploads, reads neither.
+  im      <- local_import()
+  biom    <- upload_biom()
+  project <- im$import({ f <- withr::local_tempfile(fileext = ".biom"); rbiom::write_biom(biom, f, format = "json"); f }, "gut.biom")
 
-  out <- im$import(upload_fixture("table.qza"), title = "From QIIME 2")
-  expect_identical(out$details[c("title", "n_samples", "n_taxa", "has_tree")], list(title = "From QIIME 2", n_samples = 8L, n_taxa = 30L, has_tree = FALSE))
-  expect_identical(out$data$ranks, ".otu")
-  expect_identical(out$notes, character(0))
+  e <- refusal(im$import(upload_fixture("table.qza"), "table.qza"))
+  expect_identical(conditionMessage(e), paste(sep = "\n",
+    "This file could not be imported.",
+    "QIIME 2 artifacts (.qza) cannot be read on this server yet. Export the feature table with \"qiime tools export\" and upload the feature-table.biom file it writes." ))
+  expect_match(conditionMessage(refusal(im$import(upload_fixture("visualization.qzv"), "table.qzv"))), "QIIME 2 artifacts (.qza) cannot be read", fixed = TRUE)
 
-  stored <- rbiom::as_rbiom(im$stored(out$full))
-  expect_identical(as.matrix(stored$counts)[biom$otus, biom$samples], as.matrix(biom$counts))
+  e <- refusal(im$replace(project, "taxonomy", upload_fixture("taxonomy.qza")))
+  expect_match(conditionMessage(e), "^That file could not be used as the project's taxonomy\\.\nQIIME 2 artifacts .* upload the taxonomy\\.tsv file it writes\\.\nThe taxonomy was not changed\\.$")
+  e <- refusal(im$replace(project, "tree", upload_fixture("tree.qza")))
+  expect_match(conditionMessage(e), "upload the tree.nwk file it writes.\nThe tree was not changed.", fixed = TRUE)
 
-  # The taxonomy: lineages are split into ranks, the confidence is dropped.
-  with_ranks <- im$replace(out, "taxonomy", upload_fixture("taxonomy.qza"))
-  expect_identical(with_ranks$data$ranks, c(".otu", "Kingdom", "Phylum", "Class", "Order", "Family", "Genus"))
-  expect_identical(with_ranks$notes, character(0))
+  counts <- as.matrix(biom$counts)
+  shared <- data.frame(label = "0.03", Group = colnames(counts), numOtus = nrow(counts), t(counts), check.names = FALSE)
+  file   <- withr::local_tempfile(fileext = ".shared")
+  utils::write.table(shared, file, sep = "\t", quote = FALSE, row.names = FALSE)
+  e <- refusal(im$import(file, "stability.opti_mcc.shared"))
+  expect_match(conditionMessage(e), "mothur .shared files cannot be read on this server yet. Convert it with mothur's make.biom command", fixed = TRUE)
 
-  stored <- rbiom::as_rbiom(im$stored(with_ranks$full))
-  expect_identical(
-    as.character(stored$taxonomy$Genus[match(biom$otus, stored$taxonomy$.otu)]),
-    as.character(biom$taxonomy$Genus) )
-
-  # The tree.
-  with_tree <- im$replace(with_ranks, "tree", upload_fixture("tree.qza"))
-  expect_true(with_tree$data$tree)
-  expect_identical(with_tree$notes, character(0))
-  expect_setequal(rbiom::as_rbiom(im$stored(with_tree$full))$tree$tip.label, biom$otus)
+  # Nothing was stored for any of them but the project.
+  expect_length(list.files(im$ctx$files_dir, recursive = TRUE), 1L)
 })
 
 
-test_that("a mothur shared file and a table of counts are imported", {
+test_that("a table of counts is imported, and columns that are not counts are named", {
 
   im     <- local_import()
   counts <- as.matrix(upload_biom()$counts)
 
-  shared <- data.frame(label = "0.03", Group = colnames(counts), numOtus = nrow(counts), t(counts), check.names = FALSE)
-  file   <- withr::local_tempfile(fileext = ".shared")
-  utils::write.table(shared, file, sep = "\t", quote = FALSE, row.names = FALSE)
-
-  out <- im$import(file, "stability.opti_mcc.shared")
-  expect_identical(out$details[c("n_samples", "n_taxa", "has_tree")], list(n_samples = 8L, n_taxa = 30L, has_tree = FALSE))
-  expect_identical(out$notes, character(0))
-  stored <- rbiom::as_rbiom(im$stored(out$full))
-  expect_identical(as.matrix(stored$counts)[rownames(counts), colnames(counts)], counts)
-
-  # Two labels in one file: rbiom says which, and what to do.
-  two <- rbind(shared, transform(shared, label = "0.05"))
-  utils::write.table(two, file, sep = "\t", quote = FALSE, row.names = FALSE)
-  e <- refusal(im$import(file, "two.shared"))
-  expect_match(conditionMessage(e), "'two.shared' has 2 labels: \"0.03\" and \"0.05\"")
-  expect_match(conditionMessage(e), "Remove the rows for all but one label")
-
-  # A table with a taxonomy column, as CSV. A column of text is left out,
-  # and a note says so.
+  # A table with a taxonomy column. A column of text is left out, and a
+  # note says so.
   table <- data.frame("#OTU ID" = rownames(counts), counts, Notes = "seen before", taxonomy = "Bacteria; Firmicutes", check.names = FALSE)
   csv   <- withr::local_tempfile(fileext = ".csv")
-  utils::write.csv(table, csv, row.names = FALSE)
+  utils::write.table(table, csv, sep = "\t", quote = FALSE, row.names = FALSE)
 
   out <- im$import(csv, "table.csv")
   expect_identical(out$details[c("n_samples", "n_taxa")], list(n_samples = 8L, n_taxa = 30L))
   expect_identical(out$data$ranks, c(".otu", "Level.1", "Level.2"))
   expect_identical(out$notes, "Ignoring non-numeric column in 'table.csv': \"Notes\".")
+
+  # A sample with a word among its counts is not a column of numbers.
+  # rbiom 3.1.0 leaves it out without a word; atima's note names it.
+  table <- data.frame("#OTU ID" = rownames(counts), counts, check.names = FALSE)
+  table[3, 2] <- "n/a"
+  tsv <- withr::local_tempfile(fileext = ".tsv")
+  utils::write.table(table, tsv, sep = "\t", quote = FALSE, row.names = FALSE)
+  out <- im$import(tsv, "counts.tsv")
+  expect_identical(out$details$n_samples, 7L)
+  expect_identical(out$notes, "Ignoring non-numeric column in 'counts.tsv': \"HMP01\".")
+  expect_no_server_path(out$notes, im)
+
+  # Comma-separated: rbiom 3.1.0 reads it only unquoted and with "#OTU ID"
+  # over the first column, so R's write.csv() and spreadsheets give a file
+  # it does not read.
+  table <- data.frame("#OTU ID" = rownames(counts), counts, check.names = FALSE)
+  utils::write.csv(table, csv, row.names = FALSE, quote = FALSE)
+  expect_identical(im$import(csv, "counts.csv")$details$n_samples, 8L)
+  utils::write.csv(table, csv, row.names = FALSE)
+  expect_identical(conditionMessage(refusal(im$import(csv, "counts.csv"))), "This file could not be imported.\nNo abundance counts.")
+
+  # Decimal commas: rbiom 3.1.0 no longer says what is wrong, but the
+  # note names the column.
+  table <- data.frame("#OTU ID" = rownames(counts), counts, check.names = FALSE)
+  table[[2]] <- paste0(table[[2]], ",5")
+  utils::write.table(table, tsv, sep = "\t", quote = FALSE, row.names = FALSE)
+  expect_identical(im$import(tsv, "counts.tsv")$notes, "Ignoring non-numeric column in 'counts.tsv': \"HMP01\".")
 })
 
 
@@ -221,7 +230,7 @@ test_that("the templates beside the upload button are files atima reads", {
       list(name = unbox("Group"),   class = unbox("categorical")),
       list(name = unbox("Age"),     class = unbox("numeric")),
       list(name = unbox("Sex"),     class = unbox("categorical")) ))
-  expect_identical(rbiom::as_rbiom(im$stored(out$full))$n_samples, 6L)
+  expect_identical(read_stored_biom(im$stored(out$file))$n_samples, 6L)
 })
 
 
@@ -239,43 +248,28 @@ test_that("a file that cannot be imported is refused with the reason, and no ser
     invisible(e)
   }
 
-  # Decimal commas. The log has rbiom's own words, path and all.
-  commas <- table
-  commas[[2]] <- paste0(commas[[2]], ",5")
   file <- withr::local_tempfile()
-  utils::write.table(commas, file, sep = "\t", quote = FALSE, row.names = FALSE)
-  e <- refused(file, "counts.tsv",
-    "Sample column \"HMP01\" of 'counts.tsv' looks like it has decimal commas, e.g.",
-    "Re-export the file with \".\" as the decimal mark" )
-  expect_match(e$detail, "upload_[0-9a-f]+")
 
-  # A word among the counts.
-  words <- table
-  words[3, 2] <- "n/a"
-  utils::write.table(words, file, sep = "\t", quote = FALSE, row.names = FALSE)
-  refused(file, "counts.tsv", "Non-numeric value \"n/a\" for OTU", "in sample column \"HMP01\" of 'counts.tsv'")
-
-  # Not a table at all, nothing at all, and bytes.
-  refused(im$written("this is not a biom file"), "junk.biom", "No abundance counts in 'junk.biom'.")
-  refused(im$written(""), "empty.txt", "No data found in 'empty.txt'.")
+  # Not a table at all, nothing at all, and bytes: in rbiom 3.1.0's words
+  # (which call a binary file empty).
+  refused(im$written("this is not a biom file"), "junk.biom", "No abundance counts.")
+  refused(im$written(""), "empty.txt", "Input file is empty.")
   writeBin(as.raw(rep(c(0, 200, 7, 255), 500)), file)
-  refused(file, "photo.png", "'photo.png' is a binary file, not delimited text.")
+  refused(file, "photo.png", "Input file is empty.")
 
   # JSON that is not BIOM.
   refused(im$written('{"a": 1}'), "settings.json", "BIOM file is missing")
 
   # An Excel workbook (the old format's first bytes are enough to tell).
   writeBin(c(as.raw(c(0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1)), raw(600)), file)
-  refused(file, "counts.xls", "'counts.xls' is an Excel file, which can't be read as a counts table.", "Save the worksheet as tab-separated text")
+  refused(file, "counts.xls", "`src` data type not recognized: 'counts.xls'.")
 
-  # QIIME 2 files of another kind.
-  refused(upload_fixture("taxonomy.qza"), "taxonomy.qza", "'taxonomy.qza' is a QIIME 2 \"FeatureData[Taxonomy]\" artifact, not a feature table.")
-  refused(upload_fixture("tree.qza"), "rooted-tree.qza", "'rooted-tree.qza' is a QIIME 2 \"Phylogeny[Rooted]\" artifact, not a feature table.")
-  refused(upload_fixture("visualization.qzv"), "table.qzv", "'table.qzv' is a QIIME 2 visualization, not data.")
+  # QIIME 2 files of any kind.
+  refused(upload_fixture("taxonomy.qza"), "taxonomy.qza", "QIIME 2 artifacts (.qza) cannot be read on this server yet.")
 
   # A file whose name was not sent.
   e <- refusal(work_import(im$ctx, im$upload(im$written("")), filename = NULL))
-  expect_identical(conditionMessage(e), "This file could not be imported.\nNo data found in the uploaded file.")
+  expect_identical(conditionMessage(e), "This file could not be imported.\nInput file is empty.")
 
   # Nothing was stored for any of them.
   expect_length(list.files(im$ctx$files_dir, recursive = TRUE), 0)
@@ -313,12 +307,11 @@ test_that("a file whose tree does not match its counts becomes a project without
   expect_false(out$details$has_tree)
   expect_false(out$data$tree)
   expect_identical(out$details$n_taxa, 30L)
-  expect_null(rbiom::as_rbiom(im$stored(out$full))$tree)
+  expect_null(read_stored_biom(im$stored(out$file))$tree)
 
   expect_length(out$notes, 1)
   expect_match(out$notes, "^The phylogenetic tree in this file does not match its counts, so the project was made without a tree\\.")
-  expect_match(out$notes, "OTUs missing from tree: 30 of 30")
-  expect_match(out$notes, "Tree tips not in the counts table: 3 of 3, e.g. \"A\", \"B\", and \"C\"\\.")
+  expect_match(out$notes, "OTUs missing from tree: Unc[0-9a-z]+, ")
   expect_match(out$notes, "not offered until a matching tree is added to the project\\.$")
   expect_no_server_path(out$notes, im)
 
@@ -355,7 +348,7 @@ test_that("underscores in a tree's names are kept when that is what makes it fit
   out <- im$import(file, "underscores.biom")
   expect_true(out$details$has_tree)
   expect_identical(out$notes, character(0))
-  expect_setequal(rbiom::as_rbiom(im$stored(out$full))$tree$tip.label, names)
+  expect_setequal(read_stored_biom(im$stored(out$file))$tree$tip.label, names)
 
   # As a tree file for a project that has none.
   file <- withr::local_tempfile()
@@ -366,7 +359,7 @@ test_that("underscores in a tree's names are kept when that is what makes it fit
   out <- im$replace(bare, "tree", im$written(newick), "tree.nwk")
   expect_true(out$data$tree)
   expect_identical(out$notes, character(0))
-  expect_setequal(rbiom::as_rbiom(im$stored(out$full))$tree$tip.label, names)
+  expect_setequal(read_stored_biom(im$stored(out$file))$tree$tip.label, names)
 })
 
 
@@ -396,25 +389,25 @@ test_that("new metadata must name the project's samples; samples it leaves out a
   other$.sample <- paste0("S", seq_len(nrow(md)))
   utils::write.csv(other, csv, row.names = FALSE)
   refused(csv, "samples.csv",
-    "No matching sample names between counts and metadata in 'samples.csv'.",
+    "No matching sample names.",
     "Expected: \"HMP01\", \"HMP02\"",
     "Provided: \"S1\", \"S2\"" )
 
-  # The same names in another case: rbiom points it out.
+  # The same names in another case.
   lower <- md
   lower$.sample <- tolower(md$.sample)
   utils::write.csv(lower, csv, row.names = FALSE)
-  refused(csv, "samples.csv", "Sample names differ only by case, whitespace, or punctuation: \"HMP01\" vs \"hmp01\".")
+  refused(csv, "samples.csv", "No matching sample names.", "Provided: \"hmp01\"")
 
   # Files of another kind.
-  refused(upload_fixture("table.qza"), "table.qza", "'table.qza' is a QIIME 2 \"FeatureTable[Frequency]\" artifact, not a table of taxonomy or metadata.")
-  refused(im$written(""), "empty.csv", "No data found in 'empty.csv'.")
+  refused(upload_fixture("table.qza"), "table.qza", "QIIME 2 artifacts (.qza) cannot be read on this server yet.")
+  refused(im$written(""), "empty.csv", "Metadata table must have row names or a '.sample' column.")
 
   # A refused file leaves the dataset as it was, also the copy a worker
   # keeps in memory.
-  again <- work_summary(im$ctx, im$stored(project$full), im$stored(project$rare))
+  again <- work_summary(im$ctx, im$stored(project$file))
   expect_identical(again$data, project$data)
-  expect_identical(read_biom(im$ctx, im$stored(project$full))$n_samples, 8L)
+  expect_identical(read_biom(im$ctx, im$stored(project$file))$n_samples, 8L)
 
   # Rows for samples the project does not have are passed over, and
   # nothing is said: nothing was lost.
@@ -422,7 +415,7 @@ test_that("new metadata must name the project's samples; samples it leaves out a
   utils::write.csv(more, csv, row.names = FALSE)
   out <- im$replace(project, "metadata", csv, "more.csv")
   expect_identical(out$notes, character(0))
-  expect_identical(rbiom::as_rbiom(im$stored(out$full))$n_samples, 8L)
+  expect_identical(read_stored_biom(im$stored(out$file))$n_samples, 8L)
 
   # Five of the eight samples, with a column of decimal commas.
   part <- md[1:5, ]
@@ -430,17 +423,16 @@ test_that("new metadata must name the project's samples; samples it leaves out a
   utils::write.csv(part, csv, row.names = FALSE)
 
   out <- im$replace(project, "metadata", csv, "five.csv")
-  expect_identical(rbiom::as_rbiom(im$stored(out$full))$n_samples, 5L)
+  expect_identical(read_stored_biom(im$stored(out$file))$n_samples, 5L)
   expect_identical(out$data$fields[[6]][c("name", "class")], list(name = unbox("Dose"), class = unbox("categorical")))
 
-  expect_length(out$notes, 2)
-  expect_match(out$notes[[1]], "^Looks like decimal commas in metadata in 'five.csv'; read as categorical: \"Dose\"\\.")
-  expect_match(out$notes[[2]], "^Dropping 3 samples from the project since they are not in the new metadata in 'five.csv': \"HMP06\", \"HMP07\", and \"HMP08\"\\.$")
+  expect_length(out$notes, 1)
+  expect_match(out$notes[[1]], "^Dropping 3 samples from the project since they are not in the new metadata: \"HMP06\", \"HMP07\", and \"HMP08\"\\.$")
   expect_no_server_path(out$notes, im)
 })
 
 
-test_that("new taxonomy drops the OTUs it leaves out, and the depth follows if it must", {
+test_that("new taxonomy drops the OTUs it leaves out, and says so", {
 
   im   <- local_import()
   biom <- upload_biom()
@@ -451,7 +443,7 @@ test_that("new taxonomy drops the OTUs it leaves out, and the depth follows if i
   # A table that is not about these OTUs.
   e <- refusal(im$replace(project, "taxonomy", system.file("www", "templates", "metadata-template.csv", package = "atima"), "metadata.csv"))
   expect_match(conditionMessage(e), "^That file could not be used as the project's taxonomy\\.\n")
-  expect_match(conditionMessage(e), "No column matched the OTU names")
+  expect_match(conditionMessage(e), "Taxonomy table must have row names or an '.otu' column.", fixed = TRUE)
   expect_match(conditionMessage(e), "\nThe taxonomy was not changed\\.$")
 
   # Only the five rarest OTUs: no sample reaches the old depth any more.
@@ -462,13 +454,13 @@ test_that("new taxonomy drops the OTUs it leaves out, and the depth follows if i
   utils::write.csv(table, csv, row.names = FALSE)
 
   out <- im$replace(project, "taxonomy", csv, "five.csv")
-  expect_identical(rbiom::as_rbiom(im$stored(out$full))$n_otus, 5L)
-  expect_lt(out$data$depth, project$data$depth)
+  expect_identical(read_stored_biom(im$stored(out$file))$n_otus, 5L)
+  expect_lt(out$data$detected$depth, project$data$detected$depth)
 
-  expect_length(out$notes, 2)
+  # The depth a confirmed state rarefies to follows on the server's side
+  # (`state_fit()`, test-project-state.R).
+  expect_length(out$notes, 1)
   expect_match(out$notes[[1]], "^Dropping 25 OTUs from the project since they are not in the new taxonomy: ")
-  expect_identical(out$notes[[2]], sprintf(
-    "No sample has %i reads any more, so the project is now rarefied to %i.", project$data$depth, out$data$depth ))
 })
 
 
@@ -493,26 +485,24 @@ test_that("a tree that does not cover the project's OTUs is refused, with what t
   other <- biom$tree
   other$tip.label <- paste0("T", seq_along(other$tip.label))
   refused(im$written(rbiom::write_tree(other)), "other.nwk",
-    "OTUs missing from tree: 30 of 30, e.g.",
-    "Tree tips not in the counts table: 30 of 30, e.g. \"T1\"",
-    "Every OTU must be a tip in the tree.",
+    "OTUs missing from tree: Unc",
     "Use the tree that was built from this project's own OTUs, with the same names.",
     "Tips the project does not have are fine; they are left out." )
 
   # Not Newick.
-  e <- refused(im$written(c("#NEXUS", "begin trees;", "end;")), "tree.nex", "'tree.nex' is a NEXUS tree; Newick format is required.")
+  e <- refused(im$written(c("#NEXUS", "begin trees;", "end;")), "tree.nex", "Invalid Newick string: a tree must begin with '('")
   expect_no_match(conditionMessage(e), "Use the tree that was built")
-  refused(im$written("not a tree"), "notes.txt", "'notes.txt' is not a Newick tree.")
-  refused(upload_fixture("taxonomy.qza"), "taxonomy.qza", "'taxonomy.qza' is a QIIME 2 \"FeatureData[Taxonomy]\" artifact, not a phylogenetic tree.")
+  refused(im$written("not a tree"), "notes.txt", "Invalid Newick string")
+  refused(upload_fixture("taxonomy.qza"), "taxonomy.qza", "QIIME 2 artifacts (.qza) cannot be read on this server yet.")
 
   # The project still has its tree.
-  expect_true(work_summary(im$ctx, im$stored(project$full), im$stored(project$rare))$data$tree)
+  expect_true(work_summary(im$ctx, im$stored(project$file))$data$tree)
 
   # A tree with more tips than the project has OTUs is fine.
   whole <- im$replace(project, "tree", im$written(rbiom::write_tree(rbiom::hmp50$tree)), "hmp50.nwk")
   expect_true(whole$data$tree)
   expect_identical(whole$notes, character(0))
-  expect_setequal(rbiom::as_rbiom(im$stored(whole$full))$tree$tip.label, biom$otus)
+  expect_setequal(read_stored_biom(im$stored(whole$file))$tree$tip.label, biom$otus)
 })
 
 
@@ -549,7 +539,8 @@ test_that("the upload routes return the notes, and the reason a file was refused
 
   # A file that is refused: the reason, the file's own name, no path.
   table <- data.frame("#OTU ID" = biom$otus, as.matrix(biom$counts), check.names = FALSE)
-  table[[2]] <- paste0(table[[2]], ",5")
+  table[[2]] <- "n/a"
+  table[1, 3:9] <- "-"
   tsv <- withr::local_tempfile(fileext = ".tsv")
   utils::write.table(table, tsv, sep = "\t", quote = FALSE, row.names = FALSE)
 
@@ -557,12 +548,12 @@ test_that("the upload routes return the notes, and the reason a file was refused
   resp <- s$upload(tsv, "counts.tsv")
   expect_identical(resp$status, 400L)
   message <- response_json(resp)$error$message
-  expect_match(message, "^This file could not be imported\\.\nSample column \"HMP01\" of 'counts.tsv' looks like it has decimal commas")
+  expect_match(message, "^This file could not be imported\\.\n")
   expect_no_server_path(resp$body)
 
   entry <- log_errors(read_log())[[1]]
   expect_identical(entry$level, "info")
-  expect_match(entry$detail, "upload_[0-9a-f]+")
+  expect_identical(entry$detail, "No abundance counts.")
 
   # Replacing the metadata of the working copy with a file that lists
   # fewer samples.
@@ -572,7 +563,7 @@ test_that("the upload routes return the notes, and the reason a file was refused
   resp <- handle_request(fake_request("POST", "/api/project/upload_component", form$body, s$session, content_type = form$content_type), s$app)
   expect_identical(resp$status, 200L)
   body <- response_json(resp)
-  expect_identical(body$notes, list("Dropping 2 samples from the project since they are not in the new metadata in 'six.csv': \"HMP07\" and \"HMP08\"."))
+  expect_identical(body$notes, list("Dropping 2 samples from the project since they are not in the new metadata: \"HMP07\" and \"HMP08\"."))
   expect_false(body$BIOM$is_saved)
 
   # Nothing to note: an empty list, not a missing one.
@@ -585,7 +576,7 @@ test_that("the upload routes return the notes, and the reason a file was refused
   form <- multipart_body(list(component = "tree", component_file = list(filename = "other.nwk", value = charToRaw("((A:1,B:2):1,C:3);"))))
   resp <- handle_request(fake_request("POST", "/api/project/upload_component", form$body, s$session, content_type = form$content_type), s$app)
   expect_identical(resp$status, 400L)
-  expect_match(response_json(resp)$error$message, "OTUs missing from tree: 30 of 30")
+  expect_match(response_json(resp)$error$message, "OTUs missing from tree: ")
   expect_match(response_json(resp)$error$message, "The tree was not changed\\.$")
   expect_no_server_path(resp$body)
 

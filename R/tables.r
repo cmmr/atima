@@ -82,8 +82,8 @@ api_metadata_change_class <- function (REQ, col_num) {
       file    = biom_path(REQ, REQ[['SESSION']][['bf_id']]),
       col_num = col_num ),
     finish = function (result) {
-      update_draft(REQ, result[['file']])
-      list(BIOM = biom_reply(REQ, result[['data']]))
+      notes <- update_draft(REQ, result[['file']], result[['data']])
+      list(BIOM = biom_reply(REQ, result[['data']]), notes = as.character(notes))
     })
 }
 
@@ -104,8 +104,8 @@ api_metadata_level_order <- function (REQ, field, levels) {
       field  = field,
       levels = levels ),
     finish = function (result) {
-      update_draft(REQ, result[['file']])
-      list(BIOM = biom_reply(REQ, result[['data']]))
+      notes <- update_draft(REQ, result[['file']], result[['data']])
+      list(BIOM = biom_reply(REQ, result[['data']]), notes = as.character(notes))
     })
 }
 
@@ -128,8 +128,8 @@ api_metadata_colors <- function (REQ, field, colors = character(0), reset = FALS
       colors = colors,
       reset  = reset ),
     finish = function (result) {
-      update_draft(REQ, result[['file']])
-      list(BIOM = biom_reply(REQ, result[['data']]))
+      notes <- update_draft(REQ, result[['file']], result[['data']])
+      list(BIOM = biom_reply(REQ, result[['data']]), notes = as.character(notes))
     })
 }
 

@@ -49,7 +49,7 @@ local_import <- function (env = parent.frame()) {
     stored  = stored,
     import  = function (file, name = basename(file), ...) work_import(ctx, upload(file), filename = name, ...),
     replace = function (project, component, file, name = basename(file)) {
-      work_component(ctx, stored(project$full), stored(project$rare), component, upload(file), name)
+      work_component(ctx, stored(project$file), component, upload(file), name)
     })
 }
 

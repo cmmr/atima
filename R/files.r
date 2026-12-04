@@ -45,7 +45,7 @@ max_upload_mb <- function (CONFIG) {
 #' "gut study").
 #' @noRd
 upload_title <- function (filename) {
-  title <- basename(filename)
+  title <- upload_name(filename) %||% ""
   title <- sub("\\.(gz|bz2)$", "", title, ignore.case = TRUE)
   title <- sub("\\.(biom|txt|tab|tsv|csv|json|hdf5|h5|qza|shared)$", "", title, ignore.case = TRUE)
   substr(title, 1, 100)
@@ -55,8 +55,8 @@ upload_title <- function (filename) {
 #______________________________________________________________________________
 #' Accept a file from the user as a new project; switch to that project.
 #'
-#' The file is a BIOM file, a QIIME 2 feature table (`.qza`), a mothur
-#' `.shared` file or a table of counts in delimited text (`R/import.R`).
+#' The file is a BIOM file or a table of counts in delimited text
+#' (`R/import.R`).
 #'
 #' Counts that are not whole numbers are kept as they are: the project's
 #' data type, detected here and confirmed by the user on the screen that
@@ -136,10 +136,10 @@ api_upload_component <- function (REQ, component, component_file) {
     failed = upload_failed(infile),
     finish = function (result) {
       unlink(infile)
-      update_draft(REQ, result[['file']])
+      fitted <- update_draft(REQ, result[['file']], result[['data']])
       list(
         BIOM  = biom_reply(REQ, result[['data']]),
-        notes = as.character(result[['notes']]) )
+        notes = c(as.character(result[['notes']]), fitted) )
     })
 }
 

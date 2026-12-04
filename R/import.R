@@ -2,9 +2,10 @@
 # Reading an uploaded file, and saying what was wrong with it.
 #
 # Everything here runs in a worker. rbiom reads the file: a BIOM file (JSON
-# or HDF5), a QIIME 2 artifact (`.qza`), a mothur `.shared` file or a table
-# in delimited text. It tells them apart by their content, so the upload's
-# temporary name does not matter.
+# or HDF5) or a table in delimited text. It tells them apart by their
+# content, so the upload's temporary name does not matter. rbiom 3.1.0 does
+# not read QIIME 2 artifacts (`.qza`) or mothur `.shared` files; they are
+# recognised and refused with what to upload instead (`unread_kind()`).
 #
 # rbiom's errors and warnings say what is wrong with a file ("Sample column
 # "A" of 'counts.tsv' looks like it has decimal commas"), and they name the
@@ -17,9 +18,82 @@
 
 # What an upload can be, for the message of a file nothing could be said
 # about.
-upload_kinds <- paste(
-  "It can be a BIOM file, a QIIME 2 feature table (.qza), a mothur .shared file,",
-  "or a table of counts as tab- or comma-separated text." )
+upload_kinds <- "It can be a BIOM file, or a table of counts as tab- or comma-separated text."
+
+
+#______________________________________________________________________________
+#' A kind of file rbiom 3.1.0 does not read, told by its first bytes: a
+#' QIIME 2 artifact or visualization (a zip archive) or a mothur `.shared`
+#' file (a table whose header starts "label, Group, numOtus").
+#' @return `"qiime2"`, `"mothur"` or `NULL`.
+#' @noRd
+unread_kind <- function (infile) {
+  head <- tryCatch(readBin(infile, "raw", 4L), error = function (e) raw(0))
+  if (identical(head, as.raw(c(0x50, 0x4B, 0x03, 0x04)))) return ("qiime2")
+  first <- tryCatch(readLines(infile, n = 1L, warn = FALSE), error = function (e) character(0))
+  if (length(first) == 1 && grepl("^label\tGroup\tnumOtus(\t|$)", first)) return ("mothur")
+  NULL
+}
+
+
+#' Refuse a file of a kind `unread_kind()` found, saying what to upload
+#' instead.
+#' @param part  `"project"` for a new project, else the part being replaced.
+#' @noRd
+refuse_unread <- function (kind, part = "project") {
+
+  what <- switch(
+    EXPR = kind,
+    qiime2 = "QIIME 2 artifacts (.qza) cannot be read on this server yet.",
+    mothur = "mothur .shared files cannot be read on this server yet." )
+
+  instead <- switch(
+    EXPR     = paste(kind, part),
+    "qiime2 project"  = "Export the feature table with \"qiime tools export\" and upload the feature-table.biom file it writes.",
+    "mothur project"  = "Convert it with mothur's make.biom command and upload the BIOM file it writes.",
+    "qiime2 taxonomy" = "Export the taxonomy with \"qiime tools export\" and upload the taxonomy.tsv file it writes.",
+    "qiime2 tree"     = "Export the tree with \"qiime tools export\" and upload the tree.nwk file it writes.",
+    "Upload a table as CSV or tab-separated text." )
+
+  first <- if (part == "project") "This file could not be imported." else sprintf("That file could not be used as the project's %s.", part)
+  last  <- if (part != "project") sprintf("The %s was not changed.", part)
+
+  stop_user(paste(c(first, paste(what, instead), last), collapse = "\n"))
+}
+
+
+#______________________________________________________________________________
+#' The columns of a delimited table that rbiom left out without a word:
+#' rbiom 3.1.0 reads only the columns of numbers as samples (and a column
+#' of lineages as the taxonomy), so a sample with a stray word or decimal
+#' commas in its column is lost. A note names them.
+#'
+#' @param infile  The uploaded file.
+#' @param biom    What rbiom read from it.
+#' @return The note, worded with the server's name for the file (which
+#'         `import_notes()` puts right), or `NULL`.
+#' @noRd
+ignored_columns_note <- function (infile, biom) {
+
+  head <- tryCatch(readBin(infile, "raw", 4L), error = function (e) raw(0))
+  if (identical(head, as.raw(c(0x89, 0x48, 0x44, 0x46)))) return (NULL)
+
+  lines <- tryCatch(readLines(infile, n = 50L, warn = FALSE), error = function (e) character(0))
+  lines <- lines[nzchar(trimws(lines)) & !grepl("^#\\s", lines)]
+  if (length(lines) == 0 || grepl("^\\s*[{\\[]", lines[[1]])) return (NULL)
+
+  header <- lines[[1]]
+  sep    <- if (grepl("\t", header, fixed = TRUE)) "\t" else ","
+  cols   <- trimws(gsub('^"|"$', "", strsplit(header, sep, fixed = TRUE)[[1]][-1]))
+  cols   <- cols[nzchar(cols) & !grepl("^(taxonomy|lineage|taxon|consensus|tax)", cols, ignore.case = TRUE)]
+  left   <- setdiff(cols, biom$samples)
+  if (length(left) == 0) return (NULL)
+
+  sprintf(
+    "Ignoring non-numeric column%s in '%s': %s.",
+    if (length(left) == 1) "" else "s", basename(infile),
+    paste0('"', utils::head(left, 10), '"', collapse = ", ") )
+}
 
 
 #______________________________________________________________________________
@@ -239,11 +313,15 @@ import_notes <- function (warnings, clean) {
 #' @noRd
 read_upload <- function (infile, clean) {
 
+  if (!is.null(kind <- unread_kind(infile))) refuse_unread(kind)
+
   first <- import_try(as_rbiom(infile))
 
   # A file atima wrote keeps the order of its categorical fields' levels.
-  if (is.null(first[['error']]))
-    return (list(biom = read_levels(first[['value']], infile), notes = import_notes(first[['warnings']], clean)))
+  if (is.null(first[['error']])) {
+    biom <- read_levels(first[['value']], infile)
+    return (list(biom = biom, notes = import_notes(c(first[['warnings']], ignored_columns_note(infile, biom)), clean)))
+  }
 
   # Only a complaint about the tree is worth a second reading.
   if (grepl("tree", conditionMessage(first[['error']]), ignore.case = TRUE)) {
@@ -288,6 +366,8 @@ read_upload <- function (infile, clean) {
 #' @noRd
 replace_component <- function (biom, component, infile, clean) {
 
+  if (!is.null(kind <- unread_kind(infile))) refuse_unread(kind, component)
+
   if (component == "tree") return (replace_tree(biom, infile, clean))
 
   done <- import_try(biom[[component]] <- infile)
@@ -301,7 +381,7 @@ replace_component <- function (biom, component, infile, clean) {
       instead = switch(
         EXPR     = component,
         metadata = "It should be a table (CSV or tab-separated text) with a row for each sample and the sample names in the first column.",
-        taxonomy = "It should be a table with a row for each OTU and the OTU names in the first column, or a QIIME 2 taxonomy artifact (.qza)." ))
+        taxonomy = "It should be a table with a row for each OTU and the OTU names in the first column." ))
 
   import_notes(done[['warnings']], clean)
 }
@@ -318,7 +398,7 @@ replace_tree <- function (biom, infile, clean) {
     error   = error,
     clean   = clean,
     after   = c(after, "The tree was not changed."),
-    instead = "It should be a tree in Newick format, or a QIIME 2 phylogeny artifact (.qza)." )
+    instead = "It should be a tree in Newick format." )
 
   tree <- import_try(rbiom::read_tree(infile))
   if (!is.null(tree[['error']])) refuse(tree[['error']])

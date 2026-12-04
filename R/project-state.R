@@ -348,6 +348,98 @@ check_preparation <- function (prep, summary, type, fields = summary_fields(summ
 }
 
 
+#______________________________________________________________________________
+#' A stored state made to fit the project's file again, after the file
+#' changed under it: new metadata or taxonomy can take away columns,
+#' values, ranks and the reads a depth needs, and a change of class can
+#' make a column unfit for its role. What no longer fits is cleared, part
+#' by part, by the rules of `check_state()`; columns a role names that are
+#' left keep it, and so do values a preparation keeps that are left. A
+#' depth no sample reaches any more becomes the default depth.
+#'
+#' @param stored   The stored state (`state_parse()`); empty if nothing
+#'                 was confirmed, which stays empty.
+#' @param summary  The summary of the new file.
+#' @return `list(state, notes)`: `notes` says, for the user, what was
+#'         cleared or changed.
+#' @noRd
+state_fit <- function (stored, summary) {
+
+  notes <- character(0)
+  if (!is.list(stored) || length(stored) == 0) return (list(state = stored, notes = notes))
+
+  fields <- summary_fields(summary)
+  fits   <- function (part) tryCatch({ check_state(part, summary); TRUE }, error = function (e) FALSE)
+  out    <- stored
+
+  if (!is.null(out[['data_type']]) && !fits(list(data_type = out[['data_type']])))
+    out[['data_type']] <- NULL
+  type <- out[['data_type']] %||% plain_detected(summary[['detected']])[['data_type']]
+
+  # Roles.
+  for (role in names(out[['roles']])) {
+    value <- out[['roles']][[role]]
+    if (role %in% state_roles_many)
+      value <- intersect(as.character(unlist(value)), names(fields))
+    if (role %in% state_roles_levels && is.list(value))
+      value[['levels']] <- intersect(as.character(unlist(value[['levels']])), as.character(unlist(fields[[as.character(value[['column']])[1]]][['levels']])))
+    part <- stats::setNames(list(value), role)
+    if (length(unlist(value)) > 0 && fits(list(data_type = type, roles = part))) {
+      out[['roles']][[role]] <- value
+    } else {
+      out[['roles']][role] <- list(NULL)
+      notes <- c(notes, sprintf("The project no longer has the column the role '%s' named, so that role was cleared.", state_role_labels[[role]]))
+    }
+  }
+  if (!is.null(out[['roles']])) out[['roles']] <- Filter(Negate(is.null), out[['roles']])
+
+  # Column classes, of columns the project still has, as they still can be.
+  if (!is.null(out[['columns']]))
+    out[['columns']] <- Filter(Negate(is.null), lapply(stats::setNames(nm = names(out[['columns']])), function (col) {
+      part <- stats::setNames(list(out[['columns']][[col]]), col)
+      if (fits(list(columns = part))) out[['columns']][[col]] }))
+
+  # The preparation.
+  prep <- out[['preparation']]
+  if (is.list(prep)) {
+
+    for (col in names(prep[['samples']])) {
+      keep <- intersect(as.character(unlist(prep[['samples']][[col]])), as.character(unlist(fields[[col]][['levels']])))
+      part <- list(samples = stats::setNames(list(keep), col))
+      if (length(keep) > 0 && fits(list(preparation = part))) {
+        prep[['samples']][[col]] <- keep
+      } else {
+        prep[['samples']][col] <- list(NULL)
+        notes <- c(notes, sprintf("The project no longer has the values of '%s' the preparation kept samples by, so they are all kept.", col))
+      }
+    }
+    if (!is.null(prep[['samples']])) prep[['samples']] <- Filter(Negate(is.null), prep[['samples']])
+
+    if (!is.null(prep[['rank']]) && !fits(list(preparation = list(rank = prep[['rank']])))) {
+      notes <- c(notes, sprintf("The project no longer has the rank '%s', so the features are used as uploaded.", prep[['rank']]))
+      prep['rank'] <- list(NULL)
+    }
+
+    depth <- prep[['depth']]
+    if (!is.null(depth) && !fits(list(data_type = type, preparation = list(depth = depth)))) {
+      fallback <- plain_detected(summary[['detected']])[['depth']]
+      if (identical(depth[['route']], "rarefy") && identical(type, "counts") && !is.null(fallback)) {
+        prep[['depth']] <- list(route = "rarefy", depth = as.integer(fallback), seed = as.integer(depth[['seed']] %||% 0L))
+        notes <- c(notes, sprintf(
+          "No sample has %s reads any more, so the analyses now rarefy to %s.",
+          format(as.integer(depth[['depth']]), big.mark = ","), format(as.integer(fallback), big.mark = ",") ))
+      } else {
+        prep[['depth']] <- list(route = "as_is")
+      }
+    }
+
+    out[['preparation']] <- prep
+  }
+
+  list(state = out, notes = notes)
+}
+
+
 #' A summary's fields as a list named by field, with plain strings for
 #' their names and classes.
 #' @noRd

@@ -123,19 +123,28 @@ with_biom_data <- function (REQ, then) {
 
 #______________________________________________________________________________
 #' Point the session's draft at a new stored file, and reload the session.
+#' The draft's state is made to fit the new file (`state_fit()`).
 #'
 #' @param file  `list(file, hash)` from a worker.
+#' @param data  The new file's summary.
+#' @return The notes `state_fit()` wrote, invisibly.
 #' @noRd
-update_draft <- function (REQ, file) {
+update_draft <- function (REQ, file, data) {
 
   DB       <- REQ[['DB']]
   draft_id <- REQ[['SESSION']][['draft_id']]
+  stored   <- state_parse(REQ[['SESSION']][['state']])
+  fitted   <- state_fit(stored, data)
 
-  db_update(DB, "drafts", draft_id, "UDraf1", bf_id = register_biom_file(DB, file))
+  db_transaction(DB, {
+    db_update(DB, "drafts", draft_id, "UDraf1", bf_id = register_biom_file(DB, file))
+    if (!identical(fitted[['state']], stored))
+      db_update(DB, "drafts", draft_id, "UDraf2", state = state_json(fitted[['state']]))
+  })
 
   resume_session(REQ)
 
-  invisible(NULL)
+  invisible(fitted[['notes']])
 }
 
 

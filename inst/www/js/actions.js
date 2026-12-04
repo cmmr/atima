@@ -43,8 +43,8 @@ const maxUploadMb = () => store.get('conf').max_upload_mb || 50;
 export function uploadHelp() {
   const template = (file, text) => h('a', { href: `/www/templates/${file}`, download: file }, text);
   return h('p.hint.upload-help',
-    'A project starts from a BIOM file, a QIIME 2 feature table (.qza), a mothur .shared file, ',
-    'or a table of counts as tab- or comma-separated text (taxa in rows, samples in columns). ',
+    'A project starts from a BIOM file or a table of counts as tab-separated text (taxa in rows, samples in columns). ',
+    'QIIME 2 artifacts and mothur files cannot be read yet: export them as BIOM first. ',
     `Files can be up to ${maxUploadMb()} MB. `,
     'Sample metadata, taxonomy and a tree can be added afterwards. Templates: ',
     template('counts-template.tsv', 'counts with a taxonomy column'), ', ',

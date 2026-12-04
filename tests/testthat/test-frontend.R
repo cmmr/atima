@@ -100,7 +100,9 @@ test_that("what can be uploaded is said beside the upload buttons, with the limi
 
   # One text, for the pages that have an upload button.
   help <- sub("(?s).*export function uploadHelp\\(\\) \\{(.*?)\n\\}.*", "\\1", actions, perl = TRUE)
-  for (word in c("BIOM", "QIIME 2", ".qza", "mothur", ".shared", "tab- or comma-separated", "maxUploadMb()", "Templates"))
+  # rbiom 3.1.0 reads neither QIIME 2 artifacts nor mothur files, and
+  # comma-separated tables only in a form spreadsheets do not write.
+  for (word in c("BIOM", "QIIME 2 artifacts and mothur files cannot be read yet", "tab-separated", "maxUploadMb()", "Templates"))
     expect_match(help, word, fixed = TRUE)
 
   for (page in c("home.js", "projects.js"))

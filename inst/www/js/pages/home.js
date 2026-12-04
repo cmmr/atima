@@ -47,7 +47,7 @@ export function show(container) {
             'Alkek Center for Metagenomics and Microbiome Research'),
           ' at Baylor College of Medicine.'),
         h('ul.features',
-          h('li', h('strong', 'Bring your data. '), 'Counts from a BIOM file, QIIME 2, mothur or a plain table, with sample metadata, taxonomy and, for UniFrac, a phylogenetic tree.'),
+          h('li', h('strong', 'Bring your data. '), 'Counts from a BIOM file or a plain table, with sample metadata, taxonomy and, for UniFrac, a phylogenetic tree.'),
           h('li', h('strong', 'Explore. '), 'Every figure comes with its table, its statistics and a methods paragraph, and updates as you change a setting.'),
           h('li', h('strong', 'Reproduce. '), 'Each result shows the mieco R code that makes it, to run and adapt on your own computer.'),
           local

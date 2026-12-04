@@ -200,3 +200,51 @@ test_that("the preparation line says what every result starts from", {
   state$preparation <- list(depth = list(route = "as_is"))
   expect_match(preparation_text(state), "proportions as is$")
 })
+
+
+test_that("a state is made to fit the file again when the file changes under it", {
+
+  op <- local_open_project()
+
+  state <- list(
+    confirmed = TRUE, data_type = "counts",
+    roles = list(group = list("Body Site", "Sex"), control = list(column = "Body Site", levels = list("Saliva")), subject = "Sex"),
+    columns = list(Age = "categorical", `Body Site` = "categorical"),
+    preparation = list(samples = list(`Body Site` = list("Stool", "Saliva")), rank = "Genus",
+      depth = list(route = "rarefy", depth = 10000, seed = 2)) )
+  expect_identical(op$post("/api/project/state", list(state = state))$status, 200L)
+
+  # New metadata without "Body Site", for the 30 samples with fewest reads.
+  md   <- rbiom::hmp50$metadata
+  md   <- md[match(names(sort(Matrix::colSums(rbiom::hmp50$counts)))[1:30], md$.sample), c(".sample", "Age", "Sex")]
+  csv  <- withr::local_tempfile(fileext = ".csv")
+  utils::write.csv(md, csv, row.names = FALSE)
+  form <- multipart_body(list(component = "metadata", component_file = list(filename = "md.csv", value = read_file_raw(csv))))
+  resp <- handle_request(fake_request("POST", "/api/project/upload_component", form$body, op$session, content_type = form$content_type), op$app)
+  expect_identical(resp$status, 200L)
+  body <- response_json(resp)
+
+  # What named "Body Site" is cleared, and said so; the rest stays.
+  stored <- body$BIOM$stored
+  expect_identical(stored$roles$group, list("Sex"))
+  expect_identical(stored$roles$subject, "Sex")
+  expect_null(stored$roles$control)
+  expect_length(stored$preparation$samples, 0L)
+  expect_identical(stored$preparation$rank, "Genus")
+  expect_null(stored$columns$`Body Site`)
+  expect_identical(stored$columns$Age, "categorical")
+  notes <- unlist(body$notes)
+  expect_true(any(grepl("role 'control samples' named, so that role was cleared", notes, fixed = TRUE)))
+  expect_true(any(grepl("values of 'Body Site' the preparation kept samples by", notes, fixed = TRUE)))
+
+  # No sample has 10,000 reads any more: the default depth, with the same seed.
+  expect_true(any(grepl("^No sample has 10,000 reads any more, so the analyses now rarefy to ", notes)))
+  expect_identical(stored$preparation$depth$depth, body$BIOM$detected$depth)
+  expect_identical(stored$preparation$depth$seed, 2L)
+
+  # Pages run with it.
+  expect_identical(op$post("/api/page/run", list(page = "ordination", request = list()))$status, 200L)
+
+  # Nothing confirmed stays nothing confirmed.
+  expect_identical(state_fit(list(), list())$state, list())
+})

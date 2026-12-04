@@ -3,7 +3,7 @@
 import { h, fill, button } from '../dom.js';
 import { call } from '../api.js';
 import { serverTable } from '../tables.js';
-import { dialog } from '../widgets.js';
+import { dialog, notify } from '../widgets.js';
 import { uploadComponent, busy } from '../actions.js';
 import * as store from '../store.js';
 
@@ -21,7 +21,7 @@ const pages = {
   taxonomy: {
     title: 'Taxonomy',
     hint:  'One row per OTU, with its name at each taxonomic rank.',
-    file:  'To replace it, upload a table with the OTU names in the first column and a column for each rank (or one column of lineages, "Bacteria; Firmicutes; ..."), or a QIIME 2 taxonomy artifact (.qza). OTUs the table does not list leave the project.',
+    file:  'To replace it, upload a table with the OTU names in the first column and a column for each rank (or one column of lineages, "Bacteria; Firmicutes; ..."). OTUs the table does not list leave the project.',
   },
 };
 
@@ -39,6 +39,8 @@ export function show(container, what) {
         const done = await busy('Changing the column...', () => call('/api/metadata/change_class',
           { col_num: Number(select.dataset.colnum) + 1 }));
         if (!done) table.reload();
+        // A column made numeric can no longer hold a role that needs categories.
+        else if (done.notes && done.notes.length) notify(done.notes.join(' '), 'info');
       });
     });
     if (what === 'metadata') addOrderButtons(thead);

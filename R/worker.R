@@ -96,7 +96,19 @@ with_cpus <- function (ctx, fn, args) {
 #' @noRd
 read_biom <- function (ctx, file) {
   key <- paste0("biom_", sub("\\.biom$", "", basename(file)))
-  with_cache(worker_cache(ctx), key, read_levels(as_rbiom(biom = file), file))
+  with_cache(worker_cache(ctx), key, read_levels(read_stored_biom(file), file))
+}
+
+
+#' rbiom 3.1.0 writes a tree's tip names without quotes, and reads an
+#' unquoted underscore as a space, as Newick says to. So a project whose
+#' OTU names have underscores comes back with a tree that does not fit its
+#' own OTUs; such a file is read again with underscores kept.
+#' @noRd
+read_stored_biom <- function (file) {
+  tryCatch(
+    expr  = as_rbiom(biom = file),
+    error = function (e) tryCatch(as_rbiom(biom = file, underscores = TRUE), error = function (e2) stop(e)) )
 }
 
 
