@@ -297,32 +297,63 @@ There is no filter of features by prevalence or abundance either.
 
 ## Guided Analysis
 
-A workflow is data (`inst/workflows/*.json`), not code:
+A workflow is data (`inst/workflows/*.json`), not code. Abridged from
+`compare-groups.json` (the format as built is under "Notes from the
+steps", R7):
 
 ```json
 {
-  "id": "two-groups",
-  "title": "Compare two groups",
-  "asks": [ { "id": "group", "role": "group", "text": "Which groups are you comparing?" } ],
-  "requires": { "roles": ["group"] },
+  "id": "compare-groups",
+  "order": 1,
+  "title": "Compare groups of samples",
+  "question": "Do my groups of samples differ in their microbiome, and how?",
+  "description": "For samples that fall into groups, ...",
+  "requires": { "columns": [ { "class": "categorical", "min_levels": 2, "says": "a column that puts the samples into two or more groups" } ] },
+  "asks": [
+    { "id": "group", "kind": "role", "role": "group", "text": "Which column says which group each sample is in?", "help": "..." },
+    { "id": "subject", "kind": "role", "role": "subject", "optional": true, "text": "...", "help": "..." },
+    { "id": "taxa", "kind": "choice", "text": "...", "help": "...",
+      "choices": [ { "id": "yes", "label": "Yes, test each taxon" }, { "id": "no", "label": "No, the overall picture is enough" } ], "default": "yes" }
+  ],
   "steps": [
-    { "page": "reads",      "say": "Check that no group was sequenced more shallowly than the other." },
-    { "page": "alpha",      "preset": { "metric": ["observed", "shannon"] }, "say": "..." },
-    { "page": "ordination", "preset": { "metric": "robust_aitchison", "method": "pcoa" }, "say": "..." },
-    { "page": "group-tests","preset": { "test": ["permanova", "permdisp"] }, "say": "..." },
-    { "page": "da-test",    "preset": { "test": "linda" }, "say": "..." }
+    { "page": "reads", "title": "Were the samples sequenced deeply enough?", "say": "...",
+      "preset": { "steps": { "rarefaction": { "metric": "observed" } }, "plot": { "step": "rarefaction", "type": "curve" } } },
+    { "page": "alpha", "title": "Do the groups differ in diversity?", "say": "...",
+      "preset": { "steps": {
+        "alpha": { "metric": "shannon" },
+        "test":  { "test": [ { "value": "alpha_lm", "when": { "answers": { "subject": "set" } } },
+                             { "value": "alpha_wilcoxon", "when": { "groups": "two" } },
+                             "alpha_kruskal" ],
+                   "formula": { "model": [ { "answer": "group" } ], "random": { "answer": "subject" } } } } } },
+    { "page": "ordination", "title": "Do the samples cluster by group?", "say": "...",
+      "preset": { "steps": { "dist": { "metric": "bray" }, "ord": { "method": "pcoa" }, "test": false },
+                  "plot": { "step": "ord", "type": "scatter" } } },
+    { "page": "group-tests", "title": "Is the difference in composition real?", "say": "...",
+      "preset": { "steps": { "dist": { "metric": "bray" },
+                             "test": { "test": "permanova", "strata": { "answer": "subject" } }, "disp": true } } },
+    { "page": "da-test", "title": "Which taxa differ between the groups?", "say": "...",
+      "when": { "answers": { "taxa": "yes" } },
+      "preset": { "steps": { "test": { "test": [ "linda", "ancombc2", "maaslin2", "da_wilcoxon" ] } },
+                  "preparation": { "rank": [ "Genus", "Family", "Order" ] } } }
   ]
 }
 ```
+
+A preset is exactly what the page's request takes (`steps` by the
+page's chain, each step's controls by name, `true`/`false` for an
+optional step, `plot`, `preparation`), checked against the page registry
+and schemas when the workflows load. A list is only ever an ordered list
+of candidates for a step's method (or a rank), and the first one the
+project's data can use wins.
 
 - The questions are about intent only; the data type and roles are
   already known. A workflow whose `requires` the project doesn't meet is
   listed with what is missing.
 - Each step is an Explore page with its controls preset. "Open in
   Explore" on any step leaves the workflow with those settings.
-- Presets take the methods mieco marks `tier = recommended` for the
-  project's data type and design, so a preset is never a method the data
-  can't use.
+- A step's first candidate is a method mieco marks `tier = recommended`;
+  a candidate the project's data can't use is passed over (the step says
+  so), so a preset is never a method the data can't use.
 - Steps whose results the user keeps go into the **Report**: figures,
   the Methods paragraph, references, tables, and the R script.
 - Every page visited with a project, guided or not, is logged with its
@@ -362,7 +393,7 @@ and pushes its work to `main` when the step's tests pass.
 | R4 | Differential abundance | R2 | done (2026-12-04) |
 | R5 | Longitudinal, Associations, Prediction, Ecology, Planning | R2 | done (2026-12-04) |
 | R6 | Methods, R code, downloads, the Report, the visit log | R3, R4 | done (2026-12-04) |
-| R7 | Guided Analysis | R6; mieco's `tier` and `use_when` | not started |
+| R7 | Guided Analysis | R6; mieco's `tier` and `use_when` | done (2026-12-04) |
 | R8 | MCP tools, legacy import, articles, load test, the server | R7 | not started |
 
 R3, R4 and R5 can run at the same time.
@@ -621,3 +652,135 @@ atima writes the R code from a result's `history` itself.
   missing settings, and use `/api/page/download` and the Report
   downloads; the visit log's `who` is a name, which public viewers of a
   shared project can see (a decision for the owner).
+
+### R7 (2026-12-04)
+
+- **Workflows** (`inst/workflows/*.json`, `R/workflows.R`). Five, in
+  `order`: `compare-groups`, `repeated-measures`, `low-biomass`,
+  `gradient`, `predict-outcome`. Loaded once (`workflows()`, cached with
+  the schemas) and checked by `workflow_check()`; a file that does not fit
+  the page registry or the page schemas stops the load with a message
+  naming the workflow, the step and the control (`test-workflows.R` has
+  the list).
+- **The file format as built.** Top level: `id` (the file's name),
+  `order`, `title` (60), `question` (120, ends with "?"), `description`
+  (one paragraph, 80 to 900), `requires`, `asks` (at most 6), `steps`.
+  - `requires`: `data_type` (list), `tree`, `roles`, `any_roles`, and
+    `columns` (`class` categorical/numeric/any, `min_levels`, `repeated`,
+    `says`, `how`). What the project lacks is listed as `{what, how}`
+    (`workflow_missing()`).
+  - `asks`: `id`, `kind` (`role`: sets a project role, saved to the state
+    as the confirmation screen does, a `levels` role such as `control`
+    taking `{column, levels}`; `column`: a column the presets use;
+    `choice`: `choices` [{id, label}] and `default`), `role`, `class`,
+    `text` (160), `help` (one line, 240), `optional` (answered "" or null:
+    none, which clears the role).
+  - `steps`: `page`, `title` (60), `say` (2 to 4 sentences), `when`
+    (`answers`: by question, a choice's id, or for a column `set`,
+    `unset`, `categorical`, `binary`, `numeric`; `groups`: `two` or
+    `more`, the levels of the group role among the samples the pages use,
+    controls left out), `preset`.
+  - `preset`: `steps` (the page's chain: each step's controls by name, or
+    `true`/`false` for an optional step), `plot` (`step`, `type`, `args`),
+    `preparation` (`samples`, `rank`, `depth` only). A list is allowed
+    only as the candidates of a step's method (the first must be
+    `tier = recommended` where the step has any) or of a rank (`.otu` is
+    the features as uploaded); a candidate may be `{value, when}`. Values
+    may be `{"answer": id}` (left out when unanswered) or, for a model
+    control, `{"model": [terms], "random": term}` (a formula, names in
+    backticks when not syntactic). A list for a control that takes one
+    value is refused.
+  - Steps are numbered by their position in the file, from 1; that number
+    is the `workflow_step` of the visit log and the Report and the key of
+    a step's saved settings. Adding a step anywhere but the end of a
+    shipped workflow shifts the numbers of saved progress and kept
+    results: append, or bump the id.
+- **Resolution** (`workflow_resolve(wf, summary, state, answers)`): the
+  steps whose `when` holds, each with `status` (`ready`; `needs`, what the
+  page would ask for, as in Explore; `unmet`, with the page's reason;
+  `error`), `notes` (a candidate passed over: "This project's data cannot
+  use X, so Y is suggested instead."), `request` (checked by
+  `check_page_request()` through JSON, as the router reads it) and
+  `settings` (`{v, o, p, q, r}`, as `js/address.js` keeps a page's). A
+  method of `design = "groups"` gets no `given`/`formula`, one of
+  `design = "none"` no design arguments, as the browser would send. A
+  preparation preset is the project's with the preset's parts; pages that
+  use the counts before rarefying keep their own depth.
+- **Routes** (all `POST`, viewer):
+  - `/api/workflow/list` (compute): each workflow's description, `met`,
+    `missing` [{what, how}], `run`; and `project` (data type in words,
+    samples, tree, roles in words, preparation) for the questionnaire's
+    confirmation.
+  - `/api/workflow/questions` (`workflow`): `asks` with their `options`
+    (the columns that may answer) and current `value` (the run's answer,
+    else the project's role, else the default), `missing`, `project`,
+    `run`.
+  - `/api/workflow/start` (`workflow`, `answers`; usage `manage`): refuses
+    when something is missing or an answer does not fit (naming the
+    question), stores the roles the answers set in the state
+    (`update_state()`, `confirmed` too), resolves the workflow, starts the
+    run at its first step (a restart replaces the run) and returns
+    `steps` and `BIOM`.
+  - `/api/workflow/steps` (`workflow`): the workflow resolved with the
+    run's answers, and the run.
+  - `/api/workflow/progress` (fast; `workflow`, `step`, `settings` as a
+    JSON string so that a list of one stays a list, `of`, `reset`,
+    `finished`): the current step, a step's changed settings (or `reset`
+    to the suggested), and that the last step was left for the Report.
+  - `/api/workflow/forget` (fast).
+  `/api/page/run` and `/api/report/keep` carry `workflow` and
+  `workflow_step` as R6 built them. `report_items_json()` adds
+  `workflow_step`, `workflow_label` ("Guided Analysis: <title>, step N,
+  <step title>") and `workflow_title`; the Report (page, HTML, Word, zip)
+  says which workflows its results were kept from, and each result's step.
+- **Progress store and migration** (`inst/sql/011_workflows.sql`,
+  `workflow_runs`): one row per owner (draft xor project) and workflow,
+  with `answers`, `step`, `settings` (by step number), `started_utc`,
+  `updated_utc`, `finished_utc`, `user_id`, `who`. It travels with the
+  working copy exactly like the visit log and the Report: `report_copy()`
+  copies it on draft open, Save (replacing) and Save as. Rows are read
+  only through the session's draft. As with kept results, progress in a
+  working copy that is never saved goes when the session does (a reload
+  starts a new working copy of the saved project).
+- **Browser** (`js/pages/guided.js`): `#/guided` (cards by question;
+  workflows the project cannot run, with what is missing and how),
+  `#/guided/<id>` (the project's data type, tree, roles and preparation to
+  confirm, with "Correct" to the Roles page; the questions),
+  `#/guided/<id>/<n>` (the stepper: the `say`, notes, step dots marked
+  when kept, Back / Skip / Next, "Keep for the report" (large, shows
+  whether kept), "Changed from the suggested settings" with "Reset to
+  suggested", "Open in Explore" (the page with the step's settings in the
+  address), and on the last step "Finish: open the Report"). The
+  navigation has an "Explore" heading over the areas with "Guided
+  Analysis" beside it; the project's Summary page has a Guided Analysis
+  card. The nav label test allows 15 characters for that one link.
+- **Explore's page, embedded** (`js/pages/analysis.js`): `show()` takes a
+  fourth argument for a workflow step (`initial`, `suggested`, `workflow`,
+  `step`, `onChange`, `onKeep`). Embedded, it reports its settings to the
+  stepper instead of the address and `store.pages`, its reset button goes
+  back to the suggested settings, its own keep button is hidden (the
+  stepper's calls `toggleKeep()`), and runs and kept results carry
+  `workflow`/`workflow_step`. Nothing else in Explore changed.
+  `js/address.js` gained `storedState()`, `canonical()` and
+  `sameState()`.
+- **Test projects** (`helper-workflows.R`): `local_controls_project()`
+  (hmp50 with 8 blanks, a DNA concentration and two plates, blanks
+  holding a few contaminants that also turn up in the samples, more where
+  there was less DNA), `local_gems_project()`, and the R5 project
+  (subjects and days). Each workflow runs end to end through the handlers
+  (`workflow_run_through()`): compare groups on hmp50, repeated measures
+  on the R5 project, low biomass on the controls project, gradient and
+  predict an outcome on gems.
+- The signature step of `predict-outcome` works on orders: `coda_lasso()`
+  on gems took 38 s for 69 prevalent genera and over a minute for 159
+  families with 2 cpus, past a shared server's 60 s; at Order (76) it is
+  about 17 s, with `n_folds = 5`.
+- **For R8.** An MCP tool can list workflows (`workflows()`,
+  `workflow_missing()`), resolve one for a project
+  (`workflow_resolve()`, whose `request` is what `run_page` takes), and
+  read or move progress through the same functions as the routes; the
+  answers check (`workflow_answers_check()`) returns the state to store
+  rather than storing it. Questions to settle there: whether a tool may
+  set roles from answers without the confirmation screen, and how a tool
+  shows the `say` texts. Legacy import needs nothing new (imported
+  projects have no runs). The articles can link to `#/guided/<id>`.
