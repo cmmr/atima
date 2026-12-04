@@ -370,7 +370,7 @@ test_that("validate_args returns cleaned values and fills in defaults", {
   args <- validate_args(r, list(page = "ordination", request = list()))
   expect_identical(names(args), c("page", "request", "image"))
   expect_identical(args$image, check_image(list()))
-  expect_identical(args$request, list(raw = list()))
+  expect_identical(args$request, structure(list(raw = list()), sent = list()))
 })
 
 
