@@ -84,6 +84,8 @@ session_biom <- function (REQ, data) {
   BIOM[['preparation']] <- unbox(preparation_text(state, data))
   if (length(stored) == 0) BIOM[['stored']] <- structure(list(), names = character(0))
 
+  # The reads by column value are for the server's own defaults.
+  data[['level_reads']] <- NULL
   c(BIOM, data)
 }
 

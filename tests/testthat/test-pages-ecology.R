@@ -113,6 +113,33 @@ test_that("Source tracking takes the sources from the role, and every other samp
 })
 
 
+test_that("Source tracking's depths default to what the project's samples allow", {
+
+  # mieco rarefies the pooled sources and each sink to 1,000 reads; a
+  # project whose shallowest sink or pooled source has fewer gets less.
+  summary <- list(level_reads = list(Env = list(
+    min    = list(Skin = 300, Gut = 800, Stool = 420, Saliva = 2000),
+    sum    = list(Skin = 900, Gut = 5000, Stool = 3000, Saliva = 9000),
+    na_min = 610 )))
+  state <- function (levels) list(roles = list(source = list(column = "Env", levels = levels)))
+  expect_identical(source_depths(summary, state(list("Gut", "Saliva"))), list(depth = 1000L, sink_depth = 300L))
+  expect_identical(source_depths(summary, state(list("Skin", "Gut"))), list(depth = 900L, sink_depth = 420L))
+  expect_identical(source_depths(list(), state(list("Skin"))), list())
+  expect_identical(source_depths(summary, list()), list())
+
+  # The page shows them as its defaults, and runs on them.
+  sources <- list("Anterior nares", "Buccal mucosa", "Mid vagina", "Saliva")
+  op <- local_r5_project(roles = list(source = list(column = "Env", levels = sources)))
+  schema <- response_json(op$post("/api/page/schema", list(page = "source-tracking")))$page
+  params <- schema$steps[[1]]$params
+  default <- function (name) Filter(function (p) p$name == name, params)[[1]]$default
+  expect_lte(default("depth"), 1000)
+  expect_lte(default("sink_depth"), default("depth"))
+  body <- expect_page_works(op, "source-tracking", list(steps = list(st = list(n_restarts = 2))))
+  expect_match(body$code, sprintf("sink_depth = %i", default("sink_depth")), fixed = TRUE)
+})
+
+
 test_that("the browser shows the steps a page uses, and the optional steps to turn on", {
 
   skip_if_not_installed("V8")

@@ -26,7 +26,9 @@ api_schema <- function (REQ) {
 api_page_schema <- function (REQ, page) {
   with_biom_data(REQ, function (BIOM) {
     state <- state_effective(state_parse(REQ[['SESSION']][['state']]), BIOM[['detected']])
-    list(page = page_schema_json(page_schema(page, BIOM, state)))
+    # The summary as the server keeps it: the browser's copy leaves out
+    # what only the server's defaults use (`level_reads`).
+    list(page = page_schema_json(page_schema(page, known_summary(REQ) %||% BIOM, state)))
   })
 }
 

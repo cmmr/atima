@@ -88,10 +88,38 @@ list(
     label  = "Source tracking",
     needs  = page_needs(roles = "source", data_type = "counts"),
     chain  = list(
-      st = step("sourcetracker", fixed = list(sources = role("source", made = "values")), title = "Source tracking") ),
+      st = step("sourcetracker", fixed = list(sources = role("source", made = "values")), title = "Source tracking",
+                data_defaults = source_depths) ),
     result = "st",
     prep   = prep_instead(
       "SourceTracker rarefies the sources and the sinks itself, so it uses the counts before rarefying. The samples that are not source samples are the sinks.",
       depth = "as_is" ),
     aspect = 1.4 ) )
+}
+
+
+#' The rarefaction depths of source tracking that the project's samples
+#' allow: mieco's (1,000 reads for the pooled sources, and the same for
+#' each sink), or less where the shallowest pooled source environment or
+#' the shallowest sink has fewer. A sink is any sample whose source column
+#' holds none of the source values. The preparation can only leave samples
+#' out, so a depth every sink allows is one the sinks it keeps allow.
+#' @return `list(depth, sink_depth)`, or an empty list when the summary
+#'         does not say (a summary made before it kept `level_reads`).
+#' @noRd
+source_depths <- function (summary, state) {
+
+  role <- state[['roles']][['source']]
+  col  <- role[['column']]
+  lv   <- as.character(unlist(role[['levels']]))
+  r    <- summary[['level_reads']][[col %||% ""]]
+  if (is.null(r) || length(lv) == 0) return (list())
+
+  dflt <- as.integer(formals(mieco::sourcetracker)[['depth']])
+  src  <- unlist(r[['sum']][intersect(lv, names(r[['sum']]))])
+  sink <- c(unlist(r[['min']][setdiff(names(r[['min']]), lv)]), r[['na_min']])
+  if (length(src) == 0 || length(sink) == 0) return (list())
+
+  depth <- as.integer(max(1, min(dflt, floor(min(src)))))
+  list(depth = depth, sink_depth = as.integer(max(1, min(depth, floor(min(sink))))))
 }
