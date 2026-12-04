@@ -909,3 +909,57 @@ atima writes the R code from a result's `history` itself.
   from the upgrade steps in the server article. The Docker image was not
   built here (no Docker daemon).
 
+
+### Working copies for AI apps, and four follow-ups (2026-12-04)
+
+- **Working copies for AI apps.** Daniel chose to give apps what the
+  browser gives, sign-in optional included. Each caller (a person, or a
+  guest) has one working copy per project: a `sessions` row with
+  `for_tools = 1` and a draft, made by the first page run or change,
+  found again by user and project, dropped after `session_hours` unused
+  (by `tool_copy_find()` or the cleanup) or by `discard_changes`
+  (`R/mcp-copies.R`). Reading tools read it if it exists. Changing it
+  needs only the `read` scope and the viewer level, as in a tab, and is
+  neither capped nor recorded; `save_project` (editor, `write`) and
+  `save_project_as` (viewer, `write`) are the browser's Save and Save as.
+  Every result carries `working_copy` (`exists`, `unsaved`, `parts`,
+  `can_save`, `can_save_as`, `expires_utc`, `note`). A copy whose
+  project's file changed takes the project's file and state, and says
+  so once. Answers R8's open question (1).
+- **The Save rule** (R8's open question 2). A draft remembers what it
+  started from (`drafts.copied`: row keys per table, `bf_id`, `state`)
+  and marks its own rows `changed`. Save writes the file and the state
+  only if the copy changed them, upserts the rows it added or changed by
+  key (page and settings, or workflow), removes the rows it had and
+  removed, and leaves everything else; the Report's order is the copy's,
+  then the project's other items. The same item changed by two copies:
+  the later save wins. The browser's Save uses the same rule
+  (`save_copy()`, `report_merge()`); drafts from before migration 13
+  count as having changed everything, as Save always did.
+- **Apps that have not signed in** (`auth = "oidc"`). A request to `/mcp`
+  without a token is a caller who has not signed in: read tools, copy
+  tools, Save as and Save (a guest's own project), and `sign_in`, which
+  answers with the 401 that makes an app sign in, as does any tool that
+  needs it. Every tool takes `guest_key`; the first change makes a guest
+  and returns the key (a guest's auth token, kept for `guest_days`).
+  Only guests' tokens are taken. Private and unknown projects get the
+  same answer. Jobs count against the guest, or the address.
+- **Default rarefying depth** leaves control samples out (the roles'
+  `control`), and says so in the preparation line ("controls not
+  counted"). **Visit log names** go only to editors, in the browser,
+  the Report's files and the tools. **Kept results** carry the file
+  hash and state they were made from (`made_from`, migration 12); the
+  Report says when one is made again from changed data.
+- **Security tests** in `test-mcp-copies.R`: another person's copy and
+  item ids, a private project without a token (same answer as no
+  project), write tools as a viewer, made-up, expired and signed-in
+  browser tokens as `guest_key`, the copy tools and a guest's projects.
+- **Open questions.** (1) A guest's work is not carried over when the
+  app signs in (the browser carries a guest's over); the article says how
+  to keep it by Save as and opening the project's link. (2) No uploads
+  and no `copy_project` for apps that have not signed in. (3) Apps from
+  one hosted app's servers that have not signed in share one address's
+  `jobs_per_user` until they are guests. (4) No limit on how many guests
+  are made, as in the browser. (5) The visit log counts as an unsaved
+  change. (6) Migrations 12 and 13 may clash with other work in progress;
+  the server article's upgrade steps name 9 to 11 only.
