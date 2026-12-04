@@ -191,6 +191,11 @@ test_that("a figure is drawn as PNG, SVG and PDF, at the size the browser asks f
 
   for (f in c(png, svg, pdf)) expect_gt(file.size(f), 1000)
 
+  # An R without cairo still makes a PDF, with the plain device.
+  local_mocked_bindings(has_cairo = function () FALSE)
+  plain <- draw_figure(file.path(dir, "b.pdf"), image("pdf", width = 400, height = 300), draw)
+  expect_identical(rawToChar(readBin(plain, "raw", 5)), "%PDF-")
+
   # The PNG has the screen's pixels: twice as many on a screen with a ratio of 2.
   ihdr <- readBin(png, "raw", 24)[17:24]
   size <- function (b) sum(as.integer(b) * 256^(3:0))

@@ -7,7 +7,9 @@
 #
 #  * PNG, for the screen: `ragg::agg_png()`;
 #  * SVG: `svglite::svglite()`;
-#  * PDF: `grDevices::cairo_pdf()`.
+#  * PDF: `grDevices::cairo_pdf()`. An R without cairo (macOS without
+#    XQuartz) has only `grDevices::pdf()`, which knows its own short list of
+#    families: there a PDF is drawn in Helvetica.
 #
 # The browser says how large the figure is on the screen, in CSS pixels,
 # and the screen's pixel ratio. A PNG is drawn with that many device pixels
@@ -35,6 +37,12 @@ figure_font <- function () {
 }
 
 
+#' Can this R open a cairo device? (A function of its own so that a test can
+#' say no.)
+#' @noRd
+has_cairo <- function () isTRUE(capabilities("cairo"))
+
+
 #' Draw a figure to a file.
 #'
 #' @param path   The file to write.
@@ -56,8 +64,12 @@ draw_figure <- function (path, image, draw) {
     svg  = svglite::svglite(
       filename = path, width = w_in, height = h_in, bg = "white",
       system_fonts = list(sans = family) ),
-    pdf  = grDevices::cairo_pdf(
-      filename = path, width = w_in, height = h_in, bg = "white", family = family ))
+    pdf  = if (has_cairo()) {
+      grDevices::cairo_pdf(filename = path, width = w_in, height = h_in, bg = "white", family = family)
+    } else {
+      family <- "Helvetica"
+      grDevices::pdf(file = path, width = w_in, height = h_in, bg = "white", family = family, useDingbats = FALSE)
+    })
 
   device <- grDevices::dev.cur()
   on.exit(if (device %in% grDevices::dev.list()) grDevices::dev.off(device), add = TRUE)

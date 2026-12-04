@@ -5,6 +5,7 @@
 ^docker$
 ^LICENSE\.md$
 ^RENOVATION\.md$
+^REVAMP\.md$
 ^scripts$
 ^vignettes$
 ^deploy$
