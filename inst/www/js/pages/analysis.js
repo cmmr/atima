@@ -164,7 +164,8 @@ export function show(container, id, settings = null) {
     const plotTabs = plots.length ? plots : (now ? [{ step: now.step, type: now.type, title: '' }] : []);
     const tabButton = (key, label, ico, onclick, on, title = null) => h('button', {
       type: 'button', role: 'tab', 'aria-selected': String(on), title, onclick }, icon(ico), h('span', label));
-    // A plot of a step other than the result is named with the step too.
+    // A plot of a step other than the result is named with the step too, so
+    // that two steps' plots of one kind are told apart.
     const tabLabel = pl => {
       const step = pl.step !== schema.result && schema.steps.find(s => s.name === pl.step);
       return step ? `${plotName(pl.step, pl.type)} · ${stepTitle(step)}` : plotName(pl.step, pl.type);
@@ -200,8 +201,20 @@ export function show(container, id, settings = null) {
     const steps = schema.steps.map(step => {
       const values = st.values[step.name] || {};
       const on     = S.isOn(step, st.on);
+      const used   = S.isUsed(schema, step, st.on);
       const sel    = step.selector ? step.params.find(p => p.name === step.selector) : null;
-      if (!step.optional && !step.params.length) return null;    // nothing to set
+      // A step the project cannot run is shown, off, with the reason; a step
+      // with nothing to set is not shown; a step only another step that is
+      // off takes its input from, without its controls.
+      if (step.optional && step.unmet)
+        return h('div.step.off',
+          h('div.step-head', h('h3', stepTitle(step)), h('label.inline.step-toggle', { title: step.unmet },
+            h('input', { type: 'checkbox', checked: false, disabled: true }), 'Run')),
+          h('p.hint', step.unmet));
+      if (!step.optional && !step.params.length) return null;
+      if (!step.optional && !used)
+        return h('div.step.off', h('div.step-head', h('h3', stepTitle(step))),
+          h('p.hint', 'Used by a step that is off.'));
       const toggle = step.optional ? h('label.inline.step-toggle', { title: on ? 'Leave this step out' : 'Run this step too' },
         h('input', { type: 'checkbox', checked: on, onchange: e => {
           st = { ...st, on: { ...st.on, [step.name]: e.target.checked } };

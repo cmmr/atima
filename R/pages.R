@@ -16,6 +16,8 @@
 #    as `groups = role("group")`; they apply to every step and plot that has
 #    an argument of that name, wherever it has an effect (not where the
 #    chosen method has no model of the samples: its `design` is "none");
+#  * `plot_defaults`: values atima starts the plot controls of a step's
+#    result with, where mieco's defaults do not suit the page;
 #  * `prep`: what the page uses instead of the shared preparation, when it
 #    can't use that, and why (`prep_instead()`);
 #  * `aspect`: the figure's width over its height, by default.
@@ -63,10 +65,19 @@ page_areas <- list(
 #' @param fixed     Values atima always passes and does not offer.
 #' @param hide      Arguments atima does not offer, by name (besides those
 #'                  it never offers, `page_hidden`).
+#'                  A value may be a `role()`: the column(s) of the
+#'                  project's roles, for an argument only R can give (such
+#'                  as `space`).
 #' @param on        For an optional step: is it switched on when the page
 #'                  opens?
 #' @param title     What the step is called above its controls, and what its
 #'                  result is called when mieco gives it no title.
+#' @param needs     What the project must have for the step to run
+#'                  (`page_needs()`), besides the whole-number counts its
+#'                  function needs when mieco says so (`count_values`). An
+#'                  optional step whose needs are not met is shown,
+#'                  disabled, with the reason; a page's other steps are
+#'                  covered by the page's `needs`.
 #' @param only      For a step with a selector: the ids of the methods it
 #'                  offers, of all its functions' (a page that offers some
 #'                  of a wrapper's methods, and another page the others).
@@ -76,10 +87,14 @@ page_areas <- list(
 #' @param omit      Data arguments atima does not give the step, although
 #'                  its function takes them (`counts` of `envfit()`, which
 #'                  would otherwise fit every feature too).
-#' @param table     The part of the step's result that is its table, instead
-#'                  of `as.data.frame()` of it: an element of a list (a
-#'                  result that is a list of tables, or what a plot function
-#'                  returns), or else an attribute.
+#' @param table     What of the step's result is shown as a table, when it
+#'                  is drawn: by default `as.data.frame()` of it; else the
+#'                  part(s) of it that are (an element of a list, such as
+#'                  `"importance"` of a random forest or what a plot
+#'                  function returns, or else an attribute), one table each;
+#'                  `".row"` for a result of a few named values, shown as
+#'                  one row (a nestedness's three indices); or `FALSE` for
+#'                  none.
 #' @param unavailable  A function of a method's registry row that says why
 #'                  the step's function cannot run that method, or `NULL`
 #'                  if it can: such a method is shown, disabled, with the
@@ -105,12 +120,12 @@ page_areas <- list(
 #' (`methods` in the schema) and the plots its result can have.
 #' @noRd
 step <- function (fn, ..., optional = FALSE, defaults = list(), fixed = list(), hide = character(0), on = FALSE,
-                  title = NULL, only = NULL, labels = list(), omit = character(0), table = NULL,
-                  unavailable = NULL, defaults_from = NULL) {
+                  title = NULL, needs = page_needs(), only = NULL, labels = list(), omit = character(0),
+                  table = NULL, unavailable = NULL, defaults_from = NULL) {
   stopifnot(is.character(fn), length(fn) >= 1)
   stopifnot(all(fn %in% getNamespaceExports("mieco")))
   stopifnot(is.null(title) || is_scalar_character(title), is.null(only) || is.character(only))
-  stopifnot(is.list(labels), is.character(omit), is.null(table) || is_scalar_character(table))
+  stopifnot(is.list(labels), is.character(omit), is.null(table) || isFALSE(table) || (is.character(table) && length(table) >= 1))
   stopifnot(is.null(unavailable) || is.function(unavailable), is.null(defaults_from) || inherits(defaults_from, "page_from_result"))
   if (length(fn) > 1) {
     sels <- lapply(fn, selector_of)
@@ -127,6 +142,7 @@ step <- function (fn, ..., optional = FALSE, defaults = list(), fixed = list(), 
     fixed    = fixed,
     hide     = hide,
     title    = title,
+    needs    = needs,
     only     = only,
     labels   = labels,
     omit     = omit,
@@ -153,32 +169,38 @@ page_hidden <- c("margin")
 #' For a role that holds several columns (`group`), the first, or all of
 #' them with `all` (`covariates`, for an argument that takes several
 #' columns); for a role that holds a column and some of its values
-#' (`control`), the column, or, with `flag`, a logical column that atima
-#' adds to the metadata: `TRUE` for the samples whose value is one of the
-#' role's levels (`flag_column()`).
+#' (`control`), the column, or a column atima makes from it (`made`).
+#'
+#' @param name   The role, or several (`c("longitude", "latitude")`): their
+#'               columns, in that order, when all of them are set.
 #' @param class  For an argument that takes only columns of one class
 #'               (`"numeric"`): the role's first column of that class, else
 #'               the project's first column of that class, which the control
 #'               shows as its default (with `all`: the role's columns of
 #'               that class).
-#' @param flag   For a role that holds a column and some of its values: the
-#'               logical column of the samples that have one of the values.
 #' @param all    For a role that holds several columns: all of them.
+#' @param made   For a role that holds a column and some of its values: a
+#'               column atima adds to the metadata (`role_columns()`), named
+#'               `role_column_name()`. `"flag"`: a logical column, `TRUE`
+#'               for the samples whose value is one of the role's
+#'               (`.control`, the negative controls of `decontam()`);
+#'               `"values"`: the role's values, and `NA` for every other
+#'               sample (`.source`, the source environments of
+#'               `sourcetracker()`).
 #' @noRd
-role <- function (name, class = NULL, flag = FALSE, all = FALSE) {
-  stopifnot(
-    is_one_of(name, state_roles), is.null(class) || is_one_of(class, c("categorical", "numeric")),
-    !isTRUE(flag) || name %in% state_roles_levels, !(isTRUE(flag) && isTRUE(all)) )
-  structure(list(role = name, class = class, flag = isTRUE(flag), all = isTRUE(all)), class = "page_role")
+role <- function (name, class = NULL, all = FALSE, made = NULL) {
+  stopifnot(is.character(name), length(name) >= 1, all(name %in% state_roles))
+  stopifnot(is.null(class) || is_one_of(class, c("categorical", "numeric")), !(isTRUE(all) && length(name) > 1))
+  stopifnot(is.null(made) || (is_one_of(made, c("flag", "values")) && length(name) == 1 &&
+    name %in% state_roles_levels && is.null(class) && !isTRUE(all)))
+  structure(list(role = name, class = class, all = isTRUE(all), made = made), class = "page_role")
 }
 
 
-#' The name of the logical column atima adds to the metadata for a role
-#' that holds a column and some of its values, such as `.control`: what a
-#' `role(flag = TRUE)` default names. Only a page that keeps those samples
-#' (`prep_instead(controls = "keep")`) has it.
+#' The name of the column a `role(name, made = )` makes: `.control`. Every
+#' page that has one has it in the metadata it gives its steps and plots.
 #' @noRd
-flag_column <- function (name) paste0(".", name)
+role_column_name <- function (name) paste0(".", name)
 
 
 #' What a project must have for a page to be offered.
@@ -189,6 +211,47 @@ flag_column <- function (name) paste0(".", name)
 #' @noRd
 page_needs <- function (roles = character(0), data_type = NULL, tree = FALSE, any_roles = character(0)) {
   list(roles = roles, data_type = data_type, tree = isTRUE(tree), any_roles = any_roles)
+}
+
+
+#' Why a project does not meet some needs (`page_needs()`), or `NULL`.
+#' @param what  "page" or "step", for the sentences.
+#' @noRd
+needs_unmet <- function (n, state, tree = FALSE, what = "page") {
+
+  missing <- Filter(function (r) length(state[['roles']][[r]]) == 0, n[['roles']])
+  if (length(missing) > 0)
+    return (sprintf(
+      "This %s needs to know which column holds the %s. Set it with the project's roles.",
+      what, paste(state_role_labels[missing], collapse = " and ") ))
+
+  any_roles <- n[['any_roles']] %||% character(0)
+  if (length(any_roles) > 0 && all(vapply(any_roles, function (r) length(state[['roles']][[r]]) == 0, logical(1))))
+    return (sprintf(
+      "This %s needs to know which column holds the %s. Set one with the project's roles.",
+      what, paste(state_role_labels[any_roles], collapse = " or ") ))
+
+  if (!is.null(n[['data_type']]) && !state[['data_type']] %in% n[['data_type']])
+    return (sprintf(
+      "This %s needs %s, and this project holds %s.",
+      what, paste(data_type_words[n[['data_type']]], collapse = " or "), data_type_words[[state[['data_type']]]] ))
+
+  if (n[['tree']] && !isTRUE(tree))
+    return (sprintf("This %s needs a phylogenetic tree, which this project does not have.", what))
+
+  NULL
+}
+
+
+#' Why a project cannot run one step of a page, or `NULL`: the step's own
+#' needs, and whole-number counts where mieco says its function needs them
+#' (`count_values` is `"counts"`).
+#' @noRd
+step_unmet <- function (step, state, tree = FALSE) {
+  n <- step[['needs']] %||% page_needs()
+  if (is.null(n[['data_type']]) && all(vapply(step[['fn']], function (fn) identical(mieco_entry(fn)[['count_values']], "counts"), logical(1))))
+    n[['data_type']] <- "counts"
+  needs_unmet(n, state, tree, what = "step")
 }
 
 
@@ -210,9 +273,14 @@ prep_instead <- function (why, depth = NULL, controls = NULL) {
 #' @param fns  For a page that is not built yet: the mieco functions it will
 #'             call, which the navigation names. A built page's functions
 #'             are its chain's.
+#' @param plot_defaults  By step: values for the controls of its plots
+#'                (those of its plot types that have the argument). A
+#'                `role()` for an argument only R can give is the data
+#'                frame of the role's columns (a map's `coords`).
 #' @noRd
 page <- function (area, label, needs = page_needs(), chain = NULL, result = NULL,
-                  draw = result, wired = list(), prep = NULL, aspect = 1.25, fns = character(0)) {
+                  draw = result, wired = list(), prep = NULL, aspect = 1.25, fns = character(0),
+                  plot_defaults = list()) {
 
   stopifnot(is_one_of(area, names(page_areas)), is_scalar_character(label))
 
@@ -220,7 +288,8 @@ page <- function (area, label, needs = page_needs(), chain = NULL, result = NULL
     stopifnot(
       is.list(chain), length(chain) > 0, !is.null(names(chain)), all(nzchar(names(chain))),
       all(vapply(chain, inherits, logical(1), "page_step")),
-      is_one_of(result, names(chain)), all(draw %in% names(chain)) )
+      is_one_of(result, names(chain)), all(draw %in% names(chain)),
+      is.list(plot_defaults), all(names(plot_defaults) %in% draw) )
     fns <- unique(unlist(lapply(chain, `[[`, "fn")))
   }
 
@@ -234,7 +303,8 @@ page <- function (area, label, needs = page_needs(), chain = NULL, result = NULL
     wired  = wired,
     prep   = prep,
     aspect = aspect,
-    fns    = fns )
+    fns    = fns,
+    plot_defaults = plot_defaults )
 }
 
 
@@ -279,29 +349,7 @@ page_unmet <- function (def, state, tree = FALSE) {
 
   if (is.null(def[['chain']])) return ("This page is not built yet.")
 
-  n <- def[['needs']]
-
-  missing <- Filter(function (r) length(state[['roles']][[r]]) == 0, n[['roles']])
-  if (length(missing) > 0)
-    return (sprintf(
-      "This page needs to know which column holds the %s. Set it with the project's roles.",
-      paste(state_role_labels[missing], collapse = " and ") ))
-
-  any_roles <- n[['any_roles']] %||% character(0)
-  if (length(any_roles) > 0 && all(vapply(any_roles, function (r) length(state[['roles']][[r]]) == 0, logical(1))))
-    return (sprintf(
-      "This page needs to know which column holds the %s. Set one with the project's roles.",
-      paste(state_role_labels[any_roles], collapse = " or ") ))
-
-  if (!is.null(n[['data_type']]) && !state[['data_type']] %in% n[['data_type']])
-    return (sprintf(
-      "This page needs %s, and this project holds %s.",
-      paste(data_type_words[n[['data_type']]], collapse = " or "), data_type_words[[state[['data_type']]]] ))
-
-  if (n[['tree']] && !isTRUE(tree))
-    return ("This page needs a phylogenetic tree, which this project does not have.")
-
-  NULL
+  needs_unmet(def[['needs']], state, tree)
 }
 
 

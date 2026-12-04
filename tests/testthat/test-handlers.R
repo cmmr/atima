@@ -92,6 +92,10 @@ test_that("a page run's image settings are checked before a worker is used", {
     expect_match(response_json(resp)$error$message, "^Argument 'image' ", info = names(image))
   }
   expect_identical(s$post("/api/page/run", list(page = "no_such_page"))$status, 400L)
+  # A page that is listed but not built (every page is built now, so one
+  # is added to the registry for this).
+  reg <- page_registry()
+  local_mocked_bindings(page_registry = function () c(reg, list(unbuilt = page("data", "Not built", fns = "rarefy"))))
   expect_identical(s$post("/api/page/run", list(page = setdiff(names(page_registry()), built_pages())[[1]]))$status, 400L)   # listed, not built
 })
 

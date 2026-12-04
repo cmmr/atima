@@ -169,6 +169,11 @@ const editors = {
     const opts = [{ value: null, label: 'None', title: p.null ? noDot(p.null) : null }]
       .concat(cols.map(c => ({ value: c.name, label: c.name, title: `${c.name} (${c.cls})` })));
     const shown = value === UNSET ? def : value;
+    // A column a role gives (time points as numbers, say) is shown even when
+    // its class is not the one the control asks for.
+    const other = typeof shown === 'string' && !cols.some(c => c.name === shown)
+      ? S.columns(env.biom).find(c => c.name === shown) : null;
+    if (other) opts.push({ value: other.name, label: other.name, title: `${other.name} (${other.cls})` });
     return dropdown(opts, shown, v => emit(S.same(v, def) ? UNSET : v), id);
   },
 

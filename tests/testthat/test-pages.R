@@ -32,9 +32,10 @@ test_that("the registry lists 36 pages in ten areas, with Ordination built", {
   expect_identical(unique(vapply(reg, `[[`, "", "area")), names(page_areas))
   expect_length(page_areas, 10L)
 
-  # Built pages are those with a chain; each step that builds pages adds its own.
+  # Built pages are those with a chain; every page is built.
   expect_true(all(c("ordination", built_alpha_beta, "da-test") %in% built_pages()))
   expect_identical(built_pages(), names(Filter(function (p) !is.null(p$chain), reg)))
+  expect_length(built_pages(), 36L)
 
   # Every page names the mieco functions it calls, and they exist.
   exported <- getNamespaceExports("mieco")
@@ -93,7 +94,10 @@ test_that("a page that is not built, or that a project cannot use, says why", {
   expect_match(page_unmet(def, state, tree = FALSE), "phylogenetic tree")
   expect_null(page_unmet(def, state, tree = TRUE))
 
-  skip_if(length(unbuilt_pages()) == 0, "every page is built")
+  # A page that is listed but not built (every page is built now, so one
+  # is added to the registry for this).
+  reg <- page_registry()
+  local_mocked_bindings(page_registry = function () c(reg, list(unbuilt = page("data", "Not built", fns = "rarefy"))))
   schema <- page_schema(unbuilt_pages()[[1]], summary, state)
   expect_null(schema$steps)
   expect_match(schema$unmet, "not built")
@@ -268,8 +272,11 @@ test_that("a request is checked with mieco_check() before a worker is used", {
   refused(list(preparation = list(depth = list(route = "rarefy", depth = 10^9))), "")
 
   # A page that is not built.
-  if (length(unbuilt_pages()) > 0)
+  local({
+    reg <- page_registry()
+    local_mocked_bindings(page_registry = function () c(reg, list(unbuilt = page("data", "Not built", fns = "rarefy"))))
     expect_error(check_page_request(unbuilt_pages()[[1]], list(), summary, state), "not built")
+  })
 
   # Through the route: 400 with the message, and no job.
   op <- local_open_project()

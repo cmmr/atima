@@ -63,6 +63,7 @@ work_page <- function (ctx, file, out_dir, page, request, state, image, checked 
 
   prepared <- prepare_table(ctx, file, state, prep)
   warnings <- c(warnings, prepared[['warnings']])
+  metadata <- add_role_columns(prepared[['metadata']], request[['made']])
 
   # The steps.
   results <- list()
@@ -78,20 +79,23 @@ work_page <- function (ctx, file, out_dir, page, request, state, image, checked 
     from  <- given[names(given) %in% takes]
 
     call_args <- s[['args']]
-    in_keys   <- list(prepared[['key']])
-    inputs[[name]] <- NULL
+    in_keys   <- list(prepared[['key']], request[['made']])
+    inputs[[name]] <- list()
 
     for (arg in names(from)) {
-      call_args[[arg]] <- results[[from[[arg]]]]
-      in_keys          <- c(in_keys, keys[[from[[arg]]]])
-      inputs[[name]]   <- from[[arg]]
+      call_args[[arg]]      <- results[[from[[arg]]]]
+      in_keys               <- c(in_keys, keys[[from[[arg]]]])
+      inputs[[name]][[arg]] <- from[[arg]]
     }
     # The prepared table, the metadata and the tree, where the step's
     # function (or the method it passes its `...` on to) takes them, unless
     # the page omits them or mieco's rules forbid them.
     gives <- setdiff(c(takes, if (step_takes_data(s)) "data"), c(def[['chain']][[name]][['omit']], rules_forbid(s[['fn']], s[['args']])))
-    if ("counts" %in% gives && !"counts" %in% names(from)) call_args[['counts']] <- prepared[['counts']]
-    if ("data" %in% gives) call_args[['data']] <- prepared[['metadata']]
+    if ("counts" %in% gives && !"counts" %in% names(from)) {
+      call_args[['counts']]      <- prepared[['counts']]
+      inputs[[name]][['counts']] <- "counts"
+    }
+    if ("data" %in% gives) call_args[['data']] <- metadata
     if ("tree" %in% gives && !is.null(prepared[['tree']])) call_args[['tree']] <- prepared[['tree']]
 
     if (length(s[['derive']]) > 0) {
@@ -137,14 +141,14 @@ work_page <- function (ctx, file, out_dir, page, request, state, image, checked 
     warnings <- c(warnings, attr(plot, "note"))
   }
   fig   <- draw_page_plot(
-    out_dir, keys[[step]], if (draws) drawing[[step]] else results[[step]], plot, prepared[['metadata']], image,
+    out_dir, keys[[step]], if (draws) drawing[[step]] else results[[step]], plot, metadata, image,
     cache = if (draws) cache, cpus = if (draws) as.integer(ctx[['cpus']]) )
   warnings <- c(warnings, fig[['warnings']])
   if (draws) results[[step]] <- fig[['value']]
 
   # Tables, Methods, code.
-  tables <- lapply(intersect(drawn, names(results)), function (name)
-    result_table(name, results[[name]], title = titles[[name]], part = def[['chain']][[name]][['table']]))
+  tables <- unlist(recursive = FALSE, lapply(intersect(drawn, names(results)), function (name)
+    step_tables(name, def[['chain']][[name]], results[[name]], titles[[name]], drawing = name %in% names(drawing)) ))
 
   n       <- list(start = prepared[['n_start']], kept = prepared[['n_kept']] %||% nrow(prepared[['counts']]), rarefied = nrow(prepared[['counts']]))
   methods <- page_methods(
@@ -159,10 +163,11 @@ work_page <- function (ctx, file, out_dir, page, request, state, image, checked 
     state    = state,
     retyped  = prepared[['retyped']],
     prepared = attr(prepared[['counts']], ".mieco")[['history']],
-    steps    = lapply(stats::setNames(nm = ran), function (name) list(result = results[[name]], input = inputs[[name]])),
+    made     = request[['made']],
+    steps    = lapply(stats::setNames(nm = ran), function (name) list(result = results[[name]], inputs = inputs[[name]])),
     plot     = list(
-      fn = plot[['fn']], step = if (draws) inputs[[step]] %||% "counts" else step, args = plot[['args']],
-      data = plot_takes_data(plot), columns = plot_columns(plot) ) )
+      fn = plot[['fn']], step = if (draws) unlist(inputs[[step]])[1] %||% "counts" else step, args = plot[['args']],
+      data = plot_takes_data(plot), columns = plot[['columns']] ) )
 
   list(
     file        = fig[['file']],
@@ -212,17 +217,13 @@ prepare_table <- function (ctx, file, state, prep) {
     n_start  <- nrow(counts)
     warnings <- character(0)
 
-    # Samples kept, and controls left out; or, on a page that keeps them,
-    # marked in a logical column of their own (`flag_column()`).
+    # Samples kept, and controls left out unless the page keeps them.
     keep <- rep(TRUE, nrow(metadata))
     for (col in names(prep[['samples']]))
       keep <- keep & as.character(metadata[[col]]) %in% prep[['samples']][[col]]
     control <- state[['roles']][['control']]
-    if (!is.null(control) && control[['column']] %in% names(metadata)) {
-      is_control <- as.character(metadata[[control[['column']]]]) %in% control[['levels']]
-      if (identical(prep[['controls']], "keep")) metadata[[flag_column("control")]] <- is_control
-      else keep <- keep & !is_control
-    }
+    if (!is.null(control) && control[['column']] %in% names(metadata) && !identical(prep[['controls']], "keep"))
+      keep <- keep & !as.character(metadata[[control[['column']]]]) %in% control[['levels']]
     samples <- rownames(metadata)[keep]
     n_kept  <- length(samples)
     if (length(samples) < 2)
@@ -231,7 +232,7 @@ prepare_table <- function (ctx, file, state, prep) {
 
     # Features none of the samples kept has any of are left out (before
     # mieco's first step: subsetting a matrix drops the history mieco keeps
-    # on it).
+    # on it, which the R code is written from).
     counts <- counts[, colSums(counts) > 0, drop = FALSE]
 
     # Features summed to a rank.
@@ -285,6 +286,25 @@ apply_columns <- function (metadata, columns) {
   for (col in names(metadata))
     if (is.character(metadata[[col]])) metadata[[col]] <- factor(metadata[[col]])
   metadata[['.sample']] <- NULL
+  metadata
+}
+
+
+#' The metadata with the columns a page makes from the project's roles
+#' (`role_columns()`): a flag, `TRUE` where the role's column holds one of
+#' the role's values; or those values, `NA` elsewhere.
+#' @noRd
+add_role_columns <- function (metadata, made) {
+  for (name in names(made)) {
+    m <- made[[name]]
+    v <- as.character(metadata[[m[['column']]]])
+    if (identical(m[['made']], "flag")) {
+      metadata[[name]] <- v %in% m[['levels']]
+    } else {
+      v[!v %in% m[['levels']]] <- NA
+      metadata[[name]] <- factor(v, levels = m[['levels']])
+    }
+  }
   metadata
 }
 
@@ -357,6 +377,7 @@ result_plot <- function (plot, result, fn) {
 
   out <- utils::modifyList(plot, list(type = type, fn = plot_fn, kind = kind[[1]]))
   out['args'] <- list(plot[['args']][intersect(names(plot[['args']]), offered)])
+  out['columns'] <- list(plot[['columns']][intersect(names(plot[['columns']]), names(out[['args']]))])
   if (isTRUE(plot[['chosen']]))
     attr(out, "note") <- sprintf("This result has no %s plot, so it is drawn as %s.", plot[['type']], type)
   out
@@ -369,22 +390,6 @@ plot_takes_data <- function (plot) {
   args <- if (is.null(plot[['kind']])) mieco_entry(plot[['fn']])[['params']]   # a drawing step's
           else mieco_entry(plot[['fn']])[['kinds']][[plot[['kind']]]][['args']]
   any(vapply(args, function (a) identical(a[['name']], "data"), logical(1)))
-}
-
-
-#' The arguments of a plot that name a column of the metadata although the
-#' plot does not take the metadata (`groups` of the scatter plot of
-#' `beta_partition()`, which takes one value per sample): atima gives them
-#' the column's values, in the samples' order.
-#' @noRd
-plot_columns <- function (plot) {
-  if (is.null(plot[['kind']]) || plot_takes_data(plot)) return (character(0))
-  args <- mieco_entry(plot[['fn']])[['kinds']][[plot[['kind']]]][['args']]
-  out  <- character(0)
-  for (a in args)
-    if (identical(a[['type']], "samples") && is_scalar_character(plot[['args']][[a[['name']]]]))
-      out <- c(out, a[['name']])
-  out
 }
 
 
@@ -416,7 +421,10 @@ draw_page_plot <- function (out_dir, key, result, plot, metadata, image, cache =
   fn   <- getExportedValue("mieco", plot[['fn']])
   args <- c(list(result), plot[['args']])
   if (plot_takes_data(plot)) args[['data']] <- metadata
-  for (arg in plot_columns(plot)) args[[arg]] <- metadata[[args[[arg]]]]
+  for (arg in names(plot[['columns']])) {
+    cl          <- plot[['columns']][[arg]]
+    args[[arg]] <- if (isTRUE(cl[['frame']])) metadata[, cl[['of']], drop = FALSE] else metadata[[cl[['of']]]]
+  }
   if (!is.null(cpus) && "cpus" %in% names(formals(fn))) args[['cpus']] <- cpus
 
   value <- NULL
@@ -458,17 +466,35 @@ result_title <- function (def, name, s, x, drawing = FALSE) {
 }
 
 
+#' The tables of a drawn step's result (`step(table)`): one, of the whole
+#' result or of its part; one for each of several parts, called after the
+#' part (a random forest's "importance" and "performance"); or none. A part
+#' of a step's own result is named in its title ("Volatility: means"); the
+#' part of what a drawing step's plot function returns is the figure's data,
+#' and takes the step's title.
+#' @noRd
+step_tables <- function (name, step, x, title, drawing = FALSE) {
+  parts <- step[['table']]
+  if (isFALSE(parts)) return (list())
+  if (is.null(parts) || identical(parts, ".row")) return (list(result_table(name, x, title = title, part = parts)))
+  lapply(parts, function (part) result_table(name, x, part = part,
+    title = if (drawing && length(parts) == 1) title else paste0(title, ": ", gsub("_", " ", part, fixed = TRUE)) ))
+}
+
+
 #' A result as a table for the browser: `as.data.frame()` of it, or its
 #' matrix (an ordination's coordinates) with the row names as a column.
 #' Distances are a matrix of every pair of samples; several distance
 #' matrices of the same samples (the parts of `beta_partition()`), a row
 #' for each pair of samples and a column for each.
 #'
-#' @param title  What the result is called (`result_title()`); else its
-#'               own title, else the step's name.
-#' @param part   The part of the result that is its table (`step(table)`):
-#'               an element of a list, or else an attribute. A named vector
-#'               is a table of its names and values.
+#' @param title  What the table is called; else the result's own title,
+#'               else the step's name.
+#' @param part   The part of the result that is the table (`step(table)`):
+#'               an element of a list, or else an attribute (a named vector
+#'               is a table of its names and values); or `".row"` for a
+#'               result that is a few named values (a nestedness's three
+#'               indices), as one row.
 #' @return `list(step, title, columns, rows, n_rows)`; at most
 #'         `table_max_rows` rows are sent.
 #' @noRd
@@ -478,7 +504,9 @@ result_table <- function (name, x, title = NULL, part = NULL) {
   samples <- is.matrix(x) || inherits(x, "dist")   # coordinates or distances: samples in rows
 
   df <- NULL
-  if (!is.null(part)) {
+  if (identical(part, ".row")) {
+    df <- as.data.frame(as.list(stats::setNames(as.vector(unclass(x)), names(x))), check.names = FALSE, stringsAsFactors = FALSE)
+  } else if (!is.null(part)) {
     x <- if (is.list(x) && !is.data.frame(x) && part %in% names(x)) x[[part]] else attr(x, part, exact = TRUE)
     if (is.atomic(x) && is.null(dim(x)) && !is.null(names(x)))
       df <- stats::setNames(data.frame(names(x), unname(x), check.names = FALSE), c("", part))

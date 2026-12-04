@@ -45,7 +45,7 @@ pages_data <- function () list(
       noncontaminants = step("decontam_not", hide = "neg", optional = TRUE) ),
     result = "contaminants",
     draw   = c("contaminants", "noncontaminants"),
-    wired  = list(neg = role("control", flag = TRUE), conc = role("concentration"), batch = role("batch")),
+    wired  = list(neg = role("control", made = "flag"), conc = role("concentration"), batch = role("batch")),
     prep   = prep_instead(
       "Contaminants are found with the control samples, which other pages leave out, in the counts before rarefying.",
       depth = "as_is", controls = "keep" ),

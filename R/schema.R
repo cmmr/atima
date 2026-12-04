@@ -69,7 +69,7 @@ param_labels <- c(
   n_axes     = "Axes",
   axes       = "Axes shown",
   p_adjust   = "P adjustment",
-  conf_level = "Ellipse level",
+  conf_level = "Confidence level",
   pch        = "Point symbols",
   col        = "Colours" )
 
@@ -294,17 +294,53 @@ annotate_choice <- function (choice, wrapper, ctx) {
 #' @noRd
 wired_defaults <- function (wired, state) {
   out <- list()
-  for (name in names(wired)) {
-    w     <- wired[[name]]
-    value <- state[['roles']][[w[['role']]]]
-    if (is.list(value) && isTRUE(w[['flag']])) value <- flag_column(w[['role']])
+  for (name in names(wired))
+    if (!is.null(value <- role_value(wired[[name]], state))) out[[name]] <- value
+  out
+}
+
+
+#' The column(s) a `role()` stands for in a project, or `NULL` if one of its
+#' roles is not set: the role's column (the first of several, or all of
+#' them with `all`), of the class asked for (else the project's first column
+#' of that class); for several roles, each one's; for a role with `made`,
+#' the column atima makes from it (`role_columns()`).
+#' @noRd
+role_value <- function (r, state) {
+  if (!is.null(r[['made']]))
+    return (if (length(state[['roles']][[r[['role']]]]) > 0) role_column_name(r[['role']]))
+  out <- character(0)
+  for (name in r[['role']]) {
+    value <- state[['roles']][[name]]
     if (is.list(value)) value <- value[['column']]
     value <- as.character(unlist(value))
-    if (!is.null(w[['class']])) {
-      of    <- names(Filter(function (k) identical(as.character(k), w[['class']]), state[['columns']] %||% list()))
-      value <- if (isTRUE(w[['all']])) intersect(value, of) else c(intersect(value, of), of)
+    if (!is.null(r[['class']])) {
+      of    <- names(Filter(function (k) identical(as.character(k), r[['class']]), state[['columns']] %||% list()))
+      value <- if (isTRUE(r[['all']])) intersect(value, of) else c(intersect(value, of), of)
     }
-    if (length(value) > 0) out[[name]] <- if (isTRUE(w[['all']])) value else value[[1]]
+    if (length(value) == 0) return (NULL)
+    out <- c(out, if (isTRUE(r[['all']])) value else value[[1]])
+  }
+  out
+}
+
+
+#' The columns a page makes from the project's roles (`role(made = )`), by
+#' name: each from a role's column and the values the role holds. The
+#' worker adds them to the metadata (`add_role_columns()`), the checks know
+#' them (`check_data()`), and the R code says how.
+#' @return A named list of `list(column, levels, made)`.
+#' @noRd
+role_columns <- function (def, state) {
+  roles <- def[['wired']]
+  for (step in def[['chain']]) roles <- c(roles, unname(step[['fixed']]))
+  for (own in def[['plot_defaults']]) roles <- c(roles, unname(own))
+  out <- list()
+  for (r in roles) {
+    if (!inherits(r, "page_role") || is.null(r[['made']])) next
+    value <- state[['roles']][[r[['role']]]]
+    if (length(value) == 0) next
+    out[[role_column_name(r[['role']])]] <- list(column = value[['column']], levels = as.character(unlist(value[['levels']])), made = r[['made']])
   }
   out
 }
@@ -386,7 +422,8 @@ step_method <- function (step, value) {
 #'         own, by the method's id; `design` names the controls that only
 #'         apply to a method with a model of the samples (`design` other
 #'         than `"none"`), and `covariates` those a method that compares
-#'         one grouping does not use.
+#'         one grouping does not use; `title`, what the step is called.
+#'         Arguments the step fixes are not offered.
 #' @noRd
 step_schema <- function (name, step, ctx, wired) {
 
@@ -444,7 +481,7 @@ step_schema <- function (name, step, ctx, wired) {
 #' @param exclude  Arguments shown elsewhere (the wrapper's own).
 #' @noRd
 step_params <- function (step, fn, exclude = character(0)) {
-  params <- offered_params(mieco_entry(fn)[['params']], c(step[['hide']], exclude))
+  params <- offered_params(mieco_entry(fn)[['params']], c(step[['hide']], names(step[['fixed']]), exclude))
   params <- relabel_params(params, step[['labels']])
   params <- rules_as_when(fn, params)
   derived_params(step, params)
@@ -622,6 +659,8 @@ plot_schemas <- function (def, wired) {
       kind    <- intersect(unlist(returns[['kind']]), names(kinds))
       if (length(kind) == 0) next
       params <- offered_params(kinds[[kind[[1]]]][['args']])
+      own    <- def[['plot_defaults']][[step]]
+      for (arg in intersect(names(params), names(own))) params[[arg]][['default']] <- own[[arg]]
       for (arg in intersect(names(params), names(wired))) {
         params[[arg]][['default']] <- wired[[arg]]
         params[[arg]][['wired']]   <- TRUE
@@ -685,7 +724,9 @@ page_schema <- function (id, summary, state) {
     draw        = as.list(def[['draw']]),
     prep        = def[['prep']],
     preparation = page_preparation_text(def, state),
-    steps       = unname(lapply(names(def[['chain']]), function (name) step_schema(name, def[['chain']][[name]], ctx, wired))),
+    steps       = unname(lapply(names(def[['chain']]), function (name) c(
+      step_schema(name, def[['chain']][[name]], ctx, wired),
+      list(unmet = step_unmet(def[['chain']][[name]], state, ctx[['tree']])) ))),
     plots       = plot_schemas(def, wired) ))
 }
 
@@ -725,8 +766,10 @@ page_preparation <- function (def, state, override = NULL) {
 #' What `mieco_check()` needs to know about a project: its columns (with
 #' the classes the user confirmed, and without those to ignore), its
 #' features at the preparation's rank, and its number of samples.
+#' @param made  The columns a page makes from the roles (`role_columns()`):
+#'              a flag is a column of `FALSE` and `TRUE`.
 #' @noRd
-check_data <- function (summary, state) {
+check_data <- function (summary, state, made = list()) {
 
   fields  <- summary_fields(summary)
   classes <- state[['columns']] %||% list()
@@ -740,12 +783,8 @@ check_data <- function (summary, state) {
       list(class = class),
       if (identical(class, "categorical")) list(levels = as.character(unlist(f[['levels']] %||% list()))) )
   }
-
-  # The logical column of the control samples, on a page that keeps them
-  # (`flag_column()`).
-  control <- state[['roles']][['control']]
-  if (identical(state[['preparation']][['controls']], "keep") && !is.null(control))
-    columns[[flag_column("control")]] <- list(class = "categorical", levels = c("FALSE", "TRUE"))
+  for (name in names(made))
+    columns[[name]] <- list(class = "categorical", levels = if (identical(made[[name]][['made']], "flag")) c("FALSE", "TRUE") else made[[name]][['levels']])
 
   rank <- state[['preparation']][['rank']] %||% ".otu"
 
@@ -775,7 +814,8 @@ check_data <- function (summary, state) {
 #'         (defaults from the registry and from the roles filled in); the
 #'         steps to run, in order; the plot `list(step, type, fn, kind,
 #'         args)`;
-#'         and the user's override of the preparation, or `NULL`.
+#'         the user's override of the preparation, or `NULL`; and the
+#'         columns made from the roles (`role_columns()`).
 #' @noRd
 check_page_request <- function (id, request, summary, state) {
 
@@ -803,7 +843,17 @@ check_page_request <- function (id, request, summary, state) {
   prep_state <- utils::modifyList(state, list(preparation = page_preparation(def, state, preparation)), keep.null = TRUE)
   ctx        <- page_choice_context(def, summary, prep_state, preparation)
   wired      <- wired_defaults(def[['wired']], state)
-  data       <- check_data(summary, prep_state)
+  made       <- role_columns(def, state)
+  data       <- check_data(summary, prep_state, made)
+  tree       <- isTRUE(as.logical(summary[['tree']]))
+
+  check_one <- function (name, given) {
+    if (!is.null(why <- step_unmet(def[['chain']][[name]], state, tree)))
+      stop(call. = FALSE, sprintf("has a step, '%s', that cannot be run for this project. %s", name, why))
+    tryCatch(
+      expr  = check_step(def[['chain']][[name]], given, wired, data, ctx, state),
+      error = function (e) stop(call. = FALSE, sprintf("has a problem in step '%s': %s", name, plain_message(e))) )
+  }
 
   out <- list()
 
@@ -817,25 +867,21 @@ check_page_request <- function (id, request, summary, state) {
     if (!is.list(given) || (length(given) > 0 && is.null(names(given))))
       stop("must give step '", name, "' its arguments by name")
 
-    out[[name]] <- tryCatch(
-      expr  = check_step(step, given, wired, data, ctx),
-      error = function (e) stop(call. = FALSE, sprintf("has a problem in step '%s': %s", name, plain_message(e))) )
+    out[[name]] <- check_one(name, given)
   }
 
   fns    <- lapply(out, function (s) s[['fn']])
   needed <- page_needed(def, on = intersect(names(out), names(Filter(function (s) s[['optional']], def[['chain']]))), fns = fns)
 
   for (name in needed)
-    if (is.null(out[[name]]))
-      out[[name]] <- tryCatch(
-        expr  = check_step(def[['chain']][[name]], list(), wired, data, ctx),
-        error = function (e) stop(call. = FALSE, sprintf("has a problem in step '%s': %s", name, plain_message(e))) )
+    if (is.null(out[[name]])) out[[name]] <- check_one(name, list())
 
   list(
     steps       = out[needed],
     needed      = needed,
-    plot        = check_plot(def, out[needed], request[['plot']], wired, data),
-    preparation = preparation )
+    plot        = check_plot(def, out[needed], request[['plot']], wired, data, state),
+    preparation = preparation,
+    made        = made )
 }
 
 
@@ -846,7 +892,7 @@ check_page_request <- function (id, request, summary, state) {
 #'         default the worker works out from another step's result
 #'         (`step(defaults_from)`).
 #' @noRd
-check_step <- function (step, given, wired, data, ctx) {
+check_step <- function (step, given, wired, data, ctx, state = list()) {
 
   fn  <- step[['fn']][[1]]
   sel <- step_selector(step)
@@ -860,8 +906,9 @@ check_step <- function (step, given, wired, data, ctx) {
     fn <- method[['fn']]
   }
 
+  fixed   <- step[['fixed']]
   params  <- mieco_entry(fn)[['params']]
-  offered <- c(names(offered_params(params, step[['hide']])), if (fns) sel)
+  offered <- c(names(offered_params(params, c(step[['hide']], names(fixed)))), if (fns) sel)
 
   # A default from the roles applies to an argument the step hides, too:
   # the user sets it with the roles, not on the page.
@@ -875,7 +922,7 @@ check_step <- function (step, given, wired, data, ctx) {
     wired_here  <- setdiff(wired_here, arg)
   }
 
-  hidden <- intersect(names(given), c(page_hidden, step[['hide']]))
+  hidden <- intersect(names(given), c(page_hidden, step[['hide']], names(fixed)))
   if (length(hidden) > 0) stop("`", hidden[[1]], "` is not an argument this page offers")
 
   own <- NULL
@@ -915,20 +962,36 @@ check_step <- function (step, given, wired, data, ctx) {
     if (fns) args[[sel]] <- NULL
   }
 
-  args <- c(args[setdiff(names(args), names(step[['fixed']]))], step[['fixed']])
+  # Values atima always passes; those from the roles are the project's
+  # columns. mieco_check() does not take the arguments only an R caller
+  # can give, so those are passed as they are.
+  for (arg in names(fixed))
+    if (inherits(fixed[[arg]], "page_role")) {
+      value <- role_value(fixed[[arg]], state)
+      if (is.null(value)) stop(sprintf("needs the project's %s", paste(state_role_labels[fixed[[arg]][['role']]], collapse = " and ")))
+      fixed[[arg]] <- value
+    }
+  r_only <- vapply(Filter(function (p) isTRUE(p[['r_only']]), mieco_entry(fn)[['params']]), `[[`, "", "name")
+  args   <- c(args[setdiff(names(args), names(fixed))], fixed[setdiff(names(fixed), r_only)])
 
   # Nor does a default from the roles apply where the other arguments rule
   # it out (`groups` of `hill_extrapolation()` without `incidence`).
   args <- args[setdiff(names(args), intersect(wired_here, rules_forbid(fn, args)))]
 
-  # Arguments whose default is worked out from another step's result
-  # (`step(defaults_from)`) are checked with stand-ins, and left out.
-  derive  <- derived_pending(step, given)
-  args    <- c(args, derived_stand_ins(derive, args, data))
-  checked <- mieco_check(fn, args, data = data)
-  checked <- checked[setdiff(names(checked), derive)]
+  # What only the worker knows is checked with stand-ins, which are then
+  # left out: arguments whose default is worked out from another step's
+  # result (`step(defaults_from)`), and an input from another step that an
+  # R caller is not the only one to give (`volatility()`'s `x`, which may
+  # also name a column), as a value per sample.
+  derive <- derived_pending(step, given)
+  inputs <- setdiff(intersect(names(step[['inputs']]), names(formals(getExportedValue("mieco", fn)))), r_only)
+  stand  <- c(
+    derived_stand_ins(derive, args, data),
+    lapply(stats::setNames(nm = inputs), function (arg) numeric(max(2L, data[['n_samples']], na.rm = TRUE))) )
+  checked <- mieco_check(fn, c(args[setdiff(names(args), names(stand))], stand), data = data)
+  checked <- checked[setdiff(names(checked), names(stand))]
 
-  list(fn = fn, own = own, args = checked, derive = derive)
+  list(fn = fn, own = own, args = c(checked, fixed[intersect(names(fixed), r_only)]), derive = derive)
 }
 
 
@@ -967,12 +1030,15 @@ rules_forbid <- function (fn, args) {
 #' @param steps  The checked steps that run, by name.
 #' @param plot   `list(step, type, args)`, any of them left out: the
 #'               result's default plot.
-#' @return `list(step, type, fn, kind, args, chosen, note)`: `chosen` says
-#'         whether the request named the type that is drawn (else the
-#'         worker draws the result's own first plot, `result_plot()`);
-#'         `note`, why another plot than the one named is drawn.
+#' @return `list(step, type, fn, kind, args, columns, chosen, note)`:
+#'         `columns`, by argument, the metadata columns the worker gives it
+#'         (`list(of, frame)`: a data frame of them, or one column's
+#'         values); `chosen` says whether the request named the type that is
+#'         drawn (else the worker draws the result's own first plot,
+#'         `result_plot()`); `note`, why another plot than the one named is
+#'         drawn.
 #' @noRd
-check_plot <- function (def, steps, plot, wired, data) {
+check_plot <- function (def, steps, plot, wired, data, state = list()) {
 
   if (is.null(plot)) plot <- list()
   if (!is.list(plot) || (length(plot) > 0 && is.null(names(plot)))) stop("must give the plot as a step, a type and its arguments")
@@ -1021,7 +1087,17 @@ check_plot <- function (def, steps, plot, wired, data) {
     function (p) vapply(p[['params']], function (q) q[['name']], character(1))))
   given <- given[!names(given) %in% setdiff(shown, offered)]
 
+  own  <- def[['plot_defaults']][[step]]
   args <- list()
+  for (arg in intersect(names(own), offered)) args[[arg]] <- own[[arg]]
+
+  # An argument only R can give that the page fills with columns of the
+  # metadata, from the roles (a map's `coords`): their names, which the
+  # worker turns into those columns.
+  frames <- list()
+  for (arg in intersect(names(own), vapply(kinds[[kind]][['args']], `[[`, "", "name")))
+    if (inherits(own[[arg]], "page_role") && !arg %in% offered)
+      if (!is.null(value <- role_value(own[[arg]], state))) frames[[arg]] <- value
   for (arg in intersect(names(wired), offered)) args[[arg]] <- wired[[arg]]
   for (arg in names(given)) args[[arg]] <- given[[arg]]
 
@@ -1029,7 +1105,18 @@ check_plot <- function (def, steps, plot, wired, data) {
     expr  = mieco_check(plot_fn, args, data = data, kind = kind),
     error = function (e) stop(call. = FALSE, "has a problem in the plot: ", plain_message(e)) )
 
-  list(step = step, type = type, fn = plot_fn, kind = kind, args = args, chosen = chosen, note = note)
+  # Arguments the worker gives columns of the metadata: the data frame of
+  # the columns a role stands for, for an argument only R can give (a map's
+  # `coords`); and the values of a column an argument names, where the plot
+  # does not take the metadata (`groups` of the scatter plot of
+  # `beta_partition()`, which takes one value per sample).
+  columns <- lapply(frames, function (of) list(of = of, frame = TRUE))
+  if (!any(vapply(kinds[[kind]][['args']], function (a) identical(a[['name']], "data"), logical(1))))
+    for (a in kinds[[kind]][['args']])
+      if (identical(a[['type']], "samples") && is_scalar_character(args[[a[['name']]]]))
+        columns[[a[['name']]]] <- list(of = args[[a[['name']]]], frame = FALSE)
+
+  list(step = step, type = type, fn = plot_fn, kind = kind, args = args, columns = columns, chosen = chosen, note = note)
 }
 
 

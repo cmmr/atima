@@ -116,9 +116,29 @@ export function plotFor(schema, step, type) {
   return (schema.plots || []).find(pl => pl.step === step && pl.type === type) || null;
 }
 
-/** Is an optional step switched on? */
+/** Is an optional step switched on? One the project cannot run (`unmet`) is not. */
 export function isOn(step, on) {
+  if (step.optional && step.unmet) return false;
   return !step.optional || (on && Object.prototype.hasOwnProperty.call(on, step.name) ? !!on[step.name] : !!step.on);
+}
+
+/**
+ * Is a step's result used, for the settings? The page's result and the
+ * steps it draws that are not optional are; an optional step is when it
+ * is on; any other step when a step that is used takes its input from it.
+ * (The server also leaves out a step whose input the chosen method does
+ * not take; the controls of such a step are still shown.)
+ */
+export function isUsed(schema, step, on) {
+  const used = new Set();
+  const visit = s => {
+    if (!s || used.has(s.name)) return;
+    used.add(s.name);
+    for (const from of Object.values(s.inputs || {})) visit(schema.steps.find(x => x.name === from));
+  };
+  for (const s of schema.steps)
+    if (s.name === schema.result || (s.optional ? isOn(s, on) : (schema.draw || []).includes(s.name))) visit(s);
+  return used.has(step.name);
 }
 
 /**
@@ -233,7 +253,9 @@ export function prune(schema, st, biom) {
  * their features.
  */
 export function plotLabel(type, kind = null) {
-  const words = { null: 'Null distribution', rank: kind === 'ord' ? 'Loadings' : 'Ranks', scatter: 'Scatter', ma: 'MA' };
+  const words = {
+    null: 'Null distribution', rank: kind === 'ord' ? 'Loadings' : 'Ranks', scatter: 'Scatter', ma: 'MA',
+    prc: 'Response curves', roc: 'ROC', cv: 'Cross-validation' };
   return words[type] || String(type).charAt(0).toUpperCase() + String(type).slice(1).replace(/_/g, ' ');
 }
 

@@ -1,13 +1,36 @@
 #______________________________________________________________________________
 # The pages of the area "Prediction" (`R/pages.R` says what a page is).
 #
-# Pages without a `chain` are listed, disabled, until they are built.
+# Each predicts one column of the metadata (`y`, by default the project's
+# sample groups) from the features, and says which features matter.
 #______________________________________________________________________________
 
 
 #' @noRd
 pages_prediction <- function () list(
 
-  `random-forest` = page(area = "prediction", label = "Random forest", fns = c("random_forest")),
+  # A random forest, with cross-validated predictions: the features'
+  # importance, and how well it predicts (ROC curves and a confusion matrix
+  # for groups, predicted against observed values for a number).
+  `random-forest` = page(
+    area   = "prediction",
+    label  = "Random forest",
+    chain  = list(
+      rf = step("random_forest", title = "Random forest", table = c("importance", "performance")) ),
+    result = "rf",
+    wired  = list(y = role("group")),
+    aspect = 1.25 ),
 
-  `coda-lasso` = page(area = "prediction", label = "Log-ratio signature", fns = c("coda_lasso", "coda_lasso_pairwise")) )
+  # A sparse log-contrast model: the features whose log-ratios predict the
+  # outcome (two groups, or a number), and optionally the same from the
+  # log-ratios of pairs of features.
+  `coda-lasso` = page(
+    area   = "prediction",
+    label  = "Log-ratio signature",
+    chain  = list(
+      lasso    = step("coda_lasso", title = "Log-ratio signature"),
+      pairwise = step("coda_lasso_pairwise", optional = TRUE, title = "From pairs of features") ),
+    result = "lasso",
+    draw   = c("lasso", "pairwise"),
+    wired  = list(y = role("group")),
+    aspect = 1.25 ) )
