@@ -14,13 +14,13 @@ memo_max <- 50L
 
 
 #______________________________________________________________________________
-#' The in-memory store of project summaries, keyed by BIOM file ids.
+#' The in-memory store of project summaries, keyed by stored file id.
 #' @noRd
 memo_new <- function () new.env(parent = emptyenv())
 
 #' @noRd
 memo_key <- function (REQ) {
-  paste0(REQ[['SESSION']][['full_bf_id']], "_", REQ[['SESSION']][['rare_bf_id']])
+  as.character(REQ[['SESSION']][['bf_id']])
 }
 
 #' @noRd
@@ -43,8 +43,13 @@ memo_set <- function (REQ, data) {
 #______________________________________________________________________________
 #' Values for the front end's `BIOM` variable.
 #'
+#' Besides the summary of the data, it carries the project's state: what
+#' is stored (`stored`, from which the browser knows whether the
+#' confirmation screen is due), the state in force (`state`), and the
+#' preparation as one line (`preparation`).
+#'
 #' @param REQ   The request, with its session loaded.
-#' @param data  The summary of the session's BIOM files, from a worker.
+#' @param data  The summary of the session's stored file, from a worker.
 #' @return list()
 #' @noRd
 session_biom <- function (REQ, data) {
@@ -71,13 +76,21 @@ session_biom <- function (REQ, data) {
     yes  = paste0("G", session[['project_id']]),
     no   = paste0("P", permission_id) ))
 
+  stored <- state_parse(session[['state']])
+  state  <- state_effective(stored, data[['detected']])
+
+  BIOM[['stored']]      <- state_unboxed(stored)
+  BIOM[['state']]       <- state_unboxed(state)
+  BIOM[['preparation']] <- unbox(preparation_text(state, data))
+  if (length(stored) == 0) BIOM[['stored']] <- structure(list(), names = character(0))
+
   c(BIOM, data)
 }
 
 
 #______________________________________________________________________________
 #' Remember a summary a worker just returned for the session's current
-#' files, and build `BIOM` from it. For the `finish` part of jobs that
+#' file, and build `BIOM` from it. For the `finish` part of jobs that
 #' already had a reason to go to a worker.
 #' @noRd
 biom_reply <- function (REQ, data) {
@@ -103,30 +116,36 @@ with_biom_data <- function (REQ, then) {
     fn     = "work_summary",
     args   = list(
       ctx  = worker_ctx(REQ[['CONFIG']]),
-      full = biom_path(REQ, REQ[['SESSION']][['full_bf_id']]),
-      rare = biom_path(REQ, REQ[['SESSION']][['rare_bf_id']]) ),
+      file = biom_path(REQ, REQ[['SESSION']][['bf_id']]) ),
     finish = function (result) then(biom_reply(REQ, result[['data']])) )
 }
 
 
 #______________________________________________________________________________
-#' Point the session's draft at new stored files, and reload the session.
+#' Point the session's draft at a new stored file, and reload the session.
 #'
-#' @param full,rare  `list(file, hash)` entries from a worker, or `NULL` to
-#'                   leave that file as it is.
+#' @param file  `list(file, hash)` from a worker.
 #' @noRd
-update_draft <- function (REQ, full = NULL, rare = NULL) {
+update_draft <- function (REQ, file) {
 
   DB       <- REQ[['DB']]
   draft_id <- REQ[['SESSION']][['draft_id']]
 
-  if (!is.null(full))
-    db_update(DB, "drafts", draft_id, "UDraf1", full_bf_id = register_biom_file(DB, full))
-
-  if (!is.null(rare))
-    db_update(DB, "drafts", draft_id, "UDraf2", rare_bf_id = register_biom_file(DB, rare))
+  db_update(DB, "drafts", draft_id, "UDraf1", bf_id = register_biom_file(DB, file))
 
   resume_session(REQ)
 
+  invisible(NULL)
+}
+
+
+#______________________________________________________________________________
+#' Change the state of the session's draft (`R/project-state.R`), and
+#' reload the session.
+#' @param state  A state, as `check_state()` returned it.
+#' @noRd
+update_state <- function (REQ, state) {
+  db_update(REQ[['DB']], "drafts", REQ[['SESSION']][['draft_id']], "UStat1", state = state_json(state))
+  resume_session(REQ)
   invisible(NULL)
 }

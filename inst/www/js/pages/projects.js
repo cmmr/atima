@@ -240,7 +240,6 @@ export function show(container) {
     const facts  = [
       ['Samples', Number(info.n_samples).toLocaleString()],
       ['Taxa', Number(info.n_taxa).toLocaleString()],
-      ['Median depth', Number(info.median_depth).toLocaleString()],
       ['Phylogenetic tree', info.has_tree ? 'yes' : 'no'],
       ['Created', when(info.created_utc)],
       own ? ['Last opened', when(info.viewed_utc)] : null,

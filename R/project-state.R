@@ -1,0 +1,561 @@
+#______________________________________________________________________________
+# What a project knows about itself (REVAMP.md, "Project state"): the kind
+# of values its table holds, what its metadata columns are, and the
+# preparation every analysis page starts from.
+#
+# The state is JSON, kept with the project's draft and copied to the
+# project when it is saved, like its stored file. It is changed through one
+# route, `POST /api/project/state`. What is stored is what the user
+# confirmed; `{}` means nothing has been confirmed yet. Until then the data
+# type and the columns' classes come from the file (`detect_project()`,
+# run by a worker when the project's summary is made), no role is set, and
+# the browser shows the confirmation screen. "Skip for now" stores the
+# detected data type and no roles, and the screen is not shown again.
+#
+#   {
+#     "confirmed": true,
+#     "data_type": "counts",
+#     "roles": { "group": ["status"], "subject": "patient", "time": "day",
+#                "batch": "run", "control": {"column": "type", "levels": ["blank"]},
+#                "covariates": ["age"] },
+#     "columns": { "status": "categorical", "age": "numeric", "barcode": "ignore" },
+#     "preparation": {
+#       "samples": { "type": ["stool"] },
+#       "rank":    "Genus",
+#       "depth":   { "route": "rarefy", "depth": 5000, "seed": 0 } } }
+#
+# Everything here is a function of plain lists, so the main process can
+# check a state against a project's summary without a worker.
+#______________________________________________________________________________
+
+
+# The data types, and how they are said in a sentence.
+data_types <- c("counts", "proportions", "abundances")
+
+data_type_words <- c(
+  counts      = "whole-number counts",
+  proportions = "relative abundances (proportions)",
+  abundances  = "abundances that are not whole numbers" )
+
+
+# The roles a metadata column can have. `many` roles hold several columns;
+# `levels` roles hold a column and some of its values.
+state_roles <- c(
+  "group", "subject", "time", "batch", "control", "covariates",
+  "concentration", "load", "latitude", "longitude", "source", "sink" )
+
+state_roles_many   <- c("group", "covariates")
+state_roles_levels <- c("control", "source", "sink")
+
+# What each role is called on the confirmation screen and in messages.
+state_role_labels <- c(
+  group         = "sample groups",
+  subject       = "subject (the individual each sample came from)",
+  time          = "time",
+  batch         = "batch",
+  control       = "control samples",
+  covariates    = "covariates",
+  concentration = "DNA concentration",
+  load          = "microbial load",
+  latitude      = "latitude",
+  longitude     = "longitude",
+  source        = "source samples",
+  sink          = "sink samples" )
+
+
+#______________________________________________________________________________
+#' The state of a project that nothing has been confirmed for, given what
+#' was detected from its file.
+#'
+#' @param detected  From `detect_project()`: `list(data_type, columns,
+#'                  roles, depth)`.
+#' @return A complete state.
+#' @noRd
+state_default <- function (detected) {
+  detected <- plain_detected(detected)
+  list(
+    confirmed   = FALSE,
+    data_type   = detected[['data_type']] %||% "counts",
+    roles       = list(),
+    columns     = detected[['columns']] %||% list(),
+    preparation = preparation_default(detected[['data_type']] %||% "counts", detected[['depth']]) )
+}
+
+
+#' What was detected, without the classes `unbox()` gave its single values
+#' for JSON, so that it compares with plain strings.
+#' @noRd
+plain_detected <- function (detected) {
+  list(
+    data_type = if (!is.null(detected[['data_type']])) as.character(detected[['data_type']]),
+    columns   = lapply(detected[['columns']], as.character),
+    roles     = detected[['roles']],
+    depth     = if (!is.null(detected[['depth']])) as.integer(detected[['depth']]) )
+}
+
+
+#' The preparation a project starts with: all samples, the features as
+#' uploaded, and counts rarefied to the default depth (anything else as is,
+#' since only whole numbers can be rarefied).
+#' @param depth  The default depth (`default_depth()`).
+#' @noRd
+preparation_default <- function (data_type, depth = NULL) {
+  list(
+    samples = list(),
+    rank    = NULL,
+    depth   = if (identical(data_type, "counts") && !is.null(depth))
+      list(route = "rarefy", depth = as.integer(depth), seed = 0L)
+    else
+      list(route = "as_is") )
+}
+
+
+#______________________________________________________________________________
+#' The state that is in force: what is stored, with what was never set
+#' taken from the defaults.
+#'
+#' @param stored    The stored state, parsed (a list; empty when nothing was
+#'                  confirmed).
+#' @param detected  From `detect_project()`.
+#' @return A complete state.
+#' @noRd
+state_effective <- function (stored, detected) {
+
+  out <- state_default(detected)
+  if (!is.list(stored) || length(stored) == 0) return (out)
+
+  for (key in c("confirmed", "data_type", "roles"))
+    if (!is.null(stored[[key]])) out[[key]] <- stored[[key]]
+
+  if (!is.null(stored[['columns']]))
+    out[['columns']] <- utils::modifyList(out[['columns']], stored[['columns']])
+
+  if (!is.null(stored[['preparation']]))
+    for (key in c("samples", "rank", "depth"))
+      if (key %in% names(stored[['preparation']]))
+        out[['preparation']][key] <- list(stored[['preparation']][[key]])
+
+  # Only whole numbers can be rarefied.
+  if (!identical(out[['data_type']], "counts"))
+    out[['preparation']][['depth']] <- list(route = "as_is")
+
+  out
+}
+
+
+#______________________________________________________________________________
+#' Parse a stored state. A state that is not valid JSON counts as empty.
+#' @noRd
+state_parse <- function (json) {
+  if (!is_scalar_character(json) || is.na(json) || !nzchar(json)) return (list())
+  tryCatch(
+    expr  = fromJSON(json, simplifyVector = TRUE, simplifyDataFrame = FALSE, simplifyMatrix = FALSE),
+    error = function (e) list() )
+}
+
+
+#' A state as the JSON text that is stored.
+#' @noRd
+state_json <- function (state) {
+  if (length(state) == 0) return ("{}")
+  as.character(toJSON(state_unboxed(state), null = "null", digits = NA))
+}
+
+
+#' A state with its single values unboxed, the way it is sent and stored:
+#' roles and samples that can hold several values stay arrays.
+#' @noRd
+state_unboxed <- function (state) {
+
+  one <- function (x) if (is.null(x)) NULL else unbox(x)
+
+  roles <- lapply(names(state[['roles']]), function (role) {
+    value <- state[['roles']][[role]]
+    if (role %in% state_roles_many)   return (as.character(value))
+    if (role %in% state_roles_levels) return (list(column = one(value[['column']]), levels = as.character(value[['levels']])))
+    one(value)
+  })
+  names(roles) <- names(state[['roles']])
+
+  prep <- state[['preparation']]
+
+  c(
+    if (!is.null(state[['confirmed']])) list(confirmed = one(isTRUE(state[['confirmed']]))),
+    if (!is.null(state[['data_type']])) list(data_type = one(state[['data_type']])),
+    if (!is.null(state[['roles']]))     list(roles = if (length(roles)) roles else structure(list(), names = character(0))),
+    if (!is.null(state[['columns']]))   list(columns = if (length(state[['columns']])) lapply(state[['columns']], one) else structure(list(), names = character(0))),
+    if (!is.null(prep)) list(preparation = list(
+      samples = if (length(prep[['samples']])) lapply(prep[['samples']], as.character) else structure(list(), names = character(0)),
+      rank    = one(prep[['rank']]),
+      depth   = lapply(prep[['depth']], one) )) )
+}
+
+
+#______________________________________________________________________________
+#' Check a state sent by the browser against the project's summary.
+#'
+#' The state is given whole: what is left out is not set. A role that is
+#' set must name columns the project has; a control's levels must be values
+#' of its column; the preparation's samples, rank and depth must be ones
+#' the project can have; and proportions and other abundances cannot be
+#' rarefied.
+#'
+#' @param state    The state, as parsed from the request's JSON.
+#' @param summary  The project's summary (`biom_summary()`).
+#' @return The state, cleaned. Stops with an error whose message completes
+#'         "Argument 'state' ...".
+#' @noRd
+check_state <- function (state, summary) {
+
+  if (!is.list(state) || is.data.frame(state) || (length(state) > 0 && is.null(names(state))))
+    stop("must be a set of named parts")
+
+  unknown <- setdiff(names(state), c("confirmed", "data_type", "roles", "columns", "preparation"))
+  if (length(unknown) > 0) stop("has an unknown part '", log_truncate(unknown[[1]], 40L), "'")
+
+  fields <- summary_fields(summary)
+  cols   <- setdiff(names(fields), ".sample")
+  shown  <- function (x) log_truncate(as.character(x), 60L)
+
+  column <- function (x, what, class = NULL) {
+    if (!is_scalar_character(x) || is.na(x)) stop("needs one column for ", what)
+    if (!x %in% cols) stop("names a column, '", shown(x), "', that this project does not have")
+    if (!is.null(class) && !identical(fields[[x]][['class']], class))
+      stop("needs a ", class, " column for ", what, ", and '", shown(x), "' is not")
+    x
+  }
+
+  out <- list(confirmed = isTRUE(state[['confirmed']]))
+
+  # Data type.
+  detected <- plain_detected(summary[['detected']])
+  type     <- state[['data_type']] %||% detected[['data_type']] %||% "counts"
+  if (!is_one_of(type, data_types)) stop("has a data type that is not one of: ", paste(data_types, collapse = ", "))
+  if (type == "counts" && !identical(detected[['data_type']], "counts"))
+    stop("says the data are whole-number counts, but they are not")
+  out[['data_type']] <- type
+
+  # Roles.
+  roles <- state[['roles']] %||% list()
+  if (!is.list(roles) || (length(roles) > 0 && is.null(names(roles)))) stop("has roles that are not named")
+  bad <- setdiff(names(roles), state_roles)
+  if (length(bad) > 0) stop("has an unknown role '", shown(bad[[1]]), "'")
+
+  out[['roles']] <- list()
+  for (role in names(roles)) {
+
+    value <- roles[[role]]
+    if (is.null(value) || length(value) == 0) next
+    what  <- state_role_labels[[role]]
+
+    if (role %in% state_roles_many) {
+      value <- unlist(value)
+      if (!is.character(value) || anyDuplicated(value)) stop("needs distinct columns for ", what)
+      for (v in value) column(v, what)
+      out[['roles']][[role]] <- unname(value)
+
+    } else if (role %in% state_roles_levels) {
+      if (!is.list(value)) stop("needs a column and its values for ", what)
+      col    <- column(value[['column']], what, "categorical")
+      levels <- as.character(unlist(value[['levels']]))
+      if (length(levels) == 0) stop("needs at least one value of '", shown(col), "' for ", what)
+      unknown <- setdiff(levels, as.character(unlist(fields[[col]][['levels']])))
+      if (length(unknown) > 0) stop("names a value, '", shown(unknown[[1]]), "', that '", shown(col), "' does not have")
+      out[['roles']][[role]] <- list(column = col, levels = levels)
+
+    } else {
+      class <- if (role %in% c("time", "concentration", "load", "latitude", "longitude")) "numeric"
+      if (role == "time") class <- NULL
+      out[['roles']][[role]] <- column(unlist(value), what, class)
+    }
+  }
+
+  # Columns.
+  columns <- state[['columns']] %||% list()
+  if (!is.list(columns) || (length(columns) > 0 && is.null(names(columns)))) stop("has column classes that are not named")
+  out[['columns']] <- list()
+  for (col in names(columns)) {
+    column(col, "a class")
+    kind <- unlist(columns[[col]])
+    if (!is_one_of(kind, c("categorical", "numeric", "ignore")))
+      stop("gives '", shown(col), "' a class that is not categorical, numeric or ignore")
+    if (kind == "numeric" && !identical(fields[[col]][['class']], "numeric"))
+      stop("makes '", shown(col), "' numeric, but its values are not numbers")
+    out[['columns']][[col]] <- kind
+  }
+
+  out[['preparation']] <- check_preparation(state[['preparation']] %||% list(), summary, type, fields)
+
+  out
+}
+
+
+#' The preparation's part of `check_state()`.
+#' @noRd
+check_preparation <- function (prep, summary, type, fields = summary_fields(summary)) {
+
+  if (!is.list(prep)) stop("has a preparation that is not a set of named parts")
+  unknown <- setdiff(names(prep), c("samples", "rank", "depth"))
+  if (length(unknown) > 0) stop("has an unknown part of the preparation, '", log_truncate(unknown[[1]], 40L), "'")
+
+  shown <- function (x) log_truncate(as.character(x), 60L)
+  out   <- list(samples = list(), rank = NULL)
+
+  # Samples: for categorical columns, the values to keep.
+  samples <- prep[['samples']] %||% list()
+  if (!is.list(samples) || (length(samples) > 0 && is.null(names(samples)))) stop("keeps samples by values that are not named by column")
+  for (col in names(samples)) {
+    if (!col %in% names(fields) || !identical(fields[[col]][['class']], "categorical"))
+      stop("keeps samples by a column, '", shown(col), "', that is not a categorical column of this project")
+    keep <- as.character(unlist(samples[[col]]))
+    if (length(keep) == 0) stop("keeps no values of '", shown(col), "'")
+    unknown <- setdiff(keep, as.character(unlist(fields[[col]][['levels']])))
+    if (length(unknown) > 0) stop("keeps a value, '", shown(unknown[[1]]), "', that '", shown(col), "' does not have")
+    out[['samples']][[col]] <- unique(keep)
+  }
+
+  # Rank: a taxonomic rank, or NULL for the features as uploaded.
+  rank <- prep[['rank']]
+  if (!is.null(rank) && !identical(rank, ".otu")) {
+    ranks <- setdiff(as.character(unlist(summary[['ranks']])), ".otu")
+    if (!is_one_of(rank, ranks)) stop("has a rank that this project does not have")
+    out['rank'] <- list(rank)
+  }
+
+  # Depth.
+  depth <- prep[['depth']] %||% list(route = "as_is")
+  route <- depth[['route']]
+  if (!is_one_of(route, c("rarefy", "as_is"))) stop("has a depth that is neither 'rarefy' nor 'as_is'")
+
+  if (route == "rarefy") {
+    if (type != "counts") stop("rarefies values that are not whole-number counts")
+    n    <- depth[['depth']]
+    seed <- depth[['seed']] %||% 0L
+    if (!is_scalar_integerish(n) || n < 1) stop("needs a depth of at least one read to rarefy to")
+    if (!is_scalar_integerish(seed) || seed < 0) stop("needs a seed that is a whole number, zero or more")
+    most <- max(c(0, unlist(summary[['depths']])))
+    if (n > most) stop("rarefies to ", as.integer(n), " reads, but no sample has that many")
+    out[['depth']] <- list(route = "rarefy", depth = as.integer(n), seed = as.integer(seed))
+  } else {
+    out[['depth']] <- list(route = "as_is")
+  }
+
+  out
+}
+
+
+#' A summary's fields as a list named by field, with plain strings for
+#' their names and classes.
+#' @noRd
+summary_fields <- function (summary) {
+  fields <- lapply(summary[['fields']] %||% list(), function (f) {
+    f[['name']]  <- as.character(f[['name']])
+    f[['class']] <- as.character(f[['class']])
+    f
+  })
+  names(fields) <- vapply(fields, function (f) f[['name']], character(1))
+  fields
+}
+
+
+#______________________________________________________________________________
+#' The preparation as one line: "Genus · stool samples · rarefied to 5,000".
+#'
+#' @param state    The state in force (`state_effective()`).
+#' @param summary  The project's summary.
+#' @return A string.
+#' @noRd
+preparation_text <- function (state, summary = NULL) {
+
+  prep  <- state[['preparation']]
+  parts <- character(0)
+
+  parts <- c(parts, if (is.null(prep[['rank']])) "Features as uploaded" else prep[['rank']])
+
+  kept <- vapply(names(prep[['samples']]), FUN.VALUE = character(1), function (col) {
+    values <- prep[['samples']][[col]]
+    if (length(values) <= 2) paste(values, collapse = " and ") else sprintf("%i values of %s", length(values), col)
+  })
+  parts <- c(parts, if (length(kept)) paste(paste(kept, collapse = ", "), "samples") else "all samples")
+
+  control <- state[['roles']][['control']]
+  if (!is.null(control)) parts <- c(parts, "controls left out")
+
+  depth <- prep[['depth']]
+  parts <- c(parts, if (identical(depth[['route']], "rarefy"))
+    paste("rarefied to", format(depth[['depth']], big.mark = ",", scientific = FALSE))
+  else
+    paste(data_type_short(state[['data_type']]), "as is"))
+
+  paste(parts, collapse = " · ")
+}
+
+
+#' A data type in two or three words, for the preparation line.
+#' @noRd
+data_type_short <- function (type) {
+  switch(type, counts = "counts", proportions = "proportions", abundances = "abundances", "values")
+}
+
+
+#______________________________________________________________________________
+#' What atima can tell about a project from its data, for the confirmation
+#' screen: the data type, each column's class, guesses at the roles, and a
+#' default depth. Runs in a worker.
+#'
+#' @param counts    The counts, samples in rows (a matrix or sparse matrix).
+#' @param metadata  The sample metadata, a data frame with `.sample` first.
+#' @return `list(data_type, columns, roles, depth)`.
+#' @noRd
+detect_project <- function (counts, metadata) {
+
+  type <- detect_data_type(counts)
+
+  list(
+    data_type = type,
+    columns   = guess_columns(metadata),
+    roles     = guess_roles(metadata),
+    depth     = if (type == "counts") default_depth(Matrix_row_sums(counts)) )
+}
+
+
+#' Sums of a count table's rows, for a dense or sparse matrix.
+#' @noRd
+Matrix_row_sums <- function (counts) {
+  if (is.matrix(counts)) return (rowSums(counts))
+  as.numeric(Matrix::rowSums(counts))
+}
+
+
+#' The kind of values a count table holds (REVAMP.md, "Data type").
+#' @noRd
+detect_data_type <- function (counts) {
+
+  values <- if (is.matrix(counts)) as.vector(counts) else counts@x
+  values <- values[!is.na(values)]
+
+  if (any(values < 0))
+    stop_user("This table has negative values. atima needs counts, or relative or other abundances, none of them below zero.")
+
+  if (all(values == round(values))) return ("counts")
+
+  sums <- Matrix_row_sums(counts)
+  sums <- sums[sums > 0]
+  if (length(sums) > 0 && (all(abs(sums - 1) < 1e-3) || all(abs(sums - 100) < 1e-1)))
+    return ("proportions")
+
+  "abundances"
+}
+
+
+#' The depth a project is rarefied to unless the user says otherwise: the
+#' smallest library size at which the reads kept (that depth times the
+#' samples with at least that many) are at least 10% of all reads. This is
+#' the rule `mieco::rarefy()` documents for its own default depth.
+#' @param sums  Each sample's total.
+#' @noRd
+default_depth <- function (sums) {
+  sums <- sort(sums[sums > 0])
+  if (length(sums) == 0) return (NULL)
+  kept <- sums * (length(sums) - seq_along(sums) + 1)
+  as.integer(sums[which(kept >= 0.1 * sum(sums))[1]])
+}
+
+
+#______________________________________________________________________________
+#' Each metadata column's class, as the confirmation screen first shows it:
+#' numbers are numeric, anything else categorical, and a column that cannot
+#' tell samples apart in a useful way (every value different, as for a
+#' barcode, or the same value everywhere) is ignored.
+#' @return A list named by column.
+#' @noRd
+guess_columns <- function (metadata) {
+
+  cols <- setdiff(colnames(metadata), ".sample")
+  out  <- lapply(cols, function (col) {
+    values <- metadata[[col]]
+    known  <- values[!is.na(values)]
+    n      <- length(unique(as.character(known)))
+    if (length(known) == 0 || n <= 1) return ("ignore")
+    if (is.numeric(values)) return ("numeric")
+    if (n == length(known) && n > 2) return ("ignore")
+    "categorical"
+  })
+  names(out) <- cols
+  out
+}
+
+
+# Words in column names that suggest a role.
+role_patterns <- list(
+  subject       = "^(subject|patient|participant|individual|host|donor|mouse|animal|person|pid|study_?id|subject_?id|patient_?id|host_?subject_?id)$",
+  time          = "^(time|timepoint|time_?point|day|days|week|weeks|month|months|visit|year|hour|hours|days_since_.*)$",
+  batch         = "^(batch|run|run_?id|plate|lane|seq_?run|sequencing_?run|extraction_?batch|library_?batch)$",
+  latitude      = "^(lat|latitude)$",
+  longitude     = "^(lon|lng|long|longitude)$",
+  concentration = "^(dna_?conc|dna_?concentration|concentration|quant_?reading|qubit)$",
+  load          = "^(load|microbial_?load|cell_?count|cells|qpcr|copies|16s_?copies|copy_?number)$",
+  group         = "^(group|groups|status|condition|treatment|diagnosis|disease|case_?control|arm|cohort|phenotype|body_?site|site|type|sample_?type|env_?material)$" )
+
+# Values that mark negative controls.
+control_pattern <- "^(blank|blanks|negative|neg|ntc|water|kit|kitome|extraction_?blank|negative_?control|neg_?control|neg_?ctrl|mock_?blank|pcr_?blank|no_?template)$"
+
+
+#' Guesses at the roles of a project's metadata columns (REVAMP.md,
+#' "Roles"). Each guess is shown on the confirmation screen and can be
+#' changed or cleared; none is used until it is confirmed.
+#' @return A list named by role.
+#' @noRd
+guess_roles <- function (metadata) {
+
+  cols  <- setdiff(colnames(metadata), ".sample")
+  key   <- function (x) gsub("[^a-z0-9]+", "_", tolower(x))
+  named <- function (role) cols[grepl(role_patterns[[role]], key(cols))]
+  n     <- nrow(metadata)
+  out   <- list()
+  taken <- character(0)
+
+  levels_of <- function (col) unique(as.character(metadata[[col]][!is.na(metadata[[col]])]))
+  is_num    <- function (col) is.numeric(metadata[[col]])
+
+  # Controls: a categorical column with a value such as "blank".
+  for (col in cols[!vapply(cols, is_num, logical(1))]) {
+    hits <- levels_of(col)[grepl(control_pattern, key(levels_of(col)))]
+    if (length(hits) > 0 && length(hits) < length(levels_of(col))) {
+      out[['control']] <- list(column = col, levels = hits)
+      taken <- c(taken, col)
+      break
+    }
+  }
+
+  # Subject: values that repeat across samples, and a name that says so.
+  for (col in setdiff(named("subject"), taken)) {
+    k <- length(levels_of(col))
+    if (k > 1 && k < n) { out[['subject']] <- col; taken <- c(taken, col); break }
+  }
+
+  for (role in c("time", "batch")) {
+    for (col in setdiff(named(role), taken)) {
+      if (length(levels_of(col)) > 1) { out[[role]] <- col; taken <- c(taken, col); break }
+    }
+  }
+
+  for (role in c("latitude", "longitude", "concentration", "load")) {
+    for (col in setdiff(named(role), taken)) {
+      if (is_num(col)) { out[[role]] <- col; taken <- c(taken, col); break }
+    }
+  }
+
+  # Sample groups: a categorical column with a few groups of more than one
+  # sample each, those with a telling name first.
+  groupish <- function (col) {
+    if (is_num(col)) return (FALSE)
+    counts <- table(as.character(metadata[[col]]))
+    length(counts) >= 2 && length(counts) <= 10 && all(counts >= 2)
+  }
+  candidates <- setdiff(c(named("group"), cols), taken)
+  candidates <- candidates[vapply(candidates, groupish, logical(1))]
+  if (length(candidates) > 0) out[['group']] <- candidates[[1]]
+
+  out
+}

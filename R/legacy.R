@@ -356,12 +356,9 @@ legacy_active <- function (batch) {
 #' Start importing projects of an old account, in the background.
 #'
 #' @param projects  The projects' ids in the old database.
-#' @param inflate   As for an upload: scale counts that are not whole
-#'                  numbers. Without it such a project is left with the
-#'                  state `needs_scaling` and the warning to show.
 #' @return As `api_legacy_status()`.
 #' @noRd
-api_legacy_start <- function (REQ, source, email, password, projects, inflate = FALSE) {
+api_legacy_start <- function (REQ, source, email, password, projects) {
 
   DB      <- REQ[['DB']]
   state   <- REQ[['LEGACY']]
@@ -403,7 +400,6 @@ api_legacy_start <- function (REQ, source, email, password, projects, inflate = 
       batch$source    <- source
       batch$email     <- email
       batch$password  <- password
-      batch$inflate   <- isTRUE(inflate)
       batch$items     <- lapply(chosen, function (p) c(p[c("id", "title")], list(state = "queued", message = NULL, tries = 0L)))
 
       state[[as.character(user_id)]] <- batch
@@ -427,7 +423,7 @@ api_legacy_start <- function (REQ, source, email, password, projects, inflate = 
 #' @return `list(active, source, projects, tree)`. Each project is
 #'         `list(id, title, state, message)` with `state` one of `queued`,
 #'         `running`, `imported`, `added` (someone else had imported it; the
-#'         caller now has it too), `have`, `needs_scaling`, `failed` or
+#'         caller now has it too), `have`, `failed` or
 #'         `cancelled`. With no batch, `projects` is empty.
 #' @noRd
 api_legacy_status <- function (REQ, tree = FALSE) {
@@ -495,8 +491,7 @@ legacy_advance <- function (app, batch) {
     project  = id,
     # A project that is already here needs no data, only proof that this
     # old account could open it.
-    fetch    = is.null(legacy_imported(app[['db']], batch$source, id)),
-    inflate  = batch$inflate )
+    fetch    = is.null(legacy_imported(app[['db']], batch$source, id)) )
 
   settle <- function (outcome) {
 
@@ -546,9 +541,6 @@ legacy_record <- function (app, batch, id, outcome) {
   # Anything that goes wrong becomes this project's state. An error the
   # user can read is shown; any other is logged under an id.
   failed <- function (e) {
-
-    if (inherits(e, "atima_http_error") && identical(e[['code']], "confirm_inflate"))
-      return (list(state = "needs_scaling", message = conditionMessage(e)))
 
     if (inherits(e, "atima_http_error") && e[['status']] < 500L)
       return (list(state = "failed", message = conditionMessage(e)))

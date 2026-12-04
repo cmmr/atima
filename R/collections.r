@@ -535,7 +535,6 @@ tree_node <- function (row, public = FALSE, editor = FALSE) {
         access_key   = unbox(row[[ifelse(public, 'public_key', 'access_key')]]),
         created_utc  = unbox(row[['created_utc']]),
         has_tree     = unbox(row[['has_tree']]),
-        median_depth = unbox(row[['median_depth']]),
         n_samples    = unbox(row[['n_samples']]),
         n_taxa       = unbox(row[['n_taxa']]),
         viewed_utc   = unbox(row[['viewed_utc']] %||% NA),

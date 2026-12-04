@@ -83,3 +83,10 @@ random_string <- function (len) {
   
   paste(collapse = "", c(letters, LETTERS, 0:9)[rnd_i])
 }
+
+
+#' Is an R package installed where this process can load it?
+#' @noRd
+has_package <- function (pkg) {
+  all(nzchar(vapply(as.character(unlist(pkg)), function (p) system.file(package = p), character(1))))
+}

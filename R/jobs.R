@@ -1,7 +1,7 @@
 #______________________________________________________________________________
 # Jobs and the worker pool.
 #
-# The main R process never calls rbiom. A handler for a `compute` route
+# The main R process never reads a BIOM file or runs an analysis. A handler for a `compute` route
 # returns a `job()`: the name of a function in `R/worker.R`, its arguments,
 # and a `finish` function. The router commits the handler's database work,
 # hands the job to the pool, and answers the request with a promise. When
@@ -16,11 +16,11 @@
 #
 # The pool also keeps to a budget of CPU cores (`pool$cores`), which covers
 # the web server's own process as well as the workers. A job says how many
-# cores it could use (`cpus`: `Inf` if it calls an rbiom function that
-# takes `cpus`, else 1) and the pool tells the worker how many it may use
+# cores it could use (`cpus`: `Inf` if it runs mieco functions, which take
+# `cpus`, else 1) and the pool tells the worker how many it may use
 # when the job starts (`pool_grant()`). Those cores are reserved for the
 # job until its worker is free again: the pool counts what it has handed
-# out and does not measure what a job uses. An rbiom function that takes
+# out and does not measure what a job uses. A mieco function that takes
 # `cpus` is expected to keep that many cores busy for the whole call, and
 # to start no threads beyond them.
 #
@@ -47,8 +47,9 @@
 #'                router answers as it does for any error. For callers that
 #'                report errors in a form of their own (`R/mcp.R`).
 #' @param cpus    The most CPU cores the work can use: 1, or `Inf` for as
-#'                many as there are (see `rbiom_cpus()`). The pool tells the
-#'                worker to use that many or fewer.
+#'                many as there are (a page run, whose mieco functions take
+#'                `cpus`). The pool tells the worker to use that many or
+#'                fewer.
 #' @return An object of class `job`, for a handler to return.
 #' @noRd
 job <- function (fn, args = list(), finish = function (result) result, failed = NULL, cpus = 1L) {
@@ -76,40 +77,6 @@ job <- function (fn, args = list(), finish = function (result) result, failed = 
 waiting <- function (start, finish) {
   stopifnot(is.function(start), is.function(finish))
   structure(list(start = start, finish = finish, failed = NULL), class = c("waiting", "job"))
-}
-
-
-#______________________________________________________________________________
-#' The most cores a job that calls these rbiom functions can use.
-#'
-#' rbiom says which of its functions compute in parallel: they take a
-#' `cpus` argument, and use that many cores for the whole call. That is
-#' read from the installed rbiom each time, never from a list kept here.
-#'
-#' @param ...  Names of exported rbiom functions.
-#' @return `Inf` if any of them takes `cpus` (the job can use as many cores
-#'         as there are), else `1L`.
-#' @noRd
-rbiom_cpus <- function (...) {
-  for (fn in c(...)) {
-    args <- tryCatch(names(formals(base::getExportedValue("rbiom", fn))), error = function (e) NULL)
-    if ("cpus" %in% args) return (Inf)
-  }
-  1L
-}
-
-
-#' The most cores an export can use: those of the rbiom function that
-#' computes what is exported (`work_export()`).
-#' @param what  What is exported; see `api_export()`.
-#' @noRd
-export_cpus <- function (what) {
-  switch(
-    EXPR = if (is_scalar_character(what)) what else "",
-    alpha = rbiom_cpus("adiv_matrix"),
-    beta  = rbiom_cpus("bdiv_distmat"),
-    xlsx  = rbiom_cpus("write_xlsx"),
-    1L )
 }
 
 
@@ -233,7 +200,7 @@ pool_start <- function (
 
   mirai::daemons(pool$workers, dispatcher = TRUE, .compute = profile)
 
-  # Load rbiom and atima in every worker now, so that the first request does
+  # Load atima (and with it mieco and rbiom) in every worker now, so that the first request does
   # not pay for it, and so that a broken installation stops the server here.
   loaded <- mirai::collect_mirai(mirai::everywhere(
     .expr    = worker_load_expr,
@@ -707,8 +674,8 @@ worker_replace <- function (pool) {
 #' How many worker processes to start for the cores that jobs may use.
 #'
 #' One per core, so that every core can run a job, but no more than the
-#' memory allows: each worker is an R session with rbiom loaded, which
-#' holds 500 to 650 MB after it has drawn plots of a thousand samples.
+#' memory allows: each worker is an R session with mieco and rbiom loaded,
+#' and holds the data and results of the pages it ran.
 #'
 #' @param cores   The cores jobs may use.
 #' @param memory  The memory of the computer or container in bytes, or `NA`.
@@ -807,9 +774,8 @@ pool_call <- function (pool, fn, args, time_limit = NULL, cpus = 1L) {
 run_inline <- function (fn, args) {
 
   prev <- options(
-    rbiom.cache_dir  = NULL,
-    rbiom.cache_size = NULL,
-    parallelly.availableCores.custom = NULL )
+    parallelly.availableCores.custom = NULL,
+    mieco.plot_note = NULL )
   on.exit(options(prev), add = TRUE)
 
   worker_run(fn, args)

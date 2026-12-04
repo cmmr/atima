@@ -112,12 +112,11 @@ work_legacy_list <- function (ctx, source, email, password) {
 #' @param fetch    Rebuild and store the project's data? `FALSE` when the
 #'                 project was imported before and the caller only needs to
 #'                 know that this account may open it.
-#' @param inflate  As for `work_import()`.
 #' @return `list(verified, found, title, created, is_editor, imported)`.
 #'         `found` is `FALSE` if the account has no such project;
 #'         `imported` is what `work_import()` returns, when `fetch` is set.
 #' @noRd
-work_legacy_import <- function (ctx, source, email, password, project, fetch = TRUE, inflate = FALSE) {
+work_legacy_import <- function (ctx, source, email, password, project, fetch = TRUE) {
 
   worker_init(ctx)
 
@@ -140,12 +139,11 @@ work_legacy_import <- function (ctx, source, email, password, project, fetch = T
     fetched <- adapter[['fetch']](con, old, dir)
 
     imported <- import_biom(
-      ctx       = ctx,
-      full_biom = fetched[['biom']],
-      orig      = fetched[['file']],
-      title     = old[['title']],
-      inflate   = inflate,
-      depth     = fetched[['depth']] )
+      ctx   = ctx,
+      biom  = fetched[['biom']],
+      orig  = fetched[['file']],
+      title = old[['title']],
+      depth = fetched[['depth']] )
 
     c(result, list(imported = imported))
   })

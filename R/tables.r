@@ -9,12 +9,12 @@
 #______________________________________________________________________________
 
 
-#' A job on the session's full (unrarefied) BIOM file.
+#' A job on the session's stored file.
 #' @noRd
-full_biom_job <- function (REQ, fn, ...) {
+biom_job <- function (REQ, fn, ...) {
   job(fn, list(
     ctx = worker_ctx(REQ[['CONFIG']]),
-    src = biom_path(REQ, REQ[['SESSION']][['full_bf_id']]),
+    src = biom_path(REQ, REQ[['SESSION']][['bf_id']]),
     ... ))
 }
 
@@ -29,7 +29,7 @@ api_metadata_dt <- function (
     REQ, columns=NULL, draw=1L, start=0L, length=10L,
     search=list(value="", regex=FALSE), order=list(column=0L, dir="asc")) {
 
-  full_biom_job(
+  biom_job(
     REQ, "work_table_page", what = "metadata",
     draw = draw, start = start, length = length, search = search, order = order )
 }
@@ -45,7 +45,7 @@ api_taxonomy_dt <- function (
     REQ, columns=NULL, draw=1L, start=0L, length=10L,
     search=list(value="", regex=FALSE), order=list(column=0L, dir="asc")) {
 
-  full_biom_job(
+  biom_job(
     REQ, "work_table_page", what = "taxonomy",
     draw = draw, start = start, length = length, search = search, order = order )
 }
@@ -56,7 +56,7 @@ api_taxonomy_dt <- function (
 #' @return list(html)
 #' @noRd
 api_metadata_thead <- function (REQ) {
-  full_biom_job(REQ, "work_table_head", what = "metadata")
+  biom_job(REQ, "work_table_head", what = "metadata")
 }
 
 
@@ -65,7 +65,7 @@ api_metadata_thead <- function (REQ) {
 #' @return list(html)
 #' @noRd
 api_taxonomy_thead <- function (REQ) {
-  full_biom_job(REQ, "work_table_head", what = "taxonomy")
+  biom_job(REQ, "work_table_head", what = "taxonomy")
 }
 
 
@@ -79,11 +79,10 @@ api_metadata_change_class <- function (REQ, col_num) {
     fn   = "work_change_class",
     args = list(
       ctx     = worker_ctx(REQ[['CONFIG']]),
-      full    = biom_path(REQ, REQ[['SESSION']][['full_bf_id']]),
-      rare    = biom_path(REQ, REQ[['SESSION']][['rare_bf_id']]),
+      file    = biom_path(REQ, REQ[['SESSION']][['bf_id']]),
       col_num = col_num ),
     finish = function (result) {
-      update_draft(REQ, full = result[['full']], rare = result[['rare']])
+      update_draft(REQ, result[['file']])
       list(BIOM = biom_reply(REQ, result[['data']]))
     })
 }
@@ -101,12 +100,11 @@ api_metadata_level_order <- function (REQ, field, levels) {
     fn   = "work_level_order",
     args = list(
       ctx    = worker_ctx(REQ[['CONFIG']]),
-      full   = biom_path(REQ, REQ[['SESSION']][['full_bf_id']]),
-      rare   = biom_path(REQ, REQ[['SESSION']][['rare_bf_id']]),
+      file   = biom_path(REQ, REQ[['SESSION']][['bf_id']]),
       field  = field,
       levels = levels ),
     finish = function (result) {
-      update_draft(REQ, full = result[['full']], rare = result[['rare']])
+      update_draft(REQ, result[['file']])
       list(BIOM = biom_reply(REQ, result[['data']]))
     })
 }
@@ -125,43 +123,12 @@ api_metadata_colors <- function (REQ, field, colors = character(0), reset = FALS
     fn   = "work_group_colors",
     args = list(
       ctx    = worker_ctx(REQ[['CONFIG']]),
-      full   = biom_path(REQ, REQ[['SESSION']][['full_bf_id']]),
-      rare   = biom_path(REQ, REQ[['SESSION']][['rare_bf_id']]),
+      file   = biom_path(REQ, REQ[['SESSION']][['bf_id']]),
       field  = field,
       colors = colors,
       reset  = reset ),
     finish = function (result) {
-      update_draft(REQ, full = result[['full']], rare = result[['rare']])
-      list(BIOM = biom_reply(REQ, result[['data']]))
-    })
-}
-
-
-#______________________________________________________________________________
-#' Group the samples into clusters and add them to the working copy's
-#' metadata as a new categorical field, which plots can then color, facet
-#' or test by.
-#'
-#' @param cluster_fn    `"taxa_clusters"` or `"bdiv_clusters"`.
-#' @param cluster_args  Its arguments, as `check_fn_args()` returned them.
-#' @param name          The new field's name.
-#' @return list(BIOM)
-#' @noRd
-api_add_clusters <- function (REQ, cluster_fn, name, cluster_args = list()) {
-
-  job(
-    fn   = "work_add_clusters",
-    args = list(
-      ctx          = worker_ctx(REQ[['CONFIG']]),
-      full         = biom_path(REQ, REQ[['SESSION']][['full_bf_id']]),
-      rare         = biom_path(REQ, REQ[['SESSION']][['rare_bf_id']]),
-      cluster_fn   = cluster_fn,
-      cluster_args = cluster_args,
-      name         = name,
-      checked      = !is.null(known_summary(REQ)) ),
-    cpus   = rbiom_cpus(cluster_fn),
-    finish = function (result) {
-      update_draft(REQ, full = result[['full']], rare = result[['rare']])
+      update_draft(REQ, result[['file']])
       list(BIOM = biom_reply(REQ, result[['data']]))
     })
 }

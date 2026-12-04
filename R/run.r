@@ -3,12 +3,12 @@
 #'
 #' Starts a web server that lets users upload their counts (a BIOM file,
 #' QIIME 2 or mothur output, or a plain table) and explore them
-#' with 'rbiom' plots in their browser. Projects are stored in an SQLite
+#' with 'mieco' analyses in their browser. Projects are stored in an SQLite
 #' database and a set of files under `data_dir`.
 #'
 #' The R session that calls `run()` answers requests and owns the database.
-#' Everything that reads a BIOM file or calls 'rbiom' is done by a pool of
-#' worker processes, so the server keeps answering while a plot is drawn.
+#' Everything that reads a BIOM file or calls 'mieco' is done by a pool of
+#' worker processes, so the server keeps answering while an analysis runs.
 #' See the section on jobs for how many there are.
 #'
 #' Every argument can also be set with an environment variable or an R
@@ -92,8 +92,7 @@
 #'                    one guest) may have waiting or running at the same
 #'                    time. See the section on jobs.
 #' @param cache_size_mb  Upper limit, in megabytes, for the cache of
-#'                    computed results kept in `data_dir`. Half is for
-#'                    atima's own cache and half for rbiom's.
+#'                    computed results kept in `data_dir`.
 #' @param session_hours  A session is closed, and its unsaved changes and
 #'                    temporary files are deleted, when its browser tab has
 #'                    not been heard from for this many hours.
@@ -177,7 +176,7 @@
 #' recording and the page off.
 #'
 #' What is recorded is a row per action: the time, the number that stands
-#' for the user, the kind of action, the name of the 'rbiom' function, how
+#' for the user, the kind of action, the analysis page it ran, how
 #' it ended and how long it took. No network address, name or email address
 #' is recorded, and nothing of a project or of a request's settings. For a
 #' visit, the site the browser was sent from is recorded, and, if `geo_db`
@@ -218,8 +217,8 @@
 #' @section AI apps:
 #' The server is also a Model Context Protocol (MCP) server, at the path
 #' `/mcp` (for example `http://127.0.0.1:8080/mcp`). An AI app that is given
-#' that address can list and describe a person's projects, run 'rbiom'
-#' statistics, draw plots and export data. Unless `mcp_writes` is `FALSE`,
+#' that address can list and describe a person's projects and export
+#' data. Unless `mcp_writes` is `FALSE`,
 #' it can also upload files, change, copy, share, publish and delete
 #' projects, as that person can in the browser. Every change an app makes
 #' is recorded and shown on the app's "Connected apps" page, one app may
@@ -251,12 +250,12 @@
 #' cores the whole server may use. One of them is kept for the process that
 #' answers requests (unless `cpus` is 1), and there is a worker process for
 #' each of the others, but no more than one for every 2 GB of the
-#' computer's memory, since each is an R session with 'rbiom' loaded. So
+#' computer's memory, since each is an R session with 'mieco' loaded. So
 #' with `cpus = 8`, seven jobs can run at the same time.
 #'
-#' A job that calls an 'rbiom' function with a `cpus` argument (most plots,
-#' statistics and tables, and some exports) is told, through that
-#' argument, that it may use the cores that are free when it starts: all of them with `auth = "none"`, half of them on a
+#' A job that runs an analysis page (whose 'mieco' functions take a `cpus`
+#' argument) is told, through that argument, that it may use the cores that
+#' are free when it starts: all of them with `auth = "none"`, half of them on a
 #' shared server so that the next job finds some free, and its share of
 #' them when other jobs are waiting too. Those cores are reserved for the
 #' job until it ends; atima counts what it has handed out and does not
@@ -522,8 +521,10 @@ run <- function(
   db <- db_open(data_dir)
   on.exit(db_close(db), add = TRUE, after = FALSE)
 
-  # Stops here if the installed rbiom is too old to describe its functions.
-  rbiom_schema()
+  # Stops here if the page registry and the installed mieco disagree (a page
+  # names a function mieco no longer has); and builds it, and the routes
+  # that list the pages, before the first request.
+  page_registry()
 
   storage_adopt_legacy(db, file.path(data_dir, 'files'))
 
@@ -808,7 +809,7 @@ index_html <- local({
       html <- readLines(system.file(package = "atima", "www", "index.html", mustWork = TRUE), encoding = "UTF-8", warn = FALSE)
       html <- paste(enc2utf8(html), collapse = "\n")
       html <- gsub("{{atima_version}}", as.character(packageVersion("atima")), html, fixed = TRUE)
-      html <- gsub("{{rbiom_version}}", as.character(packageVersion("rbiom")), html, fixed = TRUE)
+      html <- gsub("{{mieco_version}}", as.character(packageVersion("mieco")), html, fixed = TRUE)
 
       page <<- response(
         status  = 200L,

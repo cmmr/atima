@@ -165,11 +165,12 @@ resume_session <- function (REQ, auth_token = NULL, session_key = NULL) {
       "  auth_token_id, auth_token_sha, expires_utc,",
       "  user_id, full_name, is_guest, is_admin,",
       "  draft_id,",
-      "    drafts.full_bf_id as full_bf_id,",
-      "    drafts.rare_bf_id as rare_bf_id,",
+      "    drafts.bf_id as bf_id,",
+      "    drafts.state as state,",
       "  project_id,",
-      "    orig_bf_id, title, description, access_key,",
-      "    projects.rare_bf_id as proj_rare_bf_id,",
+      "    title, description, access_key,",
+      "    projects.bf_id as proj_bf_id,",
+      "    projects.state as proj_state,",
       "    projects.public_key as public_key,",
       "  permission_id, is_editor",
       " FROM sessions",
@@ -198,7 +199,8 @@ resume_session <- function (REQ, auth_token = NULL, session_key = NULL) {
   session[['client_temp']] <- paste0("/tmp",   "/", session[['session_key']])
   session[['is_public']]   <- !is.na(session[['public_key']])
   session[['project_key']] <- if (session[['is_public']]) session[['public_key']] else session[['access_key']]
-  session[['is_saved']]    <- identical(session[['rare_bf_id']], session[['proj_rare_bf_id']])
+  session[['is_saved']]    <- identical(session[['bf_id']], session[['proj_bf_id']]) &&
+    identical(state_parse(session[['state']]), state_parse(session[['proj_state']]))
   session[['draft_key']]   <- ifelse(
     test = session[['is_saved']], 
     yes  = session[['project_key']], 

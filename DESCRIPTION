@@ -12,13 +12,11 @@ Authors@R: c(
       "Alkek Center for Metagenomics and Microbiome Research",
       role = c("cph", "fnd") ))
 Description:
-    Provides a web interface for uploading 'BIOM' files and generating
-    interactive plots visualizing trends in alpha diversity, beta diversity,
-    and taxa abundances through customizable box plots, PCoA ordinations, and
-    heatmaps. Statistical annotations are added to denote significant
-    correlations with metadata, enabling quick assessment of many variables.
-    Generated data and figures can be exported as Excel-compatible spreadsheets
-    and publication quality PDFs.
+    Provides a web interface for uploading 'BIOM' files and analysing them
+    with the 'mieco' package: diversity, ordination, composition,
+    differential abundance and more, each page giving a figure, a table, a
+    Methods paragraph and the R code that reproduces it. Figures download as
+    PNG, SVG or PDF.
 URL: https://github.com/cmmr/atima, https://cmmr.github.io/atima/
 BugReports: https://github.com/cmmr/atima/issues
 License: MIT + file LICENSE
@@ -31,7 +29,6 @@ Depends:
 Imports:
     curl,
     DBI,
-    ggplot2,
     grDevices,
     h5lite,
     httpuv,
@@ -39,7 +36,9 @@ Imports:
     jose,
     jsonlite,
     later,
+    Matrix,
     methods,
+    mieco,
     mirai (>= 2.5.0),
     openssl,
     pandoc,
@@ -51,11 +50,14 @@ Imports:
     rlang,
     RSQLite,
     stats,
+    svglite,
     systemfonts,
     tools,
     utils,
     webutils,
     xml2
+Remotes:
+    cmmr/mieco
 Suggests:
     bcrypt,
     jsonvalidate,
@@ -67,4 +69,4 @@ Suggests:
     V8,
     withr,
     zip
-Config/roxygen2/version: 8.1.1
+Config/roxygen2/version: 8.1.2

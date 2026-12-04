@@ -349,7 +349,7 @@ db_insert <- function (DB, table, err_code, ..., defaults = list()) {
 
   # Add in any relevant defaults
   stopifnot(is.list(defaults))
-  values %<>% c(defaults[setdiff(names(defaults), names(values))])
+  values <- c(values, defaults[setdiff(names(defaults), names(values))])
 
 
   # Prevent SQL injection through table/column names.

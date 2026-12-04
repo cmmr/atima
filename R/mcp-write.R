@@ -25,15 +25,11 @@
 #' The declarations of the tools that change data, and of the three that
 #' only read but exist to serve them.
 #'
-#' @param project,fn_args,samples  The argument declarations these tools
-#'                 share with the reading tools (`mcp_tool_table()`).
-#' @param clusters  The names of rbiom's clustering functions.
+#' @param project,samples  The argument declarations these tools share
+#'                 with the reading tools (`mcp_tool_table()`).
 #' @return A list of `tool` objects.
 #' @noRd
-mcp_write_tools <- function (project, fn_args, samples, clusters) {
-
-  labels <- paste0(
-    clusters, " (", vapply(clusters, function (fn) schema_functions[[fn]][['label']], character(1)), ")", collapse = "; " )
+mcp_write_tools <- function (project, samples) {
 
   confirm <- tool_arg(
     spec        = arg_bool(default = FALSE),
@@ -68,13 +64,7 @@ mcp_write_tools <- function (project, fn_args, samples, clusters) {
       permission  = "session",
       read_only   = FALSE,
       args        = list(
-        title   = title(optional = TRUE),
-        inflate = tool_arg(
-          spec        = arg_bool(default = FALSE),
-          description = paste(
-            "Only after an upload was refused because its counts are not whole numbers, and the person has agreed:",
-            "scale each sample up to whole numbers. The refusal explains what that does to the data." ),
-          json        = list(type = "boolean", default = FALSE) ))),
+        title = title(optional = TRUE) )),
 
     tool(
       name        = "upload_component",
@@ -112,11 +102,10 @@ mcp_write_tools <- function (project, fn_args, samples, clusters) {
 
     tool(
       name        = "edit_project",
-      title       = "Change a project's title, description or depth",
+      title       = "Change a project's title or description",
       description = paste(
-        "Change a project's title, its description, or the rarefaction depth it is saved with (the depth that the",
-        "other tools and the web interface use when none is given). Give only what is to change. The result says",
-        "what was changed, with the values before and after." ),
+        "Change a project's title or its description. Give only what is to change. The result says what was",
+        "changed, with the values before and after." ),
       permission  = "editor",
       read_only   = FALSE,
       destructive = TRUE,
@@ -124,33 +113,7 @@ mcp_write_tools <- function (project, fn_args, samples, clusters) {
       args        = list(
         project     = project,
         title       = title(optional = TRUE),
-        description = description,
-        depth       = tool_arg(
-          spec        = arg_int(min = 1L, optional = TRUE),
-          description = "The rarefaction depth to save the project with. describe_project lists the depths that make sense.",
-          json        = list(type = "integer", minimum = 1L) ))),
-
-    tool(
-      name        = "add_clusters",
-      title       = "Add clusters of samples as a metadata field",
-      description = paste0(
-        "Group a project's samples into clusters and add the result to its metadata as a new categorical field",
-        " (\"Cluster 1\", \"Cluster 2\", ...), which run_stats and make_plot can then compare, color and facet by.",
-        " Functions: ", labels, ". describe_function gives their arguments. Samples that rarefying leaves out",
-        " are in no cluster." ),
-      permission  = "editor",
-      read_only   = FALSE,
-      args        = list(
-        project    = project,
-        `function` = tool_arg(
-          spec        = arg_choice(clusters),
-          description = "The rbiom clustering function to run.",
-          json        = list(type = "string", enum = as.list(clusters)) ),
-        args       = fn_args,
-        name       = tool_arg(
-          spec        = arg_string(min = 1L, max = 50L, pattern = "^[A-Za-z][A-Za-z0-9 _\\-]*$"),
-          description = "The new field's name: a letter, then letters, digits, spaces, hyphens or underscores. It must not exist yet.",
-          json        = list(type = "string", minLength = 1L, maxLength = 50L) ))),
+        description = description )),
 
     tool(
       name        = "set_field_type",
@@ -204,7 +167,7 @@ mcp_write_tools <- function (project, fn_args, samples, clusters) {
       description = paste(
         "Give the groups (values) of a categorical metadata field colors of their own, kept with the project, for",
         "example Control gray and Treated red. Every figure colored by that field uses them, unless the figure's own",
-        "`colors` argument is given; the R code make_plot returns has them too. Groups left out keep the color they",
+        "`colors` argument is given. Groups left out keep the color they",
         "have; groups with none get the color-blind-friendly defaults. `reset: true` removes the field's colors first",
         "(alone, it puts every group back to the defaults). describe_project lists the colors set. A numeric field",
         "must be made categorical first (set_field_type)." ),
@@ -393,26 +356,21 @@ project_set_files <- function (REQ, result) {
   DB      <- REQ[['DB']]
   session <- REQ[['SESSION']]
   details <- result[['details']]
-
-  full_bf_id <- if (is.null(result[['full']])) session[['full_bf_id']] else register_biom_file(DB, result[['full']])
-  rare_bf_id <- register_biom_file(DB, result[['rare']])
+  bf_id   <- register_biom_file(DB, result[['file']])
 
   db_update(
     DB            = DB,
     table         = "projects",
     id            = session[['project_id']],
     err_code      = "PSFil1",
-    full_bf_id    = full_bf_id,
-    rare_bf_id    = rare_bf_id,
+    bf_id         = bf_id,
     n_samples     = details[['n_samples']],
     n_taxa        = details[['n_taxa']],
     has_tree      = details[['has_tree']],
-    median_depth  = details[['median_depth']],
     meta_colnames = toJSON(details[['meta_colnames']]) )
 
   # The summary the worker made is the project's from now on.
-  REQ[['SESSION']][['full_bf_id']] <- full_bf_id
-  REQ[['SESSION']][['rare_bf_id']] <- rare_bf_id
+  REQ[['SESSION']][['bf_id']] <- bf_id
   memo_set(REQ, result[['data']])
 
   invisible(NULL)
@@ -430,12 +388,9 @@ edit_job <- function (REQ, what, args, finish) {
     fn     = "work_edit",
     args   = list(
       ctx  = worker_ctx(REQ[['CONFIG']]),
-      full = biom_path(REQ, REQ[['SESSION']][['full_bf_id']]),
-      rare = biom_path(REQ, REQ[['SESSION']][['rare_bf_id']]),
+      file = biom_path(REQ, REQ[['SESSION']][['bf_id']]),
       what = what,
       args = args ),
-    # Clustering on beta diversity computes distances first.
-    cpus   = if (identical(what, "clusters")) rbiom_cpus(args[['cluster_fn']]) else 1L,
     finish = function (result) {
       project_set_files(REQ, result)
       finish(result)
@@ -444,75 +399,32 @@ edit_job <- function (REQ, what, args, finish) {
 
 
 #______________________________________________________________________________
-#' Change a project's title, description or saved depth.
+#' Change a project's title or description.
 #' @noRd
-tool_edit_project <- function (REQ, project, title = NULL, description = NULL, depth = NULL) {
+tool_edit_project <- function (REQ, project, title = NULL, description = NULL) {
 
   DB      <- REQ[['DB']]
   session <- REQ[['SESSION']]
 
-  if (is.null(title) && is.null(description) && is.null(depth))
-    stop_user("Give at least one of `title`, `description` and `depth`.")
+  if (is.null(title) && is.null(description))
+    stop_user("Give at least one of `title` and `description`.")
 
-  summary <- known_summary(REQ)
-  check_depth(depth, summary)
+  said <- character(0)
 
-  details <- function () {
-
-    said <- character(0)
-
-    if (!is.null(title) && !identical(title, session[['title']])) {
-      db_update(DB, "projects", session[['project_id']], "TEdit1", title = title)
-      said <- c(said, sprintf("Title changed from \"%s\" to \"%s\".", session[['title']], title))
-    }
-
-    if (!is.null(description) && !identical(description, session[['description']])) {
-      db_update(DB, "projects", session[['project_id']], "TEdit2", description = description)
-      said <- c(said, "Description replaced.")
-    }
-
-    said
+  if (!is.null(title) && !identical(title, session[['title']])) {
+    db_update(DB, "projects", session[['project_id']], "TEdit1", title = title)
+    said <- c(said, sprintf("Title changed from \"%s\" to \"%s\".", session[['title']], title))
   }
 
-  done <- function (said) {
-    if (length(said) == 0)
-      return (list(data = list(project = session[['project_key']], changed = FALSE, note = "The project already had these values.")))
-    changed(REQ, paste(said, collapse = " "))
+  if (!is.null(description) && !identical(description, session[['description']])) {
+    db_update(DB, "projects", session[['project_id']], "TEdit2", description = description)
+    said <- c(said, "Description replaced.")
   }
 
-  if (is.null(depth)) return (done(details()))
+  if (length(said) == 0)
+    return (list(data = list(project = session[['project_key']], changed = FALSE, note = "The project already had these values.")))
 
-  if (!is.null(summary) && identical(as.integer(summary[['depth']]), depth))
-    return (done(details()))
-
-  edit_job(REQ, "depth", list(depth = depth), function (result) {
-    done(c(details(), sprintf(
-      "Saved rarefaction depth set to %i reads%s; %i of %i samples have that many.",
-      depth,
-      if (is.null(summary)) "" else sprintf(" (was %i)", as.integer(summary[['depth']])),
-      as.integer(result[['kept']]), as.integer(result[['details']][['n_samples']]) )))
-  })
-}
-
-
-#______________________________________________________________________________
-#' Add clusters of samples to a project's metadata.
-#' @noRd
-tool_add_clusters <- function (REQ, project, fn, name, args = list()) {
-
-  edit_job(
-    REQ  = REQ,
-    what = "clusters",
-    args = list(cluster_fn = fn, cluster_args = args, name = name, checked = !is.null(known_summary(REQ))),
-    finish = function (result) {
-
-      field  <- Filter(function (f) identical(as.character(f[['name']]), name), result[['data']][['fields']])
-      values <- if (length(field) == 1) as.character(unlist(field[[1]][['levels']])) else character(0)
-
-      changed(
-        REQ, sprintf("Added the metadata field \"%s\": %i clusters of samples from %s.", name, length(values), fn),
-        field = name, values = as.list(values) )
-    })
+  changed(REQ, paste(said, collapse = " "))
 }
 
 
@@ -589,12 +501,10 @@ tool_copy_project <- function (REQ, project, title, description = NULL, samples 
       n_views              = 0L,
       public_key           = NULL,
       public_collection_id = NULL,
-      full_bf_id           = if (is.null(result)) source[['full_bf_id']] else register_biom_file(DB, result[['full']]),
-      rare_bf_id           = if (is.null(result)) source[['rare_bf_id']] else register_biom_file(DB, result[['rare']]),
-      n_samples            = details[['n_samples']]    %||% source[['n_samples']],
-      n_taxa               = details[['n_taxa']]       %||% source[['n_taxa']],
-      has_tree             = details[['has_tree']]     %||% source[['has_tree']],
-      median_depth         = details[['median_depth']] %||% source[['median_depth']] )
+      bf_id                = if (is.null(result)) source[['bf_id']] else register_biom_file(DB, result[['file']]),
+      n_samples            = details[['n_samples']] %||% source[['n_samples']],
+      n_taxa               = details[['n_taxa']]    %||% source[['n_taxa']],
+      has_tree             = details[['has_tree']]  %||% source[['has_tree']] )
 
     db_insert(DB, "permissions", "TCopy3", user_id = session[['user_id']], project_id = project_id)
 
@@ -619,8 +529,7 @@ tool_copy_project <- function (REQ, project, title, description = NULL, samples 
     fn     = "work_edit",
     args   = list(
       ctx  = worker_ctx(REQ[['CONFIG']]),
-      full = biom_path(REQ, session[['full_bf_id']]),
-      rare = biom_path(REQ, session[['rare_bf_id']]),
+      file = biom_path(REQ, session[['bf_id']]),
       what = "subset",
       args = list(subset_args = samples, checked = !is.null(known_summary(REQ))) ),
     finish = copy )

@@ -53,18 +53,13 @@
 # caller. `viewer`, `editor`: that access to the project the call names.
 tool_levels <- c("session", "viewer", "editor")
 
-# Rows of a statistics table in a result, by default and at most.
-mcp_rows_default <- 50L
-mcp_rows_max     <- 500L
-
 # Most projects `list_projects` returns.
 mcp_projects_max <- 200L
 
 # In `describe_project`: most values listed for a categorical field, most
-# taxa named per rank, most rarefaction depths listed.
+# taxa named per rank.
 mcp_levels_max <- 50L
 mcp_taxa_max   <- 10L
-mcp_depths_max <- 40L
 
 
 #______________________________________________________________________________
@@ -152,35 +147,6 @@ tool_arg <- function (spec, description, json) {
 }
 
 
-#' The image settings of a `make_plot` call: a PNG of `width` by `height`
-#' pixels. What the handler gets is a complete set of arguments for
-#' `ggsave()`, as from `check_save_args()`.
-#' @noRd
-arg_image <- function (...) {
-  arg_spec("image", ..., check = function (x) {
-
-    if (!is.list(x) || is.data.frame(x) || (length(x) > 0 && is.null(names(x))) || !all(names(x) %in% c("width", "height", "dpi")))
-      stop("may only have 'width', 'height' and 'dpi'")
-
-    args <- check_save_args(c(
-      list(device = "png", units = "px"),
-      utils::modifyList(mcp_image_default, x) ))
-
-    for (side in c("width", "height"))
-      if (args[[side]] < mcp_image_pixels[[1]] || args[[side]] > mcp_image_pixels[[2]])
-        stop("has a ", side, " outside ", mcp_image_pixels[[1]], " to ", mcp_image_pixels[[2]], " pixels")
-
-    args
-  })
-}
-
-# The size of a figure when the call does not say, and the range a side may
-# have. Larger images are for the browser: an image in a tool result is
-# sent as text inside JSON.
-mcp_image_default <- list(width = 900, height = 600, dpi = 100)
-mcp_image_pixels  <- c(200, 2000)
-
-
 #______________________________________________________________________________
 #' The tool table: every tool, in the order clients are shown them.
 #' @return A list of `tool` objects, named by tool.
@@ -189,25 +155,10 @@ mcp_tool_table <- function () {
 
   schema_once("mcp_tools", {
 
-    plots    <- schema_fns("plot")
-    stats    <- schema_fns("stats")
-    tables   <- schema_fns("table")
-    clusters <- schema_fns("clusters")
-
-    labels <- function (fns) paste0(
-      fns, " (", vapply(fns, function (fn) schema_functions[[fn]][['label']], character(1)), ")", collapse = "; " )
-
     project <- tool_arg(
       spec        = arg_string(min = 4L, max = 40L, pattern = access_key_pattern),
       description = "The project's key, as list_projects gives it.",
       json        = list(type = "string") )
-
-    depth <- tool_arg(
-      spec        = arg_int(min = 1L, optional = TRUE),
-      description = paste(
-        "Rarefaction depth: every sample is subsampled to this many reads, and samples with fewer are left out.",
-        "Leave it out to use the depth the project was saved with. describe_project lists the depths that make sense." ),
-      json        = list(type = "integer", minimum = 1L) )
 
     samples <- tool_arg(
       spec        = arg_subset_args(optional = TRUE),
@@ -222,17 +173,8 @@ mcp_tool_table <- function () {
           num = list(type = "object", additionalProperties = list(type = "array", items = list(type = "number"), minItems = 2L, maxItems = 2L)) ),
         additionalProperties = FALSE ))
 
-    fn_args <- tool_arg(
-      spec        = arg_fn_args("function", optional = TRUE),
-      description = paste(
-        "The rbiom function's own arguments, by name, for example {\"stat.by\": \"Treatment\"}.",
-        "describe_function gives the arguments a function takes. Anything left out takes rbiom's default." ),
-      json        = list(type = "object") )
-
-    # Only what this server can make (`export_choices()`), and not the file
-    # as it was uploaded.
-    exports <- c("biom", "xlsx", "metadata", "taxonomy", "tree", "alpha", "beta", "taxa", "qiime2", "mothur", "phyloseq")
-    exports <- intersect(exports, export_choices())
+    # Only what this server can make (`export_choices()`).
+    exports <- intersect(export_whats, export_choices())
 
     tools <- list(
 
@@ -249,101 +191,23 @@ mcp_tool_table <- function () {
         title       = "Describe a project",
         description = paste(
           "Describe one project: its title and description, how many samples and taxa it has, whether it has a",
-          "phylogenetic tree (UniFrac and Faith's PD need one), the rarefaction depth it was saved with and the depths",
-          "that are possible, its metadata fields (categorical with their values, numeric with their range), and its",
-          "taxonomic ranks with the most abundant taxa of each. Call this before analysing a project: the other tools",
-          "take field names, ranks and taxa exactly as they are spelled here." ),
+          "phylogenetic tree, the kind of values its table holds (whole-number counts, proportions or other",
+          "abundances), the preparation its analyses start from (samples kept, rank, rarefying depth), the roles its",
+          "metadata columns have (sample groups, subject, time, ...), its metadata fields (categorical with their",
+          "values, numeric with their range), and its taxonomic ranks with the most abundant taxa of each. The other",
+          "tools take field names exactly as they are spelled here." ),
         permission  = "viewer",
         args        = list(project = project) ),
-
-      tool(
-        name        = "describe_function",
-        title       = "Describe an rbiom function",
-        description = paste0(
-          "Give the arguments of one of the rbiom functions that run_stats and make_plot can run, as a JSON Schema:",
-          " each argument's type, choices, default and meaning, and the rules about which go together.",
-          " With `project`, metadata fields, ranks and diversity metrics are listed as that project has them.",
-          " Statistics: ", labels(stats), ". Tables: ", labels(tables), ". Plots: ", labels(plots), ".",
-          " Clustering, for add_clusters where that tool is offered: ", labels(clusters), "." ),
-        permission  = "session",
-        args        = list(
-          `function` = tool_arg(
-            spec        = arg_choice(c(stats, tables, plots, clusters)),
-            description = "The rbiom function to describe.",
-            json        = list(type = "string", enum = as.list(c(stats, tables, plots, clusters))) ),
-          project    = tool_arg(
-            spec        = arg_string(min = 4L, max = 40L, pattern = access_key_pattern, optional = TRUE),
-            description = "A project's key, to have its fields, ranks and metrics listed in the schema.",
-            json        = list(type = "string") ))),
-
-      tool(
-        name        = "run_stats",
-        title       = "Run a statistical test or make a table",
-        description = paste0(
-          "Run one of rbiom's statistics functions on a project and return its table: one row per comparison or",
-          " model term, with p-values, adjusted p-values and effect sizes. No figure is drawn, so this is the quick way",
-          " to screen metadata fields. Functions: ", labels(stats), ".",
-          " Or make a table that tests nothing: ", labels(tables), ".",
-          " The result holds the first `max_rows` rows, sorted as rbiom sorts them (a test's smallest p-value first), says how",
-          " many rows there are in all, links to the whole table as a CSV file, and gives the R code that reproduces it",
-          " and a methods paragraph for a manuscript with the references it cites (`methods`).",
-          " Numbers in the result are rounded to four significant digits; the CSV file has them in full." ),
-        permission  = "viewer",
-        args        = list(
-          project    = project,
-          `function` = tool_arg(
-            spec        = arg_choice(c(stats, tables)),
-            description = "The rbiom statistics or table function to run.",
-            json        = list(type = "string", enum = as.list(c(stats, tables))) ),
-          args       = fn_args,
-          depth      = depth,
-          samples    = samples,
-          max_rows   = tool_arg(
-            spec        = arg_int(min = 1L, max = mcp_rows_max, default = mcp_rows_default),
-            description = "The most rows of the table to return.",
-            json        = list(type = "integer", minimum = 1L, maximum = mcp_rows_max, default = mcp_rows_default) ))),
-
-      tool(
-        name        = "make_plot",
-        title       = "Make a figure",
-        description = paste0(
-          "Draw one of rbiom's plots for a project. Functions: ", labels(plots), ".",
-          " The result is the figure as a PNG image, a link to the same file, the figure's caption as text (the counts",
-          " it was made from and the methods used, so that you can say how it was made without reading the image),",
-          " the statistics table behind the figure when it has one (its first ", mcp_rows_default, " rows; use",
-          " run_stats for more), the R code that reproduces the figure with rbiom and with ggplot2, and a methods",
-          " paragraph for a manuscript with the references it cites (`methods`: how the samples were rarefied and",
-          " filtered, the metrics, tests and p-value adjustment, and the software versions)." ),
-        permission  = "viewer",
-        args        = list(
-          project    = project,
-          `function` = tool_arg(
-            spec        = arg_choice(plots),
-            description = "The rbiom plot function to run.",
-            json        = list(type = "string", enum = as.list(plots)) ),
-          args       = fn_args,
-          depth      = depth,
-          samples    = samples,
-          image      = tool_arg(
-            spec        = arg_image(default = arg_image()[['check']](list())),
-            description = "The image's size in pixels, and its resolution, which sets the size of text and lines.",
-            json        = list(
-              type       = "object",
-              properties = list(
-                width  = list(type = "integer", minimum = mcp_image_pixels[[1]], maximum = mcp_image_pixels[[2]], default = mcp_image_default[['width']]),
-                height = list(type = "integer", minimum = mcp_image_pixels[[1]], maximum = mcp_image_pixels[[2]], default = mcp_image_default[['height']]),
-                dpi    = list(type = "integer", minimum = 30L, maximum = 1200L, default = mcp_image_default[['dpi']]) ),
-              additionalProperties = FALSE )))),
 
       tool(
         name        = "export",
         title       = "Export data",
         description = paste(
           "Write part of a project to a file and return a link to download it: `biom` (the whole dataset as a BIOM",
-          "file), `xlsx` (an Excel workbook of counts, metadata, taxonomy and diversity), `metadata` or `taxonomy`",
-          "(CSV), `tree` (Newick), `alpha` (alpha diversity of every sample, CSV), `beta` (a distance matrix between",
-          "samples, CSV; always rarefied), `taxa` (abundances at one rank, CSV), `qiime2` or `mothur` (a zip of the",
-          "text files that program reads: counts, and metadata, taxonomy and tree where the project has them) or `phyloseq` (a phyloseq object for R, as an .rds file). `what` lists the ones this server can make.",
+          "file), `xlsx` (an Excel workbook of counts, metadata and taxonomy), `metadata` or `taxonomy` (CSV), `tree`",
+          "(Newick), `qiime2` or `mothur` (a zip of the text files that program reads: counts, and metadata, taxonomy",
+          "and tree where the project has them) or `phyloseq` (a phyloseq object for R, as an .rds file). `what`",
+          "lists the ones this server can make.",
           "The link works for a day." ),
         permission  = "viewer",
         args        = list(
@@ -352,24 +216,12 @@ mcp_tool_table <- function () {
             spec        = arg_choice(exports),
             description = "What to export.",
             json        = list(type = "string", enum = as.list(exports)) ),
-          rarefied = tool_arg(
-            spec        = arg_bool(default = FALSE),
-            description = "Use the counts rarefied to the project's saved depth, instead of all reads?",
-            json        = list(type = "boolean", default = FALSE) ),
           format   = tool_arg(
             spec        = arg_choice(c("json", "hdf5", "tab"), default = "json"),
             description = "For `biom`: the file format. `tab` is a plain table of counts.",
-            json        = list(type = "string", enum = list("json", "hdf5", "tab"), default = "json") ),
-          metric   = tool_arg(
-            spec        = arg_metric("bdiv_distmat", "bdiv", default = "bray"),
-            description = "For `beta`: the distance metric, by rbiom's id, such as \"bray\" or \"weighted_unifrac\".",
-            json        = list(type = "string", default = "bray") ),
-          rank     = tool_arg(
-            spec        = arg_rank(default = ".otu"),
-            description = "For `taxa`: a taxonomic rank of the project, or \"otu\".",
-            json        = list(type = "string", default = "otu") ))) )
+            json        = list(type = "string", enum = list("json", "hdf5", "tab"), default = "json") ))) )
 
-    tools <- c(tools, mcp_write_tools(project, fn_args, samples, clusters))
+    tools <- c(tools, mcp_write_tools(project, samples))
 
     names(tools) <- vapply(tools, function (t) t[['name']], character(1))
     tools
@@ -486,7 +338,6 @@ tool_call <- function (REQ, tool, args) {
 
   args <- validate_args(tool, args, REQ)
 
-  usage_tool(REQ, tool, args[['function']] %||% args[['cluster_fn']])
 
   if (!is.null(tool[['rule']]))
     access_rules[[tool[['rule']]]](REQ, args)
@@ -539,8 +390,7 @@ with_summary <- function (REQ, then) {
     fn     = "work_summary",
     args   = list(
       ctx  = worker_ctx(REQ[['CONFIG']]),
-      full = biom_path(REQ, REQ[['SESSION']][['full_bf_id']]),
-      rare = biom_path(REQ, REQ[['SESSION']][['rare_bf_id']]) ),
+      file = biom_path(REQ, REQ[['SESSION']][['bf_id']]) ),
     finish = function (result) {
       memo_set(REQ, result[['data']])
       then(result[['data']])
@@ -557,91 +407,6 @@ mcp_files <- function (REQ) {
   list(
     dir = file.path(REQ[['CONFIG']][['temp_dir']], "mcp", name),
     url = paste0(REQ[['CONFIG']][['base_url']], "/tmp/mcp/", name) )
-}
-
-
-#' Stop unless a project can be rarefied to a depth.
-#' @param summary  The project's summary, or `NULL` if it is not known here,
-#'                 in which case the worker finds out.
-#' @noRd
-check_depth <- function (depth, summary) {
-
-  if (is.null(depth) || is.null(summary)) return (invisible(TRUE))
-
-  deepest <- max(as.numeric(unlist(summary[['depth_options']])))
-
-  if (depth > deepest)
-    stop_user("Argument 'depth' is more than the ", deepest, " reads of this project's deepest sample.")
-
-  invisible(TRUE)
-}
-
-
-#______________________________________________________________________________
-#' A statistics table as a result holds it: column names once, then rows of
-#' values, at most `max_rows` of them, with a note if rows were left out.
-#'
-#' @param table       A data frame, already cut to `max_rows` or not.
-#' @param rows_total  How many rows the whole table has.
-#' @param hint        What the caller can do to see more, for the note.
-#' @return `list(columns, rows, rows_total, rows_returned, truncated)`, and
-#'         `note` if rows were left out.
-#' @noRd
-table_data <- function (table, max_rows, rows_total = nrow(table), hint = NULL) {
-
-  table <- utils::head(as.data.frame(table, stringsAsFactors = FALSE), max_rows)
-
-  columns <- lapply(table, function (column) {
-    if (is.numeric(column)) return (signif(column, 4L))
-    if (is.logical(column)) return (column)
-    as.character(column)
-  })
-
-  rows <- lapply(seq_len(nrow(table)), function (i) unname(lapply(columns, function (column) column[[i]])))
-
-  truncated <- rows_total > nrow(table)
-
-  # rbiom sorts its tables by p-value; say so only when it is so.
-  p_values <- table[['p_val']]
-  sorted   <- is.numeric(p_values) && !is.unsorted(p_values, na.rm = TRUE)
-
-  c(
-    list(
-      columns       = as.list(names(table)),
-      rows          = rows,
-      rows_total    = rows_total,
-      rows_returned = nrow(table),
-      truncated     = truncated ),
-    if (truncated) list(note = paste(c(
-      sprintf(
-        if (sorted) "Showing the %i rows with the smallest p-values, of %i." else "Showing the first %i rows of %i.",
-        nrow(table), as.integer(rows_total) ),
-      hint ), collapse = " ")) )
-}
-
-
-#' The R code that loads a project's data as a tool call used it.
-#'
-#' @param sample_set  `"full"` or `"rare"`: which counts the function took.
-#' @param depth       The depth the call asked for, or `NULL` for the saved
-#'                    one, which is what the `rare` download holds.
-#' @param filtered    Did the call filter the samples?
-#' @noRd
-code_load <- function (REQ, sample_set, depth = NULL, filtered = FALSE) {
-
-  base <- paste0(REQ[['CONFIG']][['base_url']], "/", REQ[['SESSION']][['project_key']])
-  ext  <- code_biom_format(known_summary(REQ))
-
-  lines <- c(
-    "library(rbiom)",
-    if (sample_set == "rare" && !is.null(depth)) c(
-      sprintf('biom <- as_rbiom("%s/full.%s")', base, ext),
-      sprintf("biom <- rarefy(biom, depth = %i)", as.integer(depth)) )
-    else
-      sprintf('biom <- as_rbiom("%s/%s.%s")', base, sample_set, ext),
-    if (filtered) "# The `samples` filter of the request is not part of this code." )
-
-  paste(lines, collapse = "\n")
 }
 
 
@@ -729,11 +494,7 @@ tool_describe_project <- function (REQ, project) {
       list(rank = rank, n_taxa = length(names), most_abundant = as.list(utils::head(names, mcp_taxa_max)))
     })
 
-    # Each depth in `depth_options` drops a different set of samples. A
-    # long list is thinned evenly, keeping both ends.
-    depths <- as.numeric(unlist(summary[['depth_options']]))
-    if (length(depths) > mcp_depths_max)
-      depths <- depths[unique(round(seq(1, length(depths), length.out = mcp_depths_max)))]
+    state <- state_effective(state_parse(session[['state']]), summary[['detected']])
 
     list(data = list(
       project     = session[['project_key']],
@@ -744,14 +505,15 @@ tool_describe_project <- function (REQ, project) {
       samples     = session[['n_samples']],
       taxa        = session[['n_taxa']],
       tree        = isTRUE(as.logical(summary[['tree']])),
-      depth       = list(
-        saved   = as.numeric(summary[['depth']]),
-        lowest  = min(depths),
-        highest = max(depths),
-        options = as.list(depths),
-        note    = paste(
-          "Sample read counts, lowest to highest. Rarefying to a depth keeps the samples with at least that many",
-          "reads; `saved` is the depth used when a call gives none." )),
+      data_type   = state[['data_type']],
+      confirmed   = isTRUE(state[['confirmed']]),
+      roles       = state[['roles']],
+      preparation = list(
+        text    = preparation_text(state, summary),
+        samples = state[['preparation']][['samples']],
+        rank    = state[['preparation']][['rank']],
+        depth   = state[['preparation']][['depth']] ),
+      depths      = list(lowest = min(as.numeric(unlist(summary[['depths']]))), highest = max(as.numeric(unlist(summary[['depths']])))),
       fields      = fields,
       ranks       = taxa ))
   })
@@ -759,175 +521,32 @@ tool_describe_project <- function (REQ, project) {
 
 
 #______________________________________________________________________________
-#' The arguments of an rbiom function, as JSON Schema.
-#' @noRd
-tool_describe_function <- function (REQ, fn, project = NULL) {
-
-  uses <- schema_functions[[fn]][['use']]
-
-  describe <- function (summary = NULL) list(data = list(
-    `function`  = fn,
-    label       = schema_functions[[fn]][['label']],
-    tool        = switch(uses, stats = , table = "run_stats", clusters = "add_clusters", "make_plot"),
-    counts      = if (plot_sample_set(fn) == "full") "all reads (not rarefied); `depth` has no effect" else "rarefied to `depth`",
-    args_schema = fn_json_schema(fn, summary) ))
-
-  if (is.null(project)) return (describe())
-
-  with_summary(REQ, describe)
-}
-
-
-#______________________________________________________________________________
-#' Run a statistics function and return its table.
-#' @noRd
-tool_run_stats <- function (REQ, project, fn, args = list(), depth = NULL, samples = list(), max_rows = mcp_rows_default) {
-
-  summary <- known_summary(REQ)
-  files   <- mcp_files(REQ)
-
-  check_depth(depth, summary)
-
-  job(
-    fn   = "work_stats",
-    args = list(
-      ctx         = worker_ctx(REQ[['CONFIG']]),
-      full        = biom_path(REQ, REQ[['SESSION']][['full_bf_id']]),
-      rare        = biom_path(REQ, REQ[['SESSION']][['rare_bf_id']]),
-      out_dir     = files[['dir']],
-      stats_fn    = fn,
-      stats_args  = args,
-      subset_args = samples,
-      depth       = depth,
-      max_rows    = max_rows,
-      checked     = !is.null(summary) ),
-    cpus   = rbiom_cpus(fn),
-    finish = function (result) {
-
-      # The worker looked the summary up to check the arguments. It is the
-      # saved project's, unless the call rarefied to a depth of its own.
-      if (is.null(result[['rare']]) && !is.null(result[['data']]))
-        memo_set(REQ, result[['data']])
-
-      hint <- sprintf(paste(
-        "To get fewer rows, name the taxa or choose a higher rank, split the question into several calls, or",
-        "compare fewer groups with `samples`. Pass `max_rows` (up to %i) for more, or read the whole table",
-        "from `table_url`." ), mcp_rows_max)
-
-      list(data = c(
-        list(
-          project    = REQ[['SESSION']][['project_key']],
-          `function` = fn ),
-        if (!is.null(result[['title']]))    list(model = result[['title']]),
-        table_data(result[['table']], max_rows, result[['rows_total']], hint),
-        list(table_url = paste0(files[['url']], "/", result[['file']])),
-        if (length(result[['warnings']]) > 0) list(warnings = as.list(result[['warnings']])),
-        list(code = paste(c(
-          code_load(REQ, plot_sample_set(fn), depth, length(samples) > 0),
-          paste0("stats <- ", result[['cmd']]) ), collapse = "\n")),
-        methods_data(result[['methods']]) ))
-    })
-}
-
-
-#______________________________________________________________________________
-#' Draw a plot and return it with its statistics and code.
-#' @noRd
-tool_make_plot <- function (REQ, project, fn, args = list(), depth = NULL, samples = list(), image = NULL) {
-
-  summary <- known_summary(REQ)
-  files   <- mcp_files(REQ)
-
-  check_depth(depth, summary)
-
-  job(
-    fn   = "work_plot",
-    args = list(
-      ctx         = worker_ctx(REQ[['CONFIG']]),
-      full        = biom_path(REQ, REQ[['SESSION']][['full_bf_id']]),
-      rare        = biom_path(REQ, REQ[['SESSION']][['rare_bf_id']]),
-      out_dir     = files[['dir']],
-      plot_fn     = fn,
-      plot_args   = args,
-      save_args   = image,
-      subset_args = samples,
-      depth       = depth,
-      attrs       = TRUE,
-      checked     = !is.null(summary),
-      keys        = c("args", "samples") ),
-    cpus   = rbiom_cpus(fn),
-    finish = function (result) {
-
-      if (is.null(result[['rare']]) && !is.null(result[['data']]))
-        memo_set(REQ, result[['data']])
-
-      load <- code_load(REQ, plot_sample_set(fn), depth, length(samples) > 0)
-      code <- result[['code']]
-
-      stats <- result[['stats_table']]
-      hint  <- "Use run_stats for more rows of a statistics table."
-
-      list(
-        image = read_file_raw(file.path(files[['dir']], result[['file']])),
-        data  = c(
-          list(
-            project    = REQ[['SESSION']][['project_key']],
-            `function` = fn,
-            figure_url = paste0(files[['url']], "/", result[['file']]),
-            width      = image[['width']],
-            height     = image[['height']] ),
-          # What is written under the figure: the counts it was made
-          # from and the methods used, one sentence or more per line.
-          if (!is.null(result[['caption']])) list(caption = as.character(result[['caption']])),
-          if (!is.null(stats)) list(stats = c(
-            if (!is.null(result[['stats_title']])) list(model = lapply(result[['stats_title']], as.character)),
-            table_data(stats, mcp_rows_default, hint = hint) )),
-          list(code = c(
-            list(
-              rbiom   = paste(c(load, paste0("p <- ", as.character(code[['rbiom']]))), collapse = "\n"),
-              ggplot2 = paste(c(load, "library(ggplot2)", as.character(code[['ggplot2']])), collapse = "\n") ),
-            if (!is.null(code[['stats']])) list(stats = as.character(code[['stats']])) )),
-          methods_data(result[['methods']]) ))
-    })
-}
-
-
-#______________________________________________________________________________
 #' Write part of a project to a file and return its address.
 #' @noRd
-tool_export <- function (REQ, project, what, rarefied = FALSE, format = "json", metric = "bray", rank = ".otu") {
+tool_export <- function (REQ, project, what, format = "json") {
 
   session <- REQ[['SESSION']]
   files   <- mcp_files(REQ)
+  file    <- sprintf("%s.%s", what, export_ext(what, format))
 
-  # A distance matrix compares samples at one depth; the workbook holds
-  # both kinds of counts.
-  sample_set <- if (what == "beta") "rare" else if (what == "xlsx") "full" else if (rarefied) "rare" else "full"
-
-  file <- sprintf(
-    "%s_%s.%s",
-    if (what == "beta") paste0("beta_", metric) else what,
-    if (what == "xlsx") "all" else sample_set,
-    export_ext(what, format) )
+  # The workbook's rarefied sheet is at the project's preparation depth.
+  prep  <- state_parse(session[['state']])[['preparation']][['depth']]
+  depth <- if (what == "xlsx" && identical(prep[['route']], "rarefy")) as.integer(prep[['depth']])
 
   job(
     fn   = "work_export",
     args = list(
       ctx         = worker_ctx(REQ[['CONFIG']]),
-      src         = biom_path(REQ, session[[paste0(sample_set, "_bf_id")]]),
+      src         = biom_path(REQ, session[['bf_id']]),
       dest        = file.path(files[['dir']], file),
       what        = what,
       format      = format,
-      method      = metric,
-      rank        = rank,
       title       = session[['title']],
       description = session[['description']],
-      rare        = if (what == "xlsx") biom_path(REQ, session[['rare_bf_id']]) ),
-    cpus   = export_cpus(what),
+      depth       = depth ),
     finish = function (result) list(data = list(
       project      = session[['project_key']],
       what         = what,
-      counts       = if (what == "xlsx") "all reads and rarefied" else if (sample_set == "rare") "rarefied" else "all reads",
       file         = file,
       download_url = paste0(files[['url']], "/", file),
       note         = "The link stops working after a day." )) )

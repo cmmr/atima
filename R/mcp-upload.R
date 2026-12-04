@@ -37,12 +37,10 @@ upload_ticket_max <- 10L
 #' @param project_id  For a part: the project.
 #' @param title       For a project: its title, or `NULL` to use the file's
 #'                    name.
-#' @param inflate     For a project: scale counts that are not whole
-#'                    numbers?
 #' @return The tool's result: the upload's number, the command, and how
 #'         long the ticket lasts.
 #' @noRd
-upload_ticket <- function (REQ, what, project_id = NULL, title = NULL, inflate = FALSE) {
+upload_ticket <- function (REQ, what, project_id = NULL, title = NULL) {
 
   DB     <- REQ[['DB']]
   caller <- mcp_caller(REQ)
@@ -70,7 +68,6 @@ upload_ticket <- function (REQ, what, project_id = NULL, title = NULL, inflate =
     what        = what,
     project_id  = project_id,
     title       = title,
-    inflate     = isTRUE(inflate),
     expires_utc = sql_time(now + upload_ticket_ttl) )
 
   url <- paste0(REQ[['CONFIG']][['base_url']], "/api/upload")
@@ -90,8 +87,8 @@ upload_ticket <- function (REQ, what, project_id = NULL, title = NULL, inflate =
 
 #' Start the upload of a new project.
 #' @noRd
-tool_upload_project <- function (REQ, title = NULL, inflate = FALSE) {
-  upload_ticket(REQ, "project", title = title, inflate = inflate)
+tool_upload_project <- function (REQ, title = NULL) {
+  upload_ticket(REQ, "project", title = title)
 }
 
 
@@ -260,7 +257,6 @@ api_upload_ticket <- function (REQ, ticket, file) {
         ctx      = worker_ctx(CONFIG),
         infile   = infile,
         title    = title,
-        inflate  = isTRUE(as.logical(up[['inflate']])),
         filename = file[['filename']] ),
       failed = failed,
       finish = function (imported) {
@@ -277,8 +273,7 @@ api_upload_ticket <- function (REQ, ticket, file) {
     fn     = "work_edit",
     args   = list(
       ctx  = worker_ctx(CONFIG),
-      full = biom_path(REQ, REQ[['SESSION']][['full_bf_id']]),
-      rare = biom_path(REQ, REQ[['SESSION']][['rare_bf_id']]),
+      file = biom_path(REQ, REQ[['SESSION']][['bf_id']]),
       what = "component",
       args = list(component = up[['what']], infile = infile, filename = file[['filename']]) ),
     failed = failed,

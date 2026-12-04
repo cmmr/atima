@@ -1,10 +1,11 @@
 #______________________________________________________________________________
 # BIOM file downloads.
 #
-#   GET /<access_key>/rare.json.gz
-#   GET /unsaved/<session_key>/full.json
+#   GET /<access_key>/full.hdf5
+#   GET /unsaved/<session_key>/full.json.gz
 #
-# These URLs appear in the R code that atima shows next to a plot, so they
+# A project has one stored file: the counts as uploaded. These URLs appear
+# in the R code that atima shows next to a result, so they
 # are fetched by R scripts that carry no cookie. The key in the URL is the
 # permission: a project's public or private key, or the key of the session
 # whose working copy it is. The router checks it (the `project_key` and
@@ -21,7 +22,7 @@ download_project_biom <- function (REQ, access_key, file) {
   DB <- REQ[['DB']]
 
   sql <- paste0(
-    "SELECT full_bf_id, rare_bf_id, title, description",
+    "SELECT bf_id, title, description",
     " FROM projects WHERE project_id = ?" )
   project_id <- key_project(DB, access_key)[['project_id']]
   project    <- db_query(DB, sql, "DPBiom1", list(project_id), req1 = TRUE)
@@ -40,8 +41,7 @@ download_draft_biom <- function (REQ, session_key, file) {
 
   sql <- paste0(
     "SELECT",
-    "   drafts.full_bf_id    AS full_bf_id,",
-    "   drafts.rare_bf_id    AS rare_bf_id,",
+    "   drafts.bf_id         AS bf_id,",
     "   projects.title       AS title,",
     "   projects.description AS description",
     " FROM sessions",
@@ -57,16 +57,15 @@ download_draft_biom <- function (REQ, session_key, file) {
 #______________________________________________________________________________
 #' Have a worker write a BIOM file in the requested format, then send it.
 #'
-#' @param project  A list with `full_bf_id`, `rare_bf_id`, `title` and
-#'                 `description`.
-#' @param file     `<rare|full>.<tab|json|hdf5>[.gz|.bz2]`, already checked
-#'                 by the router.
+#' @param project  A list with `bf_id`, `title` and `description`.
+#' @param file     `full.<tab|json|hdf5>[.gz|.bz2]`, already checked by the
+#'                 router.
 #' @return A job whose result is a <response> with the file as its body.
 #' @noRd
 biom_response <- function (REQ, project, file) {
 
   parts        <- strsplit(file, ".", fixed = TRUE)[[1]]
-  biom_file_id <- project[[paste0(parts[[1]], '_bf_id')]]
+  biom_file_id <- project[['bf_id']]
 
   content_type <- switch(
     EXPR   = tail(parts, 1),
@@ -105,10 +104,10 @@ biom_response <- function (REQ, project, file) {
 
 #______________________________________________________________________________
 #' The format of the BIOM file that the R code atima shows downloads: HDF5,
-#' which keeps the order of a categorical field's levels (and keeps a field
-#' of numbers that was made categorical categorical), so that the code
-#' draws what atima drew. Reading it needs the `h5lite` package. A project
-#' with a field name HDF5 cannot hold (`hdf5_problem()`) gets JSON.
+#' which keeps a field of numbers that was made categorical categorical, so
+#' that the code draws what atima drew. Reading it needs the `h5lite`
+#' package. A project with a field name HDF5 cannot hold (`hdf5_problem()`)
+#' gets JSON.
 #' @param summary  The project's summary, or `NULL` if it is not known.
 #' @return `"hdf5"` or `"json"`.
 #' @noRd

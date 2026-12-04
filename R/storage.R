@@ -153,7 +153,7 @@ storage_adopt_legacy <- function (DB, files_dir) {
         db_query(DB, sql, "SALeg2", list(entry[['file']], entry[['hash']], old_id))
 
       } else {
-        for (ref in c("projects.orig_bf_id", "projects.full_bf_id", "projects.rare_bf_id", "drafts.full_bf_id", "drafts.rare_bf_id")) {
+        for (ref in c("projects.bf_id", "drafts.bf_id")) {
           ref <- strsplit(ref, ".", fixed = TRUE)[[1]]
           sql <- sprintf("UPDATE %s SET %s = ? WHERE %s = ?", ref[[1]], ref[[2]], ref[[2]])
           db_query(DB, sql, "SALeg3", list(new_id, old_id))

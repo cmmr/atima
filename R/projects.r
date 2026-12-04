@@ -1,23 +1,14 @@
 #______________________________________________________________________________
-#' Update the rarefaction level.
-#' @return list(BIOM), or list() if the project is already at that depth.
+#' Change the open project's state: its data type, the roles of its
+#' metadata columns and its preparation (`R/project-state.R`). Like a change
+#' of its data, it goes into the working copy until the project is saved.
+#'
+#' @param state  The whole state, as `check_state()` returned it.
+#' @return list(BIOM)
 #' @noRd
-api_rarefy <- function (REQ, depth) {
-
-  job(
-    fn   = "work_rarefy",
-    args = list(
-      ctx   = worker_ctx(REQ[['CONFIG']]),
-      full  = biom_path(REQ, REQ[['SESSION']][['full_bf_id']]),
-      rare  = biom_path(REQ, REQ[['SESSION']][['rare_bf_id']]),
-      depth = depth ),
-    finish = function (result) {
-
-      if (!isTRUE(result[['changed']])) return (list())
-
-      update_draft(REQ, rare = result[['rare']])
-      list(BIOM = biom_reply(REQ, result[['data']]))
-    })
+api_project_state <- function (REQ, state) {
+  update_state(REQ, state)
+  with_biom_data(REQ, function (BIOM) list(BIOM = BIOM))
 }
 
 
@@ -31,8 +22,7 @@ api_save <- function (REQ, title, description) {
     fn   = "work_details",
     args = list(
       ctx  = worker_ctx(REQ[['CONFIG']]),
-      full = biom_path(REQ, REQ[['SESSION']][['full_bf_id']]),
-      rare = biom_path(REQ, REQ[['SESSION']][['rare_bf_id']]) ),
+      file = biom_path(REQ, REQ[['SESSION']][['bf_id']]) ),
     finish = function (result) {
 
       DB      <- REQ[['DB']]
@@ -45,14 +35,13 @@ api_save <- function (REQ, title, description) {
         id            = REQ[['SESSION']][['project_id']],
         err_code      = "ASave1",
         title         = title,
-        full_bf_id    = REQ[['SESSION']][['full_bf_id']],
-        rare_bf_id    = REQ[['SESSION']][['rare_bf_id']],
+        bf_id         = REQ[['SESSION']][['bf_id']],
+        state         = REQ[['SESSION']][['state']],
         description   = description,
         n_samples     = details[['n_samples']],
         n_taxa        = details[['n_taxa']],
         has_tree      = details[['has_tree']],
-        median_depth  = details[['median_depth']],
-        meta_colnames = details[['meta_colnames']] %>% toJSON() )
+        meta_colnames = toJSON(details[['meta_colnames']]) )
 
       # Reload this project on the client side.
       resume_session(REQ)
@@ -74,8 +63,7 @@ api_save_as <- function (REQ, title, description) {
     fn   = "work_details",
     args = list(
       ctx  = worker_ctx(REQ[['CONFIG']]),
-      full = biom_path(REQ, REQ[['SESSION']][['full_bf_id']]),
-      rare = biom_path(REQ, REQ[['SESSION']][['rare_bf_id']]) ),
+      file = biom_path(REQ, REQ[['SESSION']][['bf_id']]) ),
     finish = function (result) {
 
       DB       <- REQ[['DB']]
@@ -96,15 +84,14 @@ api_save_as <- function (REQ, title, description) {
         project_id    = NULL,
         defaults      = project[setdiff(names(project), "created_utc")],
         title         = title,
-        full_bf_id    = session[['full_bf_id']],
-        rare_bf_id    = session[['rare_bf_id']],
+        bf_id         = session[['bf_id']],
+        state         = session[['state']],
         access_key    = new_access_key(DB),
         description   = description,
         n_samples     = details[['n_samples']],
         n_taxa        = details[['n_taxa']],
         has_tree      = details[['has_tree']],
-        median_depth  = details[['median_depth']],
-        meta_colnames = details[['meta_colnames']] %>% toJSON(),
+        meta_colnames = toJSON(details[['meta_colnames']]),
         editors       = toJSON(session[['full_name']]),
         n_views       = 1L,
         public_key    = NULL,
@@ -169,8 +156,11 @@ select_project <- function (REQ, project_id) {
 #' The session's user becomes the project's first editor. With no user in
 #' the session (first-run seeding) the project has no editors.
 #'
-#' @param imported    What `work_import()` returned: the three stored files
-#'                    and the project's details.
+#' @param imported    What `work_import()` returned: the stored file and
+#'                    the project's details. Its `depth`, if any, becomes
+#'                    the depth of the project's preparation; nothing is
+#'                    confirmed, so the confirmation screen is shown when
+#'                    the project is first opened.
 #' @param public_key  Make the project public, under this key.
 #' @return a project_id.
 #' @noRd
@@ -188,9 +178,9 @@ add_project <- function (REQ, imported, collection_id = NULL, public_key = NULL)
     table         = "projects",
     err_code      = "AProj1",
     title         = details[['title']],
-    orig_bf_id    = register_biom_file(DB, imported[['orig']]),
-    full_bf_id    = register_biom_file(DB, imported[['full']]),
-    rare_bf_id    = register_biom_file(DB, imported[['rare']]),
+    bf_id         = register_biom_file(DB, imported[['file']]),
+    state         = state_json(if (!is.null(imported[['depth']])) list(preparation = list(
+      depth = list(route = "rarefy", depth = imported[['depth']], seed = 0L) ))),
     access_key    = new_access_key(DB),
     public_key    = public_key,
     # The description comes from the uploaded file, by way of pandoc.
@@ -198,8 +188,7 @@ add_project <- function (REQ, imported, collection_id = NULL, public_key = NULL)
     n_samples     = details[['n_samples']],
     n_taxa        = details[['n_taxa']],
     has_tree      = details[['has_tree']],
-    median_depth  = details[['median_depth']],
-    meta_colnames = details[['meta_colnames']] %>% toJSON(),
+    meta_colnames = toJSON(details[['meta_colnames']]),
     editors       = toJSON(full_name) )
 
   # Put into the user's top level collection by default.
@@ -240,8 +229,8 @@ create_draft <- function (DB, project_id) {
     table      = "drafts",
     err_code   = "OProj2",
     project_id = project_id,
-    full_bf_id = project[['full_bf_id']],
-    rare_bf_id = project[['rare_bf_id']] )
+    bf_id      = project[['bf_id']],
+    state      = project[['state']] )
 
   return (draft_id)
 }

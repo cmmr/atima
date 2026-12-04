@@ -1,4 +1,5 @@
 # Imports for the whole package. Roxygen writes NAMESPACE from these tags.
+# mieco does the analyses; rbiom only reads and writes files.
 # h5lite is imported for rbiom, which reads and writes atima's stored files
 # (HDF5) with it but only suggests it; atima itself only reads and writes
 # the attribute that holds a project's group colours (`R/colors.R`).
@@ -12,11 +13,9 @@
 #' @importFrom openssl rand_bytes rand_num sha256
 #' @importFrom pandoc pandoc_convert
 #' @importFrom parallelly availableCores
-#' @importFrom rbiom adiv_matrix as_rbiom bdiv_distmat biom_inflate fn_check
-#'   fn_check_data fn_schema ggsave list_palettes rarefy sample_sums
-#'   taxa_matrix taxa_means write_biom write_tree write_xlsx
-#'   %>% %<>%
-#' @importFrom rbiom convert_to_phyloseq write_mothur write_qiime2
+#' @importFrom mieco count_rollup methods_text mieco_check mieco_schema rarefy
+#' @importFrom rbiom as_rbiom convert_to_phyloseq write_biom write_mothur
+#'   write_qiime2 write_tree write_xlsx
 #' @importFrom rlang %||% exprs_auto_name
 #'   is_scalar_character is_scalar_integer is_scalar_integerish is_string
 #' @importFrom RSQLite SQLite

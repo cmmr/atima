@@ -185,11 +185,8 @@ cleanup_projects <- function (DB, cutoff) {
 cleanup_biom_files <- function (DB) {
   where <- paste0(
     "biom_file_id NOT IN (",
-    "       SELECT orig_bf_id FROM projects",
-    " UNION SELECT full_bf_id FROM projects",
-    " UNION SELECT rare_bf_id FROM projects",
-    " UNION SELECT full_bf_id FROM drafts",
-    " UNION SELECT rare_bf_id FROM drafts )" )
+    "       SELECT bf_id FROM projects",
+    " UNION SELECT bf_id FROM drafts )" )
   delete_where(DB, "biom_files", where)
 }
 

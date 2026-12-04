@@ -58,14 +58,14 @@ upload_title <- function (filename) {
 #' The file is a BIOM file, a QIIME 2 feature table (`.qza`), a mothur
 #' `.shared` file or a table of counts in delimited text (`R/import.R`).
 #'
-#' @param inflate  Scale counts that are not whole numbers up to whole
-#'                 numbers? Without it such a file is refused with the error
-#'                 code `confirm_inflate` and a message that explains what
-#'                 scaling does, for the browser to put to the user.
+#' Counts that are not whole numbers are kept as they are: the project's
+#' data type, detected here and confirmed by the user on the screen that
+#' follows, says what they are (`R/project-state.R`).
+#'
 #' @return list(BIOM, tree_node, notes). `notes` is what the user should
 #'         know about the file that was read; see `work_import()`.
 #' @noRd
-api_upload_biom <- function (REQ, biom_file, inflate = FALSE) {
+api_upload_biom <- function (REQ, biom_file) {
 
   infile <- save_upload(REQ, biom_file)
 
@@ -78,7 +78,6 @@ api_upload_biom <- function (REQ, biom_file, inflate = FALSE) {
       ctx      = worker_ctx(REQ[['CONFIG']]),
       infile   = infile,
       title    = title,
-      inflate  = inflate,
       filename = biom_file[['filename']] ),
     failed = upload_failed(infile),
     finish = function (imported) {
@@ -130,15 +129,14 @@ api_upload_component <- function (REQ, component, component_file) {
     fn   = "work_component",
     args = list(
       ctx       = worker_ctx(REQ[['CONFIG']]),
-      full      = biom_path(REQ, REQ[['SESSION']][['full_bf_id']]),
-      rare      = biom_path(REQ, REQ[['SESSION']][['rare_bf_id']]),
+      file      = biom_path(REQ, REQ[['SESSION']][['bf_id']]),
       component = component,
       infile    = infile,
       filename  = component_file[['filename']] ),
     failed = upload_failed(infile),
     finish = function (result) {
       unlink(infile)
-      update_draft(REQ, full = result[['full']], rare = result[['rare']])
+      update_draft(REQ, result[['file']])
       list(
         BIOM  = biom_reply(REQ, result[['data']]),
         notes = as.character(result[['notes']]) )
@@ -149,8 +147,7 @@ api_upload_component <- function (REQ, component, component_file) {
 #______________________________________________________________________________
 # Everything `api_export()` can be asked for.
 export_whats <- c(
-  "original", "metadata", "taxonomy", "tree", "biom", "alpha", "beta", "taxa",
-  "xlsx", "qiime2", "mothur", "phyloseq" )
+  "metadata", "taxonomy", "tree", "biom", "xlsx", "qiime2", "mothur", "phyloseq" )
 
 # What the exports that need a package make, as an error message calls it.
 export_makes <- list(
@@ -166,7 +163,7 @@ export_makes <- list(
 export_needs <- function (what) {
   switch(
     EXPR     = what,
-    xlsx     = as.character(unlist(rbiom_schema()[['write_xlsx']][['needs']])),
+    xlsx     = "openxlsx",
     qiime2   = "zip",
     mothur   = "zip",
     phyloseq = "phyloseq",
@@ -202,20 +199,14 @@ export_ext <- function (what, format = "json") {
 #______________________________________________________________________________
 #' Write part of the open project to a file the browser can download.
 #'
-#' @param what        `original` (the file as uploaded), `metadata`,
-#'                    `taxonomy`, `tree`, `biom`, `alpha` (diversity),
-#'                    `beta` (distance matrix), `taxa` (abundances),
-#'                    `xlsx` (an Excel workbook of all of these), `qiime2`
-#'                    or `mothur` (a zip of the files that program reads)
-#'                    or `phyloseq` (a phyloseq object, as `.rds`).
-#' @param sample_set  `full` or `rare` (rarefied). `beta` is always
-#'                    rarefied, `original` never is, and `xlsx` holds both.
-#' @param format      For `biom`: `json`, `hdf5` or `tab`.
-#' @param method      For `beta`: the distance metric, one of rbiom's ids.
-#' @param rank        For `taxa`: a taxonomic rank of the project.
+#' @param what    `metadata`, `taxonomy`, `tree`, `biom`, `xlsx` (an Excel
+#'                workbook of the data), `qiime2` or `mothur` (a zip of the
+#'                files that program reads) or `phyloseq` (a phyloseq
+#'                object, as `.rds`).
+#' @param format  For `biom`: `json`, `hdf5` or `tab`.
 #' @return list(download_url)
 #' @noRd
-api_export <- function (REQ, what, sample_set = "full", format = "json", method = "bray", rank = ".otu") {
+api_export <- function (REQ, what, format = "json") {
 
   DB          <- REQ[['DB']]
   project_id  <- REQ[['SESSION']][['project_id']]
@@ -233,32 +224,17 @@ api_export <- function (REQ, what, sample_set = "full", format = "json", method 
       "This server cannot make ", export_makes[[what]], ": the ", missing[[1]],
       " package is not installed.")
 
-  if (what == "beta")     sample_set <- "rare"
-  if (what == "xlsx")     sample_set <- "full"
-  if (what == "original") sample_set <- "orig"
+  biom_file_id <- project[['bf_id']]
 
-  biom_file_id <- project[[paste0(sample_set, '_bf_id')]]
-  rare_file_id <- project[['rare_bf_id']]
+  # The workbook's rarefied sheets are at the project's preparation depth.
+  depth <- NULL
+  if (what == "xlsx") {
+    prep  <- state_parse(project[['state']])[['preparation']][['depth']]
+    depth <- if (identical(prep[['route']], "rarefy")) as.integer(prep[['depth']])
+  }
 
-  # A file name that says what is inside. A rank is the user's own word, so
-  # only its letters, digits and hyphens go into the name.
-  file_ext <- if (what == "original") "biom" else export_ext(what, format)
-
-  rank_term <- rank
-  if (!grepl("^[A-Za-z0-9\\-]+$", rank))
-    rank_term <- paste0(
-      gsub("[^A-Za-z0-9\\-]+", "", rank),
-      substr(as.character(sha256(charToRaw(enc2utf8(rank)))), 1, 8) )
-
-  terms <- switch(
-    EXPR     = what,
-    original = what,
-    beta     = c(what, method, sample_set),
-    taxa     = c(what, rank_term, sample_set),
-    xlsx     = c(what, "rare", rare_file_id),   # its rarefied sheets depend on the depth
-    c(what, sample_set) )
-
-  filepath   <- sprintf("%i/%s_%i.%s", biom_file_id, paste(terms, collapse = "_"), biom_file_id, file_ext)
+  terms      <- c(what, if (what == "biom") format, if (!is.null(depth)) depth)
+  filepath   <- sprintf("%i/%s_%i.%s", biom_file_id, paste(terms, collapse = "_"), biom_file_id, export_ext(what, format))
   server_uri <- paste0(server_temp, "/", filepath)
   resp       <- list('download_url' = unbox(paste0(client_temp, "/", filepath)))
 
@@ -276,11 +252,8 @@ api_export <- function (REQ, what, sample_set = "full", format = "json", method 
       dest        = server_uri,
       what        = what,
       format      = format,
-      method      = method,
-      rank        = rank,
       title       = project[['title']],
       description = project[['description']],
-      rare        = if (what == "xlsx") biom_path(REQ, rare_file_id) ),
-    cpus   = export_cpus(what),
+      depth       = depth ),
     finish = function (result) resp )
 }

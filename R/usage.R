@@ -17,7 +17,7 @@
 # What is written (the tables are described in `inst/sql/008_usage.sql`):
 #
 #   * An action: when, the user's number, whether through the browser or an
-#     AI app (and the app's name), what kind of action, the rbiom function,
+#     AI app (and the app's name), what kind of action, the analysis page,
 #     how it ended, how long it waited for a worker and how long it ran.
 #   * A visit: the site the browser was sent from, the country and the
 #     owner of the network it came from. Both are looked up in a file on
@@ -29,7 +29,7 @@
 #     matched with the next day's. The hashes are deleted after two days.
 #
 # Never written: an address, a name or email address, a project, a file, or
-# an argument of a request other than the name of an rbiom function.
+# an argument of a request other than the id of an analysis page.
 #
 # The raw rows are kept for `usage_months`. Before that they are counted
 # into daily roll-ups (`usage_rollup()`), which are kept: the long charts
@@ -56,13 +56,12 @@ usage_bot_pattern <- paste0(
 
 # What kind of action each tool an AI app can call is.
 usage_tool_kinds <- c(
-  list_projects    = "describe", describe_project = "describe", describe_function = "describe",
-  run_stats        = "stats",    make_plot        = "plot",     export            = "export",
+  list_projects    = "describe", describe_project = "describe", export            = "export",
   upload_project   = "upload",   upload_component = "upload",   upload_status     = "describe",
-  edit_project     = "save",     add_clusters     = "clusters", set_field_type    = "manage",
-  set_level_order  = "manage",   set_group_colors = "manage",   copy_project      = "save",
-  find_users       = "describe", list_access      = "describe", share_project     = "share",
-  new_share_link   = "share",    publish_project  = "publish",  delete_project    = "manage" )
+  edit_project     = "save",     set_field_type   = "manage",   set_level_order   = "manage",
+  set_group_colors = "manage",   copy_project     = "save",     find_users        = "describe",
+  list_access      = "describe", share_project    = "share",    new_share_link    = "share",
+  publish_project  = "publish",  delete_project   = "manage" )
 
 # The day's secret for hashing visitors without a cookie. In memory only.
 usage_env <- new.env(parent = emptyenv())
@@ -91,8 +90,8 @@ usage_begin <- function (REQ, route) {
 }
 
 
-#' Note what a request's checked arguments say about it: the rbiom function
-#' it names and, for a new visit, where the browser came from. Nothing else
+#' Note what a request's checked arguments say about it: the page it runs
+#' and, for a new visit, where the browser came from. Nothing else
 #' of the arguments is looked at.
 #' @noRd
 usage_args <- function (REQ, route, args) {
@@ -111,16 +110,12 @@ usage_args <- function (REQ, route, args) {
 }
 
 
-#' Note what a tool call is: the tool decides the kind, and `fn` is the
-#' rbiom function it names once that has been checked.
+#' Note what a tool call is: the tool decides the kind.
 #' @noRd
-usage_tool <- function (REQ, tool, fn = NULL) {
+usage_tool <- function (REQ, tool) {
 
   kind <- unname(usage_tool_kinds[tool[['name']]])
   REQ[['USAGE']] <- list(kind = if (length(kind) != 1 || is.na(kind)) "tool" else kind)
-
-  if (is_scalar_character(fn) && fn %in% names(schema_functions))
-    REQ[['USAGE']][['fn']] <- fn
 
   invisible(NULL)
 }
@@ -317,7 +312,7 @@ usage_write <- function (REQ, started, resp) {
     app        = app,
     kind       = kind,
     fn         = fn,
-    area       = if (!is.null(fn)) schema_functions[[fn]][['area']],
+    area       = if (!is.null(fn) && fn %in% names(page_registry())) page_registry()[[fn]][['area']],
     outcome    = outcome,
     queue_ms   = if (is.numeric(timing)) unname(timing['queue']),
     run_ms     = if (is.numeric(timing)) unname(timing['job']),
