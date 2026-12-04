@@ -29,6 +29,17 @@ visits_of <- function (DB, project_id) {
   db_query(DB, "SELECT * FROM page_visits WHERE project_id = ? ORDER BY visit_id", "TVis", list(project_id), simplify = FALSE)
 }
 
+# The draft of the working copy a user has of a project, or NULL.
+copy_draft <- function (DB, project_id, user_id) {
+  db_query(DB, paste(
+    "SELECT d.draft_id FROM sessions s JOIN drafts d USING (draft_id)",
+    "WHERE s.for_tools = 1 AND d.project_id = ? AND s.user_id = ?" ), "TCDr", list(project_id, user_id))
+}
+
+copy_visits <- function (DB, draft_id) {
+  db_query(DB, "SELECT * FROM page_visits WHERE draft_id = ? ORDER BY visit_id", "TCVi", list(draft_id), simplify = FALSE)
+}
+
 # A request that makes the Compare page run on hmp50: its test needs groups.
 alpha_request <- list(steps = list(test = list(groups = "Body Site")))
 
@@ -38,30 +49,45 @@ test_that("the analysis tools are declared like their routes", {
   tools  <- mcp_tool_table()
   routes <- stats::setNames(route_table(), vapply(route_table(), function (r) r$path, ""))
 
-  # Reading, running and downloading need what their routes need; what
-  # changes the saved project needs editing rights and the app's leave to
-  # change data, since a tool call has no working copy.
+  # Each needs what its route needs. What changes only the caller's own
+  # working copy needs no more than reading, as in a tab; saving it into
+  # the project needs editing rights and the app's leave to change data.
+  # The permission, the scope, the working copy, read only, the route.
   expected <- list(
-    list_pages        = c("session", "read"),
-    describe_page     = c("viewer", "read",  "/api/page/schema"),
-    run_page          = c("viewer", "read",  "/api/page/run"),
-    download_page     = c("viewer", "read",  "/api/page/download"),
-    list_workflows    = c("viewer", "read",  "/api/workflow/list"),
-    describe_workflow = c("viewer", "read",  "/api/workflow/questions"),
-    list_report       = c("viewer", "read",  "/api/report/list"),
-    download_report   = c("viewer", "read",  "/api/report/download"),
-    set_project_state = c("editor", "write", "/api/project/state"),
-    start_workflow    = c("editor", "write", "/api/workflow/start"),
-    keep_result       = c("editor", "write", "/api/report/keep"),
-    remove_result     = c("editor", "write", "/api/report/remove") )
+    list_pages        = list("session", "read",  "use",  TRUE),
+    describe_page     = list("viewer",  "read",  "use",  TRUE,  "/api/page/schema"),
+    run_page          = list("viewer",  "read",  "make", TRUE,  "/api/page/run"),
+    download_page     = list("viewer",  "read",  "use",  TRUE,  "/api/page/download"),
+    list_workflows    = list("viewer",  "read",  "use",  TRUE,  "/api/workflow/list"),
+    describe_workflow = list("viewer",  "read",  "use",  TRUE,  "/api/workflow/questions"),
+    list_report       = list("viewer",  "read",  "use",  TRUE,  "/api/report/list"),
+    download_report   = list("viewer",  "read",  "use",  TRUE,  "/api/report/download"),
+    set_project_state = list("viewer",  "read",  "make", FALSE, "/api/project/state"),
+    start_workflow    = list("viewer",  "read",  "make", FALSE, "/api/workflow/start"),
+    keep_result       = list("viewer",  "read",  "make", FALSE, "/api/report/keep"),
+    remove_result     = list("viewer",  "read",  "make", FALSE, "/api/report/remove"),
+    order_results     = list("viewer",  "read",  "make", FALSE, "/api/report/order"),
+    discard_changes   = list("viewer",  "read",  "use",  FALSE),
+    save_project      = list("editor",  "write", "use",  FALSE, "/api/project/save"),
+    save_project_as   = list("viewer",  "write", "make", FALSE, "/api/project/save_as") )
 
   for (name in names(expected)) {
     t <- tools[[name]]
-    expect_identical(t$permission, expected[[name]][[1]], info = name)
-    expect_identical(t$scope, expected[[name]][[2]], info = name)
-    expect_identical(t$read_only, expected[[name]][[2]] == "read", info = name)
-    if (length(expected[[name]]) == 3) expect_true(expected[[name]][[3]] %in% names(routes), info = name)
+    e <- expected[[name]]
+    expect_identical(t$permission, e[[1]], info = name)
+    expect_identical(t$scope, e[[2]], info = name)
+    expect_identical(t$copy, e[[3]], info = name)
+    expect_identical(t$read_only, e[[4]], info = name)
+    if (length(e) == 5) {
+      expect_true(e[[5]] %in% names(routes), info = name)
+      expect_identical(t$permission, routes[[e[[5]]]]$permission, info = name)
+    }
   }
+  # Of the tools that need the write scope, only Save and Save as are a
+  # guest's too, as their routes are.
+  expect_identical(names(Filter(function (t) isTRUE(t$guests), tools)), c("save_project", "save_project_as"))
+  expect_false(routes[["/api/project/save_as"]]$account)
+  expect_false(routes[["/api/project/save"]]$account)
 
   # The same argument checks as the routes: the request, the state, the page.
   for (name in c("run_page", "download_page", "keep_result")) {
@@ -224,39 +250,54 @@ test_that("run_page returns the figure, bounded tables, the Methods and the R co
 })
 
 
-test_that("a page run is in the project's visit log only when the caller could change the project", {
+test_that("a page run is noted in the caller's working copy, which Save writes into the project", {
 
   mcp <- local_mcp()
+  me  <- local_owner(mcp$DB)
 
-  # A public example: nothing of the caller's goes into its log.
+  # A public example: the run is in the caller's own copy, not the project's.
+  hmp <- project_row(mcp$DB, "hmp50")$project_id
   mcp$call("run_page", list(project = "hmp50", page = "alpha", request = alpha_request))
-  expect_identical(db_query(mcp$DB, "SELECT COUNT(*) FROM page_visits", "TV1"), 0L)
+  expect_identical(nrow(visits_of(mcp$DB, hmp)), 0L)
+  expect_identical(nrow(copy_visits(mcp$DB, copy_draft(mcp$DB, hmp, me))), 1L)
 
   key <- own_copy(mcp)
   id  <- project_row(mcp$DB, key)$project_id
 
-  ran <- mcp$call("run_page", list(project = key, page = "alpha", request = alpha_request, workflow = "compare-groups", workflow_step = 3L))$structuredContent
-  log <- visits_of(mcp$DB, id)
+  ran   <- mcp$call("run_page", list(project = key, page = "alpha", request = alpha_request, workflow = "compare-groups", workflow_step = 3L))$structuredContent
+  draft <- copy_draft(mcp$DB, id, me)
+  log   <- copy_visits(mcp$DB, draft)
   expect_identical(nrow(log), 1L)
   expect_identical(ran$visit_id, log$visit_id)
   expect_identical(log$outcome, "ran")
   expect_identical(log$workflow, "compare-groups")
   expect_identical(log$workflow_step, 3L)
+  expect_true(ran$working_copy$exists)
+  expect_true(ran$working_copy$unsaved)
+  expect_identical(unlist(ran$working_copy$parts), "visit_log")
+  expect_true(ran$working_copy$can_save)
 
   # A needs answer is no entry; a failure is one, with its message.
   mcp$call("run_page", list(project = key, page = "alpha", request = json_empty()))
-  expect_identical(nrow(visits_of(mcp$DB, id)), 1L)
+  expect_identical(nrow(copy_visits(mcp$DB, draft)), 1L)
 
-  local_mocked_bindings(work_page = function (...) stop_user("This method could not be fitted to these data."))
-  failed <- mcp$call("run_page", list(project = key, page = "alpha", request = list(steps = list(test = list(groups = "Sex")))))
-  expect_tool_refusal(failed, "could not be fitted")
-  log <- visits_of(mcp$DB, id)
+  local({
+    local_mocked_bindings(work_page = function (...) stop_user("This method could not be fitted to these data."))
+    failed <- mcp$call("run_page", list(project = key, page = "alpha", request = list(steps = list(test = list(groups = "Sex")))))
+    expect_tool_refusal(failed, "could not be fitted")
+  })
+  log <- copy_visits(mcp$DB, draft)
   expect_identical(log$outcome, c("ran", "failed"))
   expect_match(log$message[[2]], "could not be fitted")
 
-  # The log belongs to the project: a tab that opens it gets a copy.
-  draft <- create_draft(mcp$DB, id)
-  expect_identical(db_query(mcp$DB, "SELECT COUNT(*) FROM page_visits WHERE draft_id = ?", "TV2", list(draft)), 2L)
+  # Saved, the log is the project's: a tab that opens it gets a copy.
+  expect_identical(nrow(visits_of(mcp$DB, id)), 0L)
+  saved <- mcp$call("save_project", list(project = key))$structuredContent
+  expect_true(saved$changed)
+  expect_false(saved$working_copy$unsaved)
+  expect_identical(nrow(visits_of(mcp$DB, id)), 2L)
+  tab <- create_draft(mcp$DB, id)
+  expect_identical(db_query(mcp$DB, "SELECT COUNT(*) FROM page_visits WHERE draft_id = ?", "TV2", list(tab)), 2L)
 })
 
 
@@ -277,29 +318,38 @@ test_that("describe_project gives the project's state as set_project_state takes
 })
 
 
-test_that("set_project_state makes the route's checks and changes only a project the caller edits", {
+test_that("set_project_state makes the route's checks and changes the caller's working copy, which only an editor saves", {
 
   mcp <- local_mcp()
+  me  <- local_owner(mcp$DB)
   key <- own_copy(mcp)
   id  <- project_row(mcp$DB, key)$project_id
 
-  # Not a project the caller can change.
+  # A project the caller cannot change: their own copy of it changes, and
+  # cannot be saved into it.
   state <- mcp$call("describe_project", list(project = "hmp50"))$structuredContent$state
-  expect_tool_refusal(mcp$call("set_project_state", list(project = "hmp50", state = state)), "permission to change")
+  state$confirmed <- TRUE
+  set <- mcp$call("set_project_state", list(project = "hmp50", state = state))$structuredContent
+  expect_true(set$changed)
+  expect_identical(project_row(mcp$DB, "hmp50")$state, "{}")
+  expect_identical(unlist(set$working_copy$parts), "state")
+  expect_false(set$working_copy$can_save)
+  expect_true(set$working_copy$can_save_as)
+  expect_tool_refusal(mcp$call("save_project", list(project = "hmp50")), "permission to change")
+  expect_true(mcp$call("describe_project", list(project = "hmp50"))$structuredContent$confirmed)
 
-  # The route's check, in the route's words, with nothing changed.
+  # The route's check, in the route's words, with nothing changed: not
+  # even a working copy is made.
   bad <- state
   bad$roles <- list(group = list("No such column"))
   refused <- expect_tool_refusal(mcp$call("set_project_state", list(project = key, state = bad)))
   expect_identical(refused, tryCatch(check_state(bad, mcp$REQ$MEMO[[ls(mcp$REQ$MEMO)[[1]]]]), error = function (e) {
     paste0("Argument 'state' ", conditionMessage(e), ".") }))
-  expect_identical(project_row(mcp$DB, key)$state, "{}")
-  expect_identical(nrow(db_query(mcp$DB, "SELECT * FROM app_changes WHERE tool = 'set_project_state'", "TC1", simplify = FALSE)), 0L)
+  expect_null(copy_draft(mcp$DB, id, me))
 
   # The summary is fetched first when the main process does not have it.
   rm(list = ls(mcp$REQ$MEMO), envir = mcp$REQ$MEMO)
   good <- state
-  good$confirmed <- TRUE
   good$roles <- list(group = list("Body Site"), covariates = list("Age"))
   good$preparation$rank <- "Genus"
   result <- mcp$call("set_project_state", list(project = key, state = good))
@@ -309,16 +359,25 @@ test_that("set_project_state makes the route's checks and changes only a project
   expect_true(data$changed)
   expect_setequal(vapply(data$roles_set, `[[`, "", "role"), c("group", "covariates"))
   expect_match(data$change, "Genus")
+  expect_match(data$change, "working copy")
 
-  stored <- jsonlite::fromJSON(project_row(mcp$DB, key)$state)
+  # In the copy, not the project; and not a change to data, so not in the
+  # record of changes.
+  expect_identical(project_row(mcp$DB, key)$state, "{}")
+  stored <- jsonlite::fromJSON(db_query(mcp$DB, "SELECT state FROM drafts WHERE draft_id = ?", "TS1", list(copy_draft(mcp$DB, id, me))))
   expect_identical(stored$roles$group, "Body Site")
   expect_identical(stored$preparation$rank, "Genus")
-  expect_identical(nrow(db_query(mcp$DB, "SELECT * FROM app_changes WHERE tool = 'set_project_state'", "TC2", simplify = FALSE)), 1L)
+  expect_identical(nrow(db_query(mcp$DB, "SELECT * FROM app_changes WHERE tool = 'set_project_state'", "TC2", simplify = FALSE)), 0L)
 
   # Pages now take their defaults from the roles: the test has its groups.
   ran <- mcp$call("run_page", list(project = key, page = "alpha", request = json_empty()))$structuredContent
   expect_null(ran$needs)
   expect_match(ran$preparation, "^Genus")
+
+  # Saved, the project has it, and the save is in the record.
+  expect_false(mcp$call("save_project", list(project = key))$isError)
+  expect_identical(jsonlite::fromJSON(project_row(mcp$DB, key)$state)$preparation$rank, "Genus")
+  expect_identical(nrow(db_query(mcp$DB, "SELECT * FROM app_changes WHERE tool = 'save_project'", "TC3", simplify = FALSE)), 1L)
 })
 
 
@@ -356,32 +415,39 @@ test_that("a workflow can be listed, worked out from answers, started and walked
   route   <- workflow_resolve(workflow_get("compare-groups"), summary, state_effective(got$state, summary$detected), got$answers)
   expect_identical(json_round(lapply(steps, `[[`, "request")), json_round(lapply(lapply(route, workflow_step_json), `[[`, "request")))
 
-  # Starting it stores the roles, so it needs a project the caller edits.
-  expect_tool_refusal(mcp$call("start_workflow", list(project = "hmp50", workflow = "compare-groups", answers = list(group = "Body Site"))), "permission to change")
+  # Starting it stores the roles in the caller's working copy; a public
+  # example's saved state is left as it was.
+  hmp     <- mcp$call("start_workflow", list(project = "hmp50", workflow = "compare-groups", answers = list(group = "Body Site")))
+  expect_false(hmp$isError)
+  expect_identical(project_row(mcp$DB, "hmp50")$state, before)
 
   key     <- own_copy(mcp)
   id      <- project_row(mcp$DB, key)$project_id
   started <- mcp$call("start_workflow", list(project = key, workflow = "compare-groups", answers = list(group = "Body Site", taxa = "no")))
   expect_false(started$isError)
-  data <- started$structuredContent
+  data  <- started$structuredContent
+  draft <- copy_draft(mcp$DB, id, local_owner(mcp$DB))
 
   expect_identical(vapply(data$roles_set, `[[`, "", "said"), "sample groups: Body Site")
   expect_match(data$change, "sample groups: Body Site", fixed = TRUE)
-  stored <- jsonlite::fromJSON(project_row(mcp$DB, key)$state)
+  stored <- jsonlite::fromJSON(db_query(mcp$DB, "SELECT state FROM drafts WHERE draft_id = ?", "TW3", list(draft)))
   expect_true(stored$confirmed)
   expect_identical(stored$roles$group, "Body Site")
-  run <- db_query(mcp$DB, "SELECT * FROM workflow_runs WHERE project_id = ?", "TW2", list(id))
+  run <- db_query(mcp$DB, "SELECT * FROM workflow_runs WHERE draft_id = ?", "TW2", list(draft))
   expect_identical(run$workflow, "compare-groups")
   expect_identical(jsonlite::fromJSON(run$answers)$group, "Body Site")
+  expect_setequal(unlist(data$working_copy$parts), c("state", "workflows"))
 
-  # Each step runs as it is given, and its run is noted as the step's.
+  # Each step runs as it is given, and its run is noted as the step's; the
+  # copy then stands at that step, as a tab does.
   for (s in data$steps[1:3]) {
     expect_identical(s$status, "ready")
     ran <- mcp$call("run_page", list(project = key, page = s$page, request = s$request, workflow = "compare-groups", workflow_step = s$number))
     expect_false(ran$isError, info = s$page)
     expect_null(ran$structuredContent$needs)
   }
-  expect_identical(visits_of(mcp$DB, id)$workflow_step, vapply(data$steps[1:3], `[[`, 1L, "number"))
+  expect_identical(copy_visits(mcp$DB, draft)$workflow_step, vapply(data$steps[1:3], `[[`, 1L, "number"))
+  expect_identical(db_query(mcp$DB, "SELECT step FROM workflow_runs WHERE draft_id = ?", "TW4", list(draft)), 3L)
 
   # describe_workflow now shows the run, and its steps without answers.
   again <- mcp$call("describe_workflow", list(project = key, workflow = "compare-groups"))$structuredContent
@@ -409,14 +475,14 @@ test_that("a workflow can be listed, worked out from answers, started and walked
 })
 
 
-test_that("results can be kept, listed, downloaded as the Report and taken out", {
+test_that("results can be kept, listed, ordered, downloaded as the Report, taken out and saved", {
 
   mcp <- local_mcp()
+  me  <- local_owner(mcp$DB)
   key <- own_copy(mcp)
   id  <- project_row(mcp$DB, key)$project_id
 
-  # Not on a project the caller cannot change, and not a request with needs.
-  expect_tool_refusal(mcp$call("keep_result", list(project = "hmp50", page = "alpha", request = alpha_request)), "permission to change")
+  # Not a request with needs.
   expect_tool_refusal(mcp$call("keep_result", list(project = key, page = "alpha", request = json_empty())), "settings are complete")
 
   ran  <- mcp$call("run_page", list(project = key, page = "alpha", request = alpha_request))$structuredContent
@@ -425,10 +491,12 @@ test_that("results can be kept, listed, downloaded as the Report and taken out",
   item <- kept$structuredContent$item
   expect_identical(item$caption, "Diversity by body site")
   expect_identical(kept$structuredContent$n_items, 1L)
+  expect_setequal(unlist(kept$structuredContent$working_copy$parts), c("visit_log", "report"))
 
+  # In the caller's working copy.
   row <- db_query(mcp$DB, "SELECT * FROM report_items WHERE item_id = ?", "TR1", list(item$item_id))
-  expect_identical(row$project_id, id)
-  expect_true(is.na(row$draft_id))
+  expect_identical(row$draft_id, copy_draft(mcp$DB, id, me))
+  expect_true(is.na(row$project_id))
 
   # The same settings again are the same result; run_page says it is kept.
   again <- mcp$call("keep_result", list(project = key, page = "alpha", request = alpha_request))$structuredContent
@@ -436,19 +504,27 @@ test_that("results can be kept, listed, downloaded as the Report and taken out",
   expect_identical(again$item$item_id, item$item_id)
   expect_identical(mcp$call("run_page", list(project = key, page = "alpha", request = alpha_request))$structuredContent$kept, item$item_id)
 
-  mcp$call("keep_result", list(project = key, page = "ordination", request = json_empty()))
+  ord <- mcp$call("keep_result", list(project = key, page = "ordination", request = json_empty()))$structuredContent$item
 
   listed <- mcp$call("list_report", list(project = key))$structuredContent
   expect_identical(vapply(listed$items, `[[`, "", "page"), c("alpha", "ordination"))
   expect_true(listed$visits[[length(listed$visits)]]$kept)
 
-  # A viewer of the project reads the same list.
+  # Put in order, as the browser's arrows do; every result once.
+  ordered <- mcp$call("order_results", list(project = key, item_ids = list(ord$item_id, item$item_id)))$structuredContent
+  expect_identical(vapply(ordered$items, `[[`, "", "page"), c("ordination", "alpha"))
+  expect_tool_refusal(mcp$call("order_results", list(project = key, item_ids = list(ord$item_id))), "every result")
+
+  # The saved project has none of it yet; a public example's list is empty.
+  expect_identical(db_query(mcp$DB, "SELECT COUNT(*) FROM report_items WHERE project_id = ?", "TR3", list(id)), 0L)
   expect_length(mcp$call("list_report", list(project = "hmp50"))$structuredContent$items, 0L)
 
   report <- mcp$call("download_report", list(project = key, format = "html"))$structuredContent
   html   <- paste(readLines(mcp_file(mcp, report$download_url), warn = FALSE), collapse = "\n")
   expect_match(html, "Diversity by body site", fixed = TRUE)
   expect_match(html, "Ordination", fixed = TRUE)
+  expect_lt(regexpr("Ordination", html), regexpr("Diversity by body site", html))
+  expect_true(report$working_copy$unsaved)
 
   removed <- mcp$call("remove_result", list(project = key, item_id = item$item_id))$structuredContent
   expect_identical(removed$n_items, 1L)
@@ -456,11 +532,16 @@ test_that("results can be kept, listed, downloaded as the Report and taken out",
 
   # Another project's item is not found through this one.
   other <- own_copy(mcp, "Another copy")
-  expect_tool_refusal(mcp$call("remove_result", list(project = other, item_id = row$item_id + 1L)), "not in the report")
+  expect_tool_refusal(mcp$call("remove_result", list(project = other, item_id = ord$item_id)), "not in the report")
 
-  # Every change is in the record the person can read.
+  # Saved: the project has the copy's Report.
+  mcp$call("save_project", list(project = key))
+  expect_identical(db_query(mcp$DB, "SELECT page FROM report_items WHERE project_id = ?", "TR4", list(id)), "ordination")
+
+  # Changes to the working copy are not changes to data; Save is, and it
+  # is in the record the person can read.
   record <- db_query(mcp$DB, "SELECT tool FROM app_changes WHERE project_id = ? ORDER BY change_id", "TR2", list(id))
-  expect_identical(record, c("copy_project", "keep_result", "keep_result", "remove_result"))
+  expect_identical(record, c("copy_project", "save_project"))
 })
 
 
@@ -478,27 +559,38 @@ test_that("on a server with accounts, the analysis tools follow the app's scope 
   key <- call_as(app, writer$access_token, "copy_project", list(project = "hmp50", title = "Ada's copy"))$structuredContent$project
   id  <- project_row(DB, key)$project_id
 
-  # An app connected for reading only can run pages but change nothing,
-  # not even the visit log.
+  # An app connected for reading only works on Ada's working copy, as a tab
+  # would, and cannot save it into the project.
   listed <- response_json(handle_request(mcp_as(reader$access_token, "tools/list"), app))$result$tools
   names  <- vapply(listed, `[[`, "", "name")
-  expect_true(all(c("describe_page", "run_page", "list_report", "download_report") %in% names))
-  expect_false(any(c("set_project_state", "start_workflow", "keep_result", "remove_result") %in% names))
+  expect_true(all(c("describe_page", "run_page", "list_report", "download_report", "set_project_state",
+                    "start_workflow", "keep_result", "remove_result", "order_results", "discard_changes") %in% names))
+  expect_false(any(c("save_project", "save_project_as", "copy_project") %in% names))
+  expect_false(any(vapply(listed, function (t) "guest_key" %in% names(t$inputSchema$properties), TRUE)))
 
   ran <- call_as(app, reader$access_token, "run_page", list(project = key, page = "alpha", request = alpha_request))
   expect_false(isTRUE(ran$isError))
-  expect_null(ran$structuredContent$visit_id)
+  expect_false(is.null(ran$structuredContent$visit_id))
   expect_identical(nrow(visits_of(DB, id)), 0L)
+  expect_false(ran$structuredContent$working_copy$can_save)
 
-  resp <- handle_request(mcp_as(reader$access_token, "tools/call", list(name = "keep_result", arguments = list(project = key, page = "alpha", request = alpha_request))), app)
+  kept <- call_as(app, reader$access_token, "keep_result", list(project = key, page = "alpha", request = alpha_request))
+  expect_false(isTRUE(kept$isError))
+
+  resp <- handle_request(mcp_as(reader$access_token, "tools/call", list(name = "save_project", arguments = list(project = key))), app)
   expect_identical(resp$status, 403L)
 
-  # With leave to change data, the run is in the log.
-  ran <- call_as(app, writer$access_token, "run_page", list(project = key, page = "alpha", request = alpha_request))
-  expect_false(is.null(ran$structuredContent$visit_id))
+  # The same working copy, from the app with leave to change data, which
+  # can save it.
+  listed <- call_as(app, writer$access_token, "list_report", list(project = key))$structuredContent
+  expect_length(listed$items, 1L)
+  expect_true(listed$working_copy$can_save)
+  expect_false(isTRUE(call_as(app, writer$access_token, "save_project", list(project = key))$isError))
+  expect_identical(nrow(visits_of(DB, id)), 1L)
 
   # A needs answer is not a run in the usage record; a run is a plot of
   # its page, a download a download of it.
+  call_as(app, writer$access_token, "run_page", list(project = key, page = "alpha", request = alpha_request))
   call_as(app, writer$access_token, "run_page", list(project = key, page = "alpha", request = json_empty()))
   call_as(app, writer$access_token, "download_page", list(project = key, page = "alpha", request = alpha_request, what = "code"))
 

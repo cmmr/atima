@@ -693,7 +693,10 @@ test_that("with changes switched off the tools that change data do not exist", {
     vapply(listed, function (t) t$name, character(1)),
     c("list_projects", "describe_project", "list_pages", "describe_page", "run_page",
       "download_page", "list_workflows", "describe_workflow", "list_report",
-      "download_report", "export" ) )
+      "download_report", "export",
+      # These change only the caller's own working copy, as a tab does.
+      "set_project_state", "start_workflow", "keep_result", "remove_result",
+      "order_results", "discard_changes" ) )
 
   before <- snapshot(mcp$DB)
 

@@ -11,9 +11,13 @@ test_that("the MCP route exists with and without accounts", {
     expect_identical(match_route("GET",  "/mcp", mode = mode)$route$handler, "mcp_get")
   }
 
-  # With accounts nothing is answered without a token (test-oauth.R).
+  # With accounts, signing in is optional, as in the browser: a request
+  # without a token is answered, one with a token that is not valid is not
+  # (test-oauth.R, test-mcp-copies.R).
   REQ  <- local_test_req(auth = "oidc")
   resp <- handle_request(mcp_request("server/discover"), test_app(REQ))
+  expect_identical(resp$status, 200L)
+  resp <- handle_request(mcp_as("not-a-token", "server/discover"), test_app(REQ))
   expect_identical(resp$status, 401L)
 
   # No project can take the path as its public key.
@@ -261,22 +265,26 @@ test_that("every tool is well formed and has a handler that takes its arguments"
   reading <- c(
     "list_projects", "describe_project", "list_pages", "describe_page", "run_page", "download_page",
     "list_workflows", "describe_workflow", "list_report", "download_report", "export" )
+  # Those that change only the caller's own working copy (`R/mcp-copies.R`).
+  copying <- c("set_project_state", "start_workflow", "keep_result", "remove_result", "order_results")
   writing <- c(
-    "set_project_state", "start_workflow", "keep_result", "remove_result", "upload_project", "upload_component", "upload_status", "edit_project", "set_field_type",
+    "save_project", "save_project_as", "upload_project", "upload_component", "upload_status", "edit_project", "set_field_type",
     "set_level_order", "set_group_colors", "copy_project", "find_users", "list_access", "share_project", "new_share_link", "publish_project", "delete_project" )
 
-  expect_named(tools, c(reading, writing))
+  expect_named(tools, c(reading, copying, c("save_project", "save_project_as", "discard_changes", "sign_in"), writing[-(1:2)]))
 
   for (tool in tools) {
 
     expect_s3_class(tool, "tool")
     expect_true(tool$permission %in% tool_levels, info = tool$name)
 
-    # The reading tools need nothing but the right to read. The rest need
-    # the person's leave to change things, even the three among them that
-    # change nothing themselves.
-    expect_identical(tool$scope, if (tool$name %in% reading) "read" else "write", info = tool$name)
-    expect_identical(tool$read_only, tool$name %in% c(reading, "upload_status", "find_users", "list_access"), info = tool$name)
+    # The reading tools need nothing but the right to read, nor do those
+    # that change only the caller's own working copy, or sign in. The rest
+    # need the person's leave to change things, even the three among them
+    # that change nothing themselves.
+    expect_identical(tool$scope, if (tool$name %in% c(reading, copying, "discard_changes", "sign_in")) "read" else "write", info = tool$name)
+    expect_identical(tool$read_only, tool$name %in% c(reading, "sign_in", "upload_status", "find_users", "list_access"), info = tool$name)
+    expect_identical(tool$copy != "none", tool$name %in% c(setdiff(reading, c("list_projects", "export")), copying, "save_project", "save_project_as", "discard_changes"), info = tool$name)
 
     # What exposes data or cannot be undone waits for `confirm`.
     guarded <- tool$name %in% c("share_project", "new_share_link", "publish_project", "delete_project")
@@ -286,8 +294,8 @@ test_that("every tool is well formed and has a handler that takes its arguments"
       expect_false(tool$args$confirm$default)
     }
 
-    # Sharing needs other people, so accounts.
-    expect_identical(tool$modes, if (tool$name %in% c("find_users", "list_access", "share_project")) "oidc" else auth_modes, info = tool$name)
+    # Sharing needs other people, and signing in accounts.
+    expect_identical(tool$modes, if (tool$name %in% c("find_users", "list_access", "share_project", "sign_in")) "oidc" else auth_modes, info = tool$name)
 
     expect_true(exists(tool$handler, envir = asNamespace("atima"), mode = "function"), info = tool$name)
     params <- formals(get(tool$handler, envir = asNamespace("atima")))
@@ -314,9 +322,13 @@ test_that("every tool is well formed and has a handler that takes its arguments"
   expect_error(tool("Bad name", "x", "x", "session"))
   expect_error(tool("x", "x", "x", "admin"))
 
-  # A tool that changes data cannot be declared as needing only `read`,
-  # nor one that only reads as destructive, nor with a rule that is not one.
+  # A tool that changes data cannot be declared as needing only `read`
+  # (unless what it changes is the caller's working copy), nor one that
+  # only reads as destructive, nor with a rule that is not one; a guest
+  # may only be offered a tool that needs more than `read`.
   expect_error(tool("x", "x", "x", "session", read_only = FALSE, scope = "read"))
+  expect_error(tool("x", "x", "x", "session", read_only = FALSE, scope = "read", copy = "make"))
+  expect_error(tool("x", "x", "x", "session", guests = TRUE))
   expect_error(tool("x", "x", "x", "session", destructive = TRUE))
   expect_error(tool("x", "x", "x", "session", rule = "no_such_rule"))
 })
@@ -350,14 +362,22 @@ test_that("the real tool list follows the server's setting and its mode", {
   reading <- c(
     "list_projects", "describe_project", "list_pages", "describe_page", "run_page",
     "download_page", "list_workflows", "describe_workflow", "list_report",
-    "download_report", "export" )
-  shared  <- c("find_users", "list_access", "share_project")
+    "download_report", "export", "set_project_state", "start_workflow", "keep_result",
+    "remove_result", "order_results", "discard_changes" )
+  shared  <- c("find_users", "list_access", "share_project", "sign_in")
 
   expect_named(mcp_tools(list(auth = "none", mcp_writes = FALSE)), reading)
-  expect_named(mcp_tools(list(auth = "oidc", mcp_writes = FALSE)), reading)
+  expect_named(mcp_tools(list(auth = "oidc", mcp_writes = FALSE)), c(reading, "sign_in"))   # all of them
+
   expect_named(mcp_tools(list(auth = "oidc", mcp_writes = TRUE)), names(mcp_tool_table()))
   expect_named(mcp_tools(list(auth = "none", mcp_writes = TRUE)), setdiff(names(mcp_tool_table()), shared))
   expect_named(mcp_tools(list(auth = "oidc", mcp_writes = TRUE), list(scope = "read")), reading)
+
+  # Someone who has not signed in: what a browser guest has, Save as and
+  # Save too, and signing in, which is only for them.
+  anonymous <- list(scope = "read", anonymous = TRUE)
+  expect_named(mcp_tools(list(auth = "oidc", mcp_writes = TRUE), anonymous), c(setdiff(reading, "discard_changes"), "save_project", "save_project_as", "discard_changes", "sign_in"))
+  expect_named(mcp_tools(list(auth = "oidc", mcp_writes = FALSE), anonymous), c(reading, "sign_in"))
 })
 
 
@@ -397,14 +417,14 @@ test_that("tools/list gives each tool a name, a description and a valid input sc
     expect_false(validator$validate(to_json(list(no_such_argument = 1))), info = tool$name)
   }
 
-  # The list fits comfortably in a model's context (about 9,000 tokens with
-  # every tool, a third less with the reading tools alone).
-  expect_lt(nchar(resp$body), 36000)
+  # The list fits comfortably in a model's context (about 10,000 tokens with
+  # every tool, a third less with the tools that change no data).
+  expect_lt(nchar(resp$body), 40000)
 
   REQ$CONFIG$mcp_writes <- FALSE
   resp <- handle_request(mcp_request("tools/list"), test_app(REQ))
-  expect_length(response_json(resp)$result$tools, 11)
-  expect_lt(nchar(resp$body), 18000)
+  expect_length(response_json(resp)$result$tools, 17)
+  expect_lt(nchar(resp$body), 27000)
 })
 
 
@@ -425,6 +445,11 @@ test_that("example calls satisfy the tools' input schemas", {
     start_workflow    = list(project = "abcdefghijkl", workflow = "compare-groups", answers = list(group = "Body Site")),
     keep_result       = list(project = "abcdefghijkl", page = "alpha", request = json_empty(), visit_id = 3, caption = "Diversity"),
     remove_result     = list(project = "abcdefghijkl", item_id = 4),
+    order_results     = list(project = "abcdefghijkl", item_ids = list(4, 2, 3)),
+    save_project      = list(project = "abcdefghijkl"),
+    save_project_as   = list(project = "hmp50", title = "My look at hmp50", description = "With Body Site as the groups."),
+    discard_changes   = list(project = "hmp50"),
+    sign_in           = json_empty(),
     export            = list(project = "hmp50", what = "biom", format = "hdf5"),
     upload_project    = list(title = "A new dataset"),
     upload_component  = list(project = "abcdefghijkl", component = "metadata"),

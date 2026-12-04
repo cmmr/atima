@@ -38,9 +38,13 @@
 # `check_host()` and `check_origin()` in `R/auth.R` apply to the route as to
 # every route, which is what the specification asks of a local server
 # against DNS rebinding. With `auth = "oidc"` it is the user of the bearer
-# token in the `Authorization` header (`R/oauth.R`); a request without a
-# valid one is answered 401 with a `WWW-Authenticate` header, which is how
-# an app learns where to sign in. Cookies play no part here.
+# token in the `Authorization` header (`R/oauth.R`); a request with a token
+# that is not valid is answered 401 with a `WWW-Authenticate` header, which
+# is how an app learns where to sign in. Signing in is optional, as it is
+# in the browser: a request with no token is from someone who has not
+# signed in, who can do what a browser guest can (`R/mcp-copies.R`), and
+# is answered 401 only when they ask for more (`sign_in`, or a tool that
+# needs it). Cookies play no part here.
 #______________________________________________________________________________
 
 
@@ -230,14 +234,23 @@ mcp_post <- function (REQ, body, headers) {
 #' @param headers  The request's headers, named in lower case.
 #' @return `list(user_id, grant_id, scope, app)`: the user; the connection
 #'         the app was approved under, or `NULL` without accounts; what the
-#'         app may do (`"read"`, `"write"`); and the app's name. Or, on a
-#'         server with accounts, the 401 response for a request that has no
-#'         valid token.
+#'         app may do (`"read"`, `"write"`); and the app's name. On a server
+#'         with accounts, a request without a token is from someone who has
+#'         not signed in: `anonymous` is `TRUE` and `user_id` `NULL` (until
+#'         their `guest_key` names a guest, `mcp_caller()`). Or the 401
+#'         response for a request whose token is not valid.
 #' @noRd
 mcp_identify <- function (REQ, headers) {
 
   if (identical(REQ[['CONFIG']][['auth']], "none"))
     return (list(user_id = local_owner(REQ[['DB']]), grant_id = NULL, scope = oauth_scopes, app = "An AI app"))
+
+  # Signing in is optional, as it is for the browser: a request with no
+  # token at all is from someone who has not signed in (`R/mcp-copies.R`).
+  # A token that is sent must be valid.
+  value <- unname(headers["authorization"])
+  if (length(value) != 1 || is.na(value) || !nzchar(value))
+    return (list(user_id = NULL, grant_id = NULL, scope = "read", app = "An AI app", anonymous = TRUE))
 
   oauth_caller(REQ, headers)
 }
@@ -468,7 +481,7 @@ mcp_dispatch <- function (REQ, msg) {
       if (!is.null(msg[['params']][['cursor']]))
         mcp_stop(-32602L, "Invalid params: the tool list has one page, so there is no cursor to continue from.")
       mcp_result(msg, cache = cache, result = list(
-        tools = unname(lapply(mcp_tools(REQ[['CONFIG']], REQ[['CALLER']]), tool_definition)) ))
+        tools = unname(lapply(mcp_tools(REQ[['CONFIG']], REQ[['CALLER']]), tool_definition, caller = REQ[['CALLER']])) ))
     },
 
     "tools/call" = mcp_call_tool(REQ, msg),
@@ -493,7 +506,21 @@ mcp_call_tool <- function (REQ, msg) {
   if (!is_scalar_character(name))
     mcp_stop(-32602L, "Invalid params: tools/call needs the tool's name.")
 
-  tool <- mcp_tools(REQ[['CONFIG']], REQ[['CALLER']])[[name]]
+  tool      <- mcp_tools(REQ[['CONFIG']], REQ[['CALLER']])[[name]]
+  anonymous <- isTRUE(REQ[['CALLER']][['anonymous']])
+
+  # An app that signed in and asks to again is told that it has.
+  if (is.null(tool) && identical(name, "sign_in") && !anonymous)
+    tool <- mcp_tools(REQ[['CONFIG']])[[name]]
+
+  # Asked to sign in, or for a tool that needs it: the answer that makes an
+  # app sign in (the MCP authorization specification).
+  if (anonymous && (identical(name, "sign_in") || (is.null(tool) && !is.null(mcp_tools(REQ[['CONFIG']])[[name]]))))
+    return (oauth_challenge(
+      REQ         = REQ,
+      description = if (identical(name, "sign_in")) "Sign in to use your own projects, and to save."
+                    else "This tool needs you to sign in: sign in, and allow changes.",
+      scope       = if (identical(name, "sign_in")) "read" else "read write" ))
 
   # A tool this server has, but that the person did not let this app use:
   # the answer that makes an app ask them again (RFC 6750, section 3.1).

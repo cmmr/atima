@@ -97,13 +97,25 @@ mcp_taxa_max   <- 10L
 #'                     `tool_call()` fetches it first if the main process
 #'                     does not have it, and the handler must answer
 #'                     without a job of its own.
+#' @param copy         The caller's working copy of the project
+#'                     (`R/mcp-copies.R`): `"none"`, the tool works on the
+#'                     saved project; `"use"`, on the working copy if the
+#'                     caller has one, else on the saved project, read
+#'                     only; `"make"`, on the working copy, made first if
+#'                     the caller has none. A tool that changes only the
+#'                     caller's own working copy needs no more than the
+#'                     `read` scope, and is neither capped nor recorded as
+#'                     a change: a browser viewer does the same in a tab.
+#' @param guests       For a tool that needs the `write` scope: is it
+#'                     offered all the same to a caller who has not signed
+#'                     in, as the browser offers it to a guest?
 #' @return A list of class `tool`.
 #' @noRd
 tool <- function (
     name, title, description, permission, args = list(), read_only = TRUE,
     scope = if (read_only) "read" else "write", rule = NULL, modes = auth_modes,
     destructive = FALSE, idempotent = read_only, open_world = FALSE,
-    usage_fn = NULL, summary = FALSE ) {
+    usage_fn = NULL, summary = FALSE, copy = "none", guests = FALSE ) {
 
   stopifnot(
     is_scalar_character(name), grepl("^[a-z][a-z_]{0,63}$", name),
@@ -112,7 +124,10 @@ tool <- function (
     is_one_of(permission, tool_levels),
     is_bool(read_only),
     is_one_of(scope, oauth_scopes),
-    read_only || scope == "write",
+    is_one_of(copy, c("none", "use", "make")),
+    copy == "none" || "project" %in% names(args),
+    read_only || scope == "write" || copy != "none",
+    is_bool(guests), !guests || scope == "write",
     is.null(rule) || is_one_of(rule, names(access_rules)),
     is.character(modes), length(modes) > 0, all(modes %in% auth_modes),
     is_bool(destructive), !(read_only && destructive),
@@ -145,6 +160,8 @@ tool <- function (
     usage       = usage,
     usage_fn    = usage_fn,
     summary     = summary,
+    copy        = copy,
+    guests      = guests,
     strict      = TRUE,
     args        = args ))
 }
@@ -200,7 +217,8 @@ mcp_tool_table <- function () {
         name        = "list_projects",
         title       = "List projects",
         description = paste(
-          "List the projects (microbiome datasets) you can open: the caller's own and the public examples.",
+          "List the projects (microbiome datasets) you can open: the caller's own and the public examples; for an",
+          "app that has not signed in, the public ones and those it saved with its guest_key.",
           "Each has a key, which the other tools take as `project`, a title, and its numbers of samples and taxa." ),
         permission  = "session" ),
 
@@ -216,8 +234,10 @@ mcp_tool_table <- function () {
           "was guessed from the file (data type, column classes, roles, a depth). Also its metadata fields",
           "(categorical with their values, numeric with their range), and its taxonomic ranks with the most",
           "abundant taxa of each. Call this first: the other tools take field names exactly as they are spelled",
-          "here, and the analysis pages take their defaults from the roles." ),
+          "here, and the analysis pages take their defaults from the roles. If you have a working copy of the",
+          "project, the state is the copy's; `working_copy` says whether it has unsaved changes." ),
         permission  = "viewer",
+        copy        = "use",
         args        = list(project = project) ),
 
       tool(
@@ -247,7 +267,7 @@ mcp_tool_table <- function () {
     # order an app uses them; those that change the saved project lead the
     # tools that change data.
     pages <- mcp_page_tools(project)
-    tools <- c(tools[1:2], pages[['read']], tools[-(1:2)], pages[['write']], mcp_write_tools(project, samples))
+    tools <- c(tools[1:2], pages[['read']], tools[-(1:2)], pages[['write']], mcp_copy_tools(project), mcp_write_tools(project, samples))
 
     names(tools) <- vapply(tools, function (t) t[['name']], character(1))
     tools
@@ -263,27 +283,35 @@ mcp_tool_table <- function () {
 #'
 #' @param caller  Who is asking (`mcp_identify()`): the tools are then
 #'                limited to what the person let this app do. `NULL` for
-#'                every tool the server has.
+#'                every tool the server has. A caller who has not signed
+#'                in gets the tools a browser guest has: those that read,
+#'                those that change only their own working copy, and the
+#'                few that a guest may use (`guests`); `sign_in` is only
+#'                for them.
 #' @noRd
 mcp_tools <- function (config = list(), caller = NULL) {
 
-  mode <- config[['auth']] %||% "none"
+  mode      <- config[['auth']] %||% "none"
+  anonymous <- isTRUE(caller[['anonymous']])
 
   Filter(x = mcp_tool_table(), function (t) {
     (t[['scope']] == "read" || isTRUE(config[['mcp_writes']])) &&
       mode %in% t[['modes']] &&
-      (is.null(caller) || t[['scope']] %in% caller[['scope']])
+      (is.null(caller) || t[['scope']] %in% caller[['scope']] || (anonymous && t[['guests']])) &&
+      (t[['name']] != "sign_in" || is.null(caller) || anonymous)
   })
 }
 
 
 #______________________________________________________________________________
-#' A tool as `tools/list` shows it.
+#' A tool as `tools/list` shows it. For a caller who has not signed in,
+#' every tool takes `guest_key` too (`tool_guest()`).
 #' @noRd
-tool_definition <- function (tool) {
+tool_definition <- function (tool, caller = NULL) {
 
   args     <- tool[['args']]
   required <- names(args)[!vapply(args, function (a) a[['optional']], logical(1))]
+  if (isTRUE(caller[['anonymous']])) args[['guest_key']] <- guest_key_arg()
 
   list(
     name        = tool[['name']],
@@ -306,12 +334,18 @@ tool_definition <- function (tool) {
 
 #______________________________________________________________________________
 #' Who is calling the MCP endpoint: what `mcp_post()` found out before it
-#' read the message (`mcp_identify()`).
-#' @return `list(user_id, grant_id, scope, app)`
+#' read the message (`mcp_identify()`), and, for a caller who has not
+#' signed in, the guest their `guest_key` names (`tool_guest()`).
+#' @return `list(user_id, grant_id, scope, app)`, and `anonymous` for a
+#'         caller who has not signed in, whose `user_id` is their guest's
+#'         or `NULL`.
 #' @noRd
-mcp_caller <- function (REQ) {
+mcp_caller <- function (REQ, guest_key = NULL) {
 
   caller <- REQ[['CALLER']]
+
+  if (isTRUE(caller[['anonymous']]))
+    return (tool_guest(REQ, caller, guest_key))
 
   if (is.null(caller[['user_id']]))
     stop_unauthorized("Sign in to use this server.")
@@ -347,19 +381,32 @@ tool_call <- function (REQ, tool, args) {
   # What kind of action this is, for the record of the server's use.
   usage_tool(REQ, tool)
 
-  caller <- mcp_caller(REQ)
+  # A guest's key is not one of the tool's own arguments: it says who is
+  # calling, and only for a caller who has not signed in.
+  guest_key <- args[['guest_key']]
+  args[['guest_key']] <- NULL
 
-  sql  <- "SELECT full_name FROM users WHERE user_id = ?"
-  name <- db_query(DB, sql, "TCall1", list(caller[['user_id']]))
+  # A working copy is made for someone: a caller who has not signed in
+  # becomes a guest when they first change one, as a browser does. A page
+  # run alone does not make them one; its run is then in no visit log.
+  caller <- mcp_caller(REQ, guest_key)
+  if (identical(tool[['copy']], "make") && !tool[['read_only']] && is.null(caller[['user_id']]) && is_scalar_character(args[['project']]))
+    caller <- tool_new_guest(REQ, caller)
+  REQ[['CALLER']] <- caller
 
-  REQ[['SESSION']] <- list(user_id = caller[['user_id']])
+  name <- if (!is.null(caller[['user_id']]))
+    db_query(DB, "SELECT full_name FROM users WHERE user_id = ?", "TCall1", list(caller[['user_id']]))
+
+  REQ[['SESSION']] <- list(user_id = caller[['user_id']], job_user = tool_job_user(REQ, caller))
 
   if (is_scalar_character(args[['project']]) && "project" %in% names(tool[['args']]))
-    REQ[['SESSION']] <- tool_session(REQ, caller, args[['project']], tool[['permission']])
+    REQ[['SESSION']] <- tool_session(REQ, caller, args[['project']], tool[['permission']], tool[['copy']])
 
   REQ[['SESSION']][['full_name']] <- name
 
-  if (!tool[['read_only']])
+  # Changes to data are capped and recorded; changes to one's own working
+  # copy are not, as in a browser tab.
+  if (tool_changes_data(tool))
     check_change_cap(REQ, caller)
 
   checked <- function () tool_run(REQ, tool, args, caller)
@@ -400,9 +447,9 @@ tool_run <- function (REQ, tool, args, caller) {
   names(args) <- handler_args(names(args))
 
   record <- function (out) {
-    if (!is.null(out[['change']]))
+    if (!is.null(out[['change']]) && tool_changes_data(tool))
       record_change(DB, caller, tool[['name']], out[['change']], out[['project_id']] %||% REQ[['SESSION']][['project_id']])
-    out
+    tool_copy_result(REQ, tool, out)
   }
 
   handler <- get(tool[['handler']], envir = asNamespace("atima"), mode = "function")
@@ -425,28 +472,71 @@ tool_run <- function (REQ, tool, args, caller) {
 #______________________________________________________________________________
 #' The project a tool call names, in the shape of a tab's session.
 #'
-#' A tool call has no working copy: what it reads and writes is the saved
-#' project (`working_copy()`), so `saved_copy` is set. Its visit log gets
-#' an entry for a page run only when the caller could change the project
-#' through this app (`log_visits`), since the log is part of the project
-#' that its Report shows. The R code a page gives downloads the project's
-#' stored file by its key (`draft_key`), as for a saved project in a tab.
+#' Without a working copy (`copy = "none"`, or `"use"` when the caller has
+#' none) the call reads the saved project (`working_copy()`), so
+#' `saved_copy` is set, and changes nothing of it: a page run leaves no
+#' entry in its visit log. With one, the session is the copy's, as a tab's
+#' is its draft's (`tool_copy_open()`), and the copy's visit log, Report,
+#' workflow runs and state are what the call reads and writes. The R code
+#' a page gives downloads the project's stored file by its key
+#' (`draft_key`): a working copy always has the saved project's file.
 #'
 #' @param level  The tool's permission (`caller_project()`).
+#' @param copy   The tool's `copy`.
 #' @noRd
-tool_session <- function (REQ, caller, key, level) {
+tool_session <- function (REQ, caller, key, level, copy = "none") {
 
-  session <- caller_project(REQ[['DB']], caller[['user_id']], key, level)
+  DB      <- REQ[['DB']]
+  user_id <- caller[['user_id']]
 
-  sql  <- "SELECT permission_id FROM permissions WHERE project_id = ? AND user_id = ?"
-  perm <- db_query(REQ[['DB']], sql, "TSess1", list(session[['project_id']], caller[['user_id']]))
+  session <- tryCatch(
+    expr  = caller_project(DB, user_id, key, level),
+    error = function (e) {
+      # Someone who has not signed in is told how to reach the projects
+      # that are not public, whether or not the key is one.
+      if (isTRUE(caller[['anonymous']]) && inherits(e, "atima_http_error") && identical(as.integer(e[['status']]), 404L))
+        stop_not_found(paste(
+          "There is no project with that key, or you do not have access to it.",
+          "This app has not signed in, so it can use public projects and those saved with its guest_key;",
+          "call sign_in to use a person's own projects." ))
+      stop(e)
+    })
 
-  c(session, list(
+  perm <- if (!is.null(user_id))
+    db_query(DB, "SELECT permission_id FROM permissions WHERE project_id = ? AND user_id = ?", "TSess1", list(session[['project_id']], user_id))
+
+  session <- c(session, list(
     saved_copy    = TRUE,
-    log_visits    = identical(session[['access']], "editor") && tool_writes(REQ[['CONFIG']], caller),
+    log_visits    = FALSE,
     draft_key     = session[['project_key']],
     is_saved      = TRUE,
-    permission_id = perm %||% NA_integer_ ))
+    permission_id = perm %||% NA_integer_,
+    job_user      = REQ[['SESSION']][['job_user']] ))
+
+  if (copy == "none" || is.null(user_id)) return (session)
+
+  found <- tool_copy_find(DB, user_id, session[['project_id']], REQ[['CONFIG']][['session_ttl']])
+  if (is.null(found) && copy == "make") found <- tool_copy_make(REQ, user_id, session[['project_id']])
+  if (is.null(found)) return (session)
+
+  tool_copy_open(REQ, session, found)
+}
+
+
+#' Does a tool change data, so that it is capped and recorded? Not one that
+#' only reads, and not one that changes only the caller's working copy.
+#' @noRd
+tool_changes_data <- function (tool) {
+  !tool[['read_only']] && identical(tool[['scope']], "write")
+}
+
+
+#' Who a call's jobs count against (`jobs_per_user`): the caller, or, for
+#' one who has not signed in and has no guest yet, their address.
+#' @noRd
+tool_job_user <- function (REQ, caller) {
+  if (!is.null(caller[['user_id']])) return (caller[['user_id']])
+  paste0("address:", REQ[['CLIENT']][['ip_address']] %||% "unknown")
 }
 
 

@@ -153,8 +153,9 @@ update_draft <- function (REQ, file, data) {
 
 #______________________________________________________________________________
 #' Change the state of the session's working copy (`R/project-state.R`),
-#' and reload the session: its draft; or, for a tool call, which works on
-#' the saved project (`working_copy()`), the project itself.
+#' its draft, and reload the session. A tool call's session is its
+#' caller's working copy (`R/mcp-copies.R`), which has no key to reload it
+#' by, so its state is set in place.
 #' @param state  A state, as `check_state()` returned it.
 #' @noRd
 update_state <- function (REQ, state) {
@@ -165,15 +166,18 @@ update_state <- function (REQ, state) {
     state <- state_keep_default_depth(state, state_parse(REQ[['SESSION']][['state']]), detected)
 
   owner <- working_copy(REQ[['SESSION']])
+  if (!identical(owner[['col']], "draft_id"))
+    stop("A state is only ever set on a working copy, never on a saved project directly.")
 
-  if (identical(owner[['col']], "project_id")) {
-    json <- state_json(state)
-    db_update(REQ[['DB']], "projects", owner[['id']], "UStat2", state = json)
-    REQ[['SESSION']][['state']] <- json
+  json <- state_json(state)
+  db_update(REQ[['DB']], "drafts", owner[['id']], "UStat1", state = json)
+
+  if (is.null(REQ[['SESSION']][['session_key']])) {
+    REQ[['SESSION']][['state']]    <- json
+    REQ[['SESSION']][['is_saved']] <- identical(state_parse(json), state_parse(REQ[['SESSION']][['proj_state']]))
     return (invisible(NULL))
   }
 
-  db_update(REQ[['DB']], "drafts", REQ[['SESSION']][['draft_id']], "UStat1", state = state_json(state))
   resume_session(REQ)
   invisible(NULL)
 }
