@@ -78,7 +78,7 @@ page_code <- function (file, prep, state, retyped, prepared, steps, plot) {
   }
 
   # The steps.
-  lines <- c(lines, "")
+  if (length(steps) > 0) lines <- c(lines, "")
   for (name in names(steps)) {
     s     <- steps[[name]]
     input <- s[['input']]

@@ -135,7 +135,7 @@ work_page <- function (ctx, file, out_dir, page, request, state, image, checked 
 
   # Tables, Methods, code.
   tables <- lapply(intersect(drawn, names(results)), function (name)
-    result_table(name, results[[name]], def[['chain']][[name]][['table']], title = if (name %in% names(drawing)) def[['label']]))
+    result_table(name, results[[name]], def[['chain']][[name]][['table']], title = if (name %in% c(names(drawing), def[['result']])) def[['label']]))
 
   n       <- list(start = prepared[['n_start']], kept = prepared[['n_kept']] %||% nrow(prepared[['counts']]), rarefied = nrow(prepared[['counts']]))
   methods <- page_methods(

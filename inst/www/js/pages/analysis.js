@@ -171,6 +171,7 @@ export function show(container, id, settings = null) {
       const values = st.values[step.name] || {};
       const on     = S.isOn(step, st.on);
       const sel    = step.selector ? step.params.find(p => p.name === step.selector) : null;
+      if (!step.optional && !step.params.length) return null;    // nothing to set
       const toggle = step.optional ? h('label.inline.step-toggle', { title: on ? 'Leave this step out' : 'Run this step too' },
         h('input', { type: 'checkbox', checked: on, onchange: e => {
           st = { ...st, on: { ...st.on, [step.name]: e.target.checked } };
@@ -299,8 +300,10 @@ export function show(container, id, settings = null) {
 
     // The plot drawn: the result's own first, or another than was asked
     // for when the result does not have that one.
+    const was = currentPlot();
     shown = { step: resp.plot.step, type: resp.plot.type };
-    if (st.plot && (st.plot.step !== shown.step || st.plot.type !== shown.type)) { st = { ...st, plot: shown }; keep(); drawControls(); }
+    if (st.plot && (st.plot.step !== shown.step || st.plot.type !== shown.type)) { st = { ...st, plot: shown }; keep(); }
+    if (!was || was.step !== shown.step || was.type !== shown.type) drawControls();
 
     lastPlots = (resp.plots || []).flatMap(p => (p.types || []).map(type => ({ step: p.step, type, title: p.title })));
     img.alt = `${S.plotLabel(resp.plot.type)} of ${(lastPlots.find(p => p.step === resp.plot.step) || {}).title || schema.label}.`;
