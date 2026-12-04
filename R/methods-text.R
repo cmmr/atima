@@ -9,8 +9,10 @@
 #  1. the preparation, in atima's words, since atima did it (the samples
 #     kept, the rank, rarefying) and mieco's history starts at the table it
 #     was given;
-#  2. the steps, in mieco's words, except where mieco can only name the
-#     function: there atima writes the sentence (`R/methods-own.R`);
+#  2. the steps, in mieco's words (mieco has a sentence, with references,
+#     for every function that returns a result), without the R names of the
+#     inputs each step was given ("with counts from rarefy()": the sentences
+#     before it say what it was given);
 #  3. how the figure was drawn, when the figure is itself the analysis;
 #  4. the software, with R, mieco and ATIMA cited.
 #
@@ -49,22 +51,14 @@ methods_parts <- function (results, preparation = character(0), figure = charact
   for (x in results) {
     m <- tryCatch(methods_text(x, format = "text"), error = function (e) NULL)
     if (is.null(m)) next
-    m       <- unclass(m)
-    refs    <- c(refs, m[names(m) != "text"])
-    entries <- history_entries(attr(x, ".mieco")[['history']])
-    used    <- integer(0)
+    m    <- unclass(m)
+    refs <- c(refs, m[names(m) != "text"])
 
     for (s in split_sentences(m[["text"]])) {
       # The software (once, at the end) and the preparation (atima's).
       if (grepl("^Analyses were run with the R package mieco", s)) next
       if (grepl("\\((count_rollup|rarefy)\\(", s)) next
-      own <- own_rewrite(s, entries, used, x)
-      if (!is.null(own)) {
-        used  <- c(used, own[['entry']])
-        s     <- own[['sentence']]
-        refs  <- c(refs, own[['refs']])
-      }
-      steps <- c(steps, s)
+      steps <- c(steps, without_inputs(s))
     }
   }
 
@@ -169,116 +163,16 @@ atima_reference <- function () {
 
 
 #______________________________________________________________________________
-# atima's sentences where mieco can only name a function.
+# mieco's sentences, for a reader of the paragraph.
 #______________________________________________________________________________
 
-#' A history's entries in the order mieco describes them: before each
-#' entry, those of its further inputs.
+#' A sentence of mieco's without the R names of the inputs it says a step
+#' was given (", with counts from rarefy()", ", with an input from
+#' bray()"): the sentences before it say what that input is.
 #' @noRd
-history_entries <- function (history) {
-  out <- list()
-  add <- function (steps) {
-    for (s in steps) {
-      if (!is.list(s) || !is.character(s[['fn']])) next
-      add(s[['inputs']])
-      if (!any(vapply(out, identical, logical(1), s))) out[[length(out) + 1L]] <<- s
-    }
-  }
-  add(history)
-  out
-}
-
-
-#' A sentence of mieco's for a function it can only name, in atima's words.
-#'
-#' mieco's sentence is `<lead> (<call>)<tail>.`, where the lead is 'The step
-#' "<title>" was run' (or 'A further step was run'), and the tail may say
-#' which input came from which step (", with counts from rarefy()": for a
-#' reader, the sentence itself says what it was given) and the number of
-#' permutations (kept).
-#'
-#' @param entries  The result's history entries (`history_entries()`).
-#' @param used     Those already described.
-#' @return `NULL`, or `list(sentence, refs, entry)`: the new sentence, the
-#'         references it cites by key, and the entry it describes.
-#' @noRd
-own_rewrite <- function (sentence, entries, used, x) {
-
-  m <- regmatches(sentence, regexec('^(?:The step "[^"]*" was run|A further step was run) \\(([A-Za-z0-9_.]+)\\(', sentence, perl = TRUE))[[1]]
-  if (length(m) == 0) return (NULL)
-  fn <- m[[2]]
-
-  # The call, to its closing parenthesis (strings and formulas may hold
-  # parentheses of their own).
-  start <- nchar(m[[1]]) - nchar(fn)           # where `fn(` begins
-  end   <- call_end(sentence, start + nchar(fn))
-  if (is.na(end)) return (NULL)
-  call  <- substr(sentence, start, end)
-  tail  <- sub("\\.$", "", substring(sentence, end + 2L))
-  tail  <- gsub(", with [A-Za-z_.]+ from [A-Za-z0-9_.]+\\(\\)(?: and [A-Za-z_.]+ from [A-Za-z0-9_.]+\\(\\))*", "", tail, perl = TRUE)
-
-  which <- setdiff(which(vapply(entries, function (e) identical(e[['fn']], fn), logical(1))), used)
-  if (length(which) == 0) return (NULL)
-  own <- own_sentence(entries[[which[[1]]]], x)
-  if (is.null(own)) return (NULL)
-
-  keys <- own[['keys']]
-  refs <- if (length(keys) > 0) {
-    df <- mieco::list_references(keys)
-    stats::setNames(plain_reference(df[['text']]), keys)
-  } else character(0)
-  cite <- if (length(keys) > 0) paste0("; ", paste(cite_labels(keys), collapse = "; ")) else ""
-
-  list(
-    sentence = paste0(own[['lead']], " (", call, cite, ")", tail, "."),
-    refs     = refs,
-    entry    = which[[1]] )
-}
-
-
-#' Where the call that opens at `open` (the position of its "(") closes:
-#' the position of the matching ")", skipping quoted strings; `NA` if it
-#' does not close.
-#' @noRd
-call_end <- function (text, open) {
-  chars <- strsplit(text, "")[[1]]
-  depth <- 0L
-  quote <- ""
-  for (i in seq.int(open, length(chars))) {
-    ch <- chars[[i]]
-    if (nzchar(quote)) { if (ch == quote) quote <- ""; next }
-    if (ch %in% c("'", '"')) { quote <- ch; next }
-    if (ch == "(") depth <- depth + 1L
-    if (ch == ")") { depth <- depth - 1L; if (depth == 0L) return (i) }
-  }
-  NA_integer_
-}
-
-
-#' References as plain text: Rd's \doi{} and \url{} as addresses, no
-#' markdown, as `methods_text(format = "text")` gives them.
-#' @noRd
-plain_reference <- function (text) {
-  text <- gsub("\\\\doi\\{([^}]*)\\}", "https://doi.org/\\1", text)
-  text <- gsub("\\\\url\\{([^}]*)\\}", "\\1", text)
-  gsub("*", "", text, fixed = TRUE)
-}
-
-
-#' References as cited in the text, as mieco cites them: "Bray & Curtis
-#' 1957", "Zhou et al. 2022".
-#' @noRd
-cite_labels <- function (keys) {
-  refs <- mieco::list_references(keys)
-  vapply(seq_along(keys), function (i) {
-    authors <- refs[['authors']][[i]]
-    if (is.na(authors) || is.na(refs[['year']][[i]])) return (keys[[i]])
-    parts <- strsplit(authors, "(?<=\\.),\\s+(?:&\\s+)?|,?\\s+&\\s+", perl = TRUE)[[1]]
-    et_al <- grepl("^et al", parts)
-    names <- trimws(sub(",.*$", "", parts[!et_al]))
-    who   <- if (any(et_al) || length(names) > 2) paste(names[[1]], "et al.") else paste(names, collapse = " & ")
-    paste(who, refs[['year']][[i]])
-  }, character(1))
+without_inputs <- function (sentence) {
+  gsub(", with (?:`?[A-Za-z_.]+`?|an input) from `?[A-Za-z0-9_.]+\\(\\)`?(?: and (?:`?[A-Za-z_.]+`?|an input) from `?[A-Za-z0-9_.]+\\(\\)`?)*",
+       "", sentence, perl = TRUE)
 }
 
 
@@ -386,14 +280,28 @@ lower_first_inv <- function (x) paste0(toupper(substr(x, 1, 1)), substring(x, 2)
 #' A call as mieco writes it in a Methods paragraph: `fn(a = 1, b = 'x')`.
 #' @noRd
 methods_call <- function (fn, args) {
-  vals <- vapply(args, function (v) {
+  value <- function (v) {
     if (is.null(v)) return ("NULL")
+    if (is.list(v)) {   # a list of values (`varpart()`'s `sets`), with their names
+      n <- names(v) %||% rep("", length(v))
+      return (paste0("list(", paste0(ifelse(nzchar(n), paste0("'", n, "' = "), ""), vapply(v, value, ""), collapse = ", "), ")"))
+    }
     if (is.character(v) && length(v) == 1 && grepl("~", v, fixed = TRUE)) return (v)
     txt <- if (is.character(v)) ifelse(is.na(v), "NA", paste0("'", v, "'")) else vapply(v, function (e) format(e, digits = 7L, trim = TRUE), "")
     if (length(v) != 1) txt <- paste0("c(", paste(txt, collapse = ", "), ")")
     txt
-  }, character(1))
+  }
+  vals <- vapply(args, value, character(1))
   sprintf("%s(%s)", fn, paste(if (length(vals) > 0) paste(names(args), "=", vals), collapse = ", "))
+}
+
+
+#' "a", "a and b", "a, b and c".
+#' @noRd
+words_and <- function (x) {
+  x <- as.character(x)
+  if (length(x) <= 1) return (paste(x, collapse = ""))
+  paste(paste(utils::head(x, -1), collapse = ", "), "and", utils::tail(x, 1))
 }
 
 
