@@ -25,18 +25,29 @@
 #'
 #' @param items    The kept results, in order: `list(item_id, page, label,
 #'                 caption, note, summary, request, image, state, workflow,
-#'                 workflow_title)`, the last two saying which guided
-#'                 workflow and step a result was kept from ("" if none).
+#'                 workflow_title, made_from, kept_utc)`: `workflow` and
+#'                 `workflow_title` say which guided workflow and step a
+#'                 result was kept from ("" if none); `made_from` and
+#'                 `kept_utc` what it was made from and when
+#'                 (`kept_changed_note()`).
 #' @param what     `"view"`, `"html"`, `"zip"` or `"docx"`.
 #' @param tried    What else was tried (`report_job()`), or `NULL`.
 #' @param project  The project's title.
 #' @param versions From `software_versions()`.
+#' @param file_hash  The hash of `file`'s content (`biom_files.hash`).
 #' @return For `"view"`: `list(items, methods, code, tried)`. Else
 #'         `list(file, filename)`.
 #' @noRd
-work_report <- function (ctx, file, out_dir, items, what, tried = NULL, project = "", versions = list(), code_file = "full.hdf5") {
+work_report <- function (ctx, file, out_dir, items, what, tried = NULL, project = "", versions = list(), code_file = "full.hdf5", file_hash = "") {
 
   worker_init(ctx)
+
+  # Which results are made from data that changed since they were kept.
+  if (any(!is.na(unlist(lapply(items, `[[`, "made_from"))))) {
+    detected <- cached_summary(ctx, file)[['detected']]
+    for (i in seq_along(items))
+      items[[i]][['changed']] <- kept_changed_note(items[[i]][['made_from']], file_hash, items[[i]][['state']], detected, items[[i]][['kept_utc']])
+  }
   full <- what == "zip"
   made <- lapply(items, function (it) report_make(ctx, file, out_dir, it, code_file, full))
   ok   <- vapply(made, function (m) is.null(m[['error']]), logical(1))
@@ -53,6 +64,7 @@ work_report <- function (ctx, file, out_dir, items, what, tried = NULL, project 
         c(
           lapply(it[c("item_id", "page", "label", "caption", "note", "summary")], unbox),
           if (nzchar(it[['workflow']] %||% "")) list(workflow_label = unbox(it[['workflow']])),
+          if (nzchar(it[['changed']] %||% "")) list(data_changed = unbox(it[['changed']])),
           if (!is.null(m[['error']])) list(error = unbox(m[['error']]))
           else list(
             file     = m[['file']],
@@ -201,6 +213,7 @@ report_html <- function (items, made, methods, tried, project, versions, embed =
       sprintf('<section><h2>%i. %s</h2>', i, e(report_label(it))),
       if (nzchar(it[['caption']] %||% "")) sprintf('<p class="page">%s</p>', e(it[['label']])) else "",
       if (nzchar(it[['workflow']] %||% "")) sprintf('<p class="page">From %s</p>', e(it[['workflow']])) else "",
+      if (nzchar(it[['changed']] %||% "")) sprintf('<p class="changed">%s</p>', e(it[['changed']])) else "",
       if (!is.null(m[['error']])) sprintf('<p class="error">This result could not be made again: %s</p>', e(m[['error']]))
       else paste0(
         figure(m),
@@ -216,7 +229,7 @@ report_html <- function (items, made, methods, tried, project, versions, embed =
     paste(vapply(tried, FUN.VALUE = "", function (t) sprintf(
       "<li><b>%s</b>: %s. %s%s</li>", e(t[['label']]), e(if (nzchar(t[['summary']])) t[['summary']] else "the page's defaults"),
       if (identical(t[['outcome']], "failed")) sprintf("Failed: %s ", e(t[['message']])) else "Ran. ",
-      e(sprintf("(%s, %s%s)", t[['last_utc']], if (nzchar(t[['who']])) t[['who']] else "someone", if (t[['n_runs']] > 1) sprintf(", %i runs", as.integer(t[['n_runs']])) else "")) )), collapse = ""),
+      e(sprintf("(%s%s%s)", t[['last_utc']], if (nzchar(t[['who']] %||% "")) paste0(", ", t[['who']]) else "", if (t[['n_runs']] > 1) sprintf(", %i runs", as.integer(t[['n_runs']])) else "")) )), collapse = ""),
     "</ul></section>" ) else ""
 
   refs <- paste0("<li>", e(as.character(methods[['references']])), "</li>", collapse = "")
@@ -260,7 +273,7 @@ report_css <- paste(
   "main{max-width:960px;margin:0 auto;padding:24px 16px 48px}",
   "h1{font-size:26px;margin:0 0 4px}h2{font-size:19px;margin:0 0 8px}h3{font-size:16px}h4{font-size:14px;margin:16px 0 6px}",
   "section{background:#fff;border:1px solid #d5d9e0;border-radius:6px;padding:16px 18px;margin:16px 0}",
-  ".meta,.page,.settings,.note{color:#586069;font-size:13px}.error{color:#b3261e}",
+  ".meta,.page,.settings,.note{color:#586069;font-size:13px}.error{color:#b3261e}.changed{color:#8a5a00}",
   ".table{overflow-x:auto}table{border-collapse:collapse;font-size:12.5px}th,td{border-bottom:1px solid #e7eaef;padding:3px 8px;text-align:left;white-space:nowrap}",
   "img{display:block;margin:8px 0;max-width:100%;height:auto}.refs li{margin:4px 0}" )
 
@@ -283,8 +296,9 @@ report_readme <- function (items, made, project, versions, labels, tried) {
     sprintf("Software: ATIMA %s, mieco %s, R %s", versions[['atima']], versions[['mieco']], versions[['R']]),
     "",
     "Results, in order",
-    sprintf("  %i. %s (%s)%s", seq_along(items), labels, vapply(items, `[[`, "", "label"),
-            ifelse(vapply(made, function (m) is.null(m[['error']]), logical(1)), "", ": could not be made again")),
+    sprintf("  %i. %s (%s)%s%s", seq_along(items), labels, vapply(items, `[[`, "", "label"),
+            ifelse(vapply(made, function (m) is.null(m[['error']]), logical(1)), "", ": could not be made again"),
+            vapply(items, function (it) if (nzchar(it[['changed']] %||% "")) paste0("\n     ", it[['changed']]) else "", "")),
     "",
     "Files",
     "  report.html: the report, with its figures, tables, Methods and references",

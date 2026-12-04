@@ -4,18 +4,25 @@
 The script lists the projects you can open, reads the settings of an
 analysis page, runs it on one project and saves the figure, with its
 tables, a Methods paragraph for a manuscript and the R code that
-reproduces it.
+reproduces it. With --keep it also keeps the result for the project's
+Report, in its working copy of the project.
 It needs Python 3.8 or later and nothing outside Python's standard library.
 
     python atima_mcp.py
     python atima_mcp.py --url http://127.0.0.1:8080/mcp --project hmp50 --page ordination --metric jaccard
+    python atima_mcp.py --project hmp50 --page ordination --keep
 
-ATIMA must be running on this computer: start it in R with `atima::run()`,
-which prints the endpoint's address ("AI apps can connect to ..."). An ATIMA
-on your own computer has no accounts, so nothing has to be signed in to. A
-shared server lets in only apps that a person has signed in and approved,
-which this script does not do; use an AI app there (see the article
-"Connecting an AI app": https://cmmr.github.io/atima/articles/ai-apps.html).
+Start ATIMA in R with `atima::run()`, which prints the endpoint's address
+("AI apps can connect to ..."). An ATIMA on your own computer has no
+accounts: the script acts as you. On a shared server the script does not
+sign in, so it is a guest, as a browser is before it signs in: it sees the
+public projects. Like a browser tab, it works on its own working copy of
+a project, which only it sees; the first change it makes there gives it a
+`guest_key`, which it sends with every later call, as a browser sends its
+cookie. Pass --guest-key to come back to the same guest later. To use your
+own projects on a shared server, use an AI app, which can sign in (see the
+article "Connecting an AI app":
+https://cmmr.github.io/atima/articles/ai-apps.html).
 
 ATIMA's endpoint speaks the Model Context Protocol (MCP), revision
 2026-07-28: every request is one JSON-RPC message in a POST, which says in
@@ -45,10 +52,13 @@ class AtimaError(Exception):
 class Atima:
     """A connection to ATIMA's MCP endpoint. Nothing is kept between requests."""
 
-    def __init__(self, url, timeout=600):
+    def __init__(self, url, timeout=600, guest_key=None):
         self.url = url
         self.timeout = timeout
         self.last_id = 0
+        # Given by a shared server to a caller that has not signed in, at its
+        # first change, and sent with every call after.
+        self.guest_key = guest_key
 
     def request(self, method, params=None, tool=None):
         """Send one JSON-RPC request and return its result."""
@@ -81,7 +91,7 @@ class Atima:
                 reply = {}
             if "error" not in reply:
                 if e.code == 401:
-                    raise AtimaError("This server needs a sign-in, which this script does not do. Use it with an ATIMA on your own computer.") from None
+                    raise AtimaError("{} needs a sign-in, which this script does not do. Use an AI app that can sign in.".format(tool or method)) from None
                 raise AtimaError("The server answered HTTP {}.".format(e.code)) from None
         except urllib.error.URLError as e:
             raise AtimaError("Could not reach {} ({}). Is ATIMA running?".format(self.url, e.reason)) from None
@@ -92,11 +102,24 @@ class Atima:
 
     def call(self, tool, **arguments):
         """Call a tool. Returns its result: `structuredContent` and `content`."""
+        if self.guest_key and self.signed_out:
+            arguments["guest_key"] = self.guest_key
         result = self.request("tools/call", {"name": tool, "arguments": arguments}, tool=tool)
         if result.get("isError"):
             text = " ".join(c.get("text", "") for c in result.get("content", []) if c.get("type") == "text")
             raise AtimaError("{}: {}".format(tool, text))
+        copy = (result.get("structuredContent") or {}).get("working_copy") or {}
+        if copy.get("guest_key"):
+            self.guest_key = copy["guest_key"]
         return result
+
+    @property
+    def signed_out(self):
+        """Is this a shared server's caller that has not signed in? Its tools then take `guest_key`."""
+        if not hasattr(self, "_signed_out"):
+            tools = self.request("tools/list")["tools"]
+            self._signed_out = any("guest_key" in t["inputSchema"].get("properties", {}) for t in tools)
+        return self._signed_out
 
 
 def print_table(data, max_rows=10):
@@ -118,12 +141,14 @@ def main():
     parser.add_argument("--page", default="ordination", help="an analysis page, by its id (default: %(default)s)")
     parser.add_argument("--metric", help="for a page with a distance step: the distance metric, by its id (default: the page's)")
     parser.add_argument("--out", default="figure.png", help="where to save the figure (default: %(default)s)")
+    parser.add_argument("--keep", action="store_true", help="keep the result for the project's Report, in the working copy")
+    parser.add_argument("--guest-key", help="on a shared server: the guest_key an earlier run printed")
     opts = parser.parse_args()
 
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(errors="replace")
 
-    atima = Atima(opts.url)
+    atima = Atima(opts.url, guest_key=opts.guest_key)
 
     # Which server this is, and which tools it offers.
     found = atima.request("server/discover")
@@ -183,6 +208,20 @@ def main():
     if result["methods"]["references"]:
         print("\nReferences:\n" + "\n".join(result["methods"]["references"]))
     print("\nThe R code that reproduces it:\n" + result["code"])
+
+    # 5. Keep it for the Report. It goes into this caller's working copy of
+    # the project, which says whether it has changes that are not saved.
+    # save_project saves them into the project (for someone who can edit it,
+    # and an app that may change data); save_project_as as a new project.
+    if opts.keep:
+        extra = {"visit_id": result["visit_id"]} if result.get("visit_id") else {}
+        kept = atima.call("keep_result", project=project, page=opts.page, request=request,
+                          caption="Kept by the example script", **extra)["structuredContent"]
+        print("\nKept for the Report: {} result(s) in it now.".format(kept["n_items"]))
+        print(kept["working_copy"]["note"])
+        if atima.guest_key:
+            print("\nThis script is a guest here. To come back to the same working copy, run it again with")
+            print("  --guest-key " + atima.guest_key)
 
 
 if __name__ == "__main__":

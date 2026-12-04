@@ -65,23 +65,30 @@ test_that("the metadata documents say where and how an app signs in", {
 })
 
 
-test_that("a request to /mcp without a valid token is told where to sign in", {
+test_that("a request to /mcp without a token is from someone who has not signed in; one with a token that is not valid is told where to sign in", {
 
   s <- local_oauth_app()
 
+  # Signing in is optional, as in the browser (test-mcp-copies.R): no token
+  # is a caller who has not signed in, offered what a guest has.
   resp <- handle_request(mcp_as(NULL, "tools/list"), s$app)
+  expect_identical(resp$status, 200L)
+  expect_identical(response_json(resp)$result$cacheScope, "private")
+  names <- vapply(response_json(resp)$result$tools, `[[`, "", "name")
+  expect_true(all(c("list_projects", "run_page", "keep_result", "sign_in") %in% names))
+  expect_false(any(c("upload_project", "share_project", "copy_project", "edit_project") %in% names))
+
+  # Asked to sign in, it answers with where to.
+  resp <- handle_request(mcp_as(NULL, "tools/call", list(name = "sign_in", arguments = json_empty())), s$app)
   expect_identical(resp$status, 401L)
   expect_identical(
     www_authenticate(resp),
-    'Bearer scope="read", resource_metadata="http://localhost:8080/.well-known/oauth-protected-resource/mcp"' )
+    'Bearer error_description="Sign in to use your own projects, and to save.", scope="read", resource_metadata="http://localhost:8080/.well-known/oauth-protected-resource/mcp"' )
   expect_null(response_json(resp)$result)
 
-  # Whatever the message is: nothing is said about it, not even that it
-  # is malformed, and that goes for the handshake era's opening too.
-  for (body in list("{not json", list(jsonrpc = "2.0", id = 1, method = "initialize", params = list(protocolVersion = "2025-11-25")))) {
-    request <- mcp_http(body); request$HTTP_HOST <- "localhost:8080"
-    expect_identical(handle_request(request, s$app)$status, 401L)
-  }
+  # Its messages are read like anyone's.
+  request <- mcp_http("{not json"); request$HTTP_HOST <- "localhost:8080"
+  expect_identical(handle_request(request, s$app)$status, 400L)
 
   # A token nobody issued, and things that are not bearer tokens.
   resp <- handle_request(mcp_as(paste0("ata_", random_string(48)), "tools/list"), s$app)
@@ -94,14 +101,16 @@ test_that("a request to /mcp without a valid token is told where to sign in", {
     expect_identical(handle_request(request, s$app)$status, 401L, info = value)
   }
 
-  # A browser's cookie is not looked at here: someone signed in is still
-  # nobody to /mcp.
+  # A browser's cookie is not looked at here: someone signed in in the
+  # browser has not signed in at /mcp, and is offered what anyone is.
   user    <- add_test_user(s$DB, "Ada Lovelace")
   session <- add_test_session(s$DB, user, add_test_project(s$DB, user)$project_id)
   request <- mcp_as(NULL, "tools/list")
   request$HTTP_COOKIE <- paste0("auth_token=", session$auth_token)
   request$HEADERS[["x-session-key"]] <- session$session_key
-  expect_identical(handle_request(request, s$app)$status, 401L)
+  resp    <- handle_request(request, s$app)
+  expect_identical(resp$status, 200L)
+  expect_true("sign_in" %in% vapply(response_json(resp)$result$tools, `[[`, "", "name"))
 
   # An auth token is not an access token, and the other way round: a
   # bearer token is accepted nowhere but at /mcp.
@@ -194,8 +203,8 @@ test_that("an app is connected for reading, used, refreshed and disconnected", {
   expect_true(is.na(grant$used_utc))
 
 
-  # The token works at /mcp. The tool list is the three that read, and says
-  # that it is this caller's own.
+  # The token works at /mcp. The tool list is those that read or change
+  # only the caller's working copy, and says that it is this caller's own.
   resp   <- handle_request(mcp_as(tokens$access_token, "tools/list"), s$app)
   result <- response_json(resp)$result
   expect_identical(resp$status, 200L)
@@ -204,7 +213,8 @@ test_that("an app is connected for reading, used, refreshed and disconnected", {
     vapply(result$tools, function (t) t$name, character(1)),
     c("list_projects", "describe_project", "list_pages", "describe_page", "run_page",
       "download_page", "list_workflows", "describe_workflow", "list_report",
-      "download_report", "export" ) )
+      "download_report", "export", "set_project_state", "start_workflow", "keep_result",
+      "remove_result", "order_results", "discard_changes" ) )
 
   expect_identical(response_json(handle_request(mcp_as(tokens$access_token, "server/discover"), s$app))$result$cacheScope, "public")
 
@@ -298,7 +308,7 @@ test_that("an app approved for changes is offered the tools that change data", {
   expect_identical(out$tokens$scope, "read write")
 
   listed <- response_json(handle_request(mcp_as(out$tokens$access_token, "tools/list"), s$app))$result
-  expect_identical(vapply(listed$tools, function (t) t$name, character(1)), names(mcp_tool_table()))
+  expect_identical(vapply(listed$tools, function (t) t$name, character(1)), setdiff(names(mcp_tool_table()), "sign_in"))
   expect_identical(listed$cacheScope, "private")
 
   apps <- api_apps_list(as.environment(list(DB = s$DB, CONFIG = s$REQ$CONFIG, SESSION = list(

@@ -28,7 +28,7 @@ const ROLES = [
   { id: 'subject',    kind: 'one',    label: 'Subject',        help: 'The individual each sample came from, when there are several samples per individual.' },
   { id: 'time',       kind: 'one',    label: 'Time',           help: 'When each sample was taken.' },
   { id: 'batch',      kind: 'one',    label: 'Batch',          help: 'The sequencing run, plate or extraction batch.' },
-  { id: 'control',    kind: 'levels', label: 'Controls',       help: 'Negative controls (blanks), which analyses leave out.' },
+  { id: 'control',    kind: 'levels', label: 'Controls',       help: 'Negative controls (blanks), which analyses leave out. The default rarefying depth is chosen from the other samples.' },
   { id: 'covariates', kind: 'many',   label: 'Covariates',     help: 'Other columns a model should take into account, such as age.' },
   { id: 'concentration', kind: 'one', label: 'DNA concentration', cls: 'numeric', more: true, help: 'For finding contaminants by their frequency.' },
   { id: 'load',       kind: 'one',    label: 'Microbial load', cls: 'numeric', more: true, help: 'Total microbial load, for absolute abundances.' },

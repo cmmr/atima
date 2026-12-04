@@ -102,6 +102,7 @@ export function show(container) {
             button('', () => remove(it), { icon: 'trash', title: 'Take this result out of the report' }))),
         h('p.report-from', h('a', { href: `#/page/${it.page}` }, it.label), ' · ', it.summary || 'the page’s defaults'),
         it.workflow_label ? h('p.report-workflow', icon('route'), ' From ', it.workflow_label) : null,
+        it.data_changed ? h('p.report-changed', icon('circle-info'), ' ', it.data_changed) : null,
         it.error
           ? h('p.warning', icon('triangle-exclamation'), ' This result could not be made again: ', it.error)
           : [h('img.report-figure', { src: it.image_url, alt: `${it.caption || it.label}.` }),
@@ -116,7 +117,7 @@ export function show(container) {
           h('ul', view.tried.map(t => h('li', { class: t.outcome === 'failed' ? 'failed' : '' },
             h('b', t.label), ': ', t.summary || 'the page’s defaults', '. ',
             t.outcome === 'failed' ? h('span.report-failed', `Failed: ${t.message}`) : 'Ran.',
-            h('span.hint', ` ${t.last_utc} UTC, ${t.who || 'someone'}${t.n_runs > 1 ? `, ${t.n_runs} runs` : ''}`)))))
+            h('span.hint', ` ${t.last_utc} UTC${t.who ? `, ${t.who}` : ''}${t.n_runs > 1 ? `, ${t.n_runs} runs` : ''}`)))))
       : null;
 
     // The guided workflows the results were kept from, by name.

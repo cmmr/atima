@@ -259,3 +259,173 @@ test_that("the Report downloads: a page that stands alone, a zip of everything, 
   expect_true("word/document.xml" %in% zip::zip_list(docx$path)$filename)
   expect_gte(sum(grepl("^word/media/", zip::zip_list(docx$path)$filename)), 2L)
 })
+
+
+test_that("the names of who ran and kept results go only to people who can edit the project", {
+
+  op   <- local_open_project()
+  DB   <- op$DB
+  text <- function (resp) { expect_identical(resp$status, 200L); if (is.raw(resp$body)) rawToChar(resp$body) else resp$body }
+  ids  <- DBI::dbGetQuery(DB, "SELECT s.user_id, d.project_id FROM sessions s JOIN drafts d USING (draft_id)")
+
+  J(op$post("/api/page/run", list(page = "alpha", request = alpha_req)))
+  J(op$post("/api/page/run", list(page = "ordination", request = list())))
+  J(op$post("/api/report/keep", list(page = "ordination", request = list())))
+  J(op$post("/api/workflow/start", list(workflow = "compare-groups", answers = list(group = "Body Site"))))
+
+  # What someone else ran and kept, as a project's log brings it.
+  DBI::dbExecute(DB, "UPDATE page_visits SET who = 'Ada Lovelace', user_id = NULL WHERE page = 'alpha'")
+  DBI::dbExecute(DB, "UPDATE report_items SET who = 'Ada Lovelace', user_id = NULL")
+  DBI::dbExecute(DB, "UPDATE workflow_runs SET who = 'Ada Lovelace', user_id = NULL")
+
+  html <- function () {
+    body <- J(op$post("/api/report/download", list(format = "html")))
+    paste(readLines(file.path(op$temp, basename(body$download_url)), encoding = "UTF-8"), collapse = "\n")
+  }
+  routes <- list(
+    list("/api/visits", list()), list("/api/report/list", list()), list("/api/report/view", list()),
+    list("/api/workflow/list", list()), list("/api/workflow/steps", list(workflow = "compare-groups")) )
+
+  # A viewer of the public project: no names, and no stand-in for them.
+  expect_identical(project_access(DB, ids$project_id, ids$user_id), "viewer")
+  for (r in routes) {
+    body <- text(op$post(r[[1]], r[[2]]))
+    expect_no_match(body, "Ada", info = r[[1]])
+    expect_no_match(body, '"who"', info = r[[1]])
+  }
+  page <- html()
+  expect_match(page, "What else was tried", fixed = TRUE)
+  expect_no_match(page, "Ada", fixed = TRUE)
+  expect_no_match(page, "someone", fixed = TRUE)
+  expect_match(page, "\\(\\d{4}-\\d\\d-\\d\\d \\d\\d:\\d\\d\\)")
+
+  # Someone who can edit it sees who.
+  DBI::dbExecute(DB, "INSERT INTO permissions (user_id, project_id, is_editor) VALUES (?, ?, 1)", params = list(ids$user_id, ids$project_id))
+  for (r in routes[c(1, 2, 4)]) expect_match(text(op$post(r[[1]], r[[2]])), "Ada Lovelace", info = r[[1]])
+  expect_match(html(), "Ada Lovelace", fixed = TRUE)
+
+  # A viewer's Save as does not pass the names on to the copy they edit;
+  # their own stay.
+  DBI::dbExecute(DB, "DELETE FROM permissions WHERE user_id = ? AND project_id = ?", params = list(ids$user_id, ids$project_id))
+  expect_identical(op$post("/api/project/save_as", list(title = "Mine", description = ""))$status, 200L)
+  for (table in c("page_visits", "report_items", "workflow_runs")) {
+    who <- DBI::dbGetQuery(DB, sprintf("SELECT who, user_id FROM %s", table))
+    expect_false(any(who$who == "Ada Lovelace"), info = table)
+  }
+  expect_true(all(nzchar(DBI::dbGetQuery(DB, "SELECT who FROM page_visits WHERE page = 'ordination'")$who)))
+})
+
+
+test_that("a kept result made again from data that changed since says so, everywhere the Report is", {
+
+  op <- local_open_project()
+  DB <- op$DB
+  J(op$post("/api/page/run", list(page = "alpha", request = alpha_req)))
+  k1 <- J(op$post("/api/report/keep", list(page = "alpha", request = alpha_req)))
+  k2 <- J(op$post("/api/report/keep", list(page = "ordination", request = list())))
+
+  rows <- DBI::dbGetQuery(DB, "SELECT item_id, made_from FROM report_items ORDER BY item_id")
+  expect_match(rows$made_from, "^kept_[0-9a-f]{32}$")
+  expect_identical(rows$made_from[[1]], rows$made_from[[2]])     # one file, one state
+
+  # Nothing changed: no note.
+  expect_null(J(op$post("/api/report/list"))$items[[1]]$data_changed)
+  expect_null(J(op$post("/api/report/view"))$items[[1]]$data_changed)
+
+  # An item kept before fingerprints were kept gets none either.
+  DBI::dbExecute(DB, "UPDATE report_items SET made_from = NULL WHERE item_id = ?", params = list(k2$item_id))
+
+  # Changing the data (here, the order of a column's values) changes the
+  # stored file.
+  body <- J(op$post("/api/metadata/level_order", list(field = "Body Site", levels = list("Stool", "Saliva", "Anterior nares", "Buccal mucosa", "Mid vagina"))))
+  date <- format(Sys.time(), "%Y-%m-%d", tz = "UTC")
+  note <- sprintf("Made again from the project's current data, which has changed since this result was kept on %s.", date)
+
+  items <- J(op$post("/api/report/list"))$items
+  expect_identical(items[[1]]$data_changed, note)
+  expect_null(items[[2]]$data_changed)
+
+  # The worker says so, with or without the summary in the main process's
+  # memory.
+  rm(list = ls(op$REQ$MEMO), envir = op$REQ$MEMO)
+  view <- J(op$post("/api/report/view"))
+  expect_identical(view$items[[1]]$data_changed, note)
+  expect_null(view$items[[2]]$data_changed)
+
+  get <- function (format) file.path(op$temp, basename(J(op$post("/api/report/download", list(format = format)))$download_url))
+  page <- paste(readLines(get("html"), encoding = "UTF-8"), collapse = "\n")
+  expect_identical(lengths(regmatches(page, gregexpr(html_escape(note), page, fixed = TRUE))), 1L)
+
+  dir <- withr::local_tempdir()
+  zip::unzip(get("zip"), exdir = dir)
+  readme <- readLines(file.path(dir, "README.txt"))
+  expect_true(any(grepl(note, readme, fixed = TRUE)))
+  expect_match(readme[grep(note, readme, fixed = TRUE) - 1L], "^  1\\. ")
+
+  skip_if_not(pandoc::pandoc_available(), "no pandoc")
+  docx <- get("docx")
+  xml  <- withr::local_tempdir()
+  zip::unzip(docx, files = "word/document.xml", exdir = xml)
+  expect_match(paste(readLines(file.path(xml, "word/document.xml"), warn = FALSE), collapse = ""), "has changed since this result was kept", fixed = TRUE)
+})
+
+
+test_that("Save writes what its copy changed and keeps what another tab saved meanwhile", {
+
+  op <- local_open_project()
+  DB <- op$DB
+  ids <- DBI::dbGetQuery(DB, "SELECT s.user_id, d.project_id FROM sessions s JOIN drafts d USING (draft_id)")
+  DBI::dbExecute(DB, "INSERT INTO permissions (user_id, project_id, is_editor) VALUES (?, ?, 1)", params = list(ids$user_id, ids$project_id))
+
+  # A second tab of the same person, opened now.
+  init <- handle_request(fake_request("POST", "/api/session/init", list(), list(auth_token = op$session$auth_token, session_key = "")), op$app)
+  tab2 <- session_from(init)
+  b    <- function (path, args = list()) J(handle_request(fake_request("POST", path, args, tab2), op$app))
+  a    <- function (path, args = list()) J(op$post(path, args))
+  save <- function (post) post("/api/project/save", list(title = "Human Microbiome Project", description = ""))
+  kept <- function () DBI::dbGetQuery(DB, "SELECT page, caption FROM report_items WHERE project_id = ? ORDER BY position", params = list(ids$project_id))
+
+  # A keeps a result and saves.
+  a("/api/report/keep", list(page = "alpha", request = alpha_req))
+  save(a)
+  expect_identical(kept()$page, "alpha")
+
+  # B, which never saw it, keeps another and saves: both stay.
+  b("/api/report/keep", list(page = "ordination", request = list()))
+  b("/api/page/run", list(page = "ordination", request = list()))
+  save(b)
+  expect_identical(kept()$page, c("ordination", "alpha"))
+  # B's copy now has what was saved.
+  expect_setequal(vapply(b("/api/report/list")$items, `[[`, "", "page"), c("ordination", "alpha"))
+  expect_identical(DBI::dbGetQuery(DB, "SELECT COUNT(*) AS n FROM page_visits WHERE project_id = ?", params = list(ids$project_id))$n, 1L)
+
+  # A takes out the result it had, and captions nothing else: the project
+  # loses that one only.
+  a_items <- a("/api/report/list")$items
+  a("/api/report/remove", list(item_id = a_items[[1]]$item_id))
+  save(a)
+  expect_identical(kept()$page, "ordination")
+
+  # B still has the old result, unchanged: its Save does not bring it back,
+  # and its new caption is written.
+  b_items <- b("/api/report/list")$items
+  ord     <- Filter(function (it) it$page == "ordination", b_items)[[1]]
+  b("/api/report/update", list(item_id = ord$item_id, caption = "Bray-Curtis"))
+  save(b)
+  expect_identical(kept()$page, "ordination")
+  expect_identical(kept()$caption, "Bray-Curtis")
+
+  # Keeping the same result again with no caption keeps the saved caption.
+  a("/api/report/keep", list(page = "ordination", request = list()))
+  DBI::dbExecute(DB, "UPDATE report_items SET changed = 1 WHERE draft_id IS NOT NULL")
+  save(a)
+  expect_identical(kept()$caption, "Bray-Curtis")
+
+  # Save as gives the new project the whole copy.
+  b("/api/report/keep", list(page = "alpha", request = alpha_req))
+  resp <- handle_request(fake_request("POST", "/api/project/save_as", list(title = "Mine", description = ""), tab2), op$app)
+  expect_identical(resp$status, 200L)
+  new_id <- DBI::dbGetQuery(DB, "SELECT MAX(project_id) AS id FROM projects")$id
+  expect_setequal(DBI::dbGetQuery(DB, "SELECT page FROM report_items WHERE project_id = ?", params = list(new_id))$page, c("ordination", "alpha"))
+  expect_identical(kept()$page, "ordination")
+})

@@ -686,9 +686,12 @@ handle_request <- function (request, app) {
   if (isTRUE(REQ[['ROUTE']][['supersede']]) && !is.null(session[['session_id']]))
     key <- job_key(session[['session_id']], REQ[['ROUTE']][['path']])
 
+  # Whom the job counts against (`jobs_per_user`): the user, or what a tool
+  # call says in their place for a caller who has not signed in
+  # (`tool_job_user()`).
   promises::then(
     promise     = pool_submit(
-      pool, out[['fn']], out[['args']], session[['session_id']], key, user_id = session[['user_id']],
+      pool, out[['fn']], out[['args']], session[['session_id']], key, user_id = session[['job_user']] %||% session[['user_id']],
       cpus = out[['cpus']] %||% 1L ),
     onFulfilled = function (value) finish(function () value),
     onRejected  = function (error) finish(function () stop(error)) )

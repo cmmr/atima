@@ -10,9 +10,10 @@ knitr::opts_chunk$set(eval = FALSE)
 atima can be used by an AI app as well as through the browser. You ask the
 app a question in plain words, and it looks at your projects, runs the
 same analysis pages and guided workflows as the browser, and keeps
-results for a project's Report, by calling atima. If you allow it, it can
-also upload files and change, copy, share, publish and delete projects for
-you. This works with an atima on your own computer and with a shared
+results for a project's Report, by calling atima. Like a browser tab, it
+works on its own working copy of a project, which it can save. If you
+allow it, it can also upload files and change, copy, share, publish and
+delete projects for you. This works with an atima on your own computer and with a shared
 server that you sign in to. This article explains how to connect an app,
 what the app can and cannot do, what protects your data from an app that
 goes wrong, the limits, and what happens to your data when you do this.
@@ -113,8 +114,10 @@ signing in once in the browser.
    ORCID.
 3. atima shows an approval page. It names the app, says where you will
    be returned to, and asks what the app may do:
-   - **See your projects and run analyses.** The app gets the eleven
-     tools that read and compute.
+   - **See your projects and run analyses.** The app gets the tools
+     that read and compute, and those that change only its working copy
+     of a project (see "Your working copy" below). It cannot save that
+     copy.
    - **Also upload, change, share, publish and delete your projects.**
      The app gets the tools that change data too.
 
@@ -136,6 +139,31 @@ again.
 
 Whoever runs the server can switch off the tools that change data
 (`mcp_writes`). The approval page then offers only the first choice.
+
+### Without signing in
+
+Signing in is optional, as it is in the browser. An app that connects to
+`/mcp` without signing in is treated as a guest is in the browser: it can
+read and analyse the server's public projects, keep results in a working
+copy of them, and save that copy as a new project of its own with
+`save_project_as`. It cannot see anyone's private projects, upload, or
+change a project's data.
+
+A browser keeps a guest's cookie; an app keeps a `guest_key` instead. The
+first change it makes (keeping a result, for example) makes it a guest,
+and the result gives the key, which the app sends with every later call.
+Without the key it cannot reach its working copies or what it saved. The
+key is kept for `guest_days` (30 by default) after it was last used, like
+a guest in the browser.
+
+To use your own projects, the app calls `sign_in`, which answers with the
+server's request to sign in; the app then takes you through the steps
+above. What a guest kept is not carried over to your account. To keep
+it, have the app save it with `save_project_as`, then open the new
+project's address (the server's address, a slash and the project's key,
+for example `https://atima.example.org/Xk3pQ9wLm2Za`) in the browser
+while you are signed in: the project is then among yours, to view, and
+Save as in the browser makes a copy that you can edit.
 
 This has been tried with Claude Code and with Claude's own apps (a
 custom connector), and with no other app yet. Apps that run on a
@@ -161,11 +189,16 @@ Ask in plain words. Name the project if you have several. For example:
 - "Walk me through comparing the groups of my gut study."
 - "Export the counts of hmp50 as an Excel workbook."
 
-And, with an app that may change things:
+In its working copy of a project (see "Your working copy"):
 
 - "Mark 'Body Site' as the sample groups of my gut study."
 - "Keep that figure for the Report, with the caption 'Figure 2'."
 - "Make the Report of my gut study as a Word document."
+- "Save what we did into my gut study." (Needs an app that may change
+  things.)
+
+And, with an app that may change things:
+
 - "Upload `gut_study.biom` from my Downloads folder as a new project."
 - "Save a copy of hmp50 with only the stool samples, called 'Stool only'."
 - "Share my gut study with Maria Example so that she can view it."
@@ -192,8 +225,10 @@ to the app say so:
 3. `run_page`: runs the page and returns its figure, its tables, the
    Methods and the R code. A page whose settings are not complete runs
    nothing and answers what is missing, in the browser's words.
-4. `keep_result`: keeps a result for the project's Report;
-   `download_report` makes the Report.
+4. `keep_result`: keeps a result for the project's Report, in the app's
+   working copy; `download_report` makes the Report.
+5. `save_project`, when you ask for it: saves the working copy into the
+   project.
 
 A guided workflow does the choosing of pages for the app:
 `list_workflows`, then `describe_workflow` with the person's answers to
@@ -222,14 +257,15 @@ python atima_mcp.py --url http://127.0.0.1:8080/mcp --project hmp50 --page ordin
 Each request is one JSON-RPC message, which also says in three headers
 which revision of MCP it speaks, what it asks for and which tool it
 calls; the script's `Atima` class does this, and `main()` is where to
-ask other questions. The script does not sign in, so it works with an
-atima on your own computer; a shared server lets in only apps that a
-person has approved (see "Connecting to a shared server" above).
+ask other questions. The script does not sign in: on your own computer
+it acts as you, and on a shared server as a guest, with the public
+projects. With `--keep` it also keeps the result in its working copy and
+shows the `guest_key` a shared server gives it.
 
 
 ## The tools that read and compute
 
-Every connected app has these eleven.
+Every connected app has these, and so does an app that has not signed in.
 
 | Tool | What it does |
 |------|--------------|
@@ -249,6 +285,61 @@ Every connected app has these eleven.
 samples, a rank, another rarefying depth) for that one call. Nothing in
 the project changes.
 
+## Your working copy
+
+In the browser, a tab works on its own working copy of a project: what you
+change there (the roles and preparation, the results kept for the Report,
+the steps of a guided workflow, the log of pages run) is the tab's until
+you save it. An app works the same way. Each person, or each guest, has
+one working copy of a project for their apps, made the first time an app
+runs a page on it or changes it. Only that person sees it: not other people, and not
+their own browser tabs.
+
+These tools need no more than reading, as in the browser, where anyone
+who can open a project can change their own working copy of it:
+
+| Tool | What it does |
+|------|--------------|
+| `set_project_state` | Sets what the project knows about itself, as its confirmation screen does: its data type, the roles of its columns and the preparation every page starts from. |
+| `start_workflow` | Starts a guided workflow with the answers to its questions, stores the roles the answers name, and says which it set. |
+| `keep_result` | Keeps a page's result for the project's Report, with a caption and a note. |
+| `remove_result` | Takes a result out of the Report. |
+| `order_results` | Puts the Report's results in an order. |
+| `discard_changes` | Drops the working copy, with every change in it that was not saved. |
+
+The tools that read (`describe_project`, `run_page`, `list_report`,
+`download_report` and the others) read the working copy if there is one,
+so the app sees what you would see in a tab. Each result also says where
+the copy stands, under `working_copy`: whether it has changes the saved
+project does not (`unsaved`), which ones (`parts`), whether this app can
+save them (`can_save`, `can_save_as`), and when the copy will be dropped
+if it is not used again (`expires_utc`).
+
+Two tools save it, as the browser's Save and Save as do:
+
+- `save_project` saves the copy into the project. It needs an app that
+  may change things and edit access to the project.
+- `save_project_as` saves it as a new private project of yours, for
+  anyone who can open the project. The copy then belongs to the new
+  project.
+
+**Saving keeps what others saved.** Saving writes into the project only
+what the working copy changed since it was made or last saved: its roles
+and preparation if it changed them, the results it kept, changed or
+removed, the visit log entries it added, the workflows it moved on. A
+result that someone else saved into the project in the meantime, from
+another tab or another app, stays, and so do roles they set that the copy
+did not change. Where both changed the same thing, such as the project's
+roles or the caption of the same result, the later save wins. The
+browser's Save follows the same rule.
+
+A working copy is dropped when it has not been used for `session_hours`
+(24 by default), with any changes that were not saved, as an unused tab's
+is. If someone changes the project's data in the meantime (its metadata,
+or the order of a field's values, for example), the working copy takes
+the project's new data and state the next time it is used; its kept
+results, visit log and workflows stay, and the result says so.
+
 ## The tools that change data
 
 An app has these only if the server allows changes (`mcp_writes`, on by
@@ -261,10 +352,8 @@ project only if you can edit it, and can copy any project you can open.
 | `upload_project` | Starts the upload of a file as a new private project of yours. See "Uploading a file". |
 | `upload_component` | Starts the upload of a file that replaces a project's metadata, taxonomy or tree. |
 | `upload_status` | Says what became of an upload: the new project's key and anything the file lost on the way in, or why the file was refused. |
-| `set_project_state` | Sets what the project knows about itself, as its confirmation screen does: its data type, the roles of its columns and the preparation every page starts from. |
-| `start_workflow` | Starts a guided workflow with the answers to its questions, stores the roles the answers name, and says which it set. |
-| `keep_result` | Keeps a page's result for the project's Report, with a caption and a note. |
-| `remove_result` | Takes a result out of the Report. |
+| `save_project` | Saves the app's working copy into the project. See "Your working copy". |
+| `save_project_as` | Saves the app's working copy as a new private project of yours. An app that has not signed in has this one too. |
 | `edit_project` | Changes a project's title or description. |
 | `set_field_type` | Makes a metadata field numeric or categorical. |
 | `set_level_order` | Puts a categorical field's values in an order, which every figure then follows. |
@@ -280,23 +369,17 @@ project only if you can edit it, and can copy any project you can open.
 Each tool's result says in one sentence exactly what changed, for example
 `Title changed from "My gut study" to "Gut study, cleaned".`
 
-**The tools work on saved projects.** In the browser you change a working
-copy and save it later. A tool has no working copy: `set_project_state`,
-`start_workflow`, `keep_result`, `remove_result`, `edit_project`,
+**These tools change the saved project at once**: `edit_project`,
 `set_field_type`, `set_level_order`, `set_group_colors` and
-`upload_component` change the saved project at once. That is why
-keeping a result or starting a workflow needs edit access to the
-project, where in the browser anyone who can open a project may do it in
-their own working copy. A browser tab that has the project open keeps
-showing its own working copy until it is reloaded, and saving that
-working copy replaces what the tools changed in the meantime, the
-Report's results among it.
+`upload_component`. An app's working copy takes the new data the next
+time it is used. A browser tab that has the project open keeps showing
+what it had until it is reloaded; saving it does not undo the change
+unless the tab changed the data itself.
 
 **A run from an app is counted and logged like one from the browser.**
 On a shared server it is one analysis in the server's usage record, and
-when the app may change the project (you can edit it, and you allowed
-changes), the run goes into the project's visit log, which the Report
-uses to say what else was tried.
+the run goes into the visit log of the app's working copy, which the
+Report uses to say what else was tried, and which is saved with the copy.
 
 ### Uploading a file
 
@@ -364,9 +447,10 @@ to weakest:
 
 1. **Reading only.** On a shared server, connect an app with "See your
    projects and run analyses" unless you need it to change things. Such
-   an app is not offered a single tool that changes data, and a call to
-   one is refused. On your own computer, `run(mcp_writes = FALSE)` does
-   the same for every app.
+   an app is not offered a single tool that changes a saved project, and
+   a call to one is refused; it can change only its own working copy,
+   which it cannot save. On your own computer, `run(mcp_writes = FALSE)`
+   does the same for every app.
 2. **Your own permissions.** An app can never do what you cannot. It
    cannot change a project you can only view, and it cannot open a
    project that was not shared with you, even if it is given the
@@ -397,8 +481,8 @@ or have the app make a copy with `copy_project` first.
 
 ## What the tools cannot do
 
-- They work on saved projects. They do not see unsaved changes in an open
-  browser tab.
+- They do not see the unsaved changes of an open browser tab, and a tab
+  does not see an app's working copy until the app saves it.
 - They cannot read files on your computer. An app may have other tools
   that can; those are not atima's.
 - They cannot restore a deleted project, move projects between
@@ -420,7 +504,9 @@ or have the app make a copy with `copy_project` first.
 | Values listed per metadata field in `describe_project` | 50. |
 | Time for one tool call | On a shared server, the server's `time_limit` (60 seconds by default): a call that takes longer is stopped and the app is told, as for a figure in the browser. None on a local install, unless atima was started with `time_limit`. |
 | Calls at once | Each call is a job that waits for a free worker. On a shared server one person, with all their apps and browser tabs together, may have 16 jobs waiting or running (`jobs_per_user`); the next call is told to wait. On a local install an app that calls many tools at once fills the queue, and further calls are told that the server is busy. |
-| Changes | 60 an hour for each connected app (`app_changes_per_hour`). Reading and analysing are not counted. |
+| Changes | 60 an hour for each connected app (`app_changes_per_hour`). Reading, analysing and changes to the app's working copy are not counted; saving it is. |
+| A working copy | Kept for `session_hours` (24 by default) after it was last used. |
+| An app that has not signed in | Its jobs count against its guest, or, before it is one, against its address, as a person's do (`jobs_per_user`). Its `guest_key` is kept for `guest_days` after it was last used. |
 | Uploads | The server's `max_upload_mb`. A ticket lasts 15 minutes, and an app can hold 10 unused tickets. |
 | Links to figures, tables and exports | They work for `session_hours`, 24 by default, and only while atima runs. Save what you want to keep. |
 | A connection to a shared server | Ends when the app has not been used for 30 days (`app_days`). |
@@ -521,7 +607,17 @@ refuses such requests on purpose. Use the address `run()` printed.
 
 **401, or the app asks you to sign in.** A shared server: the app is not
 connected, its connection ended after 30 days without use, or you
-disconnected it. Connect it again from the app.
+disconnected it; or it has not signed in and called a tool that needs it.
+Connect it again from the app.
+
+**"Argument 'guest_key' is unknown or has expired."** An app that has not
+signed in sent a key that the server does not know: it was mistyped, or
+was not used for `guest_days`. The app calls again without it and gets a
+new one; what the old key had cannot be reached.
+
+**"There is no project with that key, or you do not have access to it."**
+To an app that has not signed in, a private project and a key that is no
+project get this same answer. Have it call `sign_in`.
 
 **"This app cannot connect: ..." on a page of the atima server.** The
 server could not find out who the app is. The app must name itself with
@@ -537,6 +633,10 @@ choosing the second option on the approval page.
 
 **"Unknown tool" for a tool that changes data.** The server was started
 with `mcp_writes = FALSE`, or (for the sharing tools) has no accounts.
+
+**The app's results are not in the browser.** They are in the app's
+working copy until it saves them. Ask it to save (`save_project`), and
+reload the browser tab.
 
 **"This app has made 60 changes in the last hour".** The cap on changes.
 Wait, or have the server's administrator raise `app_changes_per_hour`.

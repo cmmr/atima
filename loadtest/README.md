@@ -12,7 +12,7 @@ purpose.
 | `run-series.sh` | Runs the load test against the container stack on this machine at several numbers of CPU cores. |
 | `mock-issuer.R`, `compose.mock.yaml` | A stand-in sign-in provider that signs anyone in under any name, and can be made slow. |
 | `compose.loadtest.yaml`, `loadtest.env` | The load generator as a service of the test stack, and that stack's settings (plain HTTP, no rate limits). |
-| `compose.local.yaml` | A server without accounts in a container, with the load generator beside it, for the AI-app part. |
+| `compose.local.yaml` | A server without accounts in a container, with the load generator beside it. |
 | `shutdown-stress.sh`, `shutdown-once.R` | Stops a busy worker pool many times, looking for a stop that never returns. |
 | `stop-under-load.sh` | Stops a whole busy server container many times. |
 | `proxy-check.sh`, `compose.proxy.yaml`, `proxy.env`, `proxy/nginx.conf` | Runs the stack behind a stand-in for an institution's proxy that adds to `X-Forwarded-For`, and checks that a made-up address in that header is not believed. |
@@ -67,9 +67,10 @@ whether the main process keeps answering while the workers are busy.
 the mock provider, which waits 2 seconds before it answers the token
 request, while the probe runs five times a second.
 
-**AI apps** (a server without accounts: with accounts `/mcp` needs a token
-for each simulated person, which the script has no way to get yet).
-Two apps each call the `run_page` tool six times at once, wait for all
+**AI apps.** The apps do not sign in: on a server with accounts they are
+callers who have not signed in, as a browser is before it signs in, and
+their jobs count against their one address together
+(`ATIMA_JOBS_PER_USER`). Two apps each call the `run_page` tool six times at once, wait for all
 six answers, and repeat five times, each call a page that needs no roles
 (Stacked bars, Ordination, Heat map or Richness) on `hmp50` with its
 default settings. Every answer carries the figure as a PNG in base64.

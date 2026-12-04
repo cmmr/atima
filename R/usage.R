@@ -67,7 +67,11 @@ usage_tool_kinds <- c(
   list_pages       = "describe", describe_page    = "describe", run_page          = "plot",
   download_page    = "download", list_workflows   = "describe", describe_workflow = "describe",
   list_report      = "describe", download_report  = "download", set_project_state = "manage",
-  start_workflow   = "manage",   keep_result      = "manage",   remove_result     = "manage" )
+  start_workflow   = "manage",   keep_result      = "manage",   remove_result     = "manage",
+  # The working copy (`R/mcp-copies.R`): Save and Save as count as the
+  # browser's do.
+  order_results    = "manage",   save_project     = "save",     save_project_as   = "save",
+  discard_changes  = "manage",   sign_in          = "describe" )
 
 # The day's secret for hashing visitors without a cookie. In memory only.
 usage_env <- new.env(parent = emptyenv())

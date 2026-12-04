@@ -338,7 +338,9 @@ biom_summary <- function (biom, colors = list()) {
     data_type = unbox(detected[['data_type']]),
     columns   = lapply(detected[['columns']], unbox),
     roles     = lapply(detected[['roles']], function (x) if (is.list(x)) list(column = unbox(x[['column']]), levels = as.character(x[['levels']])) else as.character(x)),
-    depth     = if (!is.null(detected[['depth']])) unbox(detected[['depth']]) )
+    depth     = if (!is.null(detected[['depth']])) unbox(detected[['depth']]),
+    # For the server only (`state_default_depth()`).
+    depths_by = detected[['depths_by']] )
   if (length(D[['detected']][['roles']]) == 0) D[['detected']][['roles']] <- structure(list(), names = character(0))
 
   return (D)
@@ -354,7 +356,7 @@ feature_unclassified <- "Unclassified"
 #' @param file  The stored file: its path or its name in the store.
 #' @noRd
 cached_summary <- function (ctx, file, biom = NULL, colors = NULL) {
-  key <- sprintf("data5_%s", sub("\\.biom$", "", basename(file)))
+  key <- sprintf("data6_%s", sub("\\.biom$", "", basename(file)))
   with_cache(worker_cache(ctx), key, biom_summary(
     biom   = biom %||% read_biom(ctx, stored_path(ctx, file)),
     colors = colors %||% read_colors(stored_path(ctx, file)) ))

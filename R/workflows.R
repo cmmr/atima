@@ -913,12 +913,12 @@ workflow_run_row <- function (r) {
     finished = !is.na(r$finished_utc), who = r$who )
 }
 
-#' A run for the browser.
+#' A run for the browser; `who` only with `names` (`shows_names()`).
 #' @noRd
-workflow_run_json <- function (run) {
+workflow_run_json <- function (run, names = FALSE) {
   if (is.null(run)) return (NULL)
   utc <- function (x) unbox(format(x, "%Y-%m-%dT%H:%M:%SZ", tz = "UTC"))
-  list(
+  out <- list(
     step        = unbox(run[['step']]),
     answers     = page_schema_json(if (length(run[['answers']])) run[['answers']] else structure(list(), names = character(0))),
     settings    = page_schema_json(if (length(run[['settings']])) run[['settings']] else structure(list(), names = character(0))),
@@ -926,6 +926,8 @@ workflow_run_json <- function (run) {
     updated_utc = utc(run[['updated_utc']]),
     finished    = unbox(run[['finished']]),
     who         = unbox(run[['who']]) )
+  if (!names) out[['who']] <- NULL
+  out
 }
 
 #' Start a workflow for the session's working copy, or start it again: the
@@ -1005,7 +1007,7 @@ api_workflow_list <- function (REQ) {
         c(workflow_meta_json(wf), list(
           met     = unbox(length(missing) == 0),
           missing = lapply(missing, function (m) lapply(m, unbox)),
-          run     = workflow_run_json(runs[[wf[['id']]]]) ))
+          run     = workflow_run_json(runs[[wf[['id']]]], shows_names(REQ[['SESSION']])) ))
       })),
       project = workflow_project_json(x[['summary']], x[['state']]) )
   })
@@ -1052,7 +1054,7 @@ api_workflow_questions <- function (REQ, workflow) {
       asks     = page_schema_json(workflow_asks(wf, x[['summary']], x[['state']], run[['answers']])),
       missing  = lapply(workflow_missing(wf, x[['summary']], x[['state']]), function (m) lapply(m, unbox)),
       project  = workflow_project_json(x[['summary']], x[['state']]),
-      run      = workflow_run_json(run) )
+      run      = workflow_run_json(run, shows_names(REQ[['SESSION']])) )
   })
 }
 
@@ -1080,7 +1082,7 @@ api_workflow_start <- function (REQ, workflow, answers = NULL) {
     run <- workflow_run_start(REQ, workflow, got[['answers']], steps[[1]][['number']])
     list(
       workflow = workflow_meta_json(wf),
-      run      = workflow_run_json(run),
+      run      = workflow_run_json(run, shows_names(REQ[['SESSION']])),
       steps    = lapply(steps, workflow_step_json),
       BIOM     = session_biom(REQ, x[['summary']]) )
   })
@@ -1098,7 +1100,7 @@ api_workflow_steps <- function (REQ, workflow) {
     run <- workflow_run(REQ[['DB']], working_copy(REQ[['SESSION']]), workflow)
     list(
       workflow = workflow_meta_json(wf),
-      run      = workflow_run_json(run),
+      run      = workflow_run_json(run, shows_names(REQ[['SESSION']])),
       steps    = lapply(workflow_resolve(wf, x[['summary']], x[['state']], run[['answers']]), workflow_step_json),
       missing  = lapply(workflow_missing(wf, x[['summary']], x[['state']]), function (m) lapply(m, unbox)) )
   })
@@ -1141,12 +1143,12 @@ api_workflow_progress <- function (REQ, workflow, step, settings = NULL, of = NU
   if (nchar(json) > workflow_settings_max * n) stop_user("These settings are too large to keep.")
 
   sql <- paste(
-    "UPDATE workflow_runs SET step = ?, settings = ?, updated_utc = CURRENT_TIMESTAMP,",
+    "UPDATE workflow_runs SET step = ?, settings = ?, updated_utc = CURRENT_TIMESTAMP, changed = 1,",
     "finished_utc = CASE WHEN ? THEN COALESCE(finished_utc, CURRENT_TIMESTAMP) ELSE finished_utc END",
     "WHERE run_id = ?" )
   db_query(DB, sql, "WProg1", list(as.integer(step), json, isTRUE(finished), run[['run_id']]))
 
-  list(run = workflow_run_json(workflow_run(DB, working_copy(REQ[['SESSION']]), workflow)))
+  list(run = workflow_run_json(workflow_run(DB, working_copy(REQ[['SESSION']]), workflow), shows_names(REQ[['SESSION']])))
 }
 
 

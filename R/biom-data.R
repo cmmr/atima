@@ -84,6 +84,8 @@ session_biom <- function (REQ, data) {
   BIOM[['preparation']] <- unbox(preparation_text(state, data))
   if (length(stored) == 0) BIOM[['stored']] <- structure(list(), names = character(0))
 
+  # The reads by control value are for the server's own defaults.
+  data[['detected']][['depths_by']] <- NULL
   c(BIOM, data)
 }
 
@@ -150,22 +152,31 @@ update_draft <- function (REQ, file, data) {
 
 #______________________________________________________________________________
 #' Change the state of the session's working copy (`R/project-state.R`),
-#' and reload the session: its draft; or, for a tool call, which works on
-#' the saved project (`working_copy()`), the project itself.
+#' its draft, and reload the session. A tool call's session is its
+#' caller's working copy (`R/mcp-copies.R`), which has no key to reload it
+#' by, so its state is set in place.
 #' @param state  A state, as `check_state()` returned it.
 #' @noRd
 update_state <- function (REQ, state) {
 
-  owner <- working_copy(REQ[['SESSION']])
+  # A depth that is only the default stays out, so that it follows the roles.
+  detected <- known_summary(REQ)[['detected']]
+  if (!is.null(detected))
+    state <- state_keep_default_depth(state, state_parse(REQ[['SESSION']][['state']]), detected)
 
-  if (identical(owner[['col']], "project_id")) {
-    json <- state_json(state)
-    db_update(REQ[['DB']], "projects", owner[['id']], "UStat2", state = json)
-    REQ[['SESSION']][['state']] <- json
+  owner <- working_copy(REQ[['SESSION']])
+  if (!identical(owner[['col']], "draft_id"))
+    stop("A state is only ever set on a working copy, never on a saved project directly.")
+
+  json <- state_json(state)
+  db_update(REQ[['DB']], "drafts", owner[['id']], "UStat1", state = json)
+
+  if (is.null(REQ[['SESSION']][['session_key']])) {
+    REQ[['SESSION']][['state']]    <- json
+    REQ[['SESSION']][['is_saved']] <- identical(state_parse(json), state_parse(REQ[['SESSION']][['proj_state']]))
     return (invisible(NULL))
   }
 
-  db_update(REQ[['DB']], "drafts", REQ[['SESSION']][['draft_id']], "UStat1", state = state_json(state))
   resume_session(REQ)
   invisible(NULL)
 }

@@ -13,15 +13,17 @@
 # with what to set (`needs`), not refused, as the browser is. So there is
 # one set of rules for a page, whoever asks.
 #
-# What differs is the working copy. A tool call has none: it works on the
-# saved project (`working_copy()`). Setting the project's state, starting a
-# workflow (which stores the roles its answers set) and keeping a result
-# for the Report therefore change the saved project, and need what changing
-# it needs: editing rights, and the person's leave for the app to make
-# changes. Reading, running a page and downloading need only the right to
-# read the project, as their routes do. A page run is noted in the
-# project's visit log only when the caller could also change the project
-# through this app (`tool_session()`).
+# The working copy is the caller's own, as a tab's draft is
+# (`R/mcp-copies.R`). Setting the state, starting a workflow (which stores
+# the roles its answers set), keeping, taking out and ordering results
+# change that copy, and need only what the browser asks of a tab: the
+# right to read the project. Saving the copy into the project needs
+# editing rights and the person's leave for the app to make changes
+# (`save_project`). Reading, running a page and downloading use the copy
+# if the caller has one, else the saved project. A page run is noted in
+# the visit log of the caller's copy, which it makes; a caller who has not
+# signed in and has no guest yet has none, and their runs are noted
+# nowhere.
 #
 # Figures, tables and downloads are written under `<temp_dir>/mcp/`, each
 # call in a directory of its own (`mcp_files()`).
@@ -78,7 +80,7 @@ tool_image <- function (image, page) {
 #'
 #' @param project  The declaration of a project key (`mcp_tool_table()`).
 #' @return `list(read, write)`: the tools that only read and compute, and
-#'         those that change the saved project.
+#'         those that change the caller's working copy.
 #' @noRd
 mcp_page_tools <- function (project) {
 
@@ -166,6 +168,7 @@ mcp_page_tools <- function (project) {
         "functions it runs and what it needs of a project. With `project`, each page also says why that project",
         "cannot use it (`unmet`), or null when it can. Next: describe_page for the page you want." ),
       permission  = "session",
+      copy        = "use",
       summary     = TRUE,
       args        = list(project = tool_arg(
         spec        = arg_string(min = 4L, max = 40L, pattern = access_key_pattern, optional = TRUE),
@@ -183,6 +186,7 @@ mcp_page_tools <- function (project) {
         "(`unmet`). Defaults already come from the project's roles. Read it before run_page: the controls' names",
         "and values are what run_page's `request` takes." ),
       permission  = "viewer",
+      copy        = "use",
       args        = list(project = project, page = page) ),
 
     tool(
@@ -197,6 +201,7 @@ mcp_page_tools <- function (project) {
         "set, in the browser's words; set it in `request` and call again. To keep the result for the project's",
         "Report, call keep_result with the same page and request." ),
       permission  = "viewer",
+      copy        = "make",
       usage_fn    = "page",
       args        = list(
         project       = project,
@@ -216,6 +221,7 @@ mcp_page_tools <- function (project) {
         "SVG and PDF, every table, the Methods, the R script and a README). Takes the same page and request as",
         "run_page; the result is mostly taken from the cache. The link works for a day." ),
       permission  = "viewer",
+      copy        = "use",
       usage_fn    = "page",
       args        = list(
         project = project,
@@ -241,6 +247,7 @@ mcp_page_tools <- function (project) {
         "and how far a run of it has come, if one was started. Also the project's data type, roles and",
         "preparation in words, which a workflow takes as given. Next: describe_workflow." ),
       permission  = "viewer",
+      copy        = "use",
       summary     = TRUE,
       args        = list(project = project) ),
 
@@ -257,6 +264,7 @@ mcp_page_tools <- function (project) {
         "not have yet, `roles_to_set` lists them, and the steps' requests rely on them: store them first with",
         "start_workflow (or set_project_state), or run_page will ask for them." ),
       permission  = "viewer",
+      copy        = "use",
       summary     = TRUE,
       args        = list(project = project, workflow = which_workflow, answers = answers) ),
 
@@ -267,8 +275,11 @@ mcp_page_tools <- function (project) {
         "List the results kept for a project's Report, in order, each with its page, settings in words,",
         "caption, note and the workflow step it came from; and the project's visit log (every page and",
         "settings run, whether each ran or failed, and whether it is kept), which the Report uses to say what",
-        "else was tried." ),
+        "else was tried. A result whose project data changed since it was kept has `data_changed`, the note the",
+        "Report shows on it: the Report makes it again from the current data. Who ran and kept each result",
+        "(`who`) is given only to someone who can edit the project." ),
       permission  = "viewer",
+      copy        = "use",
       args        = list(project = project) ),
 
     tool(
@@ -280,6 +291,7 @@ mcp_page_tools <- function (project) {
         "Word document) or `zip` (the page with every figure as PNG, SVG and PDF, every table as CSV, the",
         "Methods and the R script). Each result is made again from its settings. The link works for a day." ),
       permission  = "viewer",
+      copy        = "use",
       args        = list(
         project = project,
         format  = tool_arg(
@@ -301,12 +313,17 @@ mcp_page_tools <- function (project) {
         "and the `preparation` every page starts from (samples: {column: [values kept]}; rank: a rank or null",
         "for the features as uploaded; depth: {route: rarefy, depth, seed} or {route: as_is}). The state is",
         "given whole, as describe_project returns it under `state`: what is left out is cleared. Analysis",
-        "pages take their defaults from the roles. This changes the saved project." ),
-      permission  = "editor",
+        "pages take their defaults from the roles. A depth left out of the preparation is the default, which",
+        "follows the data (and, with a control role, leaves the controls out). This changes your working copy",
+        "of the project, which only you see, as the browser's confirmation screen changes a tab's; save_project",
+        "saves it into the project." ),
+      permission  = "viewer",
+      scope       = "read",
       read_only   = FALSE,
       destructive = TRUE,
       idempotent  = TRUE,
       summary     = TRUE,
+      copy        = "make",
       args        = list(
         project = project,
         state   = tool_arg(
@@ -319,16 +336,19 @@ mcp_page_tools <- function (project) {
       title       = "Start a guided workflow",
       description = paste(
         "Start a guided workflow for a project with the answers to its questions (describe_workflow lists",
-        "them). The roles the answers name are stored in the project's state, without the confirmation screen",
-        "a person sees, and the result says which roles were set (`roles_set`): tell the person. The result",
+        "them). The roles the answers name are stored in the state of your working copy, without the",
+        "confirmation screen a person sees, and the result says which roles were set (`roles_set`): tell the",
+        "person, and set_project_state can change them. The result",
         "has the workflow's steps worked out for the project: walk them in order, calling run_page with each",
         "ready step's page and request (and `workflow`, `workflow_step` = the step's number), telling the",
         "person the step's `say` text beside its result, and keep_result for the results worth keeping. This",
-        "changes the saved project." ),
-      permission  = "editor",
+        "changes your working copy of the project, which only you see; save_project saves it." ),
+      permission  = "viewer",
+      scope       = "read",
       read_only   = FALSE,
       destructive = TRUE,
       summary     = TRUE,
+      copy        = "make",
       args        = list(project = project, workflow = which_workflow, answers = answers) ),
 
     tool(
@@ -337,12 +357,15 @@ mcp_page_tools <- function (project) {
       description = paste(
         "Keep a page's result for the project's Report: the same page, request and image run_page took (the",
         "Report makes the result again from them), with an optional caption and note. The same page and",
-        "settings kept twice are one result. download_report then makes the Report. This changes the saved",
-        "project." ),
-      permission  = "editor",
+        "settings kept twice are one result; keeping it again with a caption or note changes those. download_report",
+        "then makes the Report. This changes your working copy of the project, which only you see; save_project",
+        "saves it into the project, save_project_as as a new one." ),
+      permission  = "viewer",
+      scope       = "read",
       read_only   = FALSE,
       idempotent  = TRUE,
       summary     = TRUE,
+      copy        = "make",
       args        = list(
         project       = project,
         page          = page,
@@ -366,11 +389,13 @@ mcp_page_tools <- function (project) {
     tool(
       name        = "remove_result",
       title       = "Take a result out of the Report",
-      description = "Take a kept result out of the project's Report. This changes the saved project.",
-      permission  = "editor",
+      description = "Take a kept result out of the project's Report. This changes your working copy of the project.",
+      permission  = "viewer",
+      scope       = "read",
       read_only   = FALSE,
       destructive = TRUE,
       idempotent  = TRUE,
+      copy        = "make",
       args        = list(project = project, item_id = item) ))
 
   list(read = read, write = write)
@@ -509,6 +534,13 @@ tool_run_page <- function (REQ, project, page, request, image = NULL, workflow =
 
       file <- file.path(session[['server_temp']], basename(as.character(out[['image_url']])))
 
+      # A step of a workflow the caller's working copy follows is where
+      # they now stand in it, as when a tab moves to that step.
+      run <- if (!is.null(workflow) && !is.null(workflow_step) && !is.null(session[['copy']]))
+        workflow_run(REQ[['DB']], working_copy(session), workflow)
+      if (!is.null(run) && workflow_step >= 1L && workflow_step <= length(workflow_get(workflow)[['steps']]))
+        api_workflow_progress(REQ, workflow, as.integer(workflow_step), finished = workflow_step == length(workflow_get(workflow)[['steps']]))
+
       list(
         image = readBin(file, "raw", file.size(file)),
         data  = list(
@@ -641,7 +673,7 @@ role_changes <- function (before, after) {
 
 
 #______________________________________________________________________________
-#' Start a workflow: `/api/workflow/start`, on the saved project.
+#' Start a workflow: `/api/workflow/start`, on the working copy.
 #' @noRd
 tool_start_workflow <- function (REQ, project, workflow, answers = NULL) {
 
@@ -655,7 +687,7 @@ tool_start_workflow <- function (REQ, project, workflow, answers = NULL) {
   title <- workflow_get(workflow)[['title']]
 
   said <- if (length(roles) == 0) "No role was changed."
-          else paste0("These roles were set in the project's state: ", paste(vapply(roles, `[[`, "", "said"), collapse = "; "), ".")
+          else paste0("These roles were set in the state of your working copy: ", paste(vapply(roles, `[[`, "", "said"), collapse = "; "), ".")
 
   changed(
     REQ, sprintf("The guided workflow \"%s\" was started. %s", title, said),
@@ -667,7 +699,7 @@ tool_start_workflow <- function (REQ, project, workflow, answers = NULL) {
 
 
 #______________________________________________________________________________
-#' Set the project's state: `/api/project/state`, on the saved project.
+#' Set the project's state: `/api/project/state`, on the working copy.
 #' @noRd
 tool_set_project_state <- function (REQ, project, state) {
 
@@ -682,7 +714,7 @@ tool_set_project_state <- function (REQ, project, state) {
 
   changed(
     REQ, paste(c(
-      sprintf("The project's state was saved: %s; preparation %s.", data_type_words[[after[['data_type']]]], prep),
+      sprintf("The state of your working copy was set: %s; preparation %s.", data_type_words[[after[['data_type']]]], prep),
       if (length(roles)) paste0("Roles changed: ", paste(vapply(roles, `[[`, "", "said"), collapse = "; "), ".") ), collapse = " "),
     state       = state_unboxed(after),
     roles_set   = roles,
@@ -692,7 +724,7 @@ tool_set_project_state <- function (REQ, project, state) {
 
 #______________________________________________________________________________
 #' Keep a result for the Report: `/api/report/keep` (and
-#' `/api/report/update` for a caption or note), on the saved project.
+#' `/api/report/update` for a caption or note), on the working copy.
 #' @noRd
 tool_keep_result <- function (REQ, project, page, request, image = NULL, visit_id = NULL,
                               workflow = NULL, workflow_step = NULL, caption = NULL, note = NULL) {
@@ -705,7 +737,7 @@ tool_keep_result <- function (REQ, project, page, request, image = NULL, visit_i
 
   if (!is.null(caption) || !is.null(note)) api_report_update(REQ, id, caption, note)
 
-  item <- report_items_json(db_query(DB, "SELECT * FROM report_items WHERE item_id = ?", "TKeep1", list(id), simplify = FALSE))[[1]]
+  item <- report_items_json(db_query(DB, "SELECT * FROM report_items WHERE item_id = ?", "TKeep1", list(id), simplify = FALSE), shows_names(REQ[['SESSION']]))[[1]]
   new  <- as.integer(out[['n_items']]) > before
 
   if (!new && is.null(caption) && is.null(note))

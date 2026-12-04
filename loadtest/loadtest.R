@@ -19,7 +19,7 @@
 #   minutes   how long they browse                     2
 #   think     mean seconds between a person's actions  5
 #   flood     requests one person starts at once       40   (0 to skip)
-#   agents    AI apps calling tools (local mode)       1
+#   agents    AI apps calling tools                    1
 #   calls     run_page calls an app makes at once      6
 #   rounds    how many times each app does that        5
 #   signins   people signing in at once (shared mode)  10   (0 to skip)
@@ -543,8 +543,10 @@ phase_browse <- function (seconds) {
 
 
 # AI apps: each calls run_page several times at once, waits for all the
-# answers, and does it again. Only a server without accounts has /mcp for
-# a client with no token. Every answer carries the figure as a PNG.
+# answers, and does it again. They do not sign in: on a server with
+# accounts they are callers who have not, as a browser is before it signs
+# in, and their jobs count against their address together. Every answer
+# carries the figure as a PNG.
 phase_agents <- function () {
 
   phase <<- "agents"
@@ -699,7 +701,7 @@ if (opt$users > 0 && opt$minutes > 0) {
   phase_browse(opt$minutes * 60)
 }
 
-if (opt$mode == "local" && opt$agents > 0) {
+if (opt$agents > 0) {
   message("AI apps: ", opt$agents, " x ", opt$rounds, " rounds of ", opt$calls, " run_page calls at once.")
   phase_agents()
 }

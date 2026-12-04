@@ -653,7 +653,9 @@ oauth_approval <- function (REQ, request, entry) {
     # Reading is what is chosen unless the person chooses otherwise,
     # whatever the app asked for: apps ask for everything a server offers.
     choice("read", "See your projects and run analyses",
-      "It can list and describe the projects you can open, run statistics, draw figures and export data.",
+      paste(
+        "It can list and describe the projects you can open, run statistics, draw figures and export data. It can keep",
+        "results in its own working copy of a project, as a browser tab can, but cannot save that copy." ),
       TRUE),
     if (writes) choice("write", "Also upload, change, share, publish and delete your projects",
       "Everything above, and it can act on your projects as you can. Every change it makes is listed under Connected apps.",

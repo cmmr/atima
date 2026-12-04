@@ -59,9 +59,67 @@ api_report_keep <- function (REQ, page, request, image = check_image(list()), vi
     summary = visit[['summary']], request = settings_json(attr(request, "sent") %||% list()),
     image = settings_json(image[c("width", "height", "ratio")]), state = session[['state']] %||% "{}",
     user_id = user_id, who = as.character(session[['full_name']] %||% ""),
-    workflow = workflow, workflow_step = workflow_step )))
+    workflow = workflow, workflow_step = workflow_step,
+    made_from = if (!is.null(summary)) kept_fingerprint(DB, session[['bf_id']], session[['state']], summary[['detected']]) )))
 
   list(item_id = unbox(as.integer(id)), n_items = unbox(n + 1L))
+}
+
+
+#______________________________________________________________________________
+#' What a kept result is made from: the stored file, by its content's hash,
+#' and the state in force for the kept state on it. The Report makes a
+#' result again from the same two (`report_make()`), so a result whose
+#' fingerprint is not the one it was kept with can differ from what was
+#' kept.
+#'
+#' @param bf_id     The stored file (`biom_files`).
+#' @param state     The kept state, as stored (JSON).
+#' @param detected  What was detected in that file (`detect_project()`).
+#' @noRd
+kept_fingerprint <- function (DB, bf_id, state, detected) {
+  kept_hash(file_hash(DB, bf_id), state, detected)
+}
+
+#' @noRd
+file_hash <- function (DB, bf_id) {
+  as.character(db_query(DB, "SELECT hash FROM biom_files WHERE biom_file_id = ?", "RFing1", list(bf_id)) %||% "")
+}
+
+#' The fingerprint itself, from the file's hash; the worker makes it too.
+#' @noRd
+kept_hash <- function (hash, state, detected) {
+  hash_key("kept", list(hash, state_effective(state_parse(state %||% "{}"), detected)))
+}
+
+#' The note on a kept result made again from data that changed since it was
+#' kept, or `""`: none for an item with no fingerprint (kept before
+#' fingerprints were), or with the one it has now.
+#' @param kept  When it was kept (POSIXct, or text as SQLite writes it).
+#' @noRd
+kept_changed_note <- function (made_from, hash, state, detected, kept) {
+  if (length(made_from) != 1 || is.na(made_from) || !nzchar(made_from)) return ("")
+  if (identical(made_from, kept_hash(hash, state, detected))) return ("")
+  sprintf(
+    "Made again from the project's current data, which has changed since this result was kept on %s.",
+    format(as.POSIXct(kept, tz = "UTC"), "%Y-%m-%d", tz = "UTC") )
+}
+
+
+#' For each Report row, the note that it is made again from data that has
+#' changed since it was kept, or `""`. Rows kept before fingerprints were
+#' kept (`made_from` is NULL) get none, and so does every row while the
+#' project's summary is not in memory.
+#' @noRd
+report_changed_notes <- function (REQ, rows) {
+
+  out      <- rep("", nrow(rows))
+  detected <- known_summary(REQ)[['detected']]
+  if (nrow(rows) == 0 || is.null(detected) || is.null(rows[['made_from']])) return (out)
+
+  hash <- file_hash(REQ[['DB']], REQ[['SESSION']][['bf_id']])
+  vapply(seq_len(nrow(rows)), FUN.VALUE = "", function (i)
+    kept_changed_note(rows[['made_from']][[i]], hash, rows[['state']][[i]], detected, rows[['kept_utc']][[i]]) )
 }
 
 
@@ -91,13 +149,14 @@ report_item <- function (REQ, item_id) {
 }
 
 
-#' Report items for the browser.
+#' Report items for the browser; `who` only with `names` (`shows_names()`),
+#' and `data_changed` where `notes` (`report_changed_notes()`) has one.
 #' @noRd
-report_items_json <- function (rows) {
+report_items_json <- function (rows, names = FALSE, notes = NULL) {
   if (nrow(rows) == 0) return (list())
   lapply(seq_len(nrow(rows)), function (i) {
     r <- rows[i, ]
-    list(
+    out <- list(
       item_id  = unbox(r$item_id),
       position = unbox(r$position),
       page     = unbox(r$page),
@@ -111,6 +170,9 @@ report_items_json <- function (rows) {
       workflow_step  = if (!is.na(r$workflow_step)) unbox(r$workflow_step),
       workflow_label = if (!is.null(w <- workflow_label(r$workflow, r$workflow_step))) unbox(w),
       workflow_title = if (!is.null(w <- workflow_label(r$workflow))) unbox(sub("^Guided Analysis: ", "", w)) )
+    if (!names) out[['who']] <- NULL
+    if (nzchar(notes[i] %||% "")) out[['data_changed']] <- unbox(notes[[i]])
+    out
   })
 }
 
@@ -129,9 +191,11 @@ page_label <- function (page) {
 #' @noRd
 api_report_list <- function (REQ) {
   owner <- working_copy(REQ[['SESSION']])
+  names <- shows_names(REQ[['SESSION']])
+  rows  <- report_rows(REQ[['DB']], owner)
   list(
-    items  = report_items_json(report_rows(REQ[['DB']], owner)),
-    visits = visits_json(visit_rows(REQ[['DB']], owner)),
+    items  = report_items_json(rows, names, report_changed_notes(REQ, rows)),
+    visits = visits_json(visit_rows(REQ[['DB']], owner), names),
     max    = unbox(report_max) )
 }
 
@@ -141,10 +205,10 @@ api_report_list <- function (REQ) {
 #' @noRd
 api_report_update <- function (REQ, item_id, caption = NULL, note = NULL) {
   report_item(REQ, item_id)
-  if (!is.null(caption)) db_update(REQ[['DB']], "report_items", item_id, "RUpd1", caption = caption)
-  if (!is.null(note))    db_update(REQ[['DB']], "report_items", item_id, "RUpd2", note = note)
+  if (!is.null(caption)) db_update(REQ[['DB']], "report_items", item_id, "RUpd1", caption = caption, changed = 1L)
+  if (!is.null(note))    db_update(REQ[['DB']], "report_items", item_id, "RUpd2", note = note, changed = 1L)
   sql <- "SELECT * FROM report_items WHERE item_id = ?"
-  list(item = report_items_json(db_query(REQ[['DB']], sql, "RUpd3", list(item_id), simplify = FALSE))[[1]])
+  list(item = report_items_json(db_query(REQ[['DB']], sql, "RUpd3", list(item_id), simplify = FALSE), shows_names(REQ[['SESSION']]))[[1]])
 }
 
 
@@ -175,7 +239,7 @@ api_report_order <- function (REQ, item_ids) {
   for (i in seq_along(ids))
     db_query(DB, "UPDATE report_items SET position = ? WHERE item_id = ?", "ROrd1", list(i, ids[[i]]))
 
-  list(items = report_items_json(report_rows(DB, owner)))
+  list(items = report_items_json(report_rows(DB, owner), shows_names(REQ[['SESSION']])))
 }
 
 
@@ -217,7 +281,9 @@ api_report_download <- function (REQ, format, tried = TRUE) {
 }
 
 
-#' The worker job behind the Report's view and downloads.
+#' The worker job behind the Report's view and downloads. The worker says
+#' which results are made from data that changed since they were kept
+#' (`kept_changed_note()`), from the file's hash.
 #' @noRd
 report_job <- function (REQ, what, tried, finish) {
 
@@ -229,6 +295,8 @@ report_job <- function (REQ, what, tried, finish) {
   items <- lapply(seq_len(nrow(rows)), function (i) {
     r <- rows[i, ]
     list(
+      # What the worker needs to say whether the data changed since.
+      made_from = r$made_from, kept_utc = format(r$kept_utc, "%Y-%m-%d %H:%M:%S", tz = "UTC"),
       item_id = r$item_id, page = r$page, label = page_label(r$page), caption = r$caption, note = r$note,
       summary = r$summary, request = jsonlite::fromJSON(r$request, simplifyVector = FALSE),
       workflow = workflow_label(r$workflow, r$workflow_step) %||% "",
@@ -239,10 +307,14 @@ report_job <- function (REQ, what, tried, finish) {
   visits <- if (isTRUE(tried)) {
     v <- visit_rows(DB, working_copy(session))
     v <- v[is.na(v$kept), , drop = FALSE]
-    lapply(seq_len(nrow(v)), function (i) list(
-      page = v$page[[i]], label = page_label(v$page[[i]]), summary = v$summary[[i]], outcome = v$outcome[[i]],
-      message = v$message[[i]], n_runs = v$n_runs[[i]], who = v$who[[i]],
-      last_utc = format(v$last_utc[[i]], "%Y-%m-%d %H:%M", tz = "UTC") ))
+    lapply(seq_len(nrow(v)), function (i) {
+      out <- list(
+        page = v$page[[i]], label = page_label(v$page[[i]]), summary = v$summary[[i]], outcome = v$outcome[[i]],
+        message = v$message[[i]], n_runs = v$n_runs[[i]], who = v$who[[i]],
+        last_utc = format(v$last_utc[[i]], "%Y-%m-%d %H:%M", tz = "UTC") )
+      if (!shows_names(session)) out[['who']] <- NULL
+      out
+    })
   }
 
   sql     <- "SELECT title FROM projects WHERE project_id = ?"
@@ -256,6 +328,7 @@ report_job <- function (REQ, what, tried, finish) {
       file      = biom_path(REQ, session[['bf_id']]),
       out_dir   = session[['server_temp']],
       items     = items,
+      file_hash = file_hash(DB, session[['bf_id']]),
       what      = what,
       tried     = visits,
       project   = project,
