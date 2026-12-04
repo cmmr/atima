@@ -639,8 +639,8 @@ run <- function(
   message("Server listening on ", host, " port ", port, ". Open ", url)
   message(
     "AI apps can connect to ", url, "/mcp",
-    if (config[['auth']] == 'oidc') " (each person approves an app when it first connects)",
-    if (!mcp_writes) "; they can read and analyse, not change anything" )
+    if (config[['auth']] == 'oidc') " (a person approves an app that signs in; one that does not is a guest)",
+    if (!mcp_writes) "; they can read and analyse, not save or change projects" )
 
   if (open) utils::browseURL(url)
 
