@@ -189,10 +189,12 @@ prep_instead <- function (why, depth = NULL) {
 #' @param tables  By step: the part(s) of its result to show as tables
 #'                (`"importance"` of a random forest), or `FALSE` for none;
 #'                a step not named shows `as.data.frame()` of its result.
+#' @param plot_defaults  By step: values for the controls of its plots
+#'                (those of its plot types that have the argument).
 #' @noRd
 page <- function (area, label, needs = page_needs(), chain = NULL, result = NULL,
                   draw = result, wired = list(), prep = NULL, aspect = 1.25, fns = character(0),
-                  tables = list()) {
+                  tables = list(), plot_defaults = list()) {
 
   stopifnot(is_one_of(area, names(page_areas)), is_scalar_character(label))
 

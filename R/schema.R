@@ -662,7 +662,8 @@ check_plot <- function (def, steps, plot, wired, data) {
   offered <- names(offered_params(kinds[[kind]][['args']]))
 
   own  <- def[['plot_defaults']][[step]]
-  args <- own[intersect(names(own), offered)]
+  args <- list()
+  for (arg in intersect(names(own), offered)) args[[arg]] <- own[[arg]]
   for (arg in intersect(names(wired), offered)) args[[arg]] <- wired[[arg]]
   given <- plot[['args']] %||% list()
   if (!is.list(given) || (length(given) > 0 && is.null(names(given)))) stop("must give the plot's arguments by name")
