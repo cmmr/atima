@@ -1,0 +1,253 @@
+# The visit log, the downloads of a page, and the Report (R/report.R,
+# R/downloads.R, R/report-items.R, R/worker-report.R).
+
+J <- function (resp) {
+  if (resp$status != 200L) stop("answered ", resp$status, ": ", resp$body)
+  jsonlite::fromJSON(resp$body, simplifyVector = FALSE)
+}
+
+alpha_req <- list(steps = list(test = list(groups = "Body Site")))
+
+visits_of <- function (op) DBI::dbGetQuery(op$DB, "SELECT * FROM page_visits ORDER BY visit_id")
+
+
+test_that("each page and settings is one entry of the visit log; running it again updates it", {
+
+  op <- local_open_project()
+
+  r1 <- J(op$post("/api/page/run", list(page = "alpha", request = alpha_req)))
+  expect_true(is.numeric(r1$visit_id))
+  expect_identical(r1$filename, "compare")
+
+  # Another plot or size of the same settings is the same visit.
+  r2 <- J(op$post("/api/page/run", list(page = "alpha", request = alpha_req, image = list(width = 400, height = 300))))
+  expect_identical(r2$visit_id, r1$visit_id)
+  # Other settings are another.
+  r3 <- J(op$post("/api/page/run", list(page = "alpha", request = list(steps = list(alpha = list(metric = "simpson"), test = list(groups = "Body Site"))))))
+  expect_false(identical(r3$visit_id, r1$visit_id))
+
+  v <- visits_of(op)
+  expect_identical(nrow(v), 2L)
+  expect_identical(v$n_runs, c(2L, 1L))
+  expect_identical(v$outcome, c("ran", "ran"))
+  expect_true(all(!is.na(v$draft_id)) && all(is.na(v$project_id)))
+  expect_match(v$summary[[1]], "Test: alpha_test(test = 'alpha_kruskal', groups = 'Body Site')", fixed = TRUE)
+  expect_true(all(nzchar(v$who)))
+
+  # The workflow and step a run came from, for R7.
+  J(op$post("/api/page/run", list(page = "ordination", request = list(), workflow = "beta-basics", workflow_step = 2L)))
+  v <- visits_of(op)
+  expect_identical(v$workflow[[3]], "beta-basics")
+  expect_identical(v$workflow_step[[3]], 2L)
+
+  # The log as the browser reads it, newest first.
+  l <- J(op$post("/api/visits", list()))$visits
+  expect_identical(l[[1]]$page, "ordination")
+  expect_false(l[[1]]$kept)
+
+  # Nothing of it is in the usage record.
+  expect_no_match(usage_dump(op$DB), "Body Site", fixed = TRUE)
+})
+
+
+test_that("a run that fails is in the log with its reason; one that needs settings is not", {
+
+  op <- local_open_project()
+
+  # A preparation that keeps one sample fails in the worker.
+  resp <- op$post("/api/page/run", list(page = "alpha", request = c(alpha_req, list(preparation = list(samples = list(`Body Site` = list("Stool")))))))
+  expect_identical(resp$status, 400L)
+  v <- visits_of(op)
+  expect_identical(v$outcome, "failed")
+  expect_match(v$message, "fewer than two samples")
+
+  # Needs: no entry.
+  J(op$post("/api/page/run", list(page = "random-forest", request = list())))
+  expect_identical(nrow(visits_of(op)), 1L)
+})
+
+
+test_that("the visit log keeps at most its cap of entries", {
+
+  op <- local_open_project()
+  local_mocked_bindings(visit_log_max = 3L)
+  for (m in c("shannon", "simpson", "inv_simpson", "observed"))
+    J(op$post("/api/page/run", list(page = "alpha", request = list(steps = list(alpha = list(metric = m), test = list(groups = "Body Site"))))))
+  v <- visits_of(op)
+  expect_identical(nrow(v), 3L)
+  expect_false(any(grepl("'shannon'", v$summary)))
+})
+
+
+test_that("the log and the Report travel with Save and Save as, and a new draft starts with the project's", {
+
+  op <- local_open_project()
+  DB <- op$DB
+  r  <- J(op$post("/api/page/run", list(page = "alpha", request = alpha_req)))
+  J(op$post("/api/report/keep", list(page = "alpha", request = alpha_req, visit_id = r$visit_id)))
+
+  draft   <- DBI::dbGetQuery(DB, "SELECT draft_id, project_id FROM drafts")
+  count   <- function (table, col, id) DBI::dbGetQuery(DB, sprintf("SELECT COUNT(*) AS n FROM %s WHERE %s = ?", table, col), params = list(id))$n
+  copies  <- function (project_id) c(count("page_visits", "project_id", project_id), count("report_items", "project_id", project_id))
+
+  # Save as: the new project gets a copy; the draft keeps its own.
+  resp <- op$post("/api/project/save_as", list(title = "Copy", description = ""))
+  expect_identical(resp$status, 200L, info = resp$body)
+  new_id <- DBI::dbGetQuery(DB, "SELECT project_id FROM drafts WHERE draft_id = ?", params = list(draft$draft_id))$project_id
+  expect_false(identical(new_id, draft$project_id))
+  expect_identical(copies(new_id), c(1L, 1L))
+  expect_identical(copies(draft$project_id), c(0L, 0L))
+  expect_identical(c(count("page_visits", "draft_id", draft$draft_id), count("report_items", "draft_id", draft$draft_id)), c(1L, 1L))
+
+  # Save copies the draft's over the project's.
+  J(op$post("/api/page/run", list(page = "ordination", request = list())))
+  resp <- op$post("/api/project/save", list(title = "Copy", description = ""))
+  expect_identical(resp$status, 200L, info = resp$body)
+  expect_identical(copies(new_id), c(2L, 1L))
+
+  # A draft made from the project starts with them.
+  d2 <- create_draft(DB, new_id)
+  expect_identical(c(count("page_visits", "draft_id", d2), count("report_items", "draft_id", d2)), c(2L, 1L))
+  expect_identical(DBI::dbGetQuery(DB, "SELECT caption FROM report_items WHERE draft_id = ?", params = list(d2))$caption, "")
+})
+
+
+test_that("a page's downloads: the figure's parts as files, safe names, and a zip with a README", {
+
+  op <- local_open_project()
+  dl <- function (what, ...) {
+    body <- J(op$post("/api/page/download", list(page = "alpha", request = alpha_req, what = what, ...)))
+    list(path = file.path(op$temp, basename(body$download_url)), filename = body$filename)
+  }
+
+  t1 <- dl("table", table = 2L)
+  expect_identical(t1$filename, "compare-shannon-diversity-index.csv")
+  csv <- utils::read.csv(t1$path, check.names = FALSE)
+  expect_identical(nrow(csv), 49L)
+  expect_true(all(c("sample", "shannon") %in% names(csv)))
+
+  tb <- dl("tables")
+  expect_identical(tb$filename, "compare-tables.zip")
+  expect_setequal(zip::zip_list(tb$path)$filename, c("tables/01-kruskal-wallis-test.csv", "tables/02-shannon-diversity-index.csv"))
+
+  m <- readLines(dl("methods")$path)
+  expect_identical(m[[1]], "Methods")
+  expect_true("References" %in% m)
+  expect_true(any(grepl("^Kruskal, W. H.", m)))
+
+  code <- dl("code")
+  expect_identical(code$filename, "compare.R")
+  expect_match(paste(readLines(code$path), collapse = "\n"), "alpha_kruskal(alpha, groups = \"Body Site\", data = metadata)", fixed = TRUE)
+
+  z <- dl("zip", image = list(format = "svg", width = 672, height = 480, ratio = 1))
+  expect_identical(z$filename, "compare.zip")
+  files <- zip::zip_list(z$path)$filename
+  expect_true(all(c("compare.png", "compare.svg", "compare.pdf", "compare.R", "methods.txt", "README.txt") %in% files))
+  dir <- withr::local_tempdir()
+  zip::unzip(z$path, exdir = dir)
+  readme <- paste(readLines(file.path(dir, "README.txt")), collapse = "\n")
+  expect_match(readme, "Project:     Human Microbiome Project", fixed = TRUE)
+  expect_match(readme, "Page:        Compare (Alpha diversity)", fixed = TRUE)
+  expect_match(readme, sprintf("ATIMA %s, mieco %s, R %s", packageVersion("atima"), packageVersion("mieco"), getRversion()), fixed = TRUE)
+  expect_match(readme, "Test: alpha_test(test = 'alpha_kruskal', groups = 'Body Site')", fixed = TRUE)
+  expect_match(readme, "672 x 480 pixels", fixed = TRUE)
+  expect_identical(readBin(file.path(dir, "compare.pdf"), "raw", 4), charToRaw("%PDF"))
+
+  # A table the page does not have; a request that needs settings.
+  expect_identical(op$post("/api/page/download", list(page = "alpha", request = alpha_req, what = "table", table = 9L))$status, 400L)
+  body <- J(op$post("/api/page/download", list(page = "alpha", request = list(), what = "zip")))
+  expect_identical(body$needs[[1]]$param, "groups")
+
+  expect_identical(safe_filename("Log ratios: été / 2"), "log-ratios-ete-2")
+  expect_identical(safe_filename("../..", "alpha"), "alpha")
+})
+
+
+test_that("the Report: keep, caption, order, remove, and one Methods and R script for them all", {
+
+  op <- local_open_project()
+
+  r1 <- J(op$post("/api/page/run", list(page = "alpha", request = alpha_req)))
+  r2 <- J(op$post("/api/page/run", list(page = "ordination", request = list())))
+  J(op$post("/api/page/run", list(page = "alpha", request = list(steps = list(alpha = list(metric = "simpson"), test = list(groups = "Body Site"))))))
+
+  k1 <- J(op$post("/api/report/keep", list(page = "alpha", request = alpha_req, visit_id = r1$visit_id)))
+  k2 <- J(op$post("/api/report/keep", list(page = "ordination", request = list())))
+  expect_identical(k2$n_items, 2L)
+  # Kept twice, one item; the page's next run says it is kept.
+  expect_identical(J(op$post("/api/report/keep", list(page = "alpha", request = alpha_req)))$item_id, k1$item_id)
+  expect_identical(J(op$post("/api/page/run", list(page = "alpha", request = alpha_req)))$kept, k1$item_id)
+
+  J(op$post("/api/report/update", list(item_id = k1$item_id, caption = "Shannon by body site", note = "Differs.")))
+  items <- J(op$post("/api/report/order", list(item_ids = list(k2$item_id, k1$item_id))))$items
+  expect_identical(vapply(items, `[[`, "", "page"), c("ordination", "alpha"))
+  expect_identical(op$post("/api/report/order", list(item_ids = list(k1$item_id)))$status, 400L)
+
+  v <- J(op$post("/api/report/view", list()))
+  expect_length(v$items, 2L)
+  expect_identical(v$items[[2]]$caption, "Shannon by body site")
+  expect_match(v$items[[1]]$image_url, "\\.png$")
+  expect_true(file.exists(file.path(op$temp, basename(v$items[[1]]$image_url))))
+
+  # The preparation once, the steps in order, one list of references.
+  expect_identical(lengths(regmatches(v$methods$text, gregexpr("rarefied to 1,183", v$methods$text))), 1L)
+  expect_lt(regexpr("Principal Coordinates", v$methods$text), regexpr("Kruskal-Wallis", v$methods$text))
+  expect_false(anyDuplicated(unlist(v$methods$references)) > 0)
+  expect_true(any(grepl("^Gower", unlist(v$methods$references))))
+
+  # One script: the data once, the preparation once, then each result.
+  expect_identical(lengths(regmatches(v$code, gregexpr("read_biom", v$code))), 1L)
+  expect_identical(lengths(regmatches(v$code, gregexpr("rarefy\\(", v$code))), 1L)
+  expect_match(v$code, "# 1. Ordination -", fixed = TRUE)
+  expect_match(v$code, "# 2. Shannon by body site -", fixed = TRUE)
+
+  # What else was tried: the run not kept; switched off, nothing.
+  expect_length(v$tried, 1L)
+  expect_match(v$tried[[1]]$summary, "simpson")
+  expect_length(J(op$post("/api/report/view", list(tried = FALSE)))$tried, 0L)
+
+  # Someone else's item is not found.
+  expect_identical(op$post("/api/report/remove", list(item_id = 999L))$status, 404L)
+  expect_identical(J(op$post("/api/report/remove", list(item_id = k2$item_id)))$n_items, 1L)
+})
+
+
+test_that("the Report downloads: a page that stands alone, a zip of everything, and a Word document", {
+
+  op <- local_open_project()
+  J(op$post("/api/page/run", list(page = "alpha", request = alpha_req)))
+  J(op$post("/api/report/keep", list(page = "alpha", request = alpha_req)))
+  J(op$post("/api/report/keep", list(page = "ordination", request = list())))
+  J(op$post("/api/page/run", list(page = "alpha", request = list(steps = list(alpha = list(metric = "simpson"), test = list(groups = "Body Site"))))))
+
+  get <- function (format, ...) {
+    body <- J(op$post("/api/report/download", list(format = format, ...)))
+    list(path = file.path(op$temp, basename(body$download_url)), filename = body$filename)
+  }
+
+  html <- get("html")
+  expect_match(html$filename, "^report-human-microbiome-project.*\\.html$")
+  page <- paste(readLines(html$path, encoding = "UTF-8"), collapse = "\n")
+  expect_identical(lengths(regmatches(page, gregexpr("<img src=\"data:image/png;base64,", page, fixed = TRUE))), 2L)
+  expect_no_match(page, "<script", fixed = TRUE)
+  expect_match(page, "<h2>Methods</h2>", fixed = TRUE)
+  expect_match(page, "What else was tried", fixed = TRUE)
+  expect_no_match(paste(readLines(get("html", tried = FALSE)$path), collapse = "\n"), "What else was tried", fixed = TRUE)
+
+  z <- get("zip")
+  files <- zip::zip_list(z$path)$filename
+  expect_true(all(c("report.html", "report.R", "methods.txt", "README.txt",
+    "figures/01-compare.png", "figures/01-compare.svg", "figures/01-compare.pdf", "figures/02-ordination.pdf") %in% files))
+  expect_true(any(startsWith(files, "tables/02-ordination-")))
+
+  # The R script makes every kept result again, in order.
+  dir <- withr::local_tempdir()
+  zip::unzip(z$path, exdir = dir)
+  env <- r5_eval_code(op, paste(readLines(file.path(dir, "report.R")), collapse = "\n"))
+  expect_true(all(c("test", "ord", "alpha") %in% ls(env)))
+
+  docx <- get("docx")
+  expect_match(docx$filename, "\\.docx$")
+  expect_true("word/document.xml" %in% zip::zip_list(docx$path)$filename)
+  expect_gte(sum(grepl("^word/media/", zip::zip_list(docx$path)$filename)), 2L)
+})

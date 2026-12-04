@@ -1,0 +1,260 @@
+#______________________________________________________________________________
+# The Report's routes (main process): keeping a page's result, the list of
+# what is kept with captions and notes in the user's order, and the Report
+# itself, made again by a worker from each item's request and the
+# project's state when it was kept (`work_report()` in
+# `R/worker-report.R`).
+#
+# Every item belongs to the session's working copy (draft); an item id
+# from another draft is not found.
+#______________________________________________________________________________
+
+
+#' Keep a page's result for the Report: its request as the browser sent
+#' it, the figure's size, and the project's state now. The same page and
+#' settings kept twice are one item.
+#'
+#' @param visit_id  The visit-log entry of the run, if the page has it.
+#' @return `list(item_id, n_items)`.
+#' @noRd
+api_report_keep <- function (REQ, page, request, image = check_image(list()), visit_id = NULL, workflow = NULL, workflow_step = NULL) {
+
+  DB       <- REQ[['DB']]
+  session  <- REQ[['SESSION']]
+  draft_id <- session[['draft_id']]
+
+  if (!is.null(request[['needs']]))
+    stop_user("This result cannot be kept until its settings are complete.")
+
+  summary <- known_summary(REQ)
+  visit   <- if (is.null(summary)) visit_settings_raw(page, request)
+             else visit_settings(page, request, state_effective(state_parse(session[['state']]), summary[['detected']]))
+
+  if (!is.null(id <- kept_item(REQ, page, visit[['key']])))
+    return (list(item_id = unbox(id), n_items = unbox(report_count(DB, draft_id))))
+
+  n <- report_count(DB, draft_id)
+  if (n >= report_max)
+    stop_user(sprintf("A report holds at most %i results. Take one out before keeping another.", report_max))
+
+  # The visit's workflow, when the page did not say.
+  if (!is.null(visit_id) && is.null(workflow)) {
+    sql <- "SELECT workflow, workflow_step FROM page_visits WHERE visit_id = ? AND draft_id = ?"
+    row <- db_query(DB, sql, "RKeep1", list(visit_id, draft_id))
+    if (!is.null(row) && !is.na(row[['workflow']])) {
+      workflow      <- row[['workflow']]
+      workflow_step <- if (!is.na(row[['workflow_step']])) row[['workflow_step']]
+    }
+  }
+
+  user_id <- session[['user_id']]
+  if (length(user_id) != 1 || is.na(user_id)) user_id <- NULL
+  pos     <- db_query(DB, "SELECT COALESCE(MAX(position), 0) + 1 FROM report_items WHERE draft_id = ?", "RKeep2", list(draft_id))
+
+  id <- db_insert(
+    DB = DB, table = "report_items", err_code = "RKeep3",
+    draft_id = draft_id, position = as.integer(pos), page = page, settings_key = visit[['key']],
+    summary = visit[['summary']], request = settings_json(attr(request, "sent") %||% list()),
+    image = settings_json(image[c("width", "height", "ratio")]), state = session[['state']] %||% "{}",
+    user_id = user_id, who = as.character(session[['full_name']] %||% ""),
+    workflow = workflow, workflow_step = workflow_step )
+
+  list(item_id = unbox(as.integer(id)), n_items = unbox(n + 1L))
+}
+
+
+#' How many items a draft's Report holds.
+#' @noRd
+report_count <- function (DB, draft_id) {
+  as.integer(db_query(DB, "SELECT COUNT(*) FROM report_items WHERE draft_id = ?", "RCount1", list(draft_id)))
+}
+
+
+#' The items of a draft's Report, in order.
+#' @noRd
+report_rows <- function (DB, draft_id) {
+  sql <- "SELECT * FROM report_items WHERE draft_id = ? ORDER BY position, item_id"
+  db_query(DB, sql, "RRows1", list(draft_id), simplify = FALSE)
+}
+
+
+#' One item of the session's draft, or a 404.
+#' @noRd
+report_item <- function (REQ, item_id) {
+  sql <- "SELECT * FROM report_items WHERE item_id = ? AND draft_id = ?"
+  row <- db_query(REQ[['DB']], sql, "RItem1", list(item_id, REQ[['SESSION']][['draft_id']]))
+  if (is.null(row)) stop_not_found("This result is not in the report.")
+  row
+}
+
+
+#' Report items for the browser.
+#' @noRd
+report_items_json <- function (rows) {
+  if (nrow(rows) == 0) return (list())
+  lapply(seq_len(nrow(rows)), function (i) {
+    r <- rows[i, ]
+    list(
+      item_id  = unbox(r$item_id),
+      position = unbox(r$position),
+      page     = unbox(r$page),
+      label    = unbox(page_label(r$page)),
+      caption  = unbox(r$caption),
+      note     = unbox(r$note),
+      summary  = unbox(r$summary),
+      kept_utc = unbox(format(r$kept_utc, "%Y-%m-%dT%H:%M:%SZ", tz = "UTC")),
+      who      = unbox(r$who),
+      workflow = if (!is.na(r$workflow)) unbox(r$workflow) )
+  })
+}
+
+
+#' A page's label, by its id (an id that is no page any more as it is).
+#' @noRd
+page_label <- function (page) {
+  if (page %in% names(page_registry())) page_registry()[[page]][['label']] else page
+}
+
+
+#______________________________________________________________________________
+#' The Report's items, and the visit log it says "what else was tried"
+#' from.
+#' @return `list(items, visits, max)`.
+#' @noRd
+api_report_list <- function (REQ) {
+  draft_id <- REQ[['SESSION']][['draft_id']]
+  list(
+    items  = report_items_json(report_rows(REQ[['DB']], draft_id)),
+    visits = visits_json(visit_rows(REQ[['DB']], draft_id)),
+    max    = unbox(report_max) )
+}
+
+
+#' A kept result's caption or note.
+#' @return `list(item)`.
+#' @noRd
+api_report_update <- function (REQ, item_id, caption = NULL, note = NULL) {
+  report_item(REQ, item_id)
+  if (!is.null(caption)) db_update(REQ[['DB']], "report_items", item_id, "RUpd1", caption = caption)
+  if (!is.null(note))    db_update(REQ[['DB']], "report_items", item_id, "RUpd2", note = note)
+  sql <- "SELECT * FROM report_items WHERE item_id = ?"
+  list(item = report_items_json(db_query(REQ[['DB']], sql, "RUpd3", list(item_id), simplify = FALSE))[[1]])
+}
+
+
+#' Take a result out of the Report.
+#' @return `list(n_items)`.
+#' @noRd
+api_report_remove <- function (REQ, item_id) {
+  report_item(REQ, item_id)
+  db_query(REQ[['DB']], "DELETE FROM report_items WHERE item_id = ?", "RRem1", list(item_id))
+  list(n_items = unbox(report_count(REQ[['DB']], REQ[['SESSION']][['draft_id']])))
+}
+
+
+#' Put the Report's results in a new order.
+#' @param item_ids  Every item of the Report, once each, in the new order.
+#' @return `list(items)`.
+#' @noRd
+api_report_order <- function (REQ, item_ids) {
+
+  DB       <- REQ[['DB']]
+  draft_id <- REQ[['SESSION']][['draft_id']]
+  ids      <- suppressWarnings(as.integer(unlist(item_ids)))
+  have     <- report_rows(DB, draft_id)[['item_id']]
+
+  if (anyNA(ids) || anyDuplicated(ids) || !setequal(ids, have))
+    stop_user("Argument 'item_ids' must name every result of the report once.")
+
+  for (i in seq_along(ids))
+    db_query(DB, "UPDATE report_items SET position = ? WHERE item_id = ?", "ROrd1", list(i, ids[[i]]))
+
+  list(items = report_items_json(report_rows(DB, draft_id)))
+}
+
+
+#______________________________________________________________________________
+#' The Report, made again by a worker: each kept result's figure, tables,
+#' Methods and R code, then one Methods paragraph and one R script for them
+#' all, and what else was tried.
+#'
+#' @param tried  Say what else was tried (the visit log's entries that are
+#'               not kept, failures too)?
+#' @return `list(items, methods, code, tried)`; each item has `image_url`,
+#'         `tables`, `methods` and `warnings`, or `error`.
+#' @noRd
+api_report_view <- function (REQ, tried = TRUE) {
+  report_job(REQ, "view", tried, function (result) {
+    client <- REQ[['SESSION']][['client_temp']]
+    list(
+      items   = lapply(result[['items']], function (it) {
+        it[['image_url']] <- if (!is.null(it[['file']])) unbox(paste0(client, "/", it[['file']]))
+        it[['file']]      <- NULL
+        it
+      }),
+      methods = list(text = unbox(result[['methods']][['text']]), references = as.character(result[['methods']][['references']])),
+      code    = unbox(result[['code']]),
+      tried   = result[['tried']] )
+  })
+}
+
+
+#' The Report as a file: a self-contained HTML page (`"html"`), a zip of the
+#' page with every figure, table, the Methods and the R script (`"zip"`),
+#' or a Word document made by pandoc from the page (`"docx"`).
+#' @return `list(download_url, filename)`.
+#' @noRd
+api_report_download <- function (REQ, format, tried = TRUE) {
+  report_job(REQ, format, tried, function (result) list(
+    download_url = unbox(paste0(REQ[['SESSION']][['client_temp']], "/", result[['file']])),
+    filename     = unbox(result[['filename']]) ))
+}
+
+
+#' The worker job behind the Report's view and downloads.
+#' @noRd
+report_job <- function (REQ, what, tried, finish) {
+
+  DB       <- REQ[['DB']]
+  session  <- REQ[['SESSION']]
+  rows     <- report_rows(DB, session[['draft_id']])
+  if (nrow(rows) == 0 && what != "view") stop_user("The report has no results yet. Keep a result on a page first.")
+
+  items <- lapply(seq_len(nrow(rows)), function (i) {
+    r <- rows[i, ]
+    list(
+      item_id = r$item_id, page = r$page, label = page_label(r$page), caption = r$caption, note = r$note,
+      summary = r$summary, request = jsonlite::fromJSON(r$request, simplifyVector = FALSE),
+      image   = jsonlite::fromJSON(r$image, simplifyVector = TRUE), state = r$state )
+  })
+
+  visits <- if (isTRUE(tried)) {
+    v <- visit_rows(DB, session[['draft_id']])
+    v <- v[is.na(v$kept), , drop = FALSE]
+    lapply(seq_len(nrow(v)), function (i) list(
+      page = v$page[[i]], label = page_label(v$page[[i]]), summary = v$summary[[i]], outcome = v$outcome[[i]],
+      message = v$message[[i]], n_runs = v$n_runs[[i]], who = v$who[[i]],
+      last_utc = format(v$last_utc[[i]], "%Y-%m-%d %H:%M", tz = "UTC") ))
+  }
+
+  sql     <- "SELECT title FROM projects WHERE project_id = ?"
+  project <- db_query(DB, sql, "RJob1", list(session[['project_id']])) %||% ""
+  names   <- vapply(known_summary(REQ)[['fields']], function (f) as.character(f[['name']]), character(1))
+
+  job(
+    fn   = "work_report",
+    args = list(
+      ctx       = worker_ctx(REQ[['CONFIG']]),
+      file      = biom_path(REQ, session[['bf_id']]),
+      out_dir   = session[['server_temp']],
+      items     = items,
+      what      = what,
+      tried     = visits,
+      project   = project,
+      versions  = software_versions(),
+      code_file = paste0(
+        REQ[['CONFIG']][['base_url']], "/", session[['draft_key']],
+        "/full.", if (any(grepl("/", names, fixed = TRUE))) "json" else "hdf5" ) ),
+    cpus   = Inf,
+    finish = finish )
+}
