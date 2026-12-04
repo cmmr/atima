@@ -29,6 +29,7 @@ list(
       assoc = assoc(),
       net   = step("assoc_network", x = "assoc", title = "Network") ),
     result = "net",
+    plot_defaults = list(net = list(isolated = FALSE)),
     aspect = 1.1 ),
 
   # The pairs of features whose association passes a threshold, as a table;

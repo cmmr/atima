@@ -18,6 +18,8 @@
 #    chosen method has no model of the samples: its `design` is "none");
 #  * `tables`: which part of a step's result is its table, where
 #    `as.data.frame()` of the whole result is not the table to show;
+#  * `plot_defaults`: values atima starts the plot controls of a step's
+#    result with, where mieco's defaults do not suit the page;
 #  * `prep`: what the page uses instead of the shared preparation, when it
 #    can't use that, and why (`prep_instead()`);
 #  * `aspect`: the figure's width over its height, by default.
@@ -199,7 +201,8 @@ page <- function (area, label, needs = page_needs(), chain = NULL, result = NULL
       is.list(chain), length(chain) > 0, !is.null(names(chain)), all(nzchar(names(chain))),
       all(vapply(chain, inherits, logical(1), "page_step")),
       is_one_of(result, names(chain)), all(draw %in% names(chain)),
-      is.list(tables), all(names(tables) %in% names(chain)) )
+      is.list(tables), all(names(tables) %in% names(chain)),
+      is.list(plot_defaults), all(names(plot_defaults) %in% draw) )
     fns <- unique(unlist(lapply(chain, `[[`, "fn")))
   }
 
@@ -214,7 +217,8 @@ page <- function (area, label, needs = page_needs(), chain = NULL, result = NULL
     prep   = prep,
     aspect = aspect,
     fns    = fns,
-    tables = tables )
+    tables = tables,
+    plot_defaults = plot_defaults )
 }
 
 

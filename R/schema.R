@@ -371,6 +371,8 @@ plot_schemas <- function (def, wired) {
       kind    <- intersect(unlist(returns[['kind']]), names(kinds))
       if (length(kind) == 0) next
       params <- offered_params(kinds[[kind[[1]]]][['args']])
+      own    <- def[['plot_defaults']][[step]]
+      for (arg in intersect(names(params), names(own))) params[[arg]][['default']] <- own[[arg]]
       for (arg in intersect(names(params), names(wired))) {
         params[[arg]][['default']] <- wired[[arg]]
         params[[arg]][['wired']]   <- TRUE
@@ -659,7 +661,8 @@ check_plot <- function (def, steps, plot, wired, data) {
   kind    <- intersect(unlist(returns[['kind']]), names(kinds))[[1]]
   offered <- names(offered_params(kinds[[kind]][['args']]))
 
-  args <- list()
+  own  <- def[['plot_defaults']][[step]]
+  args <- own[intersect(names(own), offered)]
   for (arg in intersect(names(wired), offered)) args[[arg]] <- wired[[arg]]
   given <- plot[['args']] %||% list()
   if (!is.list(given) || (length(given) > 0 && is.null(names(given)))) stop("must give the plot's arguments by name")
