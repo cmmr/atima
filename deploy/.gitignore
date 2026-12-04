@@ -6,3 +6,5 @@ backups/
 # Lookup files for the Usage page: not atima's to distribute.
 geo/*
 !geo/README.md
+# One server's own additions to compose.yaml.
+compose.override.yaml

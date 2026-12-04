@@ -616,10 +616,67 @@ were running end, and can be started again.
 
 ### Upgrading
 
+From the `deploy/` folder:
+
 ```sh
 git pull
 docker compose up -d --build
+docker compose ps
 ```
+
+The image is built while the old version keeps serving; the site is away
+for a few seconds when the new container takes over, and jobs running at
+that moment are cancelled. Afterwards `atima` should be "healthy".
+
+**What a rebuild brings up to date.** Docker reuses every step of the
+build whose inputs have not changed. atima's own code is always rebuilt.
+The packages atima depends on (mieco, rbiom and the rest) are installed in
+one step that is only run again when atima's `DESCRIPTION` file changes.
+So after a new release of mieco or rbiom alone, `git pull` brings nothing
+and the commands above keep the old packages, without saying so. To get
+them, rebuild everything, which takes as long as the first build:
+
+```sh
+docker compose build --no-cache
+docker compose up -d
+```
+
+The end of every build prints the versions it installed (`atima ... with
+mieco ... and rbiom ...`). To ask a running server:
+
+```sh
+docker compose exec atima Rscript -e 'for (p in c("atima", "mieco", "rbiom")) cat(p, as.character(packageVersion(p)), "
+")'
+```
+
+**Settings of your own for the build and the containers** go in a file
+named `compose.override.yaml` beside `compose.yaml`, which Docker Compose
+reads by itself and git leaves alone; then the commands on this page stay
+as they are. Two things that have needed one:
+
+```yaml
+services:
+  atima:
+    # A host with an old Linux kernel (5.4, Ubuntu 20.04) cannot build the
+    # default image: its `tar` fails with "Function not implemented".
+    # An image for the previous R, with current packages, has built there.
+    build:
+      args:
+        R_VERSION: "4.5"
+        CRAN_REPO: https://p3m.dev/cran/__linux__/noble/latest
+    # Keep the container's log from growing without limit, without
+    # changing the Docker daemon's settings.
+    logging: { driver: json-file, options: { max-size: "20m", max-file: "5" } }
+```
+
+If you name compose files yourself (`-f`, or `COMPOSE_FILE` in `.env`, as
+for [importing from an older atima](#importing-from-an-older-atima)), the
+override file is no longer read by itself: name it too, for example
+`COMPOSE_FILE=compose.yaml:compose.override.yaml:compose.legacy.yaml`.
+
+**Going back.** Check out the earlier commit (`git checkout <commit>`),
+then build and start as above. If the newer version changed the database
+structure, restore the last backup from before the upgrade first.
 
 When a new version needs a different database structure, the server first
 saves a copy of the database as `sqlite.db.v<N>.<date>.bak` in the data
