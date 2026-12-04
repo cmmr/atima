@@ -16,7 +16,10 @@ Description:
     with the 'mieco' package: diversity, ordination, composition,
     differential abundance and more, each page giving a figure, a table, a
     Methods paragraph and the R code that reproduces it. Figures download as
-    PNG, SVG or PDF.
+    PNG, SVG or PDF. Guided workflows walk through common research
+    questions, results can be kept for a report that downloads as HTML,
+    Word or a zip archive, and AI apps can do the same through a Model
+    Context Protocol endpoint.
 URL: https://github.com/cmmr/atima, https://cmmr.github.io/atima/
 BugReports: https://github.com/cmmr/atima/issues
 License: MIT + file LICENSE

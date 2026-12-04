@@ -394,7 +394,7 @@ and pushes its work to `main` when the step's tests pass.
 | R5 | Longitudinal, Associations, Prediction, Ecology, Planning | R2 | done (2026-12-04) |
 | R6 | Methods, R code, downloads, the Report, the visit log | R3, R4 | done (2026-12-04) |
 | R7 | Guided Analysis | R6; mieco's `tier` and `use_when` | done (2026-12-04) |
-| R8 | MCP tools, legacy import, articles, load test, the server | R7 | not started |
+| R8 | MCP tools, legacy import, articles, load test, the server | R7 | done (2026-12-04) |
 
 R3, R4 and R5 can run at the same time.
 
@@ -784,3 +784,128 @@ atima writes the R code from a result's `history` itself.
   set roles from answers without the confirmation screen, and how a tool
   shows the `say` texts. Legacy import needs nothing new (imported
   projects have no runs). The articles can link to `#/guided/<id>`.
+
+
+### R8 (2026-12-04)
+
+- **MCP tools on the page registry** (`R/mcp-pages.R`,
+  `mcp_page_tools()`). Reading (scope `read`): `list_pages`,
+  `describe_page`, `run_page`, `download_page`, `list_workflows`,
+  `describe_workflow`, `list_report`, `download_report`. Changing (scope
+  `write`, `editor`): `set_project_state`, `start_workflow`,
+  `keep_result`, `remove_result`. Each handler calls the route's handler
+  (`api_page_schema`, `api_page_run`, `api_page_download`,
+  `api_workflow_list`/`_questions`/`_start`, `api_project_state`,
+  `api_report_keep`/`_update`/`_remove`/`_list`/`_download`) and reshapes
+  its answer (`via_route()` keeps the job's `failed`).
+  - `describe_page` gives `page` exactly as `/api/page/schema` does
+    (tested against `page_schema_json(page_schema(...))`).
+  - `run_page` takes `request` as the route does (required; `{}` is the
+    page's defaults) and an `image` of `width`/`height` only (filled in
+    from the page's aspect, `tool_image()`). It returns the PNG as image
+    content, tables cut to 20 rows and 20 columns with a note pointing to
+    `download_page` (`mcp_tables()`, numbered for `table`), the Methods
+    with references, the R code, warnings and the preparation. Settings
+    that are not enough answer `needs` (not an error), as the route does,
+    with no usage counted (`needs_response()`).
+  - `describe_project` gained `state` (whole, as `set_project_state`
+    takes it), `detected` and a `note` with the order of the tools.
+  - `describe_workflow` with `answers` resolves the steps without storing
+    anything (`workflow_answers_check()` returns the state) and lists
+    `roles_to_set`; `start_workflow` stores them through
+    `api_workflow_start` and returns `roles_set` (`role_changes()`, each
+    with `said`, from `role_said()`). Each step carries its `say` as plain
+    text; `settings` (the browser's address form) is dropped.
+  - The instructions (`mcp_instructions()`) and the descriptions give the
+    order: describe_project, list_pages or list_workflows, describe_page,
+    run_page, keep_result, download_report.
+- **One mechanism per idea.** `tool()` gained `usage_fn` and `summary`,
+  and takes its usage kind from `usage_tool_kinds` (`run_page` "plot" with
+  the page as `fn`, as `/api/page/run`; downloads "download"; the state,
+  workflow and Report tools "manage"; the descriptions "describe").
+  `tool_call()` now: usage kind (`usage_tool()`), caller, the project's
+  session (`tool_session()`), change cap, then, for a tool marked
+  `summary` whose project summary is not in memory, a `work_summary` job
+  whose finish runs the tool (`tool_run()`: argument check, `usage_args()`
+  as for a route, rule, handler, change record). A handler's job can
+  carry `failed`; `mcp_call_tool()` calls it before answering with the
+  error, so a failed run gets its visit-log entry as in the browser.
+- **A tool works on the saved project** (decided here, following
+  `set_field_type`). The visit log, kept results, workflow runs and the
+  state belong to a working copy; a tool has none, so `working_copy()`
+  (`R/report.R`) returns the owner: the session's draft, or, for a tool
+  session (`saved_copy = TRUE`), the project. `log_visit`, `kept_item`,
+  `visit_rows`, the report-item functions, `workflow_runs`/`_run`/
+  `_run_start`/`api_workflow_forget` and `update_state()` (which writes
+  `projects.state` for a project owner) all take it. Hence the four tools
+  that change those rows need `editor` and the `write` scope, where their
+  browser routes are `viewer` (the browser writes to the viewer's own
+  draft). `run_page` writes the visit log only when the caller could
+  change the project (`log_visits`: editor and `tool_writes()`), so a
+  read-only app leaves no trace in a project.
+- **A result table sends at most 5,000 cells** (`table_max_cells`,
+  `table_rows_sent()` in `R/worker-page.R`). Found by the load test: a
+  Distances run on gems (a 1,006 x 1,006 matrix) made the main process
+  spend 50 s turning the answer into JSON, during which it answered
+  nobody (`jsonlite` takes about 50 us a cell of the unboxed rows). 20,000
+  cells still took a second. The browser already says "The first N of M
+  rows"; downloads and the Report's zip have every row.
+- **Legacy import.** The server side was there (`add_project()` stores
+  the old depth in the state's preparation; detection comes from the
+  summary). The browser treated any stored state as confirmed, so an
+  imported project (state holding only the depth) skipped the
+  confirmation screen. `confirmDue()` (`js/actions.js`) now decides from
+  `stored.confirmed`; uploading and opening a project an editor has not
+  confirmed go to `#/confirm`, which shows the guesses (`fresh`), and the
+  Summary's button reads "Check". `test-legacy.R` opens an import with the
+  real summary.
+- **Load test** (`loadtest/loadtest.R`): people confirm the guessed roles
+  (`/api/project/state`), then run pages (`/api/page/schema` once per
+  page, `/api/page/run`, `/api/page/status` every 2 s while waiting),
+  keep and list results, view the Report, download tables, read tables
+  and walk "Compare groups" (`/api/workflow/list`, `/questions`,
+  `/start`, `/progress`, each step a page run with `workflow` and
+  `workflow_step`). Group tests and Ordination use a new rarefaction seed
+  each time so PERMANOVA is always computed. The flood is 40
+  `/api/page/download`; AI apps call `run_page`. A run with a setting
+  still needed counts as 298. One run (4-core VM at 2.1 GHz, `cpus = 4`,
+  local mode, 10 people for 3 minutes, flood of 40, 2 apps x 5 rounds x 6
+  calls; 1,365 requests): page runs 231, 225 done, 4 answered 298, 2
+  answered 503 during the flood; response median 0.43 s, 95th
+  percentile 3.2 s, longest 15.5 s; wait median 0, 95th 1.0 s; run on a
+  worker median 0.12 s, 95th 1.1 s; 92 workflow steps; whole page load
+  median 1.2 s, 95th 6.0 s (a fresh server reads each project once);
+  flood 30 queued, 10 answered 503; 60 of 60 `run_page` calls, median
+  0.65 s, 95th 1.7 s, 47 kB each; probe median 0.04 s, 99th 0.53 s,
+  longest 0.78 s. Results in `loadtest/results/20261204T075614Z-*`.
+- **Server.** `deploy/Dockerfile` installs mieco through `Remotes:`
+  and checks that mieco, rbiom, zip and svglite load; the optional list is
+  `openxlsx bcrypt` (zip and svglite are imports now; the rbiom plot
+  extras went); the ecodive work-around went with rbiom 4 from GitHub.
+  The Caddy download matcher names `full.` only. The server article has
+  "Upgrading to atima 6": back up, rebuild (mieco from GitHub, the token
+  if rate-limited), start (migrations 9, 10, 11, with `db_backup` and
+  `db_migration` lines), confirm the projects, tell users (no `.qza` or
+  mothur `.shared`, `make_plot` is `run_page`), and move anything that
+  called `/api/plot` or the rarefaction route to `/api/page/run`.
+- **Articles.** README, ai-apps, data-handling, legacy-import,
+  local-install and server describe atima 6; the example script
+  (`inst/www/examples/atima_mcp.py`) uses describe_project, describe_page
+  and run_page and was run against a local server. Three screenshots in
+  `man/figures/` (taken with Playwright from a local server).
+- **Open questions.** (1) Should a viewer's app be able to keep results
+  or start a workflow? In the browser a viewer can, in their own draft;
+  a tool has no draft, so it is refused. A per-user, per-project working
+  copy for tools would allow it. (2) Saving an older browser draft copies
+  its visit log, Report and workflow runs over the project's
+  (`report_copy()`), so results kept by an app in the meantime are
+  replaced. (3) `start_workflow` sets roles without the confirmation
+  screen; its result says which, and the app is told to say so. (4) The
+  page load on a fresh server waits for a worker to read the project;
+  loading the example summaries at start-up would avoid it.
+- **For the release step.** The version is still 5.0.1 (the server
+  reports "ATIMA 5.0.1" and the Methods cite it); RENOVATION.md has the
+  release set 6.0.0. There is no NEWS.md: the release notes can start
+  from the upgrade steps in the server article. The Docker image was not
+  built here (no Docker daemon).
+
