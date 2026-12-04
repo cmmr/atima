@@ -1,0 +1,69 @@
+#______________________________________________________________________________
+# Drawing a page's figure to a file (in a worker).
+#
+# mieco draws with base graphics onto whatever device is open. atima opens
+# one of three, all of which find fonts the same way (through fontconfig or
+# systemfonts) so that one family is used in all of them:
+#
+#  * PNG, for the screen: `ragg::agg_png()`;
+#  * SVG: `svglite::svglite()`;
+#  * PDF: `grDevices::cairo_pdf()`.
+#
+# The browser says how large the figure is on the screen, in CSS pixels,
+# and the screen's pixel ratio. A PNG is drawn with that many device pixels
+# per CSS pixel (and a resolution of 96 per inch times the ratio, so that
+# text keeps its size); an SVG or PDF is the same size at 96 CSS pixels to
+# the inch, so a download looks like what was on the screen.
+#______________________________________________________________________________
+
+
+# The font families figures are drawn in, in order of preference: the first
+# one the system has is used. Liberation Sans and Arimo have the metrics of
+# Arial.
+figure_fonts <- c("Liberation Sans", "Arimo", "Arial", "Helvetica", "DejaVu Sans")
+
+
+#' The font family figures are drawn in: the first of `figure_fonts` the
+#' system has, else "sans".
+#' @noRd
+figure_font <- function () {
+  schema_once("figure_font", {
+    have <- tryCatch(unique(systemfonts::system_fonts()[['family']]), error = function (e) character(0))
+    hit  <- intersect(figure_fonts, have)
+    if (length(hit) > 0) hit[[1]] else "sans"
+  })
+}
+
+
+#' Draw a figure to a file.
+#'
+#' @param path   The file to write.
+#' @param image  From `check_image()`: `list(format, width, height, ratio)`.
+#' @param draw   A function of no arguments that draws the figure.
+#' @return `path`, invisibly.
+#' @noRd
+draw_figure <- function (path, image, draw) {
+
+  w_in   <- image[['width']]  / 96
+  h_in   <- image[['height']] / 96
+  family <- figure_font()
+
+  switch(
+    EXPR = image[['format']],
+    png  = ragg::agg_png(
+      filename = path, units = "in", width = w_in, height = h_in,
+      res = 96 * image[['ratio']], background = "white" ),
+    svg  = svglite::svglite(
+      filename = path, width = w_in, height = h_in, bg = "white",
+      system_fonts = list(sans = family) ),
+    pdf  = grDevices::cairo_pdf(
+      filename = path, width = w_in, height = h_in, bg = "white", family = family ))
+
+  device <- grDevices::dev.cur()
+  on.exit(if (device %in% grDevices::dev.list()) grDevices::dev.off(device), add = TRUE)
+
+  graphics::par(family = if (image[['format']] == "svg") "sans" else family)
+  draw()
+
+  invisible(path)
+}

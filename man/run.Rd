@@ -128,8 +128,7 @@ one guest) may have waiting or running at the same
 time. See the section on jobs.}
 
 \item{cache_size_mb}{Upper limit, in megabytes, for the cache of
-computed results kept in \code{data_dir}. Half is for
-atima's own cache and half for rbiom's.}
+computed results kept in \code{data_dir}.}
 
 \item{max_upload_mb}{Largest upload to accept, in megabytes.}
 
@@ -187,13 +186,13 @@ processes and closes the database.
 \description{
 Starts a web server that lets users upload their counts (a BIOM file,
 QIIME 2 or mothur output, or a plain table) and explore them
-with 'rbiom' plots in their browser. Projects are stored in an SQLite
+with 'mieco' analyses in their browser. Projects are stored in an SQLite
 database and a set of files under \code{data_dir}.
 }
 \details{
 The R session that calls \code{run()} answers requests and owns the database.
-Everything that reads a BIOM file or calls 'rbiom' is done by a pool of
-worker processes, so the server keeps answering while a plot is drawn.
+Everything that reads a BIOM file or calls 'mieco' is done by a pool of
+worker processes, so the server keeps answering while an analysis runs.
 See the section on jobs for how many there are.
 
 Every argument can also be set with an environment variable or an R
@@ -256,7 +255,7 @@ summed up for a period, for a grant report. \code{usage = FALSE} switches the
 recording and the page off.
 
 What is recorded is a row per action: the time, the number that stands
-for the user, the kind of action, the name of the 'rbiom' function, how
+for the user, the kind of action, the analysis page it ran, how
 it ended and how long it took. No network address, name or email address
 is recorded, and nothing of a project or of a request's settings. For a
 visit, the site the browser was sent from is recorded, and, if \code{geo_db}
@@ -301,8 +300,8 @@ minutes. This needs the 'bcrypt' package.
 
 The server is also a Model Context Protocol (MCP) server, at the path
 \verb{/mcp} (for example \verb{http://127.0.0.1:8080/mcp}). An AI app that is given
-that address can list and describe a person's projects, run 'rbiom'
-statistics, draw plots and export data. Unless \code{mcp_writes} is \code{FALSE},
+that address can list and describe a person's projects and export
+data. Unless \code{mcp_writes} is \code{FALSE},
 it can also upload files, change, copy, share, publish and delete
 projects, as that person can in the browser. Every change an app makes
 is recorded and shown on the app's "Connected apps" page, one app may
@@ -338,12 +337,12 @@ data is a job, run by a worker process. \code{cpus} is the number of CPU
 cores the whole server may use. One of them is kept for the process that
 answers requests (unless \code{cpus} is 1), and there is a worker process for
 each of the others, but no more than one for every 2 GB of the
-computer's memory, since each is an R session with 'rbiom' loaded. So
+computer's memory, since each is an R session with 'mieco' loaded. So
 with \code{cpus = 8}, seven jobs can run at the same time.
 
-A job that calls an 'rbiom' function with a \code{cpus} argument (most plots,
-statistics and tables, and some exports) is told, through that
-argument, that it may use the cores that are free when it starts: all of them with \code{auth = "none"}, half of them on a
+A job that runs an analysis page (whose 'mieco' functions take a \code{cpus}
+argument) is told, through that argument, that it may use the cores that
+are free when it starts: all of them with \code{auth = "none"}, half of them on a
 shared server so that the next job finds some free, and its share of
 them when other jobs are waiting too. Those cores are reserved for the
 job until it ends; atima counts what it has handed out and does not

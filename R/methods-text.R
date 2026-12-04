@@ -1,0 +1,92 @@
+#______________________________________________________________________________
+# The Methods paragraph of a page's result (in a worker).
+#
+# mieco writes one for each result (`mieco::methods_text()`), from the
+# result's history, with its references. A page that draws several results
+# (an ordination and a test of the same distances) gets one paragraph: the
+# sentences of each, in order, without repeats, and the references of all.
+# atima adds what it did that mieco never saw: which samples it kept.
+#______________________________________________________________________________
+
+
+#' One Methods paragraph for several mieco results.
+#'
+#' @param results  mieco results, in the order they are described.
+#' @param before   Sentences that go first (atima's own preparation).
+#' @return `list(text, references)`: the paragraph, and the references as
+#'         plain text, each once, sorted.
+#' @noRd
+page_methods <- function (results, before = character(0)) {
+
+  sentences  <- before
+  references <- character(0)
+
+  for (x in results) {
+    m <- tryCatch(methods_text(x, format = "text"), error = function (e) NULL)
+    if (is.null(m)) next
+    m          <- unclass(m)
+    sentences  <- c(sentences, split_sentences(m[["text"]]))
+    references <- c(references, unname(m[names(m) != "text"]))
+  }
+
+  sentences <- sentences[!duplicated(sentences)]
+
+  # mieco ends each paragraph with the versions of the software; once, last.
+  versions  <- grepl("^Analyses were run with ", sentences)
+  sentences <- c(sentences[!versions], utils::tail(sentences[versions], 1))
+
+  list(
+    text       = paste(sentences, collapse = " "),
+    references = sort(unique(trimws(gsub("[[:space:]]+", " ", references)))) )
+}
+
+
+#' A paragraph's sentences. A full stop followed by a space and a capital
+#' letter ends a sentence, unless it ends an abbreviation such as "e.g." or
+#' an initial ("J. R.").
+#' @noRd
+split_sentences <- function (text) {
+  text  <- trimws(gsub("[[:space:]]+", " ", text))
+  if (!nzchar(text)) return (character(0))
+  parts <- strsplit(text, "(?<=[.!?])(?<!\\b[A-Z]\\.)(?<!e\\.g\\.)(?<!i\\.e\\.)(?<!et al\\.) (?=[A-Z])", perl = TRUE)[[1]]
+  trimws(parts)
+}
+
+
+#' atima's own sentences about the preparation: the samples it kept, which
+#' mieco's history does not show (it starts at the table it was given).
+#'
+#' @param prep     The preparation used.
+#' @param state    The project's state in force.
+#' @param n        `list(start, kept)`: the number of samples in the
+#'                 project, and in the prepared table.
+#' @return A character vector of sentences.
+#' @noRd
+prep_methods <- function (prep, state, n) {
+
+  out <- character(0)
+
+  for (col in names(prep[['samples']]))
+    out <- c(out, sprintf(
+      "Only samples whose %s was %s were analysed.",
+      col, words_or(sprintf("'%s'", prep[['samples']][[col]])) ))
+
+  control <- state[['roles']][['control']]
+  if (!is.null(control))
+    out <- c(out, sprintf(
+      "Control samples (%s %s) were left out.",
+      control[['column']], words_or(sprintf("'%s'", control[['levels']])) ))
+
+  if (n[['kept']] < n[['start']])
+    out <- c(out, sprintf("%i of the %i samples were analysed.", n[['kept']], n[['start']]))
+
+  out
+}
+
+
+#' "a", "a or b", "a, b or c".
+#' @noRd
+words_or <- function (x) {
+  if (length(x) <= 1) return (paste(x, collapse = ""))
+  paste(paste(utils::head(x, -1), collapse = ", "), "or", utils::tail(x, 1))
+}

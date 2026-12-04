@@ -57,7 +57,7 @@ lanes             <- c("fast", "compute")
 #'                    (`/mcp`), whose handler then parses the body and
 #'                    reports what is wrong with it in that protocol's terms.
 #' @param lane        `"fast"` for database-only work, `"compute"` for
-#'                    anything that reads a BIOM file or calls rbiom. Only
+#'                    anything that reads a BIOM file or calls mieco. Only
 #'                    a `compute` handler may return a `job()`.
 #' @param supersede   For a `compute` route: does a new request from a
 #'                    session replace that session's earlier request to
@@ -68,8 +68,9 @@ lanes             <- c("fast", "compute")
 #'                    record of the server's use (`R/usage.R`): one of
 #'                    `usage_kinds`. `NULL` for a route that is not something
 #'                    a person does (a heartbeat, a list for a menu).
-#' @param usage_fn    The name of the argument that names the rbiom function
-#'                    the request runs, to be recorded with it.
+#' @param usage_fn    The name of the argument that names the page (or
+#'                    other function) the request runs, to be recorded
+#'                    with it.
 #' @param args        A named list of argument declarations made with the
 #'                    `arg_*()` functions. Path parameters are declared here
 #'                    too. Arguments that are not declared are refused.
@@ -300,36 +301,50 @@ arg_file <- function (...) {
 #' project, so in practice always, except just after a restart.
 #' @noRd
 known_summary <- function (REQ) {
-  if (is.null(REQ) || is.null(REQ[['SESSION']][['full_bf_id']])) return (NULL)
+  if (is.null(REQ) || is.null(REQ[['SESSION']][['bf_id']])) return (NULL)
   memo_get(REQ)
 }
 
-#' The arguments for an rbiom function, checked against the schema
-#' (`R/schema.R`): only parameters a remote caller may set, each with a
-#' valid value for the open project. What the handler gets is the arguments
-#' as rbiom reads them.
-#'
-#' If the project's summary is not in memory, only the checks that need no
-#' data are made here, and the handler has the worker make the rest before
-#' it does anything else (`worker_check()`).
-#'
-#' @param fn_arg  The name of the argument that names the function. It must
-#'                be declared before this one.
+#' A project state (`R/project-state.R`), checked against the open
+#' project's summary; see `check_state()`. The summary is in memory after
+#' any request that showed the project, which the browser always makes
+#' first; without it the state is refused rather than taken unchecked.
 #' @noRd
-arg_fn_args <- function (fn_arg, ...) {
-  arg_spec("fn_args", context = TRUE, ..., check = function (x, REQ = NULL, args = list()) {
-    fn <- args[[fn_arg]]
-    if (!is_one_of(fn, names(schema_functions))) stop("cannot be checked without a valid '", fn_arg, "'")
+arg_state <- function (...) {
+  arg_spec("state", context = TRUE, ..., check = function (x, REQ = NULL, args = list()) {
     summary <- known_summary(REQ)
-    if (is.null(summary)) return (check_fn_args_static(fn, x))
-    check_fn_args(fn, x, summary)
+    if (is.null(summary)) stop("cannot be checked until the project has been shown; reload the page and try again")
+    check_state(x, summary)
   })
 }
 
-#' The image settings of a plot request; see `check_save_args()`.
+#' The steps' arguments, plot and preparation of a page request, checked
+#' against the page registry, mieco's descriptions and the open project
+#' (`check_page_request()` in `R/schema.R`). What the handler gets is the
+#' arguments as mieco reads them.
+#'
+#' If the project's summary is not in memory, nothing is checked here: the
+#' handler gets `list(raw = <request>)` and the worker makes the checks
+#' before it does anything else.
+#'
+#' @param page_arg  The name of the argument that names the page. It must
+#'                  be declared before this one.
 #' @noRd
-arg_save_args <- function (...) {
-  arg_spec("save_args", ..., check = function (x) check_save_args(x))
+arg_page_request <- function (page_arg = "page", ...) {
+  arg_spec("page_request", context = TRUE, ..., check = function (x, REQ = NULL, args = list()) {
+    page <- args[[page_arg]]
+    if (!is_one_of(page, built_pages())) stop("cannot be checked without a valid '", page_arg, "'")
+    summary <- known_summary(REQ)
+    if (is.null(summary)) return (list(raw = x))
+    state <- state_effective(state_parse(REQ[['SESSION']][['state']]), summary[['detected']])
+    check_page_request(page, x, summary, state)
+  })
+}
+
+#' The image settings of a page request; see `check_image()`.
+#' @noRd
+arg_image <- function (...) {
+  arg_spec("image", ..., check = function (x) check_image(x))
 }
 
 #' The sample filter of a plot request; see `check_subset_args()`.
@@ -337,35 +352,6 @@ arg_save_args <- function (...) {
 arg_subset_args <- function (...) {
   arg_spec("subset_args", context = TRUE, ..., check = function (x, REQ = NULL, args = list()) {
     check_subset_args(x, known_summary(REQ))
-  })
-}
-
-#' A taxonomic rank of the open project. `"otu"` is accepted for `".otu"`.
-#' @noRd
-arg_rank <- function (...) {
-  arg_spec("rank", context = TRUE, ..., check = function (x, REQ = NULL, args = list()) {
-    if (!is.character(x) || length(x) != 1 || is.na(x) || !nzchar(x) || nchar(x) > 100) stop("must be the name of a rank")
-    if (tolower(x) == "otu") x <- ".otu"
-    summary <- known_summary(REQ)
-    if (!is.null(summary) && !x %in% as.character(unlist(summary[['ranks']])))
-      stop("is not a rank of this project")
-    x
-  })
-}
-
-#' A diversity metric that rbiom knows, by its id. One that needs a
-#' phylogenetic tree is refused if the open project has none.
-#' @param fn,param  The rbiom function and parameter whose choices to use.
-#' @noRd
-arg_metric <- function (fn, param, ...) {
-  arg_spec("metric", context = TRUE, ..., check = function (x, REQ = NULL, args = list()) {
-    metrics <- Filter(function (p) p[['name']] == param, rbiom_schema()[[fn]][['params']])[[1]][['choices']]
-    ids     <- vapply(metrics, function (m) m[['id']], character(1))
-    if (!is_one_of(x, ids)) stop("is not one of the allowed values")
-    summary <- known_summary(REQ)
-    if (!is.null(summary) && !isTRUE(as.logical(summary[['tree']])) && isTRUE(metrics[[match(x, ids)]][['phylo']]))
-      stop("needs a phylogenetic tree, which this project does not have")
-    x
   })
 }
 

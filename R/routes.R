@@ -10,7 +10,7 @@
 #' is for administrators, whatever project they have open.
 #'
 #' The lane is `compute` for anything that may read a BIOM file or call
-#' rbiom, and `fast` for work that only touches the database. A `compute`
+#' mieco, and `fast` for work that only touches the database. A `compute`
 #' handler hands that work to a worker process as a `job()`. Routes marked
 #' `supersede = TRUE` are those where only a session's latest request
 #' matters: a new one cancels the one before it.
@@ -76,15 +76,17 @@ route_table <- function () {
     # The open project
 
     route("POST /api/project/upload", "api_upload_biom", "session", "compute", usage = "upload", args = list(
-      biom_file = arg_file(),
-      inflate   = arg_bool(default = FALSE) )),
+      biom_file = arg_file() )),
 
     route("POST /api/project/upload_component", "api_upload_component", "viewer", "compute", usage = "upload", args = list(
       component      = arg_choice(c("metadata", "taxonomy", "tree")),
       component_file = arg_file() )),
 
-    route("POST /api/project/rarefy", "api_rarefy", "viewer", "compute", usage = "rarefy", supersede = TRUE, args = list(
-      depth = arg_int(min = 1L) )),
+    # The project's state: its data type, the roles of its columns and the
+    # preparation every page starts from (`R/project-state.R`). Like the
+    # data, it is kept in the working copy until the project is saved.
+    route("POST /api/project/state", "api_project_state", "viewer", "compute", usage = "manage", args = list(
+      state = arg_state() )),
 
     route("POST /api/project/save", "api_save", "editor", "compute", usage = "save", args = list(
       title       = arg_string(min = 3L, max = 100L),
@@ -102,11 +104,8 @@ route_table <- function () {
       collection_id = arg_int(min = 1L, optional = TRUE) )),
 
     route("POST /api/project/export", "api_export", "viewer", "compute", usage = "export", args = list(
-      what       = arg_choice(export_whats),
-      sample_set = arg_choice(c("full", "rare"), default = "full"),
-      format     = arg_choice(c("json", "hdf5", "tab"), default = "json"),
-      method     = arg_metric("bdiv_distmat", "bdiv", default = "bray"),
-      rank       = arg_rank(default = ".otu") )),
+      what   = arg_choice(export_whats),
+      format = arg_choice(c("json", "hdf5", "tab"), default = "json") )),
 
 
     #__________________________________________________________________________
@@ -203,8 +202,7 @@ route_table <- function () {
       source   = arg_string(min = 1L, max = 40L, pattern = "^[a-z0-9]+$"),
       email    = arg_string(min = 3L, max = 255L),
       password = arg_secret(min = 1L, max = 200L),
-      projects = arg_strings(pattern = "^[0-9]{1,20}$", max_n = 2000L),
-      inflate  = arg_bool(default = FALSE) )),
+      projects = arg_strings(pattern = "^[0-9]{1,20}$", max_n = 2000L) )),
 
     route("POST /api/legacy/status", "api_legacy_status", "session", "fast", account = TRUE, args = list(
       tree = arg_bool(default = FALSE) )),
@@ -231,42 +229,30 @@ route_table <- function () {
       colors = arg_colors(optional = TRUE),
       reset  = arg_bool(default = FALSE) )),
 
-    route("POST /api/metadata/add_clusters", "api_add_clusters", "viewer", "compute", usage = "clusters", usage_fn = "cluster_fn", args = list(
-      cluster_fn   = arg_choice(schema_fns("clusters")),
-      cluster_args = arg_fn_args("cluster_fn", optional = TRUE),
-      name         = arg_string(min = 1L, max = 50L, pattern = "^[A-Za-z][A-Za-z0-9 _\\-]*$") )),
-
     route("POST /api/taxonomy/table", "api_taxonomy_dt", "viewer", "compute", usage = "table", supersede = TRUE, args = dt_args),
 
     route("POST /api/taxonomy/thead", "api_taxonomy_thead", "viewer", "compute"),
 
 
     #__________________________________________________________________________
-    # Plots. The schema says which rbiom functions can be named and what
-    # their arguments may be (`R/schema.R`); `plot_args`, `save_args` and
-    # `subset_args` are checked against it here, before any worker is used.
+    # Analysis pages (`R/pages.R`). The page registry and mieco's own
+    # descriptions say what each page runs and what its arguments may be
+    # (`R/schema.R`); a run's `request` is checked against them here, before
+    # any worker is used.
 
     route("POST /api/schema", "api_schema", "public", "fast"),
 
-    route("POST /api/plot", "api_plot", "viewer", "compute", usage = "plot", usage_fn = "plot_fn", supersede = TRUE, args = list(
-      plot_fn     = arg_choice(schema_fns("plot")),
-      plot_args   = arg_fn_args("plot_fn"),
-      depth       = arg_int(min = 1L),
-      save_args   = arg_save_args(default = check_save_args(list())),
-      subset_args = arg_subset_args(optional = TRUE),
-      attrs       = arg_bool(default = FALSE) )),
+    route("POST /api/page/schema", "api_page_schema", "viewer", "compute", args = list(
+      page = arg_choice(built_pages()) )),
 
-    # A table an rbiom function makes, where the table is the result
-    # (`R/fn-table.R`). Checked like a plot.
-    route("POST /api/table", "api_table", "viewer", "compute", usage = "stats", usage_fn = "table_fn", supersede = TRUE, args = list(
-      table_fn    = arg_choice(schema_fns("table")),
-      table_args  = arg_fn_args("table_fn", optional = TRUE),
-      depth       = arg_int(min = 1L),
-      subset_args = arg_subset_args(optional = TRUE) )),
+    route("POST /api/page/run", "api_page_run", "viewer", "compute", usage = "plot", usage_fn = "page", supersede = TRUE, args = list(
+      page    = arg_choice(built_pages()),
+      request = arg_page_request("page"),
+      image   = arg_image(default = check_image(list())) )),
 
-    # Where the session's plot stands while the browser waits for it: its
-    # place in the queue, or that it is being drawn.
-    route("POST /api/plot/status", "api_plot_status", "session", "fast"),
+    # Where the session's run stands while the browser waits for it: its
+    # place in the queue, or that it is running.
+    route("POST /api/page/status", "api_page_status", "session", "fast"),
 
 
     #__________________________________________________________________________
@@ -401,5 +387,5 @@ route_table <- function () {
 # hyphens. (What a new public key may look like is `public_key_pattern`.)
 access_key_pattern <- "^[A-Za-z0-9](?:[A-Za-z0-9\\-]*[A-Za-z0-9])?$"
 
-# Names a BIOM download may have: <rare|full>.<format>[.<compression>]
-biom_file_pattern <- "^(rare|full)\\.(tab|json|hdf5)(\\.gz|\\.bz2)?$"
+# Names a BIOM download may have: full.<format>[.<compression>]
+biom_file_pattern <- "^full\\.(tab|json|hdf5)(\\.gz|\\.bz2)?$"

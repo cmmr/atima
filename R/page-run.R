@@ -1,0 +1,110 @@
+#______________________________________________________________________________
+# The analysis pages' routes (main process).
+#
+# `/api/schema` lists the pages; `/api/page/schema` gives one page's
+# controls for the open project; `/api/page/run` runs it (checked here when
+# the project's summary is in memory, by the worker otherwise) and
+# `/api/page/status` says where that run stands while the browser waits.
+#______________________________________________________________________________
+
+
+#' The page registry, for the navigation: areas and their pages, with what
+#' each needs. The same for every project.
+#' @return list(areas, mieco)
+#' @noRd
+api_schema <- function (REQ) {
+  list(
+    areas = pages_overview(),
+    mieco = unbox(as.character(utils::packageVersion("mieco"))) )
+}
+
+
+#' One page's controls for the open project (`page_schema()`).
+#' @return list(page, BIOM)
+#' @noRd
+api_page_schema <- function (REQ, page) {
+  with_biom_data(REQ, function (BIOM) {
+    state <- state_effective(state_parse(REQ[['SESSION']][['state']]), BIOM[['detected']])
+    list(page = page_schema_json(page_schema(page, BIOM, state)))
+  })
+}
+
+
+#' A page schema with single values unboxed, for `toJSON()`.
+#' @noRd
+page_schema_json <- function (x) {
+  if (is.list(x)) {
+    if (length(x) == 0) return (if (is.null(names(x))) list() else structure(list(), names = character(0)))
+    return (lapply(x, page_schema_json))
+  }
+  if (length(x) == 1 && !is.null(x)) return (unbox(x))
+  x
+}
+
+
+#' Run a page for the open project.
+#'
+#' @param page     The page's id.
+#' @param request  Its steps' arguments, plot and preparation, as checked by
+#'                 `arg_page_request()` (or not yet checked, when the
+#'                 project's summary was not in memory).
+#' @param image    Image settings (`check_image()`).
+#' @return `list(image_url, image, plot, plots, tables, methods, code,
+#'         warnings, preparation)`.
+#' @noRd
+api_page_run <- function (REQ, page, request = list(), image = check_image(list())) {
+
+  summary <- known_summary(REQ)
+  checked <- !is.null(summary)
+  stored  <- state_parse(REQ[['SESSION']][['state']])
+
+  # `arg_page_request()` checked the request if it could; it could not
+  # without the summary, and then the worker checks it.
+  state <- if (checked) state_effective(stored, summary[['detected']]) else stored
+
+  names <- vapply(summary[['fields']], function (f) as.character(f[['name']]), character(1))
+
+  job(
+    fn   = "work_page",
+    args = list(
+      ctx       = worker_ctx(REQ[['CONFIG']]),
+      file      = biom_path(REQ, REQ[['SESSION']][['bf_id']]),
+      out_dir   = REQ[['SESSION']][['server_temp']],
+      page      = page,
+      request   = if (checked) request else request[['raw']],
+      state     = state,
+      image     = image,
+      checked   = checked,
+      code_file = paste0(
+        REQ[['CONFIG']][['base_url']], "/", REQ[['SESSION']][['draft_key']],
+        "/full.", if (any(grepl("/", names, fixed = TRUE))) "json" else "hdf5" ) ),
+    cpus   = Inf,
+    finish = function (result) {
+
+      if (!is.null(result[['data']])) memo_set(REQ, result[['data']])
+
+      list(
+        image_url   = unbox(paste0(REQ[['SESSION']][['client_temp']], "/", result[['file']])),
+        image       = lapply(result[['image']], unbox),
+        plot        = lapply(result[['plot']], unbox),
+        plots       = result[['plots']],
+        tables      = result[['tables']],
+        methods     = list(text = unbox(result[['methods']][['text']]), references = as.character(result[['methods']][['references']])),
+        code        = unbox(result[['code']]),
+        warnings    = as.character(result[['warnings']]),
+        preparation = unbox(result[['preparation']]) )
+    })
+}
+
+
+#' Where the session's page run stands, for the browser to show while it
+#' waits for the answer of `/api/page/run`.
+#'
+#' @return `list(state)`: `"queued"` with `place` (1 is next) and `waiting`
+#'         (jobs in the queue), `"running"`, or `"none"`.
+#' @noRd
+api_page_status <- function (REQ) {
+  pool <- REQ[['POOL']]
+  if (is.null(pool)) return (list(state = unbox("none")))
+  lapply(pool_place(pool, job_key(REQ[['SESSION']][['session_id']], "/api/page/run")), unbox)
+}
