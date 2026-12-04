@@ -55,7 +55,8 @@ Imports:
     tools,
     utils,
     webutils,
-    xml2
+    xml2,
+    zip
 Remotes:
     cmmr/mieco
 Suggests:
@@ -67,6 +68,5 @@ Suggests:
     RMariaDB,
     testthat (>= 3.0.0),
     V8,
-    withr,
-    zip
+    withr
 Config/roxygen2/version: 8.1.2
