@@ -151,11 +151,22 @@ update_draft <- function (REQ, file, data) {
 
 
 #______________________________________________________________________________
-#' Change the state of the session's draft (`R/project-state.R`), and
-#' reload the session.
+#' Change the state of the session's working copy (`R/project-state.R`),
+#' and reload the session: its draft; or, for a tool call, which works on
+#' the saved project (`working_copy()`), the project itself.
 #' @param state  A state, as `check_state()` returned it.
 #' @noRd
 update_state <- function (REQ, state) {
+
+  owner <- working_copy(REQ[['SESSION']])
+
+  if (identical(owner[['col']], "project_id")) {
+    json <- state_json(state)
+    db_update(REQ[['DB']], "projects", owner[['id']], "UStat2", state = json)
+    REQ[['SESSION']][['state']] <- json
+    return (invisible(NULL))
+  }
+
   db_update(REQ[['DB']], "drafts", REQ[['SESSION']][['draft_id']], "UStat1", state = state_json(state))
   resume_session(REQ)
   invisible(NULL)

@@ -5,8 +5,9 @@
 # project's state when it was kept (`work_report()` in
 # `R/worker-report.R`).
 #
-# Every item belongs to the session's working copy (draft); an item id
-# from another draft is not found.
+# Every item belongs to the session's working copy (`working_copy()`: its
+# draft, or the saved project for a tool call); an item id from another
+# working copy is not found.
 #______________________________________________________________________________
 
 
@@ -19,9 +20,9 @@
 #' @noRd
 api_report_keep <- function (REQ, page, request, image = check_image(list()), visit_id = NULL, workflow = NULL, workflow_step = NULL) {
 
-  DB       <- REQ[['DB']]
-  session  <- REQ[['SESSION']]
-  draft_id <- session[['draft_id']]
+  DB      <- REQ[['DB']]
+  session <- REQ[['SESSION']]
+  owner   <- working_copy(session)
 
   if (!is.null(request[['needs']]))
     stop_user("This result cannot be kept until its settings are complete.")
@@ -31,16 +32,16 @@ api_report_keep <- function (REQ, page, request, image = check_image(list()), vi
              else visit_settings(page, request, state_effective(state_parse(session[['state']]), summary[['detected']]))
 
   if (!is.null(id <- kept_item(REQ, page, visit[['key']])))
-    return (list(item_id = unbox(id), n_items = unbox(report_count(DB, draft_id))))
+    return (list(item_id = unbox(id), n_items = unbox(report_count(DB, owner))))
 
-  n <- report_count(DB, draft_id)
+  n <- report_count(DB, owner)
   if (n >= report_max)
     stop_user(sprintf("A report holds at most %i results. Take one out before keeping another.", report_max))
 
   # The visit's workflow, when the page did not say.
   if (!is.null(visit_id) && is.null(workflow)) {
-    sql <- "SELECT workflow, workflow_step FROM page_visits WHERE visit_id = ? AND draft_id = ?"
-    row <- db_query(DB, sql, "RKeep1", list(visit_id, draft_id))
+    sql <- owner_sql("SELECT workflow, workflow_step FROM page_visits WHERE visit_id = ? AND {owner} = ?", owner)
+    row <- db_query(DB, sql, "RKeep1", list(visit_id, owner[['id']]))
     if (!is.null(row) && !is.na(row[['workflow']])) {
       workflow      <- row[['workflow']]
       workflow_step <- if (!is.na(row[['workflow_step']])) row[['workflow_step']]
@@ -49,40 +50,42 @@ api_report_keep <- function (REQ, page, request, image = check_image(list()), vi
 
   user_id <- session[['user_id']]
   if (length(user_id) != 1 || is.na(user_id)) user_id <- NULL
-  pos     <- db_query(DB, "SELECT COALESCE(MAX(position), 0) + 1 FROM report_items WHERE draft_id = ?", "RKeep2", list(draft_id))
+  pos     <- db_query(DB, owner_sql("SELECT COALESCE(MAX(position), 0) + 1 FROM report_items WHERE {owner} = ?", owner), "RKeep2", list(owner[['id']]))
 
-  id <- db_insert(
-    DB = DB, table = "report_items", err_code = "RKeep3",
-    draft_id = draft_id, position = as.integer(pos), page = page, settings_key = visit[['key']],
+  id <- do.call(db_insert, c(
+    list(DB = DB, table = "report_items", err_code = "RKeep3"),
+    stats::setNames(list(owner[['id']]), owner[['col']]),
+    list(position = as.integer(pos), page = page, settings_key = visit[['key']],
     summary = visit[['summary']], request = settings_json(attr(request, "sent") %||% list()),
     image = settings_json(image[c("width", "height", "ratio")]), state = session[['state']] %||% "{}",
     user_id = user_id, who = as.character(session[['full_name']] %||% ""),
-    workflow = workflow, workflow_step = workflow_step )
+    workflow = workflow, workflow_step = workflow_step )))
 
   list(item_id = unbox(as.integer(id)), n_items = unbox(n + 1L))
 }
 
 
-#' How many items a draft's Report holds.
+#' How many items a working copy's Report holds (`working_copy()`).
 #' @noRd
-report_count <- function (DB, draft_id) {
-  as.integer(db_query(DB, "SELECT COUNT(*) FROM report_items WHERE draft_id = ?", "RCount1", list(draft_id)))
+report_count <- function (DB, owner) {
+  as.integer(db_query(DB, owner_sql("SELECT COUNT(*) FROM report_items WHERE {owner} = ?", owner), "RCount1", list(owner[['id']])))
 }
 
 
-#' The items of a draft's Report, in order.
+#' The items of a working copy's Report, in order.
 #' @noRd
-report_rows <- function (DB, draft_id) {
-  sql <- "SELECT * FROM report_items WHERE draft_id = ? ORDER BY position, item_id"
-  db_query(DB, sql, "RRows1", list(draft_id), simplify = FALSE)
+report_rows <- function (DB, owner) {
+  sql <- owner_sql("SELECT * FROM report_items WHERE {owner} = ? ORDER BY position, item_id", owner)
+  db_query(DB, sql, "RRows1", list(owner[['id']]), simplify = FALSE)
 }
 
 
-#' One item of the session's draft, or a 404.
+#' One item of the session's working copy, or a 404.
 #' @noRd
 report_item <- function (REQ, item_id) {
-  sql <- "SELECT * FROM report_items WHERE item_id = ? AND draft_id = ?"
-  row <- db_query(REQ[['DB']], sql, "RItem1", list(item_id, REQ[['SESSION']][['draft_id']]))
+  owner <- working_copy(REQ[['SESSION']])
+  sql   <- owner_sql("SELECT * FROM report_items WHERE item_id = ? AND {owner} = ?", owner)
+  row   <- db_query(REQ[['DB']], sql, "RItem1", list(item_id, owner[['id']]))
   if (is.null(row)) stop_not_found("This result is not in the report.")
   row
 }
@@ -125,10 +128,10 @@ page_label <- function (page) {
 #' @return `list(items, visits, max)`.
 #' @noRd
 api_report_list <- function (REQ) {
-  draft_id <- REQ[['SESSION']][['draft_id']]
+  owner <- working_copy(REQ[['SESSION']])
   list(
-    items  = report_items_json(report_rows(REQ[['DB']], draft_id)),
-    visits = visits_json(visit_rows(REQ[['DB']], draft_id)),
+    items  = report_items_json(report_rows(REQ[['DB']], owner)),
+    visits = visits_json(visit_rows(REQ[['DB']], owner)),
     max    = unbox(report_max) )
 }
 
@@ -151,7 +154,7 @@ api_report_update <- function (REQ, item_id, caption = NULL, note = NULL) {
 api_report_remove <- function (REQ, item_id) {
   report_item(REQ, item_id)
   db_query(REQ[['DB']], "DELETE FROM report_items WHERE item_id = ?", "RRem1", list(item_id))
-  list(n_items = unbox(report_count(REQ[['DB']], REQ[['SESSION']][['draft_id']])))
+  list(n_items = unbox(report_count(REQ[['DB']], working_copy(REQ[['SESSION']]))))
 }
 
 
@@ -161,10 +164,10 @@ api_report_remove <- function (REQ, item_id) {
 #' @noRd
 api_report_order <- function (REQ, item_ids) {
 
-  DB       <- REQ[['DB']]
-  draft_id <- REQ[['SESSION']][['draft_id']]
-  ids      <- suppressWarnings(as.integer(unlist(item_ids)))
-  have     <- report_rows(DB, draft_id)[['item_id']]
+  DB    <- REQ[['DB']]
+  owner <- working_copy(REQ[['SESSION']])
+  ids   <- suppressWarnings(as.integer(unlist(item_ids)))
+  have  <- report_rows(DB, owner)[['item_id']]
 
   if (anyNA(ids) || anyDuplicated(ids) || !setequal(ids, have))
     stop_user("Argument 'item_ids' must name every result of the report once.")
@@ -172,7 +175,7 @@ api_report_order <- function (REQ, item_ids) {
   for (i in seq_along(ids))
     db_query(DB, "UPDATE report_items SET position = ? WHERE item_id = ?", "ROrd1", list(i, ids[[i]]))
 
-  list(items = report_items_json(report_rows(DB, draft_id)))
+  list(items = report_items_json(report_rows(DB, owner)))
 }
 
 
@@ -220,7 +223,7 @@ report_job <- function (REQ, what, tried, finish) {
 
   DB       <- REQ[['DB']]
   session  <- REQ[['SESSION']]
-  rows     <- report_rows(DB, session[['draft_id']])
+  rows     <- report_rows(DB, working_copy(session))
   if (nrow(rows) == 0 && what != "view") stop_user("The report has no results yet. Keep a result on a page first.")
 
   items <- lapply(seq_len(nrow(rows)), function (i) {
@@ -234,7 +237,7 @@ report_job <- function (REQ, what, tried, finish) {
   })
 
   visits <- if (isTRUE(tried)) {
-    v <- visit_rows(DB, session[['draft_id']])
+    v <- visit_rows(DB, working_copy(session))
     v <- v[is.na(v$kept), , drop = FALSE]
     lapply(seq_len(nrow(v)), function (i) list(
       page = v$page[[i]], label = page_label(v$page[[i]]), summary = v$summary[[i]], outcome = v$outcome[[i]],

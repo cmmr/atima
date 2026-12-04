@@ -29,6 +29,33 @@ report_max <- 50L
 
 
 #______________________________________________________________________________
+#' The working copy whose visit log, Report and workflow progress a request
+#' reads and writes: the session's draft; or, for a tool call through the
+#' MCP endpoint, which has no draft and works on the saved project
+#' (`R/mcp-tools.R`), the project itself.
+#'
+#' @param session  `REQ$SESSION`.
+#' @return `list(col, id)`: the column that names the owner in
+#'         `page_visits`, `report_items` and `workflow_runs`, and its value;
+#'         or `NULL` when there is none.
+#' @noRd
+working_copy <- function (session) {
+  one <- function (x) length(x) == 1 && !is.na(x)
+  if (one(session[['draft_id']]))
+    return (list(col = "draft_id", id = as.integer(session[['draft_id']])))
+  if (isTRUE(session[['saved_copy']]) && one(session[['project_id']]))
+    return (list(col = "project_id", id = as.integer(session[['project_id']])))
+  NULL
+}
+
+
+#' A query on one owner's rows: `sql` with `{owner}` standing for the
+#' owner's column.
+#' @noRd
+owner_sql <- function (sql, owner) gsub("{owner}", owner[['col']], sql, fixed = TRUE)
+
+
+#______________________________________________________________________________
 #' The settings of a page run that tell one visit from another: the steps
 #' that ran, with their functions and arguments as checked, and the
 #' preparation in force.
@@ -94,10 +121,11 @@ visit_settings_raw <- function (page, request) {
 #' @noRd
 log_visit <- function (REQ, page, visit, request, outcome, message = "", workflow = NULL, workflow_step = NULL) {
 
-  DB       <- REQ[['DB']]
-  session  <- REQ[['SESSION']]
-  draft_id <- session[['draft_id']]
-  if (is.null(draft_id)) return (NULL)
+  DB      <- REQ[['DB']]
+  session <- REQ[['SESSION']]
+  owner   <- working_copy(session)
+  # A tool call that may not change the project leaves no entry in its log.
+  if (is.null(owner) || isFALSE(session[['log_visits']])) return (NULL)
 
   user_id <- session[['user_id']]
   if (length(user_id) != 1 || is.na(user_id)) user_id <- NULL
@@ -107,15 +135,16 @@ log_visit <- function (REQ, page, visit, request, outcome, message = "", workflo
 
   db_transaction(DB, {
 
-    sql <- "SELECT visit_id FROM page_visits WHERE draft_id = ? AND page = ? AND settings_key = ?"
-    id  <- db_query(DB, sql, "LVis1", list(draft_id, page, visit[['key']]))
+    sql <- owner_sql("SELECT visit_id FROM page_visits WHERE {owner} = ? AND page = ? AND settings_key = ?", owner)
+    id  <- db_query(DB, sql, "LVis1", list(owner[['id']], page, visit[['key']]))
 
     if (is.null(id)) {
-      id <- db_insert(
-        DB = DB, table = "page_visits", err_code = "LVis2",
-        draft_id = draft_id, page = page, settings_key = visit[['key']], settings = visit[['settings']],
+      id <- do.call(db_insert, c(
+        list(DB = DB, table = "page_visits", err_code = "LVis2"),
+        stats::setNames(list(owner[['id']]), owner[['col']]),
+        list(page = page, settings_key = visit[['key']], settings = visit[['settings']],
         request = request, summary = visit[['summary']], outcome = outcome, message = message,
-        user_id = user_id, who = who, workflow = workflow, workflow_step = workflow_step )
+        user_id = user_id, who = who, workflow = workflow, workflow_step = workflow_step )))
     } else {
       sql <- paste(
         "UPDATE page_visits SET outcome = ?, message = ?, request = ?, n_runs = n_runs + 1,",
@@ -126,10 +155,10 @@ log_visit <- function (REQ, page, visit, request, outcome, message = "", workflo
     }
 
     # The cap: the entries run longest ago go first.
-    sql <- paste(
-      "DELETE FROM page_visits WHERE draft_id = ? AND visit_id NOT IN",
-      "(SELECT visit_id FROM page_visits WHERE draft_id = ? ORDER BY last_utc DESC, visit_id DESC LIMIT ?)" )
-    db_query(DB, sql, "LVis4", list(draft_id, draft_id, visit_log_max))
+    sql <- owner_sql(owner = owner, paste(
+      "DELETE FROM page_visits WHERE {owner} = ? AND visit_id NOT IN",
+      "(SELECT visit_id FROM page_visits WHERE {owner} = ? ORDER BY last_utc DESC, visit_id DESC LIMIT ?)" ))
+    db_query(DB, sql, "LVis4", list(owner[['id']], owner[['id']], visit_log_max))
   })
 
   as.integer(id)
@@ -148,14 +177,14 @@ visit_failure <- function (e) {
 }
 
 
-#' The Report item of the session's draft made from a page and settings,
-#' or `NULL`.
+#' The Report item of the session's working copy made from a page and
+#' settings, or `NULL`.
 #' @noRd
 kept_item <- function (REQ, page, key) {
-  draft_id <- REQ[['SESSION']][['draft_id']]
-  if (is.null(draft_id) || is.null(key)) return (NULL)
-  sql <- "SELECT MIN(item_id) FROM report_items WHERE draft_id = ? AND page = ? AND settings_key = ?"
-  id  <- db_query(REQ[['DB']], sql, "KItem1", list(draft_id, page, key))
+  owner <- working_copy(REQ[['SESSION']])
+  if (is.null(owner) || is.null(key)) return (NULL)
+  sql <- owner_sql("SELECT MIN(item_id) FROM report_items WHERE {owner} = ? AND page = ? AND settings_key = ?", owner)
+  id  <- db_query(REQ[['DB']], sql, "KItem1", list(owner[['id']], page, key))
   if (is.null(id) || is.na(id)) NULL else as.integer(id)
 }
 
@@ -166,19 +195,20 @@ kept_item <- function (REQ, page, key) {
 #' @return list(visits)
 #' @noRd
 api_visits <- function (REQ) {
-  list(visits = visits_json(visit_rows(REQ[['DB']], REQ[['SESSION']][['draft_id']])))
+  list(visits = visits_json(visit_rows(REQ[['DB']], working_copy(REQ[['SESSION']]))))
 }
 
 
-#' The visit log of a draft, newest first, with `kept`: the Report item
-#' made from the same page and settings, or `NA`.
+#' The visit log of a working copy (`working_copy()`), newest first, with
+#' `kept`: the Report item made from the same page and settings, or `NA`.
 #' @noRd
-visit_rows <- function (DB, draft_id) {
-  sql <- paste(
-    "SELECT v.*, (SELECT MIN(r.item_id) FROM report_items r WHERE r.draft_id = v.draft_id",
+visit_rows <- function (DB, owner) {
+  if (is.null(owner)) owner <- list(col = "draft_id", id = NA_integer_)
+  sql <- owner_sql(owner = owner, paste(
+    "SELECT v.*, (SELECT MIN(r.item_id) FROM report_items r WHERE r.{owner} = v.{owner}",
     "AND r.page = v.page AND r.settings_key = v.settings_key) AS kept",
-    "FROM page_visits v WHERE v.draft_id = ? ORDER BY v.last_utc DESC, v.visit_id DESC" )
-  db_query(DB, sql, "VRows1", list(draft_id), simplify = FALSE)
+    "FROM page_visits v WHERE v.{owner} = ? ORDER BY v.last_utc DESC, v.visit_id DESC" ))
+  db_query(DB, sql, "VRows1", list(owner[['id']]), simplify = FALSE)
 }
 
 

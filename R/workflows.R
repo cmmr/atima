@@ -890,21 +890,21 @@ workflow_settings <- function (request, def) {
 #______________________________________________________________________________
 # Progress: where each workflow stands for a working copy.
 
-#' The runs of a draft's workflows, by workflow id.
+#' The runs of a working copy's workflows (`working_copy()`), by workflow id.
 #' @noRd
-workflow_runs <- function (DB, draft_id) {
-  if (is.null(draft_id)) return (list())
-  rows <- db_query(DB, "SELECT * FROM workflow_runs WHERE draft_id = ?", "WRuns1", list(draft_id), simplify = FALSE)
+workflow_runs <- function (DB, owner) {
+  if (is.null(owner)) return (list())
+  rows <- db_query(DB, owner_sql("SELECT * FROM workflow_runs WHERE {owner} = ?", owner), "WRuns1", list(owner[['id']]), simplify = FALSE)
   out  <- lapply(seq_len(nrow(rows)), function (i) workflow_run_row(rows[i, ]))
   names(out) <- rows$workflow
   out
 }
 
-#' One draft's run of a workflow, or `NULL`.
+#' One working copy's run of a workflow, or `NULL`.
 #' @noRd
-workflow_run <- function (DB, draft_id, workflow) {
-  if (is.null(draft_id)) return (NULL)
-  rows <- db_query(DB, "SELECT * FROM workflow_runs WHERE draft_id = ? AND workflow = ?", "WRun1", list(draft_id, workflow), simplify = FALSE)
+workflow_run <- function (DB, owner, workflow) {
+  if (is.null(owner)) return (NULL)
+  rows <- db_query(DB, owner_sql("SELECT * FROM workflow_runs WHERE {owner} = ? AND workflow = ?", owner), "WRun1", list(owner[['id']], workflow), simplify = FALSE)
   if (nrow(rows) == 0) return (NULL)
   workflow_run_row(rows[1, ])
 }
@@ -934,7 +934,7 @@ workflow_run_json <- function (run) {
     who         = unbox(run[['who']]) )
 }
 
-#' Start a workflow for the session's draft, or start it again: the
+#' Start a workflow for the session's working copy, or start it again: the
 #' answers stored, the first step current, no settings changed yet.
 #' @noRd
 workflow_run_start <- function (REQ, workflow, answers, step) {
@@ -944,13 +944,15 @@ workflow_run_start <- function (REQ, workflow, answers, step) {
   if (length(user_id) != 1 || is.na(user_id)) user_id <- NULL
   who     <- as.character(session[['full_name']] %||% "")
   json    <- settings_json(if (length(answers)) answers else structure(list(), names = character(0)))
+  owner   <- working_copy(session)
   db_transaction(DB, {
-    db_query(DB, "DELETE FROM workflow_runs WHERE draft_id = ? AND workflow = ?", "WStart1", list(session[['draft_id']], workflow))
-    db_insert(DB = DB, table = "workflow_runs", err_code = "WStart2",
-      draft_id = session[['draft_id']], workflow = workflow, answers = json, step = as.integer(step),
-      settings = "{}", user_id = user_id, who = who )
+    db_query(DB, owner_sql("DELETE FROM workflow_runs WHERE {owner} = ? AND workflow = ?", owner), "WStart1", list(owner[['id']], workflow))
+    do.call(db_insert, c(
+      list(DB = DB, table = "workflow_runs", err_code = "WStart2"),
+      stats::setNames(list(owner[['id']]), owner[['col']]),
+      list(workflow = workflow, answers = json, step = as.integer(step), settings = "{}", user_id = user_id, who = who) ))
   })
-  workflow_run(DB, session[['draft_id']], workflow)
+  workflow_run(DB, owner, workflow)
 }
 
 
@@ -1002,7 +1004,7 @@ workflow_context <- function (REQ, BIOM) {
 api_workflow_list <- function (REQ) {
   with_biom_data(REQ, function (BIOM) {
     x    <- workflow_context(REQ, BIOM)
-    runs <- workflow_runs(REQ[['DB']], REQ[['SESSION']][['draft_id']])
+    runs <- workflow_runs(REQ[['DB']], working_copy(REQ[['SESSION']]))
     list(
       workflows = unname(lapply(workflows(), function (wf) {
         missing <- workflow_missing(wf, x[['summary']], x[['state']])
@@ -1021,11 +1023,7 @@ api_workflow_list <- function (REQ) {
 #' @noRd
 workflow_project_json <- function (summary, state) {
   roles <- state[['roles']] %||% list()
-  said  <- vapply(names(roles), FUN.VALUE = "", function (r) {
-    v <- roles[[r]]
-    what <- if (is.list(v) && !is.null(v[['column']])) sprintf("%s (%s)", v[['column']], paste(unlist(v[['levels']]), collapse = ", ")) else paste(unlist(v), collapse = ", ")
-    sprintf("%s: %s", state_role_labels[[r]], what)
-  })
+  said  <- vapply(names(roles), FUN.VALUE = "", function (r) role_said(r, roles[[r]]))
   list(
     data_type   = unbox(state[['data_type']]),
     data_words  = unbox(data_type_words[[state[['data_type']]]]),
@@ -1033,6 +1031,16 @@ workflow_project_json <- function (summary, state) {
     tree        = unbox(isTRUE(as.logical(summary[['tree']]))),
     roles       = as.list(unname(said)),
     preparation = unbox(preparation_text(state)) )
+}
+
+
+#' A role and its columns in words: "sample groups: status", "control
+#' samples: type (blank, kit)".
+#' @noRd
+role_said <- function (role, value) {
+  what <- if (is.list(value) && !is.null(value[['column']])) sprintf("%s (%s)", value[['column']], paste(unlist(value[['levels']]), collapse = ", "))
+          else paste(unlist(value), collapse = ", ")
+  sprintf("%s: %s", state_role_labels[[role]], what)
 }
 
 
@@ -1044,7 +1052,7 @@ api_workflow_questions <- function (REQ, workflow) {
   wf <- workflow_get(workflow)
   with_biom_data(REQ, function (BIOM) {
     x   <- workflow_context(REQ, BIOM)
-    run <- workflow_run(REQ[['DB']], REQ[['SESSION']][['draft_id']], workflow)
+    run <- workflow_run(REQ[['DB']], working_copy(REQ[['SESSION']]), workflow)
     list(
       workflow = workflow_meta_json(wf),
       asks     = page_schema_json(workflow_asks(wf, x[['summary']], x[['state']], run[['answers']])),
@@ -1093,7 +1101,7 @@ api_workflow_steps <- function (REQ, workflow) {
   wf <- workflow_get(workflow)
   with_biom_data(REQ, function (BIOM) {
     x   <- workflow_context(REQ, BIOM)
-    run <- workflow_run(REQ[['DB']], REQ[['SESSION']][['draft_id']], workflow)
+    run <- workflow_run(REQ[['DB']], working_copy(REQ[['SESSION']]), workflow)
     list(
       workflow = workflow_meta_json(wf),
       run      = workflow_run_json(run),
@@ -1118,7 +1126,7 @@ api_workflow_progress <- function (REQ, workflow, step, settings = NULL, of = NU
 
   wf  <- workflow_get(workflow)
   DB  <- REQ[['DB']]
-  run <- workflow_run(DB, REQ[['SESSION']][['draft_id']], workflow)
+  run <- workflow_run(DB, working_copy(REQ[['SESSION']]), workflow)
   if (is.null(run)) stop_user("This workflow has not been started for this project. Answer its questions first.")
 
   n <- length(wf[['steps']])
@@ -1144,7 +1152,7 @@ api_workflow_progress <- function (REQ, workflow, step, settings = NULL, of = NU
     "WHERE run_id = ?" )
   db_query(DB, sql, "WProg1", list(as.integer(step), json, isTRUE(finished), run[['run_id']]))
 
-  list(run = workflow_run_json(workflow_run(DB, REQ[['SESSION']][['draft_id']], workflow)))
+  list(run = workflow_run_json(workflow_run(DB, working_copy(REQ[['SESSION']]), workflow)))
 }
 
 
@@ -1154,7 +1162,8 @@ api_workflow_progress <- function (REQ, workflow, step, settings = NULL, of = NU
 #' @noRd
 api_workflow_forget <- function (REQ, workflow) {
   workflow_get(workflow)
-  db_query(REQ[['DB']], "DELETE FROM workflow_runs WHERE draft_id = ? AND workflow = ?", "WForg1", list(REQ[['SESSION']][['draft_id']], workflow))
+  owner <- working_copy(REQ[['SESSION']])
+  db_query(REQ[['DB']], owner_sql("DELETE FROM workflow_runs WHERE {owner} = ? AND workflow = ?", owner), "WForg1", list(owner[['id']], workflow))
   list(ok = unbox(TRUE))
 }
 
