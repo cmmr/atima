@@ -122,7 +122,7 @@ test_that("an app of the handshake era is answered in its own terms", {
   expect_identical(opened$result$protocolVersion, "2025-06-18")
   expect_identical(opened$result$serverInfo$name, "atima")
   expect_false(opened$result$capabilities$tools$listChanged)
-  expect_match(opened$result$instructions, "rbiom")
+  expect_match(opened$result$instructions, "mieco")
   expect_null(opened$result$resultType)
 
   for (asked in c("2026-07-28", "2024-11-05", "nonsense"))
@@ -141,7 +141,7 @@ test_that("an app of the handshake era is answered in its own terms", {
     expect_identical(listed$status, 200L)
     expect_null(listed$result$resultType)
     expect_null(listed$result$cacheScope)
-    expect_true("make_plot" %in% vapply(listed$result$tools, function (t) t$name, character(1)))
+    expect_true("export" %in% vapply(listed$result$tools, function (t) t$name, character(1)))
 
     called <- legacy("tools/call", list(name = "describe_project", arguments = list(project = "hmp50")), headers)
     expect_identical(called$status, 200L)
@@ -255,9 +255,11 @@ test_that("every tool is well formed and has a handler that takes its arguments"
 
   tools <- mcp_tool_table()
 
-  reading <- c("list_projects", "describe_project", "describe_function", "run_stats", "make_plot", "export")
+  # The tools that ran rbiom's analyses went with the rbiom engine; tools
+  # that run analysis pages are for a later step (REVAMP.md, R8).
+  reading <- c("list_projects", "describe_project", "export")
   writing <- c(
-    "upload_project", "upload_component", "upload_status", "edit_project", "add_clusters", "set_field_type",
+    "upload_project", "upload_component", "upload_status", "edit_project", "set_field_type",
     "set_level_order", "set_group_colors", "copy_project", "find_users", "list_access", "share_project", "new_share_link", "publish_project", "delete_project" )
 
   expect_named(tools, c(reading, writing))
@@ -267,7 +269,7 @@ test_that("every tool is well formed and has a handler that takes its arguments"
     expect_s3_class(tool, "tool")
     expect_true(tool$permission %in% tool_levels, info = tool$name)
 
-    # The first six only read, and need nothing but the right to read. The
+    # The first three only read, and need nothing but the right to read. The
     # rest need the person's leave to change things, even the three among
     # them that change nothing themselves.
     expect_identical(tool$scope, if (tool$name %in% reading) "read" else "write", info = tool$name)
@@ -342,7 +344,7 @@ test_that("tools that change data are only offered when the server allows them",
 
 test_that("the real tool list follows the server's setting and its mode", {
 
-  reading <- c("list_projects", "describe_project", "describe_function", "run_stats", "make_plot", "export")
+  reading <- c("list_projects", "describe_project", "export")
   shared  <- c("find_users", "list_access", "share_project")
 
   expect_named(mcp_tools(list(auth = "none", mcp_writes = FALSE)), reading)
@@ -395,7 +397,7 @@ test_that("tools/list gives each tool a name, a description and a valid input sc
 
   REQ$CONFIG$mcp_writes <- FALSE
   resp <- handle_request(mcp_request("tools/list"), test_app(REQ))
-  expect_length(response_json(resp)$result$tools, 6)
+  expect_length(response_json(resp)$result$tools, 3)
   expect_lt(nchar(resp$body), 13000)
 })
 
@@ -405,18 +407,11 @@ test_that("example calls satisfy the tools' input schemas", {
   examples <- list(
     list_projects     = json_empty(),
     describe_project  = list(project = "hmp50"),
-    describe_function = list(`function` = "adiv_boxplot"),
-    run_stats         = list(project = "hmp50", `function` = "adiv_stats", args = list(stat.by = "Body Site"), max_rows = 10),
-    make_plot         = list(
-      project = "hmp50", `function` = "bdiv_ord_plot", args = list(stat.by = "Body Site"), depth = 1000,
-      samples = list(cat = list(Sex = list("Female")), num = list(Age = list(20, 40))),
-      image   = list(width = 800, height = 600) ),
-    export            = list(project = "hmp50", what = "beta", metric = "jaccard"),
-    upload_project    = list(title = "A new dataset", inflate = FALSE),
+    export            = list(project = "hmp50", what = "biom", format = "hdf5"),
+    upload_project    = list(title = "A new dataset"),
     upload_component  = list(project = "abcdefghijkl", component = "metadata"),
     upload_status     = list(upload = 3),
-    edit_project      = list(project = "abcdefghijkl", title = "A better title", description = "<p>What it is.</p>", depth = 1000),
-    add_clusters      = list(project = "abcdefghijkl", `function` = "bdiv_clusters", args = list(k = 3), name = "Groups"),
+    edit_project      = list(project = "abcdefghijkl", title = "A better title", description = "<p>What it is.</p>"),
     set_field_type    = list(project = "abcdefghijkl", field = "Age", type = "categorical"),
     set_level_order   = list(project = "abcdefghijkl", field = "Body Site", levels = list("Stool", "Saliva")),
     set_group_colors  = list(project = "abcdefghijkl", field = "Body Site", colors = list(Stool = "#8B4513", Saliva = "pink"), reset = FALSE),
@@ -437,9 +432,9 @@ test_that("example calls satisfy the tools' input schemas", {
   }
 
   # And what a schema refuses, the tool would refuse too.
-  expect_false(schema_validator(definitions$run_stats$inputSchema)$validate(to_json(list(project = "hmp50", `function` = "adiv_boxplot"))))
-  expect_false(schema_validator(definitions$make_plot$inputSchema)$validate(to_json(list(`function` = "adiv_boxplot"))))
-  expect_false(schema_validator(definitions$make_plot$inputSchema)$validate(to_json(list(project = "hmp50", `function` = "adiv_boxplot", image = list(width = 50)))))
+  expect_false(schema_validator(definitions$export$inputSchema)$validate(to_json(list(project = "hmp50", what = "beta"))))
+  expect_false(schema_validator(definitions$export$inputSchema)$validate(to_json(list(what = "biom"))))
+  expect_false(schema_validator(definitions$edit_project$inputSchema)$validate(to_json(list(project = "abcdefghijkl", depth = 1000))))
 })
 
 
@@ -521,13 +516,12 @@ test_that("a tool call on a project the caller cannot open is refused", {
   theirs <- add_test_project(mcp$DB, other, title = "Not the owner's")
   key    <- db_query(mcp$DB, "SELECT access_key FROM projects WHERE project_id = ?", "TKey", list(theirs$project_id))
 
-  for (tool in c("describe_project", "run_stats", "make_plot", "export")) {
+  for (tool in c("describe_project", "export")) {
 
     arguments <- switch(
       EXPR = tool,
       describe_project = list(project = key),
-      export           = list(project = key, what = "metadata"),
-      list(project = key, `function` = if (tool == "run_stats") "adiv_stats" else "adiv_boxplot") )
+      export           = list(project = key, what = "metadata") )
 
     result <- mcp$call(tool, arguments)
 
@@ -596,8 +590,14 @@ test_that("describe_project describes a project's samples, fields and ranks", {
   expect_true(nzchar(data$title))
   expect_false(grepl("<", data$description, fixed = TRUE))
 
-  expect_true(data$depth$saved >= data$depth$lowest && data$depth$saved <= data$depth$highest)
-  expect_lte(length(data$depth$options), mcp_depths_max)
+  # The project's state: what the data are, and what every analysis
+  # starts from. hmp50's roles were never confirmed.
+  expect_identical(data$data_type, "counts")
+  expect_false(data$confirmed)
+  expect_length(data$roles, 0L)
+  expect_identical(data$preparation$depth, list(route = "rarefy", depth = 1183L, seed = 0L))
+  expect_match(data$preparation$text, "rarefied to 1,183$")
+  expect_identical(data$depths, list(lowest = 182L, highest = 22117L))
 
   fields <- stats::setNames(data$fields, vapply(data$fields, function (f) f$name, character(1)))
   expect_identical(fields$Sex[c("class", "n_values")], list(class = "categorical", n_values = 2L))
@@ -614,250 +614,28 @@ test_that("describe_project describes a project's samples, fields and ranks", {
 })
 
 
-test_that("describe_function gives an rbiom function's arguments as JSON Schema", {
-
-  mcp <- local_mcp()
-
-  plain <- mcp$call("describe_function", list(`function` = "taxa_stats"))$structuredContent
-
-  expect_identical(plain[c("function", "tool")], list(`function` = "taxa_stats", tool = "run_stats"))
-  expect_identical(plain$args_schema$type, "object")
-  expect_null(plain$args_schema$properties$rank$enum)
-  expect_match(plain$args_schema$description, "must be given")
-
-  # With a project, its fields and ranks are listed.
-  fitted <- mcp$call("describe_function", list(`function` = "adiv_boxplot", project = "hmp50"))$structuredContent
-
-  expect_identical(fitted$tool, "make_plot")
-  fields <- unlist(Filter(function (o) !is.null(o$enum), fitted$args_schema$properties$x$anyOf)[[1]]$enum)
-  expect_true("Body Site" %in% fields)
-
-  validator <- schema_validator(fitted$args_schema)
-  expect_true(validator$validate(to_json(list(x = "Body Site", adiv = "shannon"))))
-  expect_false(validator$validate(to_json(list(x = "No such field"))))
-  expect_false(validator$validate(to_json(list(adiv = "no such metric"))))
-
-  # The clustering functions are described too, for add_clusters.
-  clusters <- mcp$call("describe_function", list(`function` = "taxa_clusters"))$structuredContent
-  expect_identical(clusters$tool, "add_clusters")
-  expect_true("k" %in% names(clusters$args_schema$properties))
-
-  # So are the functions whose table is the result, for run_stats.
-  top <- mcp$call("describe_function", list(`function` = "taxa_top", project = "hmp50"))$structuredContent
-  expect_identical(top$tool, "run_stats")
-  expect_true(all(c("n", "by", "rank") %in% names(top$args_schema$properties)))
-
-  # A function that is not offered is refused before anything runs.
-  result <- mcp$call("describe_function", list(`function` = "biom_merge"))
-  expect_true(result$isError)
-  expect_match(result$content[[1]]$text, "Argument 'function' is not one of the allowed values")
-})
-
-
-test_that("run_stats returns a capped table, the whole table as a file, and the code", {
-
-  mcp <- local_mcp()
-
-  result <- mcp$call("run_stats", list(
-    project = "hmp50", `function` = "taxa_stats", max_rows = 5,
-    args    = list(stat.by = "Body Site", rank = "Genus", taxa = 8) ))
-
-  expect_false(result$isError)
-
-  data <- result$structuredContent
-  expect_identical(data[c("project", "function")], list(project = "hmp50", `function` = "taxa_stats"))
-
-  # Five rows of many, and a note on what to do about it.
-  expect_true(data$truncated)
-  expect_identical(data$rows_returned, 5L)
-  expect_length(data$rows, 5)
-  expect_gt(data$rows_total, 5)
-  expect_match(data$note, sprintf("Showing the 5 rows with the smallest p-values, of %i.", data$rows_total), fixed = TRUE)
-  expect_match(data$note, "max_rows")
-  expect_match(data$note, "table_url")
-
-  expect_true(all(c("taxa", "Body Site", "p_val", "adj_p") %in% unlist(data$columns)))
-  expect_true(all(lengths(data$rows) == length(data$columns)))
-
-  p_values <- vapply(data$rows, function (row) row[[match("p_val", unlist(data$columns))]], numeric(1))
-  expect_false(is.unsorted(p_values))
-
-  # The whole table is in the file the result links to.
-  file  <- mcp_file(mcp, data$table_url)
-  table <- utils::read.csv(file, check.names = FALSE)
-  expect_identical(nrow(table), data$rows_total)
-  expect_identical(names(table), unlist(data$columns))
-
-  expect_match(data$code, 'as_rbiom("http://127.0.0.1:8080/hmp50/rare.hdf5")', fixed = TRUE)
-  expect_match(data$code, "stats <- taxa_stats(biom", fixed = TRUE)
-
-  # A small table comes whole, with no note.
-  small <- mcp$call("run_stats", list(project = "hmp50", `function` = "adiv_stats", args = list(stat.by = "Sex")))$structuredContent
-  expect_false(small$truncated)
-  expect_identical(small$rows_returned, small$rows_total)
-  expect_null(small$note)
-})
-
-
-test_that("run_stats runs every statistics function, at a depth and on a subset", {
-
-  mcp <- local_mcp()
-
-  calls <- list(
-    adiv_stats = list(stat.by = "Body Site", adiv = "shannon", test = "kruskal"),
-    bdiv_stats = list(stat.by = "Body Site", permutations = 49),
-    taxa_stats = list(stat.by = "Sex", rank = "Phylum", taxa = 3, test = "wilcox"),
-    taxa_da    = list(stat.by = "Sex", rank = "Phylum") )
-
-  expect_setequal(names(calls), schema_fns("stats"))
-
-  for (fn in names(calls)) {
-    result <- mcp$call("run_stats", list(project = "hmp50", `function` = fn, args = calls[[fn]]))
-    expect_false(result$isError, info = paste(fn, result$content[[1]]$text))
-    expect_gt(result$structuredContent$rows_total, 0)
-    expect_match(result$structuredContent$methods$text, "^Samples were rarefied|unrarefied counts", info = fn)
-  }
-
-  # The functions that test nothing and make a table: the most abundant
-  # taxa of each group, and the taxa groups share.
-  tables <- list(
-    taxa_top    = list(rank = "Phylum", n = 2, by = "Body Site"),
-    taxa_shared = list(stat.by = "Sex", rank = "Phylum") )
-
-  expect_setequal(names(tables), schema_fns("table"))
-
-  for (fn in names(tables)) {
-    result <- mcp$call("run_stats", list(project = "hmp50", `function` = fn, args = tables[[fn]], max_rows = 4))
-    expect_false(result$isError, info = paste(fn, result$content[[1]]$text))
-    data <- result$structuredContent
-    expect_identical(data$rows_returned, 4L, info = fn)
-    expect_match(data$note, "Showing the first 4 rows of", info = fn)
-    expect_match(data$code, paste0("stats <- ", fn, "(biom"), fixed = TRUE, info = fn)
-    expect_match(data$methods$text, "Counts were summarized at the Phylum rank", fixed = TRUE, info = fn)
-    expect_identical(nrow(utils::read.csv(mcp_file(mcp, data$table_url), check.names = FALSE)), data$rows_total, info = fn)
-  }
-
-  top <- mcp$call("run_stats", list(project = "hmp50", `function` = "taxa_top", args = tables$taxa_top))$structuredContent
-  expect_identical(unlist(top$columns), c("rank", "Body Site", "top", "taxa", "mean", "prevalence"))
-  expect_identical(top$rows_total, 10L)
-
-  # The UpSet plot of the same table is a figure like any other.
-  result <- mcp$call("make_plot", list(project = "hmp50", `function` = "taxa_upset", args = list(stat.by = "Body Site")))
-  expect_false(result$isError, info = result$content[[1]]$text)
-  expect_true(all(c("taxa", "n_groups", "set") %in% unlist(result$structuredContent$stats$columns)))
-
-  # A depth of the call's own, and a filter. The project itself is not touched.
-  saved <- db_query(mcp$DB, "SELECT rare_bf_id FROM projects WHERE public_key = 'hmp50'", "TRare")
-
-  result <- mcp$call("run_stats", list(
-    project = "hmp50", `function` = "adiv_stats", depth = 500,
-    args    = list(stat.by = "Body Site"),
-    samples = list(cat = list(`Body Site` = list("Saliva", "Stool"))) ))
-
-  data <- result$structuredContent
-  expect_false(result$isError)
-  expect_identical(data$rows_total, 1L)
-  expect_match(data$code, 'as_rbiom("http://127.0.0.1:8080/hmp50/full.hdf5")', fixed = TRUE)
-  expect_match(data$code, "rarefy(biom, depth = 500)", fixed = TRUE)
-  expect_match(data$code, "`samples` filter", fixed = TRUE)
-
-  # The methods text has the call's depth and filter, which the code leaves out.
-  expect_match(data$methods$text, paste0(
-    "^Samples were rarefied to 500 reads per sample \\(random seed 0\\); samples with fewer reads were excluded\\. ",
-    "Samples were restricted to those whose Body Site was Saliva or Stool\\. " ))
-  expect_match(data$methods$text, "Alpha diversity was measured with the Shannon diversity index", fixed = TRUE)
-
-  expect_identical(db_query(mcp$DB, "SELECT rare_bf_id FROM projects WHERE public_key = 'hmp50'", "TRare"), saved)
-  expect_identical(db_query(mcp$DB, "SELECT COUNT(*) FROM sessions", "TSess"), 0L)
-  expect_identical(db_query(mcp$DB, "SELECT COUNT(*) FROM drafts", "TDraf"), 0L)
-})
-
-
-test_that("make_plot returns the figure as an image, with its statistics and code", {
-
-  mcp <- local_mcp()
-
-  result <- mcp$call("make_plot", list(
-    project = "hmp50", `function` = "adiv_boxplot",
-    args    = list(x = "Body Site", stat.by = "Body Site", adiv = "shannon"),
-    image   = list(width = 600, height = 400) ))
-
-  expect_false(result$isError)
-  expect_length(result$content, 2)
-
-  # A PNG, in the result and in the file it links to.
-  image <- result$content[[1]]
-  expect_identical(image[c("type", "mimeType")], list(type = "image", mimeType = "image/png"))
-  bytes <- jsonlite::base64_dec(image$data)
-  expect_identical(bytes[1:8], as.raw(c(0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a)))
-
-  data <- result$structuredContent
-  expect_identical(data[c("project", "function", "width", "height")], list(project = "hmp50", `function` = "adiv_boxplot", width = 600L, height = 400L))
-
-  file <- mcp_file(mcp, data$figure_url)
-  expect_identical(read_file_raw(file), bytes)
-
-  # Its statistics table, and the code.
-  expect_true("p_val" %in% unlist(data$stats$columns))
-  expect_identical(data$stats$rows_returned, data$stats$rows_total)
-  expect_match(data$code$rbiom, 'as_rbiom("http://127.0.0.1:8080/hmp50/rare.hdf5")', fixed = TRUE)
-  expect_match(data$code$rbiom, "p <- adiv_boxplot(", fixed = TRUE)
-  expect_match(data$code$ggplot2, "ggplot(", fixed = TRUE)
-  expect_true(nzchar(data$code$stats))
-
-  # The caption as text, so that an app can say how the figure was made
-  # without reading the image.
-  expect_match(data$caption, "^Rarefied to 1,183 reads per sample\\.\n[A-Z][^\n]+ tests")
-
-  # A methods paragraph, so that an app can write one for a manuscript, and
-  # the references it cites.
-  expect_match(data$methods$text, "^Samples were rarefied to 1,183 reads per sample \\(random seed 0\\)")
-  expect_match(data$methods$text, "Wilcoxon rank-sum", fixed = TRUE)
-  expect_match(data$methods$text, "The analyses were run through ATIMA ", fixed = TRUE)
-  expect_true(is.list(data$methods$references) && length(data$methods$references) > 3)
-  expect_true(atima_reference() %in% unlist(data$methods$references))
-
-  # The text block carries the same data, without the image.
-  expect_identical(jsonlite::fromJSON(result$content[[2]]$text, simplifyVector = FALSE), data)
-
-  # The figure is in the MCP directory, not in any tab's.
-  expect_identical(list.files(mcp$REQ$CONFIG$temp_dir), "mcp")
-
-  # A plot that takes all reads says so in its code.
-  result <- mcp$call("make_plot", list(project = "hmp50", `function` = "rare_stacked"))
-  expect_false(result$isError)
-  expect_null(result$structuredContent$stats)
-  expect_match(result$structuredContent$code$rbiom, "/hmp50/full.hdf5", fixed = TRUE)
-  expect_identical(result$structuredContent$width, 900L)
-  expect_identical(result$structuredContent$caption, "Rarefaction depth (dashed line): 1,183 reads per sample.")
-})
-
-
 test_that("export writes a file and returns its address", {
 
   mcp <- local_mcp()
 
   data <- mcp$call("export", list(project = "hmp50", what = "metadata"))$structuredContent
 
-  expect_identical(data[c("project", "what", "counts", "file")], list(project = "hmp50", what = "metadata", counts = "all reads", file = "metadata_full.csv"))
+  expect_identical(data[c("project", "what", "file")], list(project = "hmp50", what = "metadata", file = "metadata.csv"))
+  expect_match(data$download_url, "^http://127\\.0\\.0\\.1:8080/tmp/mcp/[A-Za-z0-9]{24}/metadata\\.csv$")
 
   metadata <- utils::read.csv(mcp_file(mcp, data$download_url), check.names = FALSE)
   expect_identical(nrow(metadata), 50L)
   expect_true("Body Site" %in% names(metadata))
 
-  beta <- mcp$call("export", list(project = "hmp50", what = "beta", metric = "jaccard"))$structuredContent
-  expect_identical(beta[c("counts", "file")], list(counts = "rarefied", file = "beta_jaccard_rare.csv"))
-  expect_true(file.exists(mcp_file(mcp, beta$download_url)))
-
-  biom <- mcp$call("export", list(project = "hmp50", what = "biom", rarefied = TRUE, format = "tab"))$structuredContent
-  expect_identical(biom$file, "biom_rare.tab")
+  biom <- mcp$call("export", list(project = "hmp50", what = "biom", format = "tab"))$structuredContent
+  expect_identical(biom$file, "biom.tab")
   expect_true(file.size(mcp_file(mcp, biom$download_url)) > 0)
 
-  taxa <- mcp$call("export", list(project = "hmp50", what = "taxa", rank = "Phylum"))$structuredContent
-  expect_true(file.exists(mcp_file(mcp, taxa$download_url)))
+  tree <- mcp$call("export", list(project = "hmp50", what = "tree"))$structuredContent
+  expect_true(file.exists(mcp_file(mcp, tree$download_url)))
 
   # Each call's files are in a directory of their own.
-  expect_length(list.files(mcp$temp), 4)
+  expect_length(list.files(mcp$temp), 3)
 })
 
 
@@ -881,42 +659,12 @@ test_that("a rejected argument is a tool result with the browser's message", {
   # Declared arguments, checked as the router checks a route's.
   expect_identical(refusal("describe_project", json_empty()), "Missing argument 'project'.")
   expect_identical(refusal("describe_project", list(project = "hmp50", extra = 1)), "Unknown argument 'extra'.")
-  expect_match(refusal("run_stats", list(project = "hmp50", `function` = "adiv_boxplot")), "Argument 'function' is not one of the allowed values")
-  expect_match(refusal("run_stats", list(project = "hmp50", `function` = "adiv_stats", max_rows = 5000)), "Argument 'max_rows' must be at most 500")
-  expect_match(refusal("make_plot", list(project = "hmp50", `function` = "adiv_boxplot", image = list(width = 100))), "Argument 'image' has a width outside 200 to 2000 pixels")
-  expect_match(refusal("make_plot", list(project = "hmp50", `function` = "adiv_boxplot", image = list(device = "pdf"))), "Argument 'image' may only have")
   expect_match(refusal("export", list(project = "hmp50", what = "everything")), "Argument 'what' is not one of the allowed values")
-
-  # rbiom's arguments, with rbiom's own words for what is wrong. Before
-  # the project's summary is known the worker says it; after, the main
-  # process does. The message is the same.
-  first <- refusal("make_plot", list(project = "hmp50", `function` = "adiv_boxplot", args = list(x = "No such field")))
-  expect_match(first, "^Argument 'args' is not valid\\.")
-  expect_match(first, "No such field")
-
-  mcp$call("describe_project", list(project = "hmp50"))
-  expect_identical(refusal("make_plot", list(project = "hmp50", `function` = "adiv_boxplot", args = list(x = "No such field"))), first)
-
-  expect_match(refusal("run_stats", list(project = "hmp50", `function` = "adiv_stats", args = list(cpus = 64))), "Argument 'args' has an option 'cpus' that adiv_stats\\(\\) does not take")
-  expect_match(refusal("run_stats", list(project = "hmp50", `function` = "adiv_stats", args = list(stat.by = "Sex"), samples = list(cat = list(Sex = list("Other"))))), "Argument 'samples' has a value for 'Sex' that is not in the data")
-  expect_match(refusal("export", list(project = "hmp50", what = "taxa", rank = "Kingdom of Heaven")), "Argument 'rank' is not a rank of this project")
-
-  # A depth no sample reaches, caught here once the summary is known.
-  expect_match(refusal("run_stats", list(project = "hmp50", `function` = "adiv_stats", depth = 1e9, args = list(stat.by = "Sex"))), "Argument 'depth' is more than")
+  expect_match(refusal("export", list(project = "hmp50", what = "beta")), "Argument 'what' is not one of the allowed values")
+  expect_match(refusal("export", list(project = "hmp50", what = "biom", format = "xml")), "Argument 'format' is not one of the allowed values")
 
   # No file was written for a refused call.
   expect_false(dir.exists(mcp$temp))
-})
-
-
-test_that("a depth no sample reaches is refused by the worker when the summary is not known", {
-
-  mcp <- local_mcp()
-
-  result <- mcp$call("run_stats", list(project = "hmp50", `function` = "adiv_stats", depth = 1e9, args = list(stat.by = "Sex")))
-
-  expect_true(result$isError)
-  expect_match(result$content[[1]]$text, "cannot be rarefied to that depth")
 })
 
 
@@ -925,13 +673,13 @@ test_that("errors of the job layer are tool results, and the server's own are pr
   mcp <- local_mcp()
   log <- local_log()
 
-  arguments <- list(project = "hmp50", `function` = "adiv_stats", args = list(stat.by = "Sex"))
+  arguments <- list(project = "hmp50", what = "taxonomy")
 
   # A job that ran out of time, or found the queue full: the model may try again.
   for (status in c(503L, 504L, 409L, 429L)) {
     local({
       local_mocked_bindings(run_inline = function (fn, args) stop(http_condition(status, "The server is busy. Please try again in a moment.")))
-      resp   <- mcp$rpc("tools/call", list(name = "run_stats", arguments = arguments))
+      resp   <- mcp$rpc("tools/call", list(name = "export", arguments = arguments))
       result <- response_json(resp)$result
       expect_identical(resp$status, 200L)
       expect_true(result$isError)
@@ -942,7 +690,7 @@ test_that("errors of the job layer are tool results, and the server's own are pr
   # A failure nobody planned: an internal error with an id, details in the log.
   local_mocked_bindings(run_inline = function (fn, args) stop("disk on fire: /secret/path"))
 
-  resp <- mcp$rpc("tools/call", list(name = "run_stats", arguments = arguments), id = 9L)
+  resp <- mcp$rpc("tools/call", list(name = "export", arguments = arguments), id = 9L)
   body <- response_json(resp)
 
   expect_identical(resp$status, 500L)
@@ -958,8 +706,8 @@ test_that("errors of the job layer are tool results, and the server's own are pr
 
   # Requests are logged with the tool they called, never with their arguments.
   requests <- Filter(function (e) e$event == "request", log())
-  expect_true(all(vapply(requests, function (e) identical(e$rpc, "tools/call run_stats"), logical(1))))
-  expect_false(any(grepl("Sex", readLines(getOption("atima.log")), fixed = TRUE)))
+  expect_true(all(vapply(requests, function (e) identical(e$rpc, "tools/call export"), logical(1))))
+  expect_false(any(grepl("taxonomy", readLines(getOption("atima.log")), fixed = TRUE)))
 })
 
 
@@ -971,13 +719,13 @@ test_that("several tool calls at once all finish, none replacing another", {
   mcp  <- local_mcp()
   app  <- test_app(mcp$REQ, pool)
 
-  request <- function (id, adiv) mcp_request(id = id, "tools/call", list(name = "make_plot", arguments = list(
-    project = "hmp50", `function` = "adiv_boxplot", args = list(x = "Body Site", adiv = adiv) )))
+  request <- function (id, format) mcp_request(id = id, "tools/call", list(name = "export", arguments = list(
+    project = "hmp50", what = "biom", format = format )))
 
   promises <- list(
-    handle_request(request(1L, "shannon"), app),
-    handle_request(request(2L, "simpson"), app),
-    handle_request(request(3L, "observed"), app) )
+    handle_request(request(1L, "json"), app),
+    handle_request(request(2L, "hdf5"), app),
+    handle_request(request(3L, "tab"), app) )
 
   for (i in seq_along(promises)) {
     resp <- await(promises[[i]], seconds = 120)$value
@@ -985,7 +733,7 @@ test_that("several tool calls at once all finish, none replacing another", {
     expect_identical(resp$status, 200L)
     expect_identical(body$id, i)
     expect_false(body$result$isError)
-    expect_identical(body$result$content[[1]]$type, "image")
+    expect_identical(body$result$structuredContent$file, paste0("biom.", c("json", "hdf5", "tab")[[i]]))
   }
 
   # One caller's flood: the calls over the per-user limit are tool errors
@@ -993,7 +741,7 @@ test_that("several tool calls at once all finish, none replacing another", {
   pool$max_user <- 2
   withr::defer(pool$max_user <- Inf)
 
-  promises <- lapply(1:4, function (i) handle_request(request(i, "chao1"), app))
+  promises <- lapply(1:4, function (i) handle_request(request(i, "json"), app))
   results  <- lapply(promises, function (p) {
     resp <- if (inherits(p, "response")) p else await(p, seconds = 120)$value
     expect_identical(resp$status, 200L)
