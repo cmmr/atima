@@ -51,7 +51,7 @@ pages_beta <- function () list(
     chain  = list(
       dist = step("beta_div", defaults = list(metric = "bray"), hide = c("pairs", "clust")),
       test = step("dist_test", dm = "dist", title = "Test", only = dist_group_tests, defaults = list(test = "permanova")),
-      disp = step("dist_test", dm = "dist", title = "Spread of the groups", only = "permdisp",
+      disp = step("dist_test", dm = "dist", title = "Spread", only = "permdisp",
                   defaults = list(test = "permdisp"), optional = TRUE, on = TRUE) ),
     result = "test",
     draw   = c("test", "disp"),
@@ -71,9 +71,12 @@ pages_beta <- function () list(
     chain  = list(
       dist   = step("beta_div", defaults = list(metric = "bray"), hide = c("pairs", "clust")),
       ord    = step(c("dist_ord", "count_ord"), dm = "dist", defaults = list(method = "pcoa")),
-      fit    = step("envfit", ord = "ord", title = "Fitted variables", omit = "counts"),
-      select = step("forward_select", x = "dist", title = "Forward selection", optional = TRUE, on = TRUE),
-      subset = step("bioenv", dm = "dist", title = "Best subset (BIO-ENV)", optional = TRUE) ),
+      fit    = step("envfit", ord = "ord", title = "Fitted variables", omit = "counts",
+                    hide = c("norm", "pseudocount"), labels = list(axes = "Axes fitted")),
+      select = step("forward_select", x = "dist", title = "Forward selection", optional = TRUE, on = TRUE,
+                    labels = list(formula = "Candidates")),
+      subset = step("bioenv", dm = "dist", title = "Best subset (BIO-ENV)", optional = TRUE,
+                    labels = list(formula = "Variables searched")) ),
     result = "fit",
     draw   = c("fit", "select", "subset"),
     aspect = 1.25 ),
@@ -105,16 +108,18 @@ pages_beta <- function () list(
   # Whether the distances between samples follow the differences in a
   # variable (a Mantel test, or a partial one that holds another variable
   # constant), and optionally a regression of the distances on several
-  # (multiple regression on distance matrices).
+  # (multiple regression on distance matrices). The variable is the first
+  # numeric covariate, else the first numeric column, until one is chosen.
   mantel = page(
     area   = "beta",
     label  = "Matrix correlation",
     chain  = list(
       dist       = step("beta_div", defaults = list(metric = "bray"), hide = c("pairs", "clust")),
       test       = step("dist_test", dm = "dist", title = "Mantel test", only = dist_mantel_tests,
-                        defaults = list(test = "mantel"), hide = "y",
+                        defaults = list(test = "mantel"), hide = c("y", "formula"),
                         labels = list(groups = "Variable", given = "Holding constant")),
       regression = step("mantel_regression", dm = "dist", title = "Regression on distances", optional = TRUE) ),
     result = "test",
     draw   = c("test", "regression"),
+    wired  = list(groups = role("covariates", class = "numeric")),
     aspect = 1.25 ) )
