@@ -246,9 +246,47 @@ route_table <- function () {
       page = arg_choice(built_pages()) )),
 
     route("POST /api/page/run", "api_page_run", "viewer", "compute", usage = "plot", usage_fn = "page", supersede = TRUE, args = list(
+      page          = arg_choice(built_pages()),
+      request       = arg_page_request("page"),
+      image         = arg_image(default = check_image(list())),
+      workflow      = arg_string(min = 1L, max = 64L, pattern = "^[A-Za-z0-9_.-]+$", optional = TRUE),
+      workflow_step = arg_int(min = 0L, max = 1000L, optional = TRUE) )),
+
+    # Downloads from a page, made by a worker from the same request
+    # (`R/page-downloads.R`).
+    route("POST /api/page/download", "api_page_download", "viewer", "compute", usage = "download", usage_fn = "page", args = list(
       page    = arg_choice(built_pages()),
       request = arg_page_request("page"),
-      image   = arg_image(default = check_image(list())) )),
+      image   = arg_image(default = check_image(list())),
+      what    = arg_choice(download_kinds),
+      table   = arg_int(min = 1L, max = 1000L, optional = TRUE) )),
+
+    # The visit log and the Report of the open project's working copy
+    # (`R/report.R`, `R/report-items.R`). Whoever can see the project can
+    # read them and keep results in their own copy; Save copies them to the
+    # project.
+    route("POST /api/visits", "api_visits", "viewer", "fast"),
+    route("POST /api/report/keep", "api_report_keep", "viewer", "fast", args = list(
+      page          = arg_choice(built_pages()),
+      request       = arg_page_request("page"),
+      image         = arg_image(default = check_image(list())),
+      visit_id      = arg_int(min = 1L, optional = TRUE),
+      workflow      = arg_string(min = 1L, max = 64L, pattern = "^[A-Za-z0-9_.-]+$", optional = TRUE),
+      workflow_step = arg_int(min = 0L, max = 1000L, optional = TRUE) )),
+    route("POST /api/report/list", "api_report_list", "viewer", "fast"),
+    route("POST /api/report/update", "api_report_update", "viewer", "fast", args = list(
+      item_id = arg_int(min = 1L),
+      caption = arg_string(max = 300L, optional = TRUE),
+      note    = arg_string(max = 5000L, optional = TRUE) )),
+    route("POST /api/report/remove", "api_report_remove", "viewer", "fast", args = list(
+      item_id = arg_int(min = 1L) )),
+    route("POST /api/report/order", "api_report_order", "viewer", "fast", args = list(
+      item_ids = arg_json() )),
+    route("POST /api/report/view", "api_report_view", "viewer", "compute", supersede = TRUE, args = list(
+      tried = arg_bool(default = TRUE) )),
+    route("POST /api/report/download", "api_report_download", "viewer", "compute", usage = "download", args = list(
+      format = arg_choice(c("html", "zip", "docx")),
+      tried  = arg_bool(default = TRUE) )),
 
     # Where the session's run stands while the browser waits for it: its
     # place in the queue, or that it is running.

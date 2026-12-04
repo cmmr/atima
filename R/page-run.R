@@ -50,39 +50,43 @@ page_schema_json <- function (x) {
 #'                 `arg_page_request()` (or not yet checked, when the
 #'                 project's summary was not in memory).
 #' @param image    Image settings (`check_image()`).
+#' @param workflow,workflow_step  The guided workflow and step the run is
+#'                 part of, if any, for the visit log (R7).
 #' @return `list(image_url, image, plot, plots, tables, methods, code,
-#'         warnings, preparation)`.
+#'         warnings, preparation, filename, visit_id, kept)`, or
+#'         `list(needs, preparation)` when the controls are not yet enough
+#'         (`needs_response()`). `visit_id` is the run's entry in the
+#'         visit log; `kept`, the Report item made from the same settings,
+#'         if there is one.
 #' @noRd
-api_page_run <- function (REQ, page, request = list(), image = check_image(list())) {
+api_page_run <- function (REQ, page, request = list(), image = check_image(list()), workflow = NULL, workflow_step = NULL) {
 
-  summary <- known_summary(REQ)
-  checked <- !is.null(summary)
-  stored  <- state_parse(REQ[['SESSION']][['state']])
+  run <- page_job_args(REQ, page, request, image)
 
-  # `arg_page_request()` checked the request if it could; it could not
-  # without the summary, and then the worker checks it.
-  state <- if (checked) state_effective(stored, summary[['detected']]) else stored
+  # Controls that are not yet enough to run the page: what to set, with no
+  # job, no entry in the visit log and no run in the usage record
+  # (`R/needs.R`).
+  if (run[['checked']] && !is.null(request[['needs']]))
+    return (needs_response(REQ, request[['needs']], page_preparation_text(page_def(page), run[['state']], request[['preparation']])))
 
-  names <- vapply(summary[['fields']], function (f) as.character(f[['name']]), character(1))
+  sent  <- attr(request, "sent") %||% list()
+  visit <- if (run[['checked']]) visit_settings(page, request, run[['state']]) else visit_settings_raw(page, request)
 
   job(
-    fn   = "work_page",
-    args = list(
-      ctx       = worker_ctx(REQ[['CONFIG']]),
-      file      = biom_path(REQ, REQ[['SESSION']][['bf_id']]),
-      out_dir   = REQ[['SESSION']][['server_temp']],
-      page      = page,
-      request   = if (checked) request else request[['raw']],
-      state     = state,
-      image     = image,
-      checked   = checked,
-      code_file = paste0(
-        REQ[['CONFIG']][['base_url']], "/", REQ[['SESSION']][['draft_key']],
-        "/full.", if (any(grepl("/", names, fixed = TRUE))) "json" else "hdf5" ) ),
+    fn     = "work_page",
+    args   = run[['args']],
     cpus   = Inf,
+    failed = function (e) {
+      why <- visit_failure(e)
+      if (!is.null(why)) log_visit(REQ, page, visit, sent, "failed", why, workflow, workflow_step)
+      stop(e)
+    },
     finish = function (result) {
 
       if (!is.null(result[['data']])) memo_set(REQ, result[['data']])
+      if (!is.null(result[['needs']])) return (needs_response(REQ, result[['needs']], result[['preparation']]))
+
+      visit_id <- log_visit(REQ, page, result[['visit']] %||% visit, sent, "ran", workflow = workflow, workflow_step = workflow_step)
 
       list(
         image_url   = unbox(paste0(REQ[['SESSION']][['client_temp']], "/", result[['file']])),
@@ -93,8 +97,55 @@ api_page_run <- function (REQ, page, request = list(), image = check_image(list(
         methods     = list(text = unbox(result[['methods']][['text']]), references = as.character(result[['methods']][['references']])),
         code        = unbox(result[['code']]),
         warnings    = as.character(result[['warnings']]),
-        preparation = unbox(result[['preparation']]) )
+        preparation = unbox(result[['preparation']]),
+        filename    = unbox(safe_filename(page_def(page)[['label']], page)),
+        visit_id    = if (!is.null(visit_id)) unbox(visit_id),
+        kept        = if (!is.null(kept <- kept_item(REQ, page, (result[['visit']] %||% visit)[['key']]))) unbox(kept) )
     })
+}
+
+
+#' What a worker needs to run a page for the open project
+#' (`work_page()`): the request checked here when the project's summary
+#' is in memory, else as it came, for the worker to check.
+#' @return `list(args, checked, state)`.
+#' @noRd
+page_job_args <- function (REQ, page, request, image) {
+
+  summary <- known_summary(REQ)
+  checked <- !is.null(summary)
+  stored  <- state_parse(REQ[['SESSION']][['state']])
+
+  # `arg_page_request()` checked the request if it could; it could not
+  # without the summary, and then the worker checks it.
+  state <- if (checked) state_effective(stored, summary[['detected']]) else stored
+  names <- vapply(summary[['fields']], function (f) as.character(f[['name']]), character(1))
+
+  list(
+    checked = checked,
+    state   = state,
+    args    = list(
+      ctx       = worker_ctx(REQ[['CONFIG']]),
+      file      = biom_path(REQ, REQ[['SESSION']][['bf_id']]),
+      out_dir   = REQ[['SESSION']][['server_temp']],
+      page      = page,
+      request   = if (checked) request else request[['raw']],
+      state     = state,
+      image     = image,
+      checked   = checked,
+      code_file = paste0(
+        REQ[['CONFIG']][['base_url']], "/", REQ[['SESSION']][['draft_key']],
+        "/full.", if (any(grepl("/", names, fixed = TRUE))) "json" else "hdf5" ) ) )
+}
+
+
+#' The answer to a page run whose controls are not yet enough to make its
+#' figure: `list(needs, preparation)`, a 200, which the usage record does
+#' not count as a run.
+#' @noRd
+needs_response <- function (REQ, needs, preparation) {
+  REQ[['USAGE']] <- NULL
+  list(needs = needs_json(needs), preparation = unbox(preparation))
 }
 
 

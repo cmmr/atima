@@ -37,14 +37,18 @@
 #' @param state    The project's state in force, or the stored state when
 #'                 `checked` is `FALSE`.
 #' @param image    From `check_image()`, or as sent when not `checked`.
+#' @param full     Also return the whole tables, as data frames (`frames`),
+#'                 and the checked request, for a download.
 #' @param checked  Were `request` and `image` checked in the main process?
 #'                 They are not when it did not have the project's summary;
 #'                 the worker makes the summary, then the checks.
 #' @return `list(file, image, plots, tables, methods, code, warnings,
 #'         preparation, data)`; `data` is the summary, when it was made
-#'         here.
+#'         here, and then `visit` too (`visit_settings()`). Or `list(needs,
+#'         preparation, data)` when the controls are not yet enough to make
+#'         the figure (`R/needs.R`).
 #' @noRd
-work_page <- function (ctx, file, out_dir, page, request, state, image, checked = TRUE, code_file = "full.hdf5") {
+work_page <- function (ctx, file, out_dir, page, request, state, image, checked = TRUE, code_file = "full.hdf5", full = FALSE) {
 
   worker_init(ctx)
 
@@ -56,7 +60,32 @@ work_page <- function (ctx, file, out_dir, page, request, state, image, checked 
     image   <- tryCatch(check_image(image), error = function (e) stop_arg("image", e))
   }
 
-  def      <- page_def(page)
+  def <- page_def(page)
+
+  # What the controls still need, found by the checks or by mieco when a
+  # step or the plot ran (an input error): no figure, and no error.
+  needing <- function (needs) list(
+    needs       = needs,
+    preparation = page_preparation_text(def, state, request[['preparation']]),
+    data        = data )
+  if (!is.null(request[['needs']])) return (needing(request[['needs']]))
+
+  out <- tryCatch(
+    expr        = work_page_run(ctx, file, out_dir, page, def, request, state, image, code_file, data, full),
+    atima_needs = function (e) needing(lapply(e[['needs']], function (n)
+      if (is.null(n[['step']])) need_entry(def, "plot", n) else n)) )
+
+  # The settings that tell this visit from others, where the main process
+  # could not check the request (`visit_settings()`).
+  if (!checked) out[['visit']] <- visit_settings(page, request, state)
+  out
+}
+
+
+#' The run itself, once the request is checked; see `work_page()`.
+#' @noRd
+work_page_run <- function (ctx, file, out_dir, page, def, request, state, image, code_file, data, full = FALSE) {
+
   prep     <- page_preparation(def, state, request[['preparation']])
   cache    <- worker_cache(ctx)
   warnings <- character(0)
@@ -113,6 +142,10 @@ work_page <- function (ctx, file, out_dir, page, request, state, image, checked 
     }
 
     out <- with_cache(cache, keys[[name]], run_captured(function () with_cpus(ctx, getExportedValue("mieco", s[['fn']]), call_args)))
+    if (isTRUE(out[['input']])) {
+      shown <- step_shown(def[['chain']][[name]], s[['fn']], s[['own']])
+      stop(needs_condition(list(need_entry(def, name, list(param = if (isTRUE(out[['arg']] %in% shown)) out[['arg']], message = out[['error']])))))
+    }
     if (!is.null(out[['error']])) stop_user(sprintf("Step '%s' (%s) failed: %s", name, s[['fn']], out[['error']]))
 
     results[[name]] <- complete_history(out[["value"]], s[["fn"]], s[["args"]], "data" %in% gives)
@@ -150,6 +183,9 @@ work_page <- function (ctx, file, out_dir, page, request, state, image, checked 
   tables <- unlist(recursive = FALSE, lapply(intersect(drawn, names(results)), function (name)
     step_tables(name, def[['chain']][[name]], results[[name]], titles[[name]], drawing = name %in% names(drawing)) ))
 
+  frames <- if (full) unlist(recursive = FALSE, lapply(intersect(drawn, names(results)), function (name)
+    step_frames(def[['chain']][[name]], results[[name]], titles[[name]], drawing = name %in% names(drawing)) ))
+
   n       <- list(start = prepared[['n_start']], kept = prepared[['n_kept']] %||% nrow(prepared[['counts']]), rarefied = nrow(prepared[['counts']]))
   methods <- page_methods(
     results     = methods_results(lapply(drawn, function (name) if (name %in% names(drawing)) drawing[[name]] else results[[name]])),
@@ -181,6 +217,8 @@ work_page <- function (ctx, file, out_dir, page, request, state, image, checked 
     sections    = attr(code, "sections"),
     warnings    = unique(warnings),
     preparation = page_preparation_text(def, state, request[['preparation']]),
+    frames      = frames,
+    request     = if (full) request,
     data        = data )
 }
 
@@ -315,7 +353,9 @@ add_role_columns <- function (metadata, made) {
 #' Call a function, keeping its warnings and messages, and its error as a
 #' message rather than raising it, so that what happened can be cached and
 #' reported.
-#' @return `list(value, warnings, error)`.
+#' @return `list(value, warnings, error)`; with an error, also `input`
+#'         (was it mieco's input error, a setting to change?) and `arg`
+#'         (the argument it is about, if mieco said).
 #' @noRd
 run_captured <- function (fn) {
 
@@ -333,10 +373,13 @@ run_captured <- function (fn) {
         invokeRestart("muffleMessage")
       }),
     atima_http_error = function (e) stop(e),
-    error = function (e) structure(list(message = step_failure(e)), class = "captured_error") )
+    error = function (e) structure(class = "captured_error", list(
+      message = step_failure(e),
+      input   = inherits(e, "mieco_input_error"),
+      arg     = if (is_scalar_character(e[['arg']])) e[['arg']] )) )
 
   if (inherits(value, "captured_error"))
-    return (list(value = NULL, warnings = warnings, error = value[['message']]))
+    return (list(value = NULL, warnings = warnings, error = value[['message']], input = value[['input']], arg = value[['arg']]))
 
   list(value = value, warnings = warnings, error = NULL)
 }
@@ -437,6 +480,8 @@ draw_page_plot <- function (out_dir, key, result, plot, metadata, image, cache =
 
   if (!is.null(out[['error']])) {
     unlink(path)
+    if (isTRUE(out[['input']]))
+      stop(needs_condition(list(list(param = if (isTRUE(out[['arg']] %in% names(plot[['args']]))) out[['arg']], message = out[['error']]))))
     stop_user("The plot could not be drawn: ", out[['error']])
   }
 
@@ -484,6 +529,18 @@ step_tables <- function (name, step, x, title, drawing = FALSE) {
 }
 
 
+#' The whole tables of a step's result, for a download: `list(title, df)`
+#' for each table `step_tables()` shows.
+#' @noRd
+step_frames <- function (step, x, title, drawing = FALSE) {
+  parts <- step[['table']]
+  if (isFALSE(parts)) return (list())
+  if (is.null(parts) || identical(parts, ".row")) return (list(list(title = title, df = result_frame(x, parts))))
+  lapply(parts, function (part) list(df = result_frame(x, part),
+    title = if (drawing && length(parts) == 1) title else paste0(title, ": ", gsub("_", " ", part, fixed = TRUE)) ))
+}
+
+
 #' A result as a table for the browser: `as.data.frame()` of it, or its
 #' matrix (an ordination's coordinates) with the row names as a column.
 #' Distances are a matrix of every pair of samples; several distance
@@ -498,11 +555,19 @@ step_tables <- function (name, step, x, title, drawing = FALSE) {
 #'               result that is a few named values (a nestedness's three
 #'               indices), as one row.
 #' @return `list(step, title, columns, rows, n_rows)`; at most
-#'         `table_max_rows` rows are sent.
+#'         `table_max_rows` rows are sent. The whole table, as a data
+#'         frame, is `result_frame()`'s.
 #' @noRd
 result_table <- function (name, x, title = NULL, part = NULL) {
+  table_json(name, title %||% attr(x, ".mieco")[['title']] %||% name, result_frame(x, part))
+}
 
-  title   <- title %||% attr(x, ".mieco")[['title']] %||% name
+
+#' A result as a data frame: the whole of what `result_table()` shows, for
+#' a download.
+#' @noRd
+result_frame <- function (x, part = NULL) {
+
   samples <- is.matrix(x) || inherits(x, "dist")   # coordinates or distances: samples in rows
 
   df <- NULL
@@ -540,6 +605,13 @@ result_table <- function (name, x, title = NULL, part = NULL) {
     names(df)[1] <- if (samples) "sample" else ""
   }
   rownames(df) <- NULL
+  df
+}
+
+
+#' A data frame as a table for the browser; see `result_table()`.
+#' @noRd
+table_json <- function (name, title, df) {
 
   n  <- nrow(df)
   df <- utils::head(df, table_max_rows)

@@ -43,6 +43,9 @@ api_save <- function (REQ, title, description) {
         has_tree      = details[['has_tree']],
         meta_colnames = toJSON(details[['meta_colnames']]) )
 
+      # The visit log and the Report go with the state (`R/report.R`).
+      report_copy(DB, list(draft_id = REQ[['SESSION']][['draft_id']]), list(project_id = REQ[['SESSION']][['project_id']]), replace = TRUE)
+
       # Reload this project on the client side.
       resume_session(REQ)
 
@@ -97,9 +100,11 @@ api_save_as <- function (REQ, title, description) {
         public_key    = NULL,
         public_collection_id = NULL )
 
-      # Update the draft to point to the new project.
+      # Update the draft to point to the new project, which gets the draft's
+      # visit log and Report (`R/report.R`).
       sql <- "UPDATE drafts set project_id = ? WHERE draft_id = ?"
       db_query(DB, sql, "ASAs4", list(project_id, session[['draft_id']]))
+      report_copy(DB, list(draft_id = session[['draft_id']]), list(project_id = project_id))
 
       # Grant editor permissions to this user.
       sql <- "INSERT INTO permissions (user_id, project_id) VALUES (?, ?)"
@@ -200,7 +205,8 @@ add_project <- function (REQ, imported, collection_id = NULL, public_key = NULL)
 
 
 #______________________________________________________________________________
-#' Copy an existing project to a working draft.
+#' Copy an existing project to a working draft, with its visit log and
+#' Report.
 #'
 #' @return draft_id
 #' @noRd
@@ -231,6 +237,9 @@ create_draft <- function (DB, project_id) {
     project_id = project_id,
     bf_id      = project[['bf_id']],
     state      = project[['state']] )
+
+  # With the project's visit log and Report (`R/report.R`).
+  report_copy(DB, list(project_id = project_id), list(draft_id = draft_id))
 
   return (draft_id)
 }
