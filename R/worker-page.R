@@ -69,7 +69,6 @@ work_page <- function (ctx, file, out_dir, page, request, state, image, checked 
   keys    <- list()
   inputs  <- list()
   drawing <- list()   # what each drawing step draws (`draws_itself()`)
-  extras  <- list()
 
   for (name in request[['needed']]) {
 
@@ -88,10 +87,6 @@ work_page <- function (ctx, file, out_dir, page, request, state, image, checked 
       inputs[[name]]   <- from[[arg]]
     }
     if ("counts" %in% takes && !"counts" %in% names(from)) call_args[['counts']] <- prepared[['counts']]
-
-    # The prepared table given beside another step's result (`enterotype(dist,
-    # counts = )`), which the result's history does not record.
-    extras[[name]] <- if ("counts" %in% names(call_args) && length(from) > 0 && !identical(takes[[1]], "counts")) "counts = counts"
     if ("data" %in% takes) call_args[['data']] <- prepared[['metadata']]
     if ("tree" %in% takes && !is.null(prepared[['tree']])) call_args[['tree']] <- prepared[['tree']]
 
@@ -150,7 +145,7 @@ work_page <- function (ctx, file, out_dir, page, request, state, image, checked 
     state    = state,
     retyped  = prepared[['retyped']],
     prepared = attr(prepared[['counts']], ".mieco")[['history']],
-    steps    = lapply(stats::setNames(nm = ran), function (name) list(result = results[[name]], input = inputs[[name]], extra = extras[[name]])),
+    steps    = lapply(stats::setNames(nm = ran), function (name) list(result = results[[name]], input = inputs[[name]])),
     plot     = list(fn = plot[['fn']], step = if (draws) inputs[[step]] %||% "counts" else step, args = plot[['args']], data = plot_takes_data(plot)) )
 
   list(

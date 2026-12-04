@@ -20,10 +20,9 @@
 #' @param prepared The prepared table's history (`attr(, ".mieco")$history`
 #'                 of the counts), which is the start of every step's.
 #' @param steps    For each step that ran, in order, by name:
-#'                 `list(result, input, extra)`, where `input` is the name
-#'                 of the step it took its first argument from, or `NULL`
-#'                 for the prepared table, and `extra` arguments it was
-#'                 also given, as code, that its history does not show.
+#'                 `list(result, input)`, where `input` is the name of the
+#'                 step it took its first argument from, or `NULL` for the
+#'                 prepared table.
 #' @param plot     `list(fn, step, args)`: the plot drawn.
 #' @return A string.
 #' @noRd
@@ -84,7 +83,7 @@ page_code <- function (file, prep, state, retyped, prepared, steps, plot) {
     input <- s[['input']]
     start <- if (is.null(input)) prepared else attr(steps[[input]][['result']], ".mieco")[['history']]
     own   <- history_tail(attr(s[['result']], ".mieco")[['history']], start)
-    lines <- c(lines, history_lines(own, input %||% "counts", name, extra = s[['extra']]))
+    lines <- c(lines, history_lines(own, input %||% "counts", name))
   }
 
   # The figure.
@@ -107,16 +106,14 @@ history_tail <- function (history, start) {
 #' Lines of code for history entries: the first takes `input` as its
 #' first argument, each next one the one before; the last is assigned to
 #' `output`.
-#' @param taxa   Pass `taxa` to `count_rollup()`'s `feature_groups`.
-#' @param extra  Arguments the last call was also given that its history
-#'               does not show, as code (`"counts = counts"`).
+#' @param taxa  Pass `taxa` to `count_rollup()`'s `feature_groups`.
 #' @noRd
-history_lines <- function (entries, input, output, taxa = FALSE, extra = character(0)) {
+history_lines <- function (entries, input, output, taxa = FALSE) {
   out <- character(0)
   for (i in seq_along(entries)) {
     e   <- entries[[i]]
     to  <- if (i == length(entries)) output else paste0(output, "_", i)
-    out <- c(out, sprintf("%s <- %s", format(to, width = 8), history_call(e, input, taxa, if (i == length(entries)) extra)))
+    out <- c(out, sprintf("%s <- %s", format(to, width = 8), history_call(e, input, taxa)))
     input <- to
   }
   out
@@ -125,11 +122,18 @@ history_lines <- function (entries, input, output, taxa = FALSE, extra = charact
 
 #' One history entry as a call.
 #' @noRd
-history_call <- function (entry, input, taxa = FALSE, extra = character(0)) {
+history_call <- function (entry, input, taxa = FALSE) {
 
   args    <- entry[['args']] %||% list()
   omitted <- as.character(unlist(entry[['omitted']]))
-  extra   <- extra[!sub(" = .*$", "", extra) %in% names(args)]
+  extra   <- character(0)
+
+  # The prepared table given beside another input (`enterotype(dist,
+  # counts = )`): mieco records it under `inputs`, with its own history, or
+  # as omitted.
+  first <- tryCatch(names(formals(getExportedValue("mieco", entry[['fn']])))[[1]], error = function (e) "counts")
+  if (!identical(first, "counts") && "counts" %in% c(names(entry[['inputs']]), omitted))
+    extra <- c(extra, "counts = counts")
 
   if ("data" %in% omitted)    extra <- c(extra, "data = metadata")
   if ("tree" %in% omitted)    extra <- c(extra, "tree = tree")
