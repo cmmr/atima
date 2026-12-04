@@ -183,6 +183,7 @@ tool_copy_open <- function (REQ, session, found) {
 
   if (!identical(as.integer(draft[['bf_id']]), as.integer(session[['bf_id']]))) {
     db_update(DB, "drafts", found[['draft_id']], "WCopy6", bf_id = session[['bf_id']], state = session[['state']])
+    draft_base_settings(DB, found[['draft_id']], session[['bf_id']], session[['state']])
     draft[['state']] <- session[['state']]
     note <- paste(
       "The project's data was changed since your working copy was made. The copy now has the saved project's",

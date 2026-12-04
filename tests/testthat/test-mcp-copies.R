@@ -46,6 +46,10 @@ test_that("a caller's working copy is found again while it is used, and goes whe
   me  <- local_owner(mcp$DB)
   hmp <- project_id_of(mcp$DB, "hmp50")
 
+  # The instructions tell an app how its changes are kept.
+  expect_match(mcp_instructions, "working_copy.*save_project.*save_project_as.*discard_changes")
+  expect_match(mcp_instructions, "guest_key.*sign_in")
+
   # Reading makes no copy, and says so.
   listed <- mcp$call("list_report", list(project = "hmp50"))$structuredContent
   expect_false(listed$working_copy$exists)
@@ -146,6 +150,55 @@ test_that("Save from an AI app and Save from a browser tab keep what the other s
   mcp$call("save_project", list(project = key))
   saved <- db_query(mcp$DB, "SELECT caption FROM report_items WHERE project_id = ? ORDER BY caption", "TCSv3", list(id))
   expect_identical(saved, c("From the tab", "Second from the app"))
+})
+
+
+test_that("Save writes the project's file and state only if its copy changed them", {
+
+  mcp <- local_mcp()
+  key <- mcp$call("copy_project", list(project = "hmp50", title = "Shared work"))$structuredContent$project
+  id  <- project_id_of(mcp$DB, key)
+  row <- function () db_query(mcp$DB, "SELECT title, bf_id, state FROM projects WHERE project_id = ?", "TCRow", list(id), req1 = TRUE)
+
+  # A tab opened before the app changes the state and the data.
+  first   <- row()$bf_id
+  tab     <- create_draft(mcp$DB, id)
+  details <- list(n_samples = 50L, n_taxa = 1L, has_tree = 0L, meta_colnames = "[]")
+  tab_save <- function (title = "Shared work") {
+    draft <- db_query(mcp$DB, "SELECT bf_id, state FROM drafts WHERE draft_id = ?", "TCTab1", list(tab), req1 = TRUE)
+    REQ <- mcp$REQ
+    REQ$SESSION <- list(project_id = id, draft_id = tab, bf_id = draft$bf_id, state = draft$state)
+    save_copy(REQ, title, "", details)
+  }
+
+  mcp$call("set_project_state", list(project = key, state = list(preparation = list(rank = "Genus"))))
+  mcp$call("save_project", list(project = key))
+  fields <- mcp$call("describe_project", list(project = key))$structuredContent$fields
+  site   <- Filter(function (f) identical(f$name, "Body Site"), fields)[[1]]
+  mcp$call("set_level_order", list(project = key, field = "Body Site", levels = rev(unlist(site$values))))
+  after <- row()
+  expect_identical(state_parse(after$state)$preparation$rank, "Genus")
+
+  # The tab changed neither: its Save leaves both, and writes its title.
+  tab_save("Renamed in the tab")
+  expect_identical(row()$bf_id, after$bf_id)
+  expect_identical(row()$state, after$state)
+  expect_identical(row()$title, "Renamed in the tab")
+
+  # Saved, the tab starts from the project's file and state.
+  expect_identical(db_query(mcp$DB, "SELECT bf_id FROM drafts WHERE draft_id = ?", "TCTab4", list(tab)), after$bf_id)
+
+  # A state the tab did change is written.
+  db_update(mcp$DB, "drafts", tab, "TCTab2", state = state_json(list(preparation = list(rank = "Phylum"))))
+  tab_save()
+  expect_identical(state_parse(row()$state)$preparation$rank, "Phylum")
+  expect_identical(row()$bf_id, after$bf_id)
+
+  # A draft from before drafts remembered what they started from writes
+  # both, as Save always did.
+  db_update(mcp$DB, "drafts", tab, "TCTab3", copied = "{}", bf_id = first)
+  tab_save()
+  expect_identical(row()$bf_id, first)
 })
 
 

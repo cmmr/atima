@@ -18,11 +18,16 @@ api_project_state <- function (REQ, state) {
 #' @noRd
 api_save <- function (REQ, title, description) {
 
+  # The file the project will have: this copy's if it changed it, else the
+  # project's own, which may be newer (`save_copy()`).
+  session <- REQ[['SESSION']]
+  bf_id   <- if (copy_changed_file(REQ[['DB']], session)) session[['bf_id']] else session[['proj_bf_id']] %||% session[['bf_id']]
+
   job(
     fn   = "work_details",
     args = list(
       ctx  = worker_ctx(REQ[['CONFIG']]),
-      file = biom_path(REQ, REQ[['SESSION']][['bf_id']]) ),
+      file = biom_path(REQ, bf_id) ),
     finish = function (result) {
 
       save_copy(REQ, title, description, file_details(result[['details']]))
@@ -49,10 +54,11 @@ file_details <- function (details) {
 
 #______________________________________________________________________________
 #' Save: the working copy of the session (a tab's, or an AI app's) into
-#' its project. The project takes the copy's file and state; the visit
-#' log, the Report and the workflow runs take what the copy changed
-#' (`report_merge()`). The caller is an editor of the project (the route's
-#' or tool's permission).
+#' its project. The project takes what the copy changed: its file and its
+#' state if it changed them, and in the visit log, the Report and the
+#' workflow runs the rows it added, changed or removed (`report_merge()`).
+#' The caller is an editor of the project (the route's or tool's
+#' permission).
 #'
 #' @param details  `file_details()` of the copy's file.
 #' @noRd
@@ -61,27 +67,43 @@ save_copy <- function (REQ, title, description, details) {
   DB      <- REQ[['DB']]
   session <- REQ[['SESSION']]
 
+  # The stored file and the state, only if this copy changed them: a copy
+  # that did not leaves what another saved meanwhile (`draft_base()`).
+  base  <- draft_base(DB, session[['draft_id']])
+  file  <- copy_changed_file(DB, session)
+  state <- is.null(base[['state']]) || !identical(state_parse(base[['state']]), state_parse(session[['state']]))
+
+  fields <- c(
+    list(title = title, description = description),
+    if (file)  list(bf_id = session[['bf_id']], n_samples = details[['n_samples']], n_taxa = details[['n_taxa']],
+                    has_tree = details[['has_tree']], meta_colnames = details[['meta_colnames']]),
+    if (state) list(state = session[['state']]) )
+
   db_transaction(DB, {
-    db_update(
-      DB            = DB,
-      table         = "projects",
-      id            = session[['project_id']],
-      err_code      = "ASave1",
-      title         = title,
-      bf_id         = session[['bf_id']],
-      state         = session[['state']],
-      description   = description,
-      n_samples     = details[['n_samples']],
-      n_taxa        = details[['n_taxa']],
-      has_tree      = details[['has_tree']],
-      meta_colnames = details[['meta_colnames']] )
+    do.call(db_update, c(list(DB = DB, table = "projects", id = session[['project_id']], err_code = "ASave1"), fields))
 
     # The visit log and the Report go with the state: what this copy
     # changed, leaving what others saved meanwhile (`report_merge()`).
     report_merge(DB, session[['draft_id']], session[['project_id']])
+
+    # The copy now starts from what was saved, as when it was made.
+    sql <- paste(
+      "UPDATE drafts SET (bf_id, state) = (SELECT bf_id, state FROM projects WHERE project_id = ?)",
+      "WHERE draft_id = ?" )
+    db_query(DB, sql, "ASave2", list(session[['project_id']], session[['draft_id']]))
   })
 
   invisible(NULL)
+}
+
+
+#' Did a working copy change its stored file since it was made or last
+#' saved? A copy from before drafts kept what they started from did, as
+#' far as anyone can tell (`draft_base()`).
+#' @noRd
+copy_changed_file <- function (DB, session) {
+  base <- draft_base(DB, session[['draft_id']])
+  is.null(base[['bf_id']]) || !identical(as.integer(base[['bf_id']]), as.integer(session[['bf_id']]))
 }
 
 

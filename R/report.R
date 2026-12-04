@@ -321,11 +321,15 @@ report_copy <- function (DB, from, to, replace = FALSE) {
     }
   }
 
-  # A draft filled from a project starts from it; one that only gave its
-  # rows away (Save as) is marked the same, since the new project now has
-  # them all.
-  if (dst[[1]] == "draft_id" && src[[1]] == "project_id")
+  # A draft filled from a project starts from it: its rows, its stored
+  # file and its state, so that Save writes the file and the state only if
+  # the draft changed them (`save_copy()`).
+  if (dst[[1]] == "draft_id" && src[[1]] == "project_id") {
+    project <- db_query(DB, "SELECT bf_id, state FROM projects WHERE project_id = ?", "RCopy5", list(as.integer(src[[2]])), req1 = TRUE)
+    base[['bf_id']] <- list(as.integer(project[['bf_id']]))
+    base[['state']] <- list(project[['state']])
     db_update(DB, "drafts", as.integer(dst[[2]]), "RCopy4", copied = as.character(toJSON(base, auto_unbox = FALSE)))
+  }
 
   invisible(NULL)
 }
@@ -350,7 +354,7 @@ report_copy <- function (DB, from, to, replace = FALSE) {
 #'     after them in their own order.
 #'
 #' Two copies that change the same row: the later Save wins, as it does for
-#' the project's state and file. The draft is then filled again from the
+#' the project's state and file when both changed them. The draft is then filled again from the
 #' project, so that it starts from what was saved.
 #'
 #' @noRd
@@ -359,9 +363,7 @@ report_merge <- function (DB, draft_id, project_id) {
   draft_id   <- as.integer(draft_id)
   project_id <- as.integer(project_id)
 
-  base <- tryCatch(
-    fromJSON(db_query(DB, "SELECT copied FROM drafts WHERE draft_id = ?", "RMerg1", list(draft_id)) %||% "{}", simplifyVector = FALSE),
-    error = function (e) list() )
+  base <- draft_base(DB, draft_id)
 
   rows <- function (table, col, id) db_query(DB, sprintf("SELECT * FROM %s WHERE %s = ?", table, col), "RMerg2", list(id), simplify = FALSE)
 
@@ -424,14 +426,39 @@ report_merge <- function (DB, draft_id, project_id) {
 }
 
 
+#' What a draft started from (`report_copy()`): the keys of its rows by
+#' table, and `bf_id` and `state`. Empty for a draft from before this was
+#' kept, all of whose rows and settings then count as changed.
+#' @noRd
+draft_base <- function (DB, draft_id) {
+  base <- tryCatch(
+    fromJSON(db_query(DB, "SELECT copied FROM drafts WHERE draft_id = ?", "RBase1", list(draft_id)) %||% "{}", simplifyVector = FALSE),
+    error = function (e) list() )
+  if (!is.list(base)) base <- list()
+  base[['bf_id']] <- unlist(base[['bf_id']])
+  base[['state']] <- unlist(base[['state']])
+  base
+}
+
+
+#' Record that a draft now has its project's stored file and state, as
+#' when it was filled from it.
+#' @noRd
+draft_base_settings <- function (DB, draft_id, bf_id, state) {
+  base <- draft_base(DB, draft_id)
+  base[['bf_id']] <- list(as.integer(bf_id))
+  base[['state']] <- list(state)
+  db_update(DB, "drafts", draft_id, "RBase2", copied = as.character(toJSON(base, auto_unbox = FALSE)))
+  invisible(NULL)
+}
+
+
 #' Does a draft have changes that its project does not: rows it added or
 #' changed, or rows it started with and removed? By table.
 #' @return A named logical vector, by table of `report_tables`.
 #' @noRd
 report_unsaved <- function (DB, draft_id) {
-  base <- tryCatch(
-    fromJSON(db_query(DB, "SELECT copied FROM drafts WHERE draft_id = ?", "RUnsa1", list(draft_id)) %||% "{}", simplifyVector = FALSE),
-    error = function (e) list() )
+  base <- draft_base(DB, draft_id)
   vapply(names(report_tables), FUN.VALUE = logical(1), function (table) {
     t    <- report_tables[[table]]
     sql  <- sprintf("SELECT %s, changed FROM %s WHERE draft_id = ?", paste(t[['key']], collapse = ", "), table)
