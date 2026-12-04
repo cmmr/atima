@@ -158,8 +158,9 @@
 
 	# A ceiling on API calls as a whole. Not on /mcp: an AI app's requests
 	# come from its maker's servers, so many people share those addresses.
-	# There atima itself answers nothing without a token, limits each
-	# account's jobs, and caps each connected app's changes per hour.
+	# There atima itself limits the guests one address may start in an hour
+	# (ATIMA_GUESTS_PER_HOUR, browsers and apps together), each account's
+	# and guest's jobs, and each connected app's changes per hour.
 	@api path /api/*
 	rate_limit @api {
 		zone api {

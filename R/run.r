@@ -598,36 +598,7 @@ run <- function(
 
   app <- list(
 
-    'onHeaders' = function(req) {
-
-      tryCatch(
-        error = function (e) { response(e$message, 500L) },
-        expr  = {
-          method <- toupper(req[['REQUEST_METHOD']])
-
-          if (identical(method, "POST")) {
-
-            len <- suppressWarnings(as.numeric(req$CONTENT_LENGTH))
-
-            if (length(len) != 1 || is.na(len)) {
-              response("Content-Length Required", 411L)
-            }
-            else if (isTRUE(len > max_upload_bytes)) {
-              response("File Upload Size Too Large", 413L)
-            }
-            else {
-              NULL
-            }
-          }
-          else if (!identical(method, "GET")) {
-            response('Method Not Allowed', 405L)
-          }
-          else {
-            NULL # request is valid.
-          }
-        }
-      )
-    },
+    'onHeaders' = function(req) check_request_headers(req, max_upload_bytes),
 
     # The answer is a response, or a promise of one while a worker is busy
     # with the request. Either way this returns at once.
@@ -857,4 +828,38 @@ content_security_policy <- paste(
 #' @noRd
 serve_index <- function (REQ, access_key = NULL) {
   index_html()
+}
+
+
+#______________________________________________________________________________
+#' What httpuv checks once a request's headers have come, before its body:
+#' a response that refuses it, or `NULL` to read it. A POST must say how
+#' long it is, and be no longer than the largest upload; a DELETE is only
+#' for an AI app to end its MCP session, and has no body; anything else but
+#' a GET is refused.
+#' @noRd
+check_request_headers <- function (req, max_upload_bytes) {
+
+  tryCatch(
+    error = function (e) { response(e$message, 500L) },
+    expr  = {
+      method <- toupper(req[['REQUEST_METHOD']])
+      len    <- suppressWarnings(as.numeric(req[['CONTENT_LENGTH']]))
+
+      if (identical(method, "POST")) {
+        if (length(len) != 1 || is.na(len)) response("Content-Length Required", 411L)
+        else if (isTRUE(len > max_upload_bytes)) response("File Upload Size Too Large", 413L)
+        else NULL
+      }
+      else if (identical(method, "DELETE") && identical(req[['PATH_INFO']], "/mcp")) {
+        if (length(len) == 1 && isTRUE(len > 0)) response("A DELETE has no body.", 413L) else NULL
+      }
+      else if (!identical(method, "GET")) {
+        response('Method Not Allowed', 405L)
+      }
+      else {
+        NULL # request is valid.
+      }
+    }
+  )
 }

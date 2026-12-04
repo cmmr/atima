@@ -593,3 +593,22 @@ test_that("one address may start only so many guests an hour, in browsers and ap
   cleanup_run(s$DB, s$REQ$CONFIG)
   expect_identical(db_query(s$DB, "SELECT COUNT(*) FROM guest_starts WHERE made_utc < ?", "TSStarts", list(sql_time(Sys.time() - 3600))), 0L)
 })
+
+
+test_that("the server lets a DELETE through to /mcp only, without a body", {
+
+  check <- function (method, path = "/mcp", length = NULL) {
+    out <- check_request_headers(list(REQUEST_METHOD = method, PATH_INFO = path, CONTENT_LENGTH = length), 1e6)
+    if (is.null(out)) 0L else out$status
+  }
+
+  expect_identical(check("DELETE"), 0L)
+  expect_identical(check("DELETE", length = "0"), 0L)
+  expect_identical(check("DELETE", length = "10"), 413L)
+  expect_identical(check("DELETE", "/api/project/delete"), 405L)
+  expect_identical(check("PUT"), 405L)
+  expect_identical(check("GET", "/"), 0L)
+  expect_identical(check("POST", length = "100"), 0L)
+  expect_identical(check("POST"), 411L)
+  expect_identical(check("POST", length = "2000000"), 413L)
+})
