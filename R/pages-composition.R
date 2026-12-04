@@ -8,14 +8,68 @@
 #' @noRd
 pages_composition <- function () list(
 
-  `stacked-bars` = page(area = "composition", label = "Stacked bars", fns = c("plot_composition")),
+  # Stacked bars of each sample's composition, drawn by mieco's plot
+  # function from the prepared table itself (a drawing step). The table is
+  # what was drawn: each segment's proportion in each sample.
+  `stacked-bars` = page(
+    area   = "composition",
+    label  = "Stacked bars",
+    chain  = list(bars = step("plot_composition", table = "proportions")),
+    result = "bars",
+    wired  = list(groups = role("group")),
+    aspect = 1.6 ),
 
-  `heat-map` = page(area = "composition", label = "Heat map", fns = c("plot_abundance")),
+  # A heat map of the most abundant features in each sample, drawn from the
+  # prepared table; the transformation (`norm`) is a control of the page.
+  `heat-map` = page(
+    area   = "composition",
+    label  = "Heat map",
+    chain  = list(heatmap = step("plot_abundance", table = "values")),
+    result = "heatmap",
+    wired  = list(groups = role("group")),
+    aspect = 1.25 ),
 
-  core = page(area = "composition", label = "Core features", fns = c("core_features", "core_abundance")),
+  # The features present in most samples, overall or in each group.
+  core = page(
+    area   = "composition",
+    label  = "Core features",
+    chain  = list(core = step("core_features")),
+    result = "core",
+    wired  = list(groups = role("group")),
+    aspect = 1.4 ),
 
-  shared = page(area = "composition", label = "Shared features", needs = page_needs(roles = "group"), fns = c("shared_features")),
+  # The features each group has, and those the groups share.
+  shared = page(
+    area   = "composition",
+    label  = "Shared features",
+    needs  = page_needs(roles = "group"),
+    chain  = list(shared = step("shared_features")),
+    result = "shared",
+    wired  = list(groups = role("group")),
+    aspect = 1.4 ),
 
-  `community-types` = page(area = "composition", label = "Community types", fns = c("enterotype", "dmm", "valencia")),
+  # Community types: enterotypes from distances between samples (by
+  # default the Jensen-Shannon distances of Arumugam et al.), or
+  # Dirichlet-multinomial mixtures and VALENCIA's community state types
+  # from the counts themselves, which need no distances.
+  `community-types` = page(
+    area   = "composition",
+    label  = "Community types",
+    chain  = list(
+      dist  = step("beta_div", defaults = list(metric = "jensen"), hide = c("pairs", "clust")),
+      types = step(c("enterotype", "dmm", "valencia"), x = "dist") ),
+    result = "types",
+    wired  = list(groups = role("group")),
+    aspect = 1.4 ),
 
-  ternary = page(area = "composition", label = "Ternary", needs = page_needs(roles = "group"), fns = c("plot_ternary")) )
+  # Each sample's proportions of three features (samples mode, `parts`),
+  # or each feature's share between three groups (features mode, the
+  # default, which needs a group of three levels).
+  ternary = page(
+    area   = "composition",
+    label  = "Ternary",
+    needs  = page_needs(roles = "group"),
+    chain  = list(ternary = step("plot_ternary")),
+    result = "ternary",
+    wired  = list(groups = role("group")),
+    aspect = 1.15 ) )
