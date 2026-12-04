@@ -81,6 +81,10 @@ param_label <- function (name) {
 }
 
 
+# The arguments of a wrapper that describe the samples' design, which only a
+# method with a model of the samples (`design` other than "none") reads.
+design_params <- c("groups", "given", "formula")
+
 # The arguments that choose a step's method. A step's function has at most
 # one of them with registry rows for choices.
 selector_names <- c("metric", "method", "test")
@@ -256,7 +260,10 @@ step_method <- function (step, value) {
 #'         first, when several share them); the selector's `choices` are
 #'         the registry rows of all of them, annotated (`annotate_choice()`);
 #'         `methods` holds, for a wrapper that passes its `...` on, each
-#'         method's own controls, by the method's id.
+#'         method's own controls (those the wrapper does not have), by the
+#'         method's id; `design` names the controls that only apply to a
+#'         method with a model of the samples (`design` other than
+#'         `"none"`).
 #' @noRd
 step_schema <- function (name, step, ctx, wired) {
 
@@ -283,7 +290,7 @@ step_schema <- function (name, step, ctx, wired) {
       methods <- list()
       for (ch in choices) {
         if (!passes_dots(ch[['wrapper']]) || is.na(ch[['fn']] %||% NA)) next
-        own <- offered_params(mieco_entry(ch[['fn']])[['params']], step[['hide']])
+        own <- offered_params(mieco_entry(ch[['fn']])[['params']], c(step[['hide']], names(params)))
         for (arg in intersect(names(own), names(step[['defaults']])))
           own[[arg]][['default']] <- step[['defaults']][[arg]]
         methods[[ch[['id']]]] <- unname(own)
@@ -299,7 +306,8 @@ step_schema <- function (name, step, ctx, wired) {
     inputs   = step[['inputs']],
     selector = sel,
     params   = unname(params),
-    methods  = methods )
+    methods  = methods,
+    design   = as.list(intersect(design_params, names(params))) )
 }
 
 
@@ -391,11 +399,16 @@ page_preparation_text <- function (def, state, override = NULL) {
 
 
 #' The preparation a page uses: the shared one, with the page's own
-#' replacements (`prep_instead()`), or the user's override for the page.
+#' replacements (`prep_instead()`), or with the parts of it the user chose
+#' for this page alone.
 #' @noRd
 page_preparation <- function (def, state, override = NULL) {
-  prep <- override %||% state[['preparation']]
-  if (is.null(override) && !is.null(def[['prep']][['depth']])) prep[['depth']] <- def[['prep']][['depth']]
+  prep <- state[['preparation']]
+  if (is.null(override)) {
+    if (!is.null(def[['prep']][['depth']])) prep[['depth']] <- def[['prep']][['depth']]
+    return (prep)
+  }
+  for (key in names(override)) prep[key] <- list(override[[key]])
   prep
 }
 
@@ -544,7 +557,7 @@ check_step <- function (step, given, wired, data, ctx) {
     # A method with no model of the samples takes no groups; a default
     # from the roles does not apply to it.
     if (identical(method[['choice']][['design']], "none"))
-      args <- args[setdiff(names(args), intersect(wired_here, c("groups", "given", "formula")))]
+      args <- args[setdiff(names(args), intersect(wired_here, design_params))]
   }
 
   args <- c(args[setdiff(names(args), names(step[['fixed']]))], step[['fixed']])
@@ -599,7 +612,7 @@ check_plot <- function (def, steps, plot, wired, data) {
 #' @noRd
 plain_message <- function (e) {
   msg <- gsub("\033\\[[0-9;]*[A-Za-z]", "", conditionMessage(e))
-  msg <- gsub("[✖ℹ•]", "", msg)
+  msg <- gsub("[\u2716\u2139\u2022]", "", msg)
   msg <- trimws(gsub("[[:space:]]+", " ", msg))
   log_truncate(sub("\\.$", "", msg), 600L)
 }

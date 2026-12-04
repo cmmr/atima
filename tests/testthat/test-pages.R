@@ -1,0 +1,284 @@
+# The analysis pages (REVAMP.md, "Pages"): the registry, the controls each
+# page gets from mieco's own descriptions, and the checks a request goes
+# through before a worker is used.
+
+# rbiom 3.1.0 warns about the encoding of its own example file's path when
+# it loads `hmp50`; that is rbiom's, and not what these tests are about.
+hmp50_summary <- function () {
+  biom <- withCallingHandlers(rbiom::hmp50, warning = function (w) {
+    if (grepl("native encoding|translated to UTF-8", conditionMessage(w))) invokeRestart("muffleWarning") })
+  biom_summary(biom)
+}
+
+# A state in force for hmp50: as detected, with the given changes.
+hmp50_state <- function (summary, ...) {
+  state <- state_effective(list(), summary$detected)
+  utils::modifyList(state, list(...), keep.null = TRUE)
+}
+
+step_of  <- function (schema, name) Filter(function (s) s$name == name, schema$steps)[[1]]
+param_of <- function (step, name) Filter(function (p) p$name == name, step$params)[[1]]
+
+
+test_that("the registry lists 36 pages in ten areas, with Ordination built", {
+
+  reg <- page_registry()
+  expect_length(reg, 36L)
+  expect_identical(unique(vapply(reg, `[[`, "", "area")), names(page_areas))
+  expect_length(page_areas, 10L)
+
+  expect_identical(built_pages(), "ordination")
+
+  # Every page names the mieco functions it calls, and they exist.
+  exported <- getNamespaceExports("mieco")
+  for (id in names(reg)) {
+    fns <- reg[[id]]$fns
+    expect_gt(length(fns), 0, label = id)
+    expect_true(all(fns %in% exported), info = paste(id, paste(setdiff(fns, exported), collapse = ", ")))
+    expect_true(all(reg[[id]]$needs$roles %in% state_roles), info = id)
+  }
+
+  # A built page's chain: a result it shows, steps it draws, and inputs
+  # that are steps before them.
+  def <- page_def("ordination")
+  expect_identical(names(def$chain), c("dist", "ord", "test"))
+  expect_identical(def$result, "ord")
+  for (name in names(def$chain))
+    for (input in def$chain[[name]]$inputs)
+      expect_lt(match(input, names(def$chain)), match(name, names(def$chain)))
+
+  # The navigation's view of it.
+  areas <- pages_overview()
+  expect_identical(vapply(areas, function (a) as.character(a$id), ""), names(page_areas))
+  beta <- Filter(function (a) a$id == "beta", areas)[[1]]
+  ord  <- Filter(function (p) p$id == "ordination", beta$pages)[[1]]
+  expect_true(as.logical(ord$built))
+  expect_false(any(vapply(unlist(lapply(areas, `[[`, "pages"), recursive = FALSE), function (p) p$id != "ordination" && isTRUE(as.logical(p$built)), logical(1))))
+
+  # The schema route serves it, to anyone.
+  REQ  <- local_test_req()
+  resp <- handle_request(fake_request("POST", "/api/schema", list()), test_app(REQ))
+  expect_identical(resp$status, 200L)
+  body <- response_json(resp)
+  expect_length(body$areas, 10L)
+  expect_identical(body$mieco, as.character(utils::packageVersion("mieco")))
+  expect_true(all(unlist(body$exports) %in% export_whats))
+})
+
+
+test_that("a page that is not built, or that a project cannot use, says why", {
+
+  summary <- hmp50_summary()
+  state   <- hmp50_state(summary)
+
+  expect_match(page_unmet(page_def("distances"), state), "not built")
+  expect_null(page_unmet(page_def("ordination"), state))
+
+  # A page that needs a role, before it is set.
+  def <- page("beta", "Example", needs = page_needs(roles = "group"), chain = page_def("ordination")$chain, result = "ord")
+  expect_match(page_unmet(def, state), "sample groups")
+  expect_null(page_unmet(def, hmp50_state(summary, roles = list(group = "Body Site"))))
+
+  # One that needs counts, or a tree.
+  def <- page("beta", "Example", needs = page_needs(data_type = "counts", tree = TRUE), chain = page_def("ordination")$chain, result = "ord")
+  expect_match(page_unmet(def, hmp50_state(summary, data_type = "proportions")), "whole-number counts")
+  expect_match(page_unmet(def, state, tree = FALSE), "phylogenetic tree")
+  expect_null(page_unmet(def, state, tree = TRUE))
+
+  schema <- page_schema("distances", summary, state)
+  expect_null(schema$steps)
+  expect_match(schema$unmet, "not built")
+})
+
+
+test_that("a page's controls are mieco's, without what only R can give", {
+
+  summary <- hmp50_summary()
+  schema  <- page_schema("ordination", summary, hmp50_state(summary))
+
+  expect_identical(vapply(schema$steps, `[[`, "", "name"), c("dist", "ord", "test"))
+  expect_identical(schema$result, "ord")
+
+  shown <- c("choice", "number", "integer", "logical", "string", "samples", "columns", "features", "model")
+  for (step in schema$steps) {
+    for (p in c(step$params, unlist(step$methods, recursive = FALSE))) {
+      expect_false(isTRUE(p$r_only), info = paste(step$name, p$name))
+      expect_false(identical(p$type, "dots"), info = paste(step$name, p$name))
+      expect_true(is_scalar_character(p$label) && nzchar(p$label), info = paste(step$name, p$name))
+    }
+    # Every control the step offers is an argument of its function.
+    fn_args <- names(formals(getExportedValue("mieco", step$fns[[1]])))
+    for (p in step$params) expect_true(p$name %in% fn_args, info = paste(step$name, p$name))
+  }
+
+  # The data arguments are atima's to give: the counts, the tree, the
+  # metadata, the distances from the step before.
+  for (step in schema$steps)
+    expect_false(any(c("counts", "tree", "data", "dm", "x") %in% vapply(step$params, `[[`, "", "name")), info = step$name)
+
+  # The selectors, with atima's defaults.
+  expect_identical(step_of(schema, "dist")$selector, "metric")
+  expect_identical(param_of(step_of(schema, "dist"), "metric")$default, "bray")
+  expect_identical(step_of(schema, "ord")$selector, "method")
+  expect_identical(param_of(step_of(schema, "ord"), "method")$default, "pcoa")
+  expect_identical(param_of(step_of(schema, "test"), "test")$default, "permanova")
+  expect_true(step_of(schema, "test")$optional)
+
+  # Both wrappers' methods are offered by the one step, and each method
+  # that takes arguments of its own has them, without the wrapper's.
+  ord <- step_of(schema, "ord")
+  ids <- vapply(param_of(ord, "method")$choices, `[[`, "", "id")
+  expect_true(all(c("pcoa", "nmds", "pca", "rda") %in% ids))
+  expect_identical(unique(vapply(param_of(ord, "method")$choices, `[[`, "", "wrapper")), c("dist_ord", "count_ord"))
+  expect_true(all(names(ord$methods) %in% ids))
+  for (m in names(ord$methods))
+    expect_false(any(vapply(ord$methods[[m]], `[[`, "", "name") %in% vapply(ord$params, `[[`, "", "name")), info = m)
+  expect_setequal(unlist(ord$design), c("groups", "given", "formula"))
+
+  # Plots: each drawn step's, the result's first.
+  plots <- vapply(schema$plots, function (p) paste(p$step, p$type), "")
+  expect_identical(plots[[1]], "ord scatter")
+  expect_true("test null" %in% plots)
+  for (p in schema$plots) expect_identical(p$fn, paste0("plot_", p$type))
+})
+
+
+test_that("choices carry their registry columns, mieco's tiers first", {
+
+  summary <- hmp50_summary()
+  metric  <- param_of(step_of(page_schema("ordination", summary, hmp50_state(summary)), "dist"), "metric")
+
+  expect_gt(length(metric$choices), 20)
+  for (ch in metric$choices) {
+    expect_true(all(c("id", "name", "weighted", "input", "tier", "use_when") %in% names(ch)), info = ch$id)
+    expect_true(is_scalar_character(ch$use_when) && nzchar(ch$use_when), info = ch$id)
+  }
+
+  tiers <- vapply(metric$choices, `[[`, "", "tier")
+  expect_identical(tiers, tiers[order(match(tiers, choice_tiers))])
+  expect_identical(tiers[[1]], "recommended")
+
+  # The registry's own columns come through unchanged.
+  reg <- Filter(function (p) p$name == "metric", mieco_entry("beta_div")$params)[[1]]$choices
+  bray <- Filter(function (ch) ch$id == "bray", reg)[[1]]
+  mine <- Filter(function (ch) ch$id == "bray", metric$choices)[[1]]
+  for (col in names(bray)) expect_identical(mine[[col]], bray[[col]], info = col)
+})
+
+
+test_that("choices the data rule out are disabled with the reason, and depth-sensitive ones warn when not rarefied", {
+
+  summary <- hmp50_summary()
+  metric  <- function (state, tree = TRUE) {
+    s <- summary; s$tree <- tree
+    param_of(step_of(page_schema("ordination", s, state), "dist"), "metric")$choices
+  }
+  find <- function (choices, id) Filter(function (ch) ch$id == id, choices)[[1]]
+
+  # Rarefied counts with a tree: everything can be chosen, nothing warns.
+  rarefied <- metric(hmp50_state(summary))
+  expect_false(any(vapply(rarefied, function (ch) !is.null(ch$disabled), logical(1))))
+  expect_false(any(vapply(rarefied, function (ch) !is.null(ch$warn), logical(1))))
+
+  # Without a tree, the phylogenetic metrics are shown, disabled.
+  untreed <- metric(hmp50_state(summary), tree = FALSE)
+  expect_match(find(untreed, "unweighted_unifrac")$disabled, "phylogenetic tree")
+  expect_null(find(untreed, "bray")$disabled)
+
+  # Counts as they are: unweighted metrics (presence and absence depend on
+  # depth) warn; they stay available.
+  as_is <- metric(hmp50_state(summary, preparation = list(depth = list(route = "as_is"))))
+  expect_match(find(as_is, "jaccard")$warn, "Sensitive to sequencing depth")
+  expect_null(find(as_is, "jaccard")$disabled)
+  expect_match(find(as_is, "bray")$warn, "Sensitive to sequencing depth")   # reads the counts as they are
+  expect_null(find(as_is, "hellinger")$warn)                               # reads proportions
+
+  # Proportions: what needs counts is disabled.
+  props <- metric(hmp50_state(summary, data_type = "proportions", preparation = list(depth = list(route = "as_is"))))
+  counts_only <- Filter(function (ch) identical(ch$input, "counts"), props)
+  expect_gt(length(counts_only), 0)
+  for (ch in counts_only) expect_match(ch$disabled, "Needs whole-number counts", info = ch$id)
+  expect_null(find(props, "bray")$disabled)
+  expect_null(find(props, "jaccard")$warn)
+})
+
+
+test_that("defaults come from the project's roles", {
+
+  summary <- hmp50_summary()
+
+  # No role: no default.
+  schema <- page_schema("ordination", summary, hmp50_state(summary))
+  expect_null(param_of(step_of(schema, "test"), "groups")$default)
+
+  # The sample groups: the test's groups and the scatter plot's colours.
+  schema <- page_schema("ordination", summary, hmp50_state(summary, roles = list(group = "Body Site")))
+  groups <- param_of(step_of(schema, "test"), "groups")
+  expect_identical(groups$default, "Body Site")
+  expect_true(groups$wired)
+  scatter <- Filter(function (p) p$type == "scatter", schema$plots)[[1]]
+  expect_identical(Filter(function (p) p$name == "groups", scatter$params)[[1]]$default, "Body Site")
+})
+
+
+test_that("a request is checked with mieco_check() before a worker is used", {
+
+  summary <- hmp50_summary()
+  state   <- hmp50_state(summary, roles = list(group = "Body Site"))
+  check   <- function (request) check_page_request("ordination", request, summary, state)
+
+  # Nothing given: the defaults, from atima and from the roles.
+  r <- check(list())
+  expect_identical(r$needed, c("dist", "ord"))
+  expect_identical(r$steps$dist$fn, "beta_div")
+  expect_identical(r$steps$dist$args$metric, "bray")
+  expect_identical(r$steps$ord$fn, "dist_ord")
+  expect_identical(r$plot[c("step", "type", "fn")], list(step = "ord", type = "scatter", fn = "plot_scatter"))
+  expect_identical(r$plot$args$groups, "Body Site")
+
+  # The optional test, with its groups from the roles.
+  r <- check(list(steps = list(test = list())))
+  expect_identical(r$needed, c("dist", "ord", "test"))
+  expect_identical(r$steps$test$args$groups, "Body Site")
+
+  # A method of the other wrapper runs without the distances.
+  r <- check(list(steps = list(ord = list(method = "pca"))))
+  expect_identical(r$steps$ord$fn, "count_ord")
+  expect_identical(r$needed, "ord")
+
+  # A method without a model of the samples is not given the groups from the roles.
+  expect_null(check(list(steps = list(ord = list(method = "pcoa"))))$steps$ord$args$groups)
+
+  # Refused, in words that complete "Argument 'request' ...".
+  refused <- function (request, pattern) expect_error(check(request), pattern)
+  refused(list(steps = list(dist = list(metric = "no_such_metric"))), "metric")
+  refused(list(steps = list(test = list(groups = "No Such Column"))), "No Such Column")
+  refused(list(steps = list(dist = list(r_only_thing = 1))), "r_only_thing")
+  refused(list(steps = list(nope = list())), "nope")
+  refused(list(plot = list(step = "ord", type = "nope")), "nope")
+  refused(list(preparation = list(depth = list(route = "rarefy", depth = 10^9))), "")
+
+  # A page that is not built.
+  expect_error(check_page_request("distances", list(), summary, state), "not built")
+
+  # Through the route: 400 with the message, and no job.
+  op <- local_open_project()
+  resp <- op$post("/api/page/run", list(page = "ordination", request = list(steps = list(dist = list(metric = "no_such_metric")))))
+  expect_identical(resp$status, 400L)
+  expect_match(response_json(resp)$error$message, "^Argument 'request' ")
+  expect_identical(op$post("/api/page/run", list(page = "distances"))$status, 400L)
+})
+
+
+test_that("image settings are checked and completed", {
+
+  expect_equal(check_image(list()), list(format = "png", width = 720, height = 576, ratio = 1))
+  expect_equal(check_image(list(format = "svg", width = 300, ratio = 2))[c("format", "width", "height", "ratio")],
+    list(format = "svg", width = 300, height = 576, ratio = 2))
+  expect_error(check_image(list(format = "gif")), "format")
+  expect_error(check_image(list(width = 10)), "between 150 and 4000 pixels")
+  expect_error(check_image(list(height = 10^5)), "between 150 and 4000 pixels")
+  expect_error(check_image(list(ratio = 9)), "pixel ratio")
+  expect_error(check_image(list(width = "wide")), "not a number")
+  expect_error(check_image(list(depth = 1)), "unknown image setting")
+})

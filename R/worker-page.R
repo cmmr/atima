@@ -345,7 +345,7 @@ result_table <- function (name, x) {
   list(
     step    = unbox(name),
     title   = unbox(attr(x, ".mieco")[['title']] %||% name),
-    columns = as.list(names(df)),
+    columns = names(df),
     rows    = unname(lapply(seq_len(nrow(df)), function (i) unname(lapply(df[i, , drop = FALSE], function (v) {
       v <- v[[1]]
       if (is.factor(v)) v <- as.character(v)

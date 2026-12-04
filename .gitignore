@@ -10,3 +10,4 @@ scripts
 docker
 docs
 paper
+tests/testthat/_problems

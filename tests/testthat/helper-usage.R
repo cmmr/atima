@@ -20,7 +20,7 @@ add_usage_event <- function (
   db_insert(
     DB = DB, table = "usage_events", err_code = "TUse1",
     at_utc = at, user_id = user_id, class = class, is_account = is_account, interface = interface, app = app,
-    kind = kind, fn = fn, area = if (!is.null(fn)) schema_functions[[fn]][['area']], outcome = outcome,
+    kind = kind, fn = fn, area = if (!is.null(fn)) page_registry()[[fn]][['area']], outcome = outcome,
     queue_ms = queue_ms, run_ms = run_ms )
 }
 

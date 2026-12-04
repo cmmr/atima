@@ -1,0 +1,202 @@
+# A project's state (REVAMP.md, "Project state"): what is detected and
+# guessed from its file at upload, and what the user confirms through
+# `POST /api/project/state`.
+
+
+test_that("the data type is detected from the values", {
+
+  m <- function (x, n = 4) matrix(x, nrow = n)
+
+  expect_identical(detect_data_type(m(c(0, 3, 10, 2, 7, 1, 0, 5))), "counts")
+  expect_identical(detect_data_type(Matrix::Matrix(m(c(0, 3, 10, 2, 7, 1, 0, 5)), sparse = TRUE)), "counts")
+
+  # Samples in rows that sum to one, or to a hundred, as files round them.
+  p <- matrix(c(0.213, 0.487, 0.3, 0.1155, 0.1045, 0.78), nrow = 2, byrow = TRUE)
+  expect_identical(detect_data_type(p), "proportions")
+  expect_identical(detect_data_type(round(p * 100, 1)), "proportions")
+  expect_identical(detect_data_type(p + c(0.002, -0.002)), "proportions")
+
+  # Anything else that is not whole numbers.
+  expect_identical(detect_data_type(p * 7.3), "abundances")
+  expect_error(detect_data_type(m(c(1, -1, 2, 3))), "negative values")
+
+  # The default depth: mieco's 10% rule.
+  expect_identical(default_depth(c(10, 1000, 1000, 1000)), 1000L)
+  expect_identical(default_depth(c(500, 600, 700)), 500L)
+  expect_null(default_depth(numeric(0)))
+})
+
+
+test_that("columns' classes and roles are guessed, and only guessed", {
+
+  md <- data.frame(
+    check.names = FALSE, stringsAsFactors = FALSE,
+    .sample     = paste0("S", 1:12),
+    Barcode     = paste0("ACGT", 1:12),
+    Run         = rep(c("r1", "r2"), 6),
+    Patient     = rep(paste0("P", 1:4), each = 3),
+    Day         = rep(c(0, 7, 14), 4),
+    Treatment   = rep(c("drug", "placebo", "drug", "placebo"), each = 3),
+    `Sample Type` = c(rep("stool", 10), "blank", "blank"),
+    Age         = c(30, 41, 52, 63, 30, 41, 52, 63, 30, 41, 52, 63),
+    Constant    = "x",
+    Lat         = seq(10, 21) )
+
+  cols <- guess_columns(md)
+  expect_identical(cols$Barcode, "ignore")        # different in every sample
+  expect_identical(cols$Constant, "ignore")       # the same in every sample
+  expect_identical(cols$Age, "numeric")
+  expect_identical(cols$Treatment, "categorical")
+  expect_false(".sample" %in% names(cols))
+
+  roles <- guess_roles(md)
+  expect_identical(roles$control, list(column = "Sample Type", levels = "blank"))
+  expect_identical(roles$subject, "Patient")
+  expect_identical(roles$time, "Day")
+  expect_identical(roles$batch, "Run")
+  expect_identical(roles$latitude, "Lat")
+  expect_identical(roles$group, "Treatment")
+
+  # A column is given one role at most, and nothing is guessed without a reason.
+  expect_identical(anyDuplicated(unlist(lapply(roles, function (r) if (is.list(r)) r$column else r))), 0L)
+  expect_length(guess_roles(data.frame(.sample = paste0("S", 1:4), x = c(1.5, 2.5, 3.5, 4.5))), 0L)
+
+  # Detected at upload, all four together.
+  counts <- matrix(rpois(12 * 5, 50), nrow = 12)
+  found  <- detect_project(counts, md)
+  expect_identical(found$data_type, "counts")
+  expect_identical(found$roles, roles)
+  expect_identical(found$columns, cols)
+  expect_type(found$depth, "integer")
+  expect_null(detect_project(counts / rowSums(counts), md)$depth)
+})
+
+
+test_that("an upload is detected, and waits for the confirmation screen", {
+
+  op <- local_open_project()
+
+  # The seeded example: detected, and nothing confirmed.
+  expect_identical(op$BIOM$detected$data_type, "counts")
+  expect_identical(unlist(op$BIOM$detected$roles$group), "Body Site")
+  expect_length(op$BIOM$stored, 0L)
+  expect_false(op$BIOM$state$confirmed)
+  expect_length(op$BIOM$state$roles, 0L)              # guesses are not used until confirmed
+  expect_match(op$BIOM$preparation, "rarefied to")
+
+  # The state in force: what was detected, with a default preparation.
+  expect_identical(op$BIOM$state$columns$Age, "numeric")
+  expect_identical(op$BIOM$state$preparation$depth$depth, op$BIOM$detected$depth)
+})
+
+
+test_that("the state route stores what the user confirmed, in the working copy", {
+
+  op <- local_open_project()
+
+  state <- list(
+    confirmed = TRUE, data_type = "counts",
+    roles = list(group = list("Body Site"), subject = NULL, covariates = list("Age")),
+    columns = list(Sex = "ignore", BMI = "categorical"),
+    preparation = list(samples = list(`Body Site` = list("Stool", "Saliva")), rank = "Genus",
+      depth = list(route = "rarefy", depth = 1000, seed = 3)) )
+
+  resp <- op$post("/api/project/state", list(state = state))
+  expect_identical(resp$status, 200L)
+  BIOM <- response_json(resp)$BIOM
+
+  expect_true(BIOM$stored$confirmed)
+  expect_identical(BIOM$stored$roles$group, list("Body Site"))
+  expect_identical(BIOM$stored$roles$covariates, list("Age"))
+  expect_null(BIOM$stored$roles$subject)
+  expect_identical(BIOM$state$columns$Sex, "ignore")
+  expect_identical(BIOM$state$columns$Age, "numeric")             # as detected, where not changed
+  expect_identical(BIOM$state$preparation$depth, list(route = "rarefy", depth = 1000L, seed = 3L))
+  expect_identical(BIOM$preparation, "Genus \u00b7 Stool and Saliva samples \u00b7 rarefied to 1,000")
+  expect_false(BIOM$is_saved)
+
+  # Pages take it from there: the groups' default, the shared preparation.
+  schema <- response_json(op$post("/api/page/schema", list(page = "ordination")))$page
+  expect_identical(schema$preparation, BIOM$preparation)
+  test <- Filter(function (s) s$name == "test", schema$steps)[[1]]
+  expect_identical(Filter(function (p) p$name == "groups", test$params)[[1]]$default, "Body Site")
+
+  # Stored as JSON with the draft.
+  draft <- DBI::dbGetQuery(op$DB, "SELECT d.state FROM drafts d JOIN sessions s ON s.draft_id = d.draft_id WHERE s.session_key = ?",
+    params = list(op$session$session_key))$state
+  expect_identical(jsonlite::fromJSON(draft)$roles$group, "Body Site")
+
+  # "Skip for now": the detected type and no roles, and the screen is not due again.
+  resp <- op$post("/api/project/state", list(state = list(confirmed = TRUE, data_type = "counts")))
+  BIOM <- response_json(resp)$BIOM
+  expect_true(BIOM$stored$confirmed)
+  expect_length(BIOM$state$roles, 0L)
+  expect_identical(BIOM$state$preparation$depth$route, "rarefy")
+})
+
+
+test_that("a state that does not fit the project is refused, saying why", {
+
+  op <- local_open_project()
+  refused <- function (state, pattern) {
+    resp <- op$post("/api/project/state", list(state = state))
+    expect_identical(resp$status, 400L, info = pattern)
+    expect_match(response_json(resp)$error$message, paste0("^Argument 'state' .*", pattern), info = pattern)
+  }
+
+  refused(list(colour = "red"), "unknown part 'colour'")
+  refused(list(data_type = "reads"), "data type")
+  refused(list(roles = list(mood = "Sex")), "unknown role 'mood'")
+  refused(list(roles = list(group = list("Nope"))), "does not have")
+  refused(list(roles = list(subject = list("Sex", "Age"))), "one column")
+  refused(list(roles = list(control = list(column = "Age", levels = list("1")))), "categorical")
+  refused(list(roles = list(control = list(column = "Sex", levels = list("blank")))), "'blank'")
+  refused(list(columns = list(Sex = "numeric")), "not numbers")
+  refused(list(columns = list(Sex = "colour")), "categorical, numeric or ignore")
+  refused(list(preparation = list(rank = "Strain")), "rank")
+  refused(list(preparation = list(samples = list(Age = list("30")))), "categorical column")
+  refused(list(preparation = list(depth = list(route = "rarefy", depth = 10^9))), "no sample has that many")
+  refused(list(preparation = list(depth = list(route = "rarefy", depth = 0))), "at least one read")
+  refused(list(data_type = "proportions", preparation = list(depth = list(route = "rarefy", depth = 100))), "not whole-number counts")
+
+  # Counts are counts only if the values are whole numbers; whole numbers
+  # may still be called abundances.
+  expect_identical(op$post("/api/project/state", list(state = list(data_type = "abundances")))$status, 200L)
+})
+
+
+test_that("the state is saved with the project, and a copy keeps it", {
+
+  REQ <- local_test_req(auth = "none")
+  db_seed(REQ$DB, REQ$CONFIG)
+  app <- test_app(REQ)
+
+  resp    <- handle_request(fake_request("POST", "/api/session/init", list()), app)
+  session <- session_from(resp)
+  post    <- function (path, args = list()) handle_request(fake_request("POST", path, args, session), app)
+
+  post("/api/project/state", list(state = list(confirmed = TRUE, roles = list(group = list("Sex")))))
+  resp <- post("/api/project/save_as", list(title = "With roles", description = ""))
+  expect_identical(resp$status, 200L)
+  BIOM <- response_json(resp)$BIOM
+  expect_true(BIOM$is_saved)
+  expect_identical(BIOM$state$roles$group, list("Sex"))
+
+  saved <- DBI::dbGetQuery(REQ$DB, "SELECT state FROM projects WHERE title = 'With roles'")$state
+  expect_identical(jsonlite::fromJSON(saved)$roles$group, "Sex")
+})
+
+
+test_that("the preparation line says what every result starts from", {
+
+  state <- list(data_type = "counts", roles = list(), preparation = list(samples = list(), rank = NULL, depth = list(route = "as_is")))
+  expect_identical(preparation_text(state), "Features as uploaded \u00b7 all samples \u00b7 counts as is")
+
+  state$preparation <- list(samples = list(Site = c("a", "b", "c")), rank = "Phylum", depth = list(route = "rarefy", depth = 12000))
+  state$roles$control <- list(column = "Type", levels = "blank")
+  expect_identical(preparation_text(state), "Phylum \u00b7 3 values of Site samples \u00b7 controls left out \u00b7 rarefied to 12,000")
+
+  state$data_type   <- "proportions"
+  state$preparation <- list(depth = list(route = "as_is"))
+  expect_match(preparation_text(state), "proportions as is$")
+})

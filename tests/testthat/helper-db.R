@@ -138,7 +138,7 @@ add_test_project <- function (
   project_id <- db_insert(
     DB = DB, table = "projects", err_code = "TProj1",
     title      = title,
-    orig_bf_id = bf_id, full_bf_id = bf_id, rare_bf_id = bf_id,
+    bf_id      = bf_id,
     access_key = random_key(12),
     public_key = if (is_public) random_key(8) )
 

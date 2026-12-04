@@ -75,6 +75,10 @@ cache_get <- function (cache, key) {
 #' @noRd
 cache_put <- function (cache, key, value) {
 
+  # Worked out here, outside the handler below: an error in working it out
+  # is the caller's, and must not be caught and then worked out again.
+  force(value)
+
   file <- cache_file(cache, key)
   dir  <- cache[['dir']]
 

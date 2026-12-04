@@ -184,10 +184,12 @@ state_unboxed <- function (state) {
     if (!is.null(state[['data_type']])) list(data_type = one(state[['data_type']])),
     if (!is.null(state[['roles']]))     list(roles = if (length(roles)) roles else structure(list(), names = character(0))),
     if (!is.null(state[['columns']]))   list(columns = if (length(state[['columns']])) lapply(state[['columns']], one) else structure(list(), names = character(0))),
-    if (!is.null(prep)) list(preparation = list(
-      samples = if (length(prep[['samples']])) lapply(prep[['samples']], as.character) else structure(list(), names = character(0)),
-      rank    = one(prep[['rank']]),
-      depth   = lapply(prep[['depth']], one) )) )
+    if (!is.null(prep)) list(preparation = c(
+      list(
+        samples = if (length(prep[['samples']])) lapply(prep[['samples']], as.character) else structure(list(), names = character(0)),
+        rank    = one(prep[['rank']]) ),
+      # Left out, the depth is the default (`check_preparation()`).
+      if (!is.null(prep[['depth']])) list(depth = lapply(prep[['depth']], one)) )) )
 }
 
 
@@ -322,8 +324,10 @@ check_preparation <- function (prep, summary, type, fields = summary_fields(summ
     out['rank'] <- list(rank)
   }
 
-  # Depth.
-  depth <- prep[['depth']] %||% list(route = "as_is")
+  # Depth. Left out, it is the default: rarefied to the detected depth, for
+  # counts.
+  depth <- prep[['depth']]
+  if (is.null(depth)) return (out)
   route <- depth[['route']]
   if (!is_one_of(route, c("rarefy", "as_is"))) stop("has a depth that is neither 'rarefy' nor 'as_is'")
 
@@ -359,7 +363,8 @@ summary_fields <- function (summary) {
 
 
 #______________________________________________________________________________
-#' The preparation as one line: "Genus · stool samples · rarefied to 5,000".
+#' The preparation as one line: "Genus, stool samples, rarefied to 5,000",
+#' with middle dots between the parts.
 #'
 #' @param state    The state in force (`state_effective()`).
 #' @param summary  The project's summary.
@@ -387,7 +392,7 @@ preparation_text <- function (state, summary = NULL) {
   else
     paste(data_type_short(state[['data_type']]), "as is"))
 
-  paste(parts, collapse = " · ")
+  paste(parts, collapse = " \u00b7 ")
 }
 
 
@@ -439,9 +444,12 @@ detect_data_type <- function (counts) {
 
   if (all(values == round(values))) return ("counts")
 
+  # Proportions, or percentages, of each sample. Files round them (rbiom
+  # writes four decimals in a JSON BIOM file), so a sample's total can be
+  # off by a little.
   sums <- Matrix_row_sums(counts)
   sums <- sums[sums > 0]
-  if (length(sums) > 0 && (all(abs(sums - 1) < 1e-3) || all(abs(sums - 100) < 1e-1)))
+  if (length(sums) > 0 && (all(abs(sums - 1) < 0.01) || all(abs(sums - 100) < 1)))
     return ("proportions")
 
   "abundances"

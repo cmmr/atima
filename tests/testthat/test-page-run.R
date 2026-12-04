@@ -1,0 +1,244 @@
+# Running an analysis page (REVAMP.md, "Running a page"): the preparation
+# shared by every step, the chain of mieco calls, the cache, the figure on
+# three devices, and what comes back: the table, the Methods text, the R
+# code and the warnings.
+
+# The entries in the worker cache whose keys start with `prefix`.
+cache_keys <- function (op, prefix) {
+  dir <- file.path(op$REQ$CONFIG$data_dir, "cache", "atima")
+  sub("\\.[a-z]+$", "", grep(paste0("^", prefix, "_"), list.files(dir), value = TRUE))
+}
+
+run_page <- function (op, request = list(), image = NULL, page = "ordination") {
+  args <- list(page = page, request = request)
+  if (!is.null(image)) args$image <- image
+  resp <- op$post("/api/page/run", args)
+  body <- response_json(resp)
+  if (resp$status != 200L) stop("page run answered ", resp$status, ": ", body$error$message)
+  body
+}
+
+image_file <- function (op, body) file.path(op$temp, basename(body$image_url))
+
+# The stored file the open session's draft holds.
+stored_file <- function (op) {
+  row <- DBI::dbGetQuery(op$DB, paste(
+    "SELECT b.file FROM sessions s JOIN drafts d ON d.draft_id = s.draft_id",
+    "JOIN biom_files b ON b.biom_file_id = d.bf_id WHERE s.session_key = ?"), params = list(op$session$session_key))
+  file.path(op$REQ$CONFIG$data_dir, "files", row$file)
+}
+
+
+test_that("a page runs its chain on counts, and says what it did", {
+
+  op <- local_open_project()
+
+  # hmp50: counts, rarefied to the detected depth until the user says otherwise.
+  expect_identical(op$BIOM$state$data_type, "counts")
+  expect_identical(op$BIOM$state$preparation$depth$route, "rarefy")
+
+  body <- run_page(op, list(steps = list(dist = list(metric = "jaccard"), test = list(groups = "Body Site"))))
+
+  # The figure: a PNG in the session's directory, as large as was asked.
+  expect_identical(body$image$format, "png")
+  expect_match(body$image_url, "\\.png$")
+  file <- image_file(op, body)
+  expect_true(file.exists(file))
+  expect_gt(file.size(file), 5000)
+  expect_identical(body$plot$step, "ord")
+  expect_identical(body$plot$type, "scatter")
+
+  # The plots each drawn result has: the ordination's and the test's.
+  steps <- vapply(body$plots, `[[`, "", "step")
+  expect_identical(steps, c("ord", "test"))
+  expect_true("scatter" %in% unlist(body$plots[[1]]$types))
+  expect_true(all(vapply(body$plots, function (p) nzchar(p$title), logical(1))))
+
+  # A table for each drawn step: the coordinates, and the test.
+  titles <- vapply(body$tables, `[[`, "", "step")
+  expect_identical(titles, c("ord", "test"))
+  ord <- body$tables[[1]]
+  expect_identical(ord$n_rows, length(ord$rows))
+  expect_gte(ord$n_rows, 40)
+  expect_identical(ord$columns[[1]], "sample")
+  test <- body$tables[[2]]
+  expect_true(any(grepl("^p", unlist(test$columns))))
+
+  # Methods: what atima did (kept samples, rarefying), then mieco's
+  # sentences, each once, with the references.
+  text <- body$methods$text
+  expect_match(text, "rarefied", ignore.case = TRUE)
+  expect_match(text, "Jaccard")
+  expect_match(text, "PERMANOVA|permutational", ignore.case = TRUE)
+  sentences <- split_sentences(text)
+  expect_identical(anyDuplicated(sentences), 0L)
+  expect_gt(length(body$methods$references), 0)
+
+  # The R code: mieco's functions as they ran, from the file at its address.
+  code <- body$code
+  expect_match(code, "library(mieco)", fixed = TRUE)
+  expect_match(code, "rbiom::read_biom(\"http://localhost:8080/", fixed = TRUE)
+  expect_match(code, "rarefy(counts, depth = ", fixed = TRUE)
+  expect_match(code, "jaccard(counts)", fixed = TRUE)
+  expect_match(code, "pcoa(dist)", fixed = TRUE)
+  expect_match(code, "permanova(dist, groups = \"Body Site\", data = metadata)", fixed = TRUE)
+  expect_match(code, "plot_scatter(ord", fixed = TRUE)
+  expect_no_match(code, "beta_div|dist_ord|dist_test")       # the methods that ran, not the wrappers
+  expect_true(is.list(body$warnings) || is.character(body$warnings))
+
+  # The code runs, on the same file, and gives the same ordination.
+  code <- sub("rbiom::read_biom\\(\"[^\"]+\"\\)", sprintf("rbiom::read_biom(%s)", deparse(stored_file(op))), code)
+  env  <- new.env()
+  pdf(NULL); on.exit(grDevices::dev.off(), add = TRUE)
+  # rbiom 3.1.0 warns about the encoding of the path of an HDF5 file it reads.
+  withCallingHandlers(eval(parse(text = code), envir = env), warning = function (w) {
+    if (grepl("native encoding|translated to UTF-8", conditionMessage(w))) invokeRestart("muffleWarning") })
+  expect_equal(unname(unclass(env$ord)[order(rownames(env$ord)), 1:2]),
+    unname(as.matrix(do.call(rbind, lapply(ord$rows, function (r) unlist(r[2:3]))))[order(vapply(ord$rows, `[[`, "", 1)), ]),
+    tolerance = 1e-6, ignore_attr = TRUE)
+
+  # The preparation line.
+  expect_match(body$preparation, "rarefied to")
+})
+
+
+test_that("a page runs on relative abundances, which are not rarefied", {
+
+  op   <- local_open_project()
+  biom <- rbiom::hmp50[1:20]$clone()
+  biom$counts <- biom$counts / rep(Matrix::colSums(biom$counts), each = nrow(biom$counts))
+  file <- withr::local_tempfile(fileext = ".biom")
+  rbiom::write_biom(biom, file, format = "json")
+
+  resp <- op$upload(file, "props.biom")
+  expect_identical(resp$status, 200L)
+  BIOM <- response_json(resp)$BIOM
+
+  # Detected as proportions: no depth to rarefy to, and nothing confirmed yet.
+  expect_identical(BIOM$detected$data_type, "proportions")
+  expect_identical(BIOM$state$data_type, "proportions")
+  expect_identical(BIOM$state$preparation$depth$route, "as_is")
+  expect_length(BIOM$stored, 0L)
+
+  # Metrics that need counts are offered, disabled.
+  schema <- response_json(op$post("/api/page/schema", list(page = "ordination")))$page
+  metric <- Filter(function (p) p$name == "metric", schema$steps[[1]]$params)[[1]]
+  needs  <- Filter(function (ch) identical(ch$input, "counts"), metric$choices)
+  expect_true(all(vapply(needs, function (ch) is.character(ch$disabled), logical(1))))
+
+  body <- run_page(op, list(steps = list(dist = list(metric = "bray"))))
+  expect_gt(file.size(image_file(op, body)), 5000)
+  expect_no_match(body$code, "rarefy(", fixed = TRUE)
+  expect_no_match(body$methods$text, "rarefied", ignore.case = TRUE)
+  expect_match(body$preparation, "proportions as is", ignore.case = TRUE)
+
+  # Asking for a metric that needs counts is refused before a worker is used.
+  resp <- op$post("/api/page/run", list(page = "ordination", request = list(steps = list(dist = list(metric = needs[[1]]$id)))))
+  expect_identical(resp$status, 400L)
+  expect_match(response_json(resp)$error$message, "counts")
+
+  # And rarefying them.
+  resp <- op$post("/api/page/run", list(page = "ordination", request = list(preparation = list(depth = list(route = "rarefy", depth = 100)))))
+  expect_identical(resp$status, 400L)
+})
+
+
+test_that("each step is cached by the file, the preparation and its arguments", {
+
+  op <- local_open_project()
+
+  run_page(op)
+  prep  <- cache_keys(op, "prep")
+  steps <- cache_keys(op, "step")
+  expect_length(prep, 1L)
+  expect_length(steps, 2L)                 # distances and ordination
+
+  # The same request again, or another plot of the same results: nothing
+  # new is worked out but the test that was switched on.
+  run_page(op)
+  expect_setequal(cache_keys(op, "step"), steps)
+  run_page(op, list(steps = list(test = list(groups = "Body Site")), plot = list(step = "test", type = "null")))
+  expect_length(setdiff(cache_keys(op, "step"), steps), 1L)
+  steps <- cache_keys(op, "step")
+  expect_setequal(cache_keys(op, "prep"), prep)
+
+  # Another ordination of the same distances: the distances are reused.
+  run_page(op, list(steps = list(ord = list(method = "nmds"))))
+  expect_length(setdiff(cache_keys(op, "step"), steps), 1L)
+  steps <- cache_keys(op, "step")
+
+  # Another preparation: everything again.
+  run_page(op, list(preparation = list(depth = list(route = "rarefy", depth = 1000, seed = 1))))
+  expect_length(setdiff(cache_keys(op, "prep"), prep), 1L)
+  expect_length(setdiff(cache_keys(op, "step"), steps), 2L)
+
+  # A figure is drawn once for a result, a plot and an image size.
+  files <- list.files(op$temp, pattern = "^fig_")
+  run_page(op)
+  expect_setequal(list.files(op$temp, pattern = "^fig_"), files)
+})
+
+
+test_that("a figure is drawn as PNG, SVG and PDF, at the size the browser asks for, in one font", {
+
+  dir   <- withr::local_tempdir()
+  draw  <- function () graphics::plot(1:10, main = "Axis 1 and Axis 2")
+  image <- function (format, ...) utils::modifyList(check_image(list(format = format)), list(...))
+
+  png <- draw_figure(file.path(dir, "a.png"), image("png", width = 400, height = 300, ratio = 2), draw)
+  svg <- draw_figure(file.path(dir, "a.svg"), image("svg", width = 400, height = 300), draw)
+  pdf <- draw_figure(file.path(dir, "a.pdf"), image("pdf", width = 400, height = 300), draw)
+
+  for (f in c(png, svg, pdf)) expect_gt(file.size(f), 1000)
+
+  # The PNG has the screen's pixels: twice as many on a screen with a ratio of 2.
+  ihdr <- readBin(png, "raw", 24)[17:24]
+  size <- function (b) sum(as.integer(b) * 256^(3:0))
+  expect_identical(c(size(ihdr[1:4]), size(ihdr[5:8])), c(800, 600))
+
+  # The SVG and PDF are the same size at 96 pixels to the inch, and name the font.
+  head <- readLines(svg, n = 5, warn = FALSE)
+  expect_match(paste(head, collapse = ""), "width='400(\\.00)?pt'|width='300(\\.00)?pt'")
+  expect_match(paste(readLines(svg, warn = FALSE), collapse = ""), figure_font(), fixed = TRUE)
+  expect_identical(rawToChar(readBin(pdf, "raw", 5)), "%PDF-")
+  pdf_text <- rawToChar(readBin(pdf, "raw", file.size(pdf)), multiple = TRUE)
+  expect_match(paste(pdf_text, collapse = ""), gsub(" ", "", figure_font()), fixed = TRUE)
+
+  # No device is left open.
+  expect_identical(grDevices::dev.cur()[[1]], 1L)
+})
+
+
+test_that("a download is the same figure, redrawn from the cache in another format", {
+
+  op   <- local_open_project()
+  png  <- run_page(op, image = list(format = "png", width = 600, height = 480))
+  n    <- length(cache_keys(op, "step"))
+
+  svg <- run_page(op, image = list(format = "svg", width = 600, height = 480))
+  pdf <- run_page(op, image = list(format = "pdf", width = 600, height = 480))
+  expect_identical(length(cache_keys(op, "step")), n)
+
+  expect_match(svg$image_url, "\\.svg$")
+  expect_match(pdf$image_url, "\\.pdf$")
+  expect_match(paste(readLines(image_file(op, svg), warn = FALSE), collapse = ""), "<svg")
+  expect_identical(rawToChar(readBin(image_file(op, pdf), "raw", 5)), "%PDF-")
+  expect_identical(svg$code, png$code)
+  expect_identical(svg$methods, png$methods)
+})
+
+
+test_that("rarefying says which samples it left out, and too few left is the user's error", {
+
+  op <- local_open_project()
+
+  depths <- unlist(op$BIOM$depths)
+  deep   <- sort(depths, decreasing = TRUE)[[3]]
+  body   <- run_page(op, list(preparation = list(depth = list(route = "rarefy", depth = deep, seed = 0))))
+  expect_true(any(grepl("samples had fewer than .* reads and were left out by rarefying", unlist(body$warnings))))
+
+  resp <- op$post("/api/page/run", list(page = "ordination", request = list(
+    preparation = list(depth = list(route = "rarefy", depth = max(depths))))))
+  expect_identical(resp$status, 400L)
+  expect_match(response_json(resp)$error$message, "Fewer than two samples")
+})
