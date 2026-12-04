@@ -157,6 +157,7 @@ test_that("a state that does not fit the project is refused, saying why", {
   refused(list(preparation = list(samples = list(Age = list("30")))), "categorical column")
   refused(list(preparation = list(depth = list(route = "rarefy", depth = 10^9))), "no sample has that many")
   refused(list(preparation = list(depth = list(route = "rarefy", depth = 0))), "at least one read")
+  refused(list(preparation = list(depth = 1000)), "not a route")
   refused(list(data_type = "proportions", preparation = list(depth = list(route = "rarefy", depth = 100))), "not whole-number counts")
 
   # Counts are counts only if the values are whole numbers; whole numbers

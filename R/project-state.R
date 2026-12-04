@@ -328,6 +328,7 @@ check_preparation <- function (prep, summary, type, fields = summary_fields(summ
   # counts.
   depth <- prep[['depth']]
   if (is.null(depth)) return (out)
+  if (!is.list(depth)) stop("has a depth that is not a route ('rarefy' or 'as_is') with its settings")
   route <- depth[['route']]
   if (!is_one_of(route, c("rarefy", "as_is"))) stop("has a depth that is neither 'rarefy' nor 'as_is'")
 
