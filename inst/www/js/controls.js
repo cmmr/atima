@@ -67,9 +67,16 @@ function dropdown(options, value, onchange, id) {
   return el;
 }
 
-/** What a default reads as, short. */
+/**
+ * What a default reads as, short. mieco's null text "Allowed." (its word
+ * when the help says nothing of what NULL does) reads as "Default".
+ */
 function describe(p, v) {
-  if (v === null || v === undefined) return p.null ? (noDot(p.null).length <= 18 ? noDot(p.null) : 'None') : 'None';
+  if (v === null || v === undefined) {
+    if (!p.null) return 'None';
+    const text = noDot(p.null);
+    return text === 'Allowed' ? 'Default' : (text.length <= 18 ? text : 'None');
+  }
   if (v === true) return 'Yes';
   if (v === false) return 'No';
   if (Array.isArray(v)) return v.join(', ');
@@ -96,18 +103,24 @@ function numberBox(p, value, emit, id, integer) {
   return el;
 }
 
-/** A text box for several numbers, "1, 2". */
+/**
+ * A text box for several numbers, "1, 2". A default of several numbers is
+ * shown as the text, so that an empty box means none (sent as null).
+ */
 function numbersBox(p, value, emit, id, integer) {
-  const def = S.defaultOf(p);
-  const el  = h('input', {
-    id, type: 'text', value: Array.isArray(value) ? value.join(', ') : '',
-    placeholder: Array.isArray(def) ? def.join(', ') : (def === null ? '' : String(def)),
+  const def  = S.defaultOf(p);
+  const many = Array.isArray(def) && def.length > 0;
+  const el   = h('input', {
+    id, type: 'text', value: Array.isArray(value) ? value.join(', ') : (value === UNSET && many ? def.join(', ') : ''),
+    placeholder: value === null || many ? 'None' : (def === null ? '' : String(def)),
     oninput: () => {
       const text = el.value.trim();
       const ns   = text === '' ? [] : text.split(/[\s,]+/).map(Number);
       const bad  = ns.some(n => !Number.isFinite(n) || (integer && !Number.isInteger(n)) || (p.min !== undefined && n < p.min));
       el.classList.toggle('invalid', bad);
-      if (!bad) emit(ns.length === 0 || S.same(ns, def) ? UNSET : ns);
+      if (bad) return;
+      if (ns.length === 0) emit(many ? null : UNSET);
+      else emit(S.same(ns, def) ? UNSET : ns);
     } });
   return el;
 }
@@ -130,13 +143,15 @@ const editors = {
       onchange: e => emit(e.target.checked === (def === true) ? UNSET : e.target.checked) });
   },
 
+  // One number, or several where mieco takes several (no `max_n` of 1).
   number(p, env, value, emit, id) {
-    if (p.max_n === 1 || !Array.isArray(S.defaultOf(p))) return numberBox(p, value, emit, id, false);
+    if (p.max_n === 1) return numberBox(p, value, emit, id, false);
     return numbersBox(p, value, emit, id, false);
   },
 
+  // One number, or several where mieco takes several (no `max_n` of 1).
   integer(p, env, value, emit, id) {
-    if (p.max_n === 1 || !Array.isArray(S.defaultOf(p))) return numberBox(p, value, emit, id, true);
+    if (p.max_n === 1) return numberBox(p, value, emit, id, true);
     return numbersBox(p, value, emit, id, true);
   },
 
@@ -157,21 +172,23 @@ const editors = {
     return dropdown(opts, shown, v => emit(S.same(v, def) ? UNSET : v), id);
   },
 
-  // Several metadata columns.
+  // Several metadata columns. A default (from the roles) is shown; clearing
+  // it sends none.
   columns(p, env, value, emit, id) {
     const cols = S.columns(env.biom, p.class || 'any');
+    const def  = [].concat(S.defaultOf(p) ?? []);
     const el = picker({
       id, multiple: true, placeholder: 'None',
       options: cols.map(c => ({ value: c.name, label: c.name, note: c.cls })),
-      value: Array.isArray(value) ? value : [],
-      onchange: v => emit(v.length ? v : UNSET) });
+      value: Array.isArray(value) ? value : (value === null ? [] : def),
+      onchange: v => emit(S.same(v, def) ? UNSET : (v.length ? v : (def.length ? null : UNSET))) });
     return { inline: el, below: el.chips };
   },
 
   // Features, at the page's rank.
   features(p, env, value, emit, id) {
     const el = picker({
-      id, multiple: true, placeholder: 'None',
+      id, multiple: true, placeholder: p.placeholder || 'None',
       options: (env.features || []).map(f => ({ value: f, label: f })),
       value: Array.isArray(value) ? value : [],
       onchange: v => emit(v.length ? v : UNSET) });
@@ -201,7 +218,8 @@ export function control(p, { value, set, active = true, why = null, env }) {
   const editor = editors[p.type];
   if (!editor) return null;
   const id   = newId('ctl');
-  const help = [noDot(p.desc), p.wired ? 'Its default comes from the project\'s roles.' : null, why].filter(Boolean).join('. ');
+  const help = [noDot(p.desc), p.wired ? 'Its default comes from the project\'s roles.' : null,
+    p.wired_note ? noDot(p.wired_note) : null, why].filter(Boolean).join('. ');
   const row  = controlRow({
     id, label: p.label || p.name, help: help ? `${help}.` : null,
     reset: value === UNSET ? null : { title: 'Back to the default', onclick: () => set(UNSET) } });

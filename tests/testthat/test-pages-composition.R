@@ -89,15 +89,15 @@ test_that("a request to a Composition page is checked before a worker is used", 
   expect_error(check_page_request("stacked-bars", list(steps = list(bars = list(n_features = 0))), summary, state), "n_features")
 
   # The step's own selector chooses the function, and is not passed on.
-  r <- check_page_request("community-types", list(steps = list(types = list(fn = "dmm", n_types = 2:3))), summary, state)
+  r <- check_page_request("community-types", list(steps = list(types = list(method = "dmm", n_types = 2:3))), summary, state)
   expect_identical(r$steps$types$fn, "dmm")
-  expect_null(r$steps$types$args$fn)
+  expect_null(r$steps$types$args$method)
   expect_identical(r$needed, "types")                      # DMM needs no distances
   r <- check_page_request("community-types", list(), summary, state)
   expect_identical(r$steps$types$fn, "enterotype")
   expect_identical(r$needed, c("dist", "types"))
-  expect_error(check_page_request("community-types", list(steps = list(types = list(fn = "kmeans"))), summary, state), "fn")
-  expect_error(check_page_request("community-types", list(steps = list(types = list(fn = "dmm", ch = "medoids"))), summary, state), "ch")
+  expect_error(check_page_request("community-types", list(steps = list(types = list(method = "kmeans"))), summary, state), "method")
+  expect_error(check_page_request("community-types", list(steps = list(types = list(method = "dmm", ch = "medoids"))), summary, state), "ch")
 })
 
 
@@ -172,12 +172,12 @@ test_that("Community types runs, with each of its functions", {
 
   body <- page_check(op, "community-types", text = "nterotype", code = c("jensen(counts)", "enterotype(dist, counts = counts)"))
   expect_identical(body$plot$type, "bar")
-  page_check(op, "community-types", list(steps = list(types = list(fn = "dmm", n_types = 1:3))), code = "dmm(counts, n_types = 1:3)", formats = "png")
-  page_check(op, "community-types", list(steps = list(dist = list(metric = "bray"), types = list(fn = "enterotype", n_types = 2:4)), plot = list(type = "curve")),
+  page_check(op, "community-types", list(steps = list(types = list(method = "dmm", n_types = 1:3))), code = "dmm(counts, n_types = 1:3)", formats = "png")
+  page_check(op, "community-types", list(steps = list(dist = list(metric = "bray"), types = list(method = "enterotype", n_types = 2:4)), plot = list(type = "curve")),
     code = "bray(counts)", formats = "png")
 
   # VALENCIA's centroids are vaginal species: on other samples it warns.
-  body <- page_check_run(op, "community-types", list(steps = list(types = list(fn = "valencia"))))
+  body <- page_check_run(op, "community-types", list(steps = list(types = list(method = "valencia"))))
   expect_true(any(grepl("centroids", unlist(body$warnings))))
 })
 
@@ -221,7 +221,7 @@ test_that("the Composition and Data check pages run on relative abundances", {
   }
 
   # What needs counts is refused before a worker is used, saying why.
-  resp <- op$post("/api/page/run", list(page = "community-types", request = list(steps = list(types = list(fn = "dmm")))))
+  resp <- op$post("/api/page/run", list(page = "community-types", request = list(steps = list(types = list(method = "dmm")))))
   expect_identical(resp$status, 400L)
   expect_match(response_json(resp)$error$message, "counts")
   expect_identical(op$post("/api/page/run", list(page = "reads"))$status, 400L)

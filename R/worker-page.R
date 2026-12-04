@@ -86,10 +86,19 @@ work_page <- function (ctx, file, out_dir, page, request, state, image, checked 
       in_keys          <- c(in_keys, keys[[from[[arg]]]])
       inputs[[name]]   <- from[[arg]]
     }
-    gives <- setdiff(takes, c(def[['chain']][[name]][['omit']], rules_forbid(s[['fn']], s[['args']])))
+    # The prepared table, the metadata and the tree, where the step's
+    # function (or the method it passes its `...` on to) takes them, unless
+    # the page omits them or mieco's rules forbid them.
+    gives <- setdiff(c(takes, if (step_takes_data(s)) "data"), c(def[['chain']][[name]][['omit']], rules_forbid(s[['fn']], s[['args']])))
     if ("counts" %in% gives && !"counts" %in% names(from)) call_args[['counts']] <- prepared[['counts']]
     if ("data" %in% gives) call_args[['data']] <- prepared[['metadata']]
     if ("tree" %in% gives && !is.null(prepared[['tree']])) call_args[['tree']] <- prepared[['tree']]
+
+    if (length(s[['derive']]) > 0) {
+      d         <- def[['chain']][[name]][['defaults_from']]
+      call_args <- derive_args(d, s[['derive']], results[[d[['step']]]], call_args)
+      in_keys   <- c(in_keys, keys[[d[['step']]]], list(s[['derive']]))
+    }
 
     keys[[name]] <- hash_key("step", list(mieco_schema_hash(), s[['fn']], s[['args']], in_keys))
 
@@ -102,7 +111,7 @@ work_page <- function (ctx, file, out_dir, page, request, state, image, checked 
     out <- with_cache(cache, keys[[name]], run_captured(function () with_cpus(ctx, getExportedValue("mieco", s[['fn']]), call_args)))
     if (!is.null(out[['error']])) stop_user(sprintf("Step '%s' (%s) failed: %s", name, s[['fn']], out[['error']]))
 
-    results[[name]] <- out[['value']]
+    results[[name]] <- complete_history(out[["value"]], s[["fn"]], s[["args"]], "data" %in% gives)
     warnings        <- c(warnings, out[['warnings']])
   }
 
@@ -119,9 +128,10 @@ work_page <- function (ctx, file, out_dir, page, request, state, image, checked 
   # The figure: the plot asked for, or the result's own first when the
   # result cannot have it (`result_plot()`). A drawing step's is drawn from
   # its input, and what the plot function returns is its result.
-  plot  <- request[['plot']]
-  step  <- plot[['step']] %||% def[['result']]
-  draws <- step %in% names(drawing)
+  plot     <- request[['plot']]
+  step     <- plot[['step']] %||% def[['result']]
+  draws    <- step %in% names(drawing)
+  warnings <- c(warnings, plot[['note']])
   if (!draws) {
     plot     <- result_plot(plot, results[[step]], request[['steps']][[step]][['fn']])
     warnings <- c(warnings, attr(plot, "note"))
@@ -138,7 +148,7 @@ work_page <- function (ctx, file, out_dir, page, request, state, image, checked 
 
   n       <- list(start = prepared[['n_start']], kept = prepared[['n_kept']] %||% nrow(prepared[['counts']]), rarefied = nrow(prepared[['counts']]))
   methods <- page_methods(
-    results = lapply(drawn, function (name) if (name %in% names(drawing)) drawing[[name]] else results[[name]]),
+    results = methods_results(lapply(drawn, function (name) if (name %in% names(drawing)) drawing[[name]] else results[[name]])),
     before  = prep_methods(prep, state, n),
     after   = if (draws) sprintf("The figure was drawn with %s.", call_text(plot[['fn']], character(0), plot[['args']]))[[1]] )
 
@@ -301,7 +311,7 @@ run_captured <- function (fn) {
         invokeRestart("muffleMessage")
       }),
     atima_http_error = function (e) stop(e),
-    error = function (e) structure(list(message = plain_message(e)), class = "captured_error") )
+    error = function (e) structure(list(message = step_failure(e)), class = "captured_error") )
 
   if (inherits(value, "captured_error"))
     return (list(value = NULL, warnings = warnings, error = value[['message']]))
@@ -482,10 +492,13 @@ result_table <- function (name, x, title = NULL, part = NULL) {
     df <- dist_pairs(x)
   }
 
-  # A value for each sample (alpha diversity), whose `as.data.frame()`
-  # names its column after mieco's internals: named after the method.
+  # A value for each sample (alpha diversity, a log ratio), whose
+  # `as.data.frame()` names its column after mieco's internals: the samples,
+  # and the values in a column named after the method.
   if (is.null(df) && is.atomic(x) && is.null(dim(x)) && !is.null(names(x))) {
-    df <- stats::setNames(data.frame(as.vector(unclass(x)), row.names = names(x)), attr(x, ".mieco")[['fn']] %||% "value")
+    df      <- stats::setNames(data.frame(as.vector(unclass(x)), row.names = names(x)),
+                 attr(x, ".mieco")[['fn']] %||% attr(x, "method", exact = TRUE) %||% "value")
+    samples <- TRUE
   }
 
   if (is.null(df)) df <- tryCatch(as.data.frame(x), error = function (e) NULL)

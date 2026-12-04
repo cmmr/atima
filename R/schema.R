@@ -100,42 +100,83 @@ selector_of <- function (fn) {
 }
 
 
-#' The selector of a step: its function's (`selector_of()`), or, for a
-#' step of several functions none of which has one, the step's own choice
-#' of function (`fn_selector`).
+#______________________________________________________________________________
+# A step of several functions none of which chooses a method from a registry
+# (`c("enterotype", "dmm", "valencia")`, `c("log_ratio", "balance")`): atima
+# offers the functions themselves as the step's methods, named and explained
+# as mieco's own help pages name and describe them, in a selector of its own
+# (`fn_selector`). It is no argument of any of them (`step()` checks that),
+# and is not passed on. A step of several wrappers that do choose from a
+# registry (`c("dist_ord", "count_ord")`) offers all their methods in the
+# selector they share. Either way, the method chosen decides the function
+# that runs.
+
+# The name of atima's selector of a step's function.
+fn_selector <- "method"
+
+
+#' Does atima choose the step's function itself?
+#' @noRd
+fn_selected <- function (step) {
+  length(step[['fn']]) > 1 && all(vapply(step[['fn']], function (fn) is.null(selector_of(fn)), logical(1)))
+}
+
+
+#' The argument that chooses a step's method: its functions' own selector,
+#' or atima's choice of function.
 #' @noRd
 step_selector <- function (step) {
-  sel <- selector_of(step[['fn']][[1]])
-  if (is.null(sel) && length(step[['fn']]) > 1) sel <- fn_selector
-  sel
+  if (fn_selected(step)) return (fn_selector)
+  selector_of(step[['fn']][[1]])
 }
 
-# The name of the selector a step of several functions without a registry
-# gets (`step_selector()`): it is not an argument of any of them, and is
-# not passed on.
-fn_selector <- "fn"
 
-
-#' A function as a choice of a step's own selector (`fn_selector`), with
-#' columns like a registry row's: its name (the title of its help page),
-#' `use_when` (the first sentence of the help page's description), the
-#' values it reads (`input`, from mieco's `count_values`) and a `tier`.
+#' The title and the first sentence of the description of a mieco function's
+#' help page, from the installed package's help.
 #' @noRd
-fn_choice <- function (fn) {
-  rd   <- schema_once("mieco_rd", tools::Rd_db("mieco"))
-  page <- Find(function (r) fn %in% tools:::.Rd_get_metadata(r, "alias"), rd)
-  meta <- function (what) if (is.null(page)) "" else paste(tools:::.Rd_get_metadata(page, what), collapse = " ")
-  desc <- trimws(gsub("[[:space:]]+", " ", meta("description")))
-  list(
-    id       = fn,
-    name     = trimws(meta("title")) %|% fn,
-    input    = as.character(mieco_entry(fn)[['count_values']] %||% "abundances")[[1]],
-    tier     = "standard",
-    use_when = split_sentences(desc)[1] %|% "",
-    fn       = fn )
+fn_help <- function (fn) {
+  db <- schema_once("mieco_rd", tools::Rd_db("mieco"))
+  text <- function (rd, tag) {
+    hit <- Filter(function (x) identical(attr(x, "Rd_tag"), tag), rd)
+    if (length(hit) == 0) return ("")
+    trimws(gsub("[[:space:]]+", " ", paste(unlist(hit[[1]]), collapse = "")))
+  }
+  for (rd in db) {
+    aliases <- vapply(Filter(function (x) identical(attr(x, "Rd_tag"), "\\alias"), rd), function (x) paste(unlist(x), collapse = ""), "")
+    if (!fn %in% trimws(aliases)) next
+    desc  <- text(rd, "\\description")
+    title <- text(rd, "\\title")
+    first <- if (nzchar(desc)) split_sentences(desc)[1] else ""
+    return (list(title = if (nzchar(title)) title else fn, use_when = if (is.na(first)) "" else first))
+  }
+  list(title = fn, use_when = "")
 }
 
-`%|%` <- function (a, b) if (length(a) == 1 && !is.na(a) && nzchar(a)) a else b
+
+#' The step's functions as choices, with the columns of a registry row: its
+#' name (the title of its help page), `use_when` (the first sentence of the
+#' help page's description), the values it reads (`input`, from mieco's
+#' `count_values`) and a `tier`.
+#' @noRd
+fn_choices <- function (step) {
+  lapply(step[['fn']], function (fn) {
+    help  <- fn_help(fn)
+    e     <- mieco_entry(fn)
+    input <- as.character(e[['count_values']] %||% e[['input']] %||% NA)[[1]]
+    list(
+      id = fn, name = help[['title']], input = if (input %in% c("counts", "proportions", "abundances")) input,
+      tier = "standard", use_when = help[['use_when']], fn = fn, wrapper = fn )
+  })
+}
+
+
+#' atima's selector of a step's function, as a control.
+#' @noRd
+fn_selector_param <- function (step) {
+  list(name = fn_selector, label = param_label(fn_selector), type = "choice",
+       desc = "Which of mieco's functions computes the result.", required = TRUE, max_n = 1L,
+       default = step[['defaults']][[fn_selector]] %||% step[['fn']][[1]])
+}
 
 
 #' The arguments of a function that a page offers: all but the ones only an
@@ -175,6 +216,20 @@ choice_context <- function (summary, state) {
 }
 
 
+#' The same, for one page: with the page's own preparation; and a page that
+#' uses the counts before rarefying because its methods model sequencing
+#' depth themselves (`prep_instead(depth = "as_is")`) does not warn that
+#' they are not rarefied.
+#' @param override  The user's preparation for this page alone, if any.
+#' @noRd
+page_choice_context <- function (def, summary, state, override = NULL) {
+  prep <- if (is.null(override)) page_preparation(def, state) else state[['preparation']]
+  ctx  <- choice_context(summary, utils::modifyList(state, list(preparation = prep), keep.null = TRUE))
+  if (!is.null(def[['prep']][['depth']])) ctx[['as_is']] <- FALSE
+  ctx
+}
+
+
 #' Why the project cannot use a registry row (a metric, method or test), or
 #' `NULL` if it can. Such a choice is shown, disabled, with the reason.
 #' @noRd
@@ -185,6 +240,9 @@ choice_disabled <- function (choice, ctx) {
 
   if ((isTRUE(choice[['tree']]) || isTRUE(choice[['phylo']])) && !isTRUE(ctx[['tree']]))
     return ("Needs a phylogenetic tree, which this project does not have.")
+
+  # What the step's own function cannot do with a method (`step(unavailable)`).
+  if (is.function(ctx[['unavailable']])) return (ctx[['unavailable']](choice))
 
   NULL
 }
@@ -237,29 +295,28 @@ annotate_choice <- function (choice, wrapper, ctx) {
 wired_defaults <- function (wired, state) {
   out <- list()
   for (name in names(wired)) {
-    value <- state[['roles']][[wired[[name]][['role']]]]
-    if (is.list(value) && isTRUE(wired[[name]][['flag']])) value <- flag_column(wired[[name]][['role']])
+    w     <- wired[[name]]
+    value <- state[['roles']][[w[['role']]]]
+    if (is.list(value) && isTRUE(w[['flag']])) value <- flag_column(w[['role']])
     if (is.list(value)) value <- value[['column']]
-    value <- as.character(value)
-    class <- wired[[name]][['class']]
-    if (!is.null(class)) {
-      of    <- names(Filter(function (k) identical(as.character(k), class), state[['columns']] %||% list()))
-      value <- c(intersect(value, of), of)
+    value <- as.character(unlist(value))
+    if (!is.null(w[['class']])) {
+      of    <- names(Filter(function (k) identical(as.character(k), w[['class']]), state[['columns']] %||% list()))
+      value <- if (isTRUE(w[['all']])) intersect(value, of) else c(intersect(value, of), of)
     }
-    if (length(value) > 0) out[[name]] <- value[[1]]
+    if (length(value) > 0) out[[name]] <- if (isTRUE(w[['all']])) value else value[[1]]
   }
   out
 }
 
 
 #' The candidates for a step's method: the registry rows of each of its
-#' functions, each with the wrapper that runs it, mieco's recommended ones
-#' first (`tier`), in mieco's order within a tier.
+#' functions, or the functions themselves (`fn_choices()`), each with the
+#' wrapper that runs it, those the step offers (`only`), mieco's
+#' recommended ones first (`tier`), in mieco's order within a tier.
 #' @noRd
 step_choices <- function (step) {
-  if (identical(step_selector(step), fn_selector))
-    return (lapply(step[['fn']], function (fn) c(fn_choice(fn), list(wrapper = fn))))
-  choices <- unlist(recursive = FALSE, lapply(step[['fn']], function (fn) {
+  choices <- if (fn_selected(step)) fn_choices(step) else unlist(recursive = FALSE, lapply(step[['fn']], function (fn) {
     sel <- selector_of(fn)
     if (is.null(sel)) return (list())
     p <- Filter(function (p) identical(p[['name']], sel), mieco_entry(fn)[['params']])[[1]]
@@ -318,74 +375,106 @@ step_method <- function (step, value) {
 #' @param ctx    From `choice_context()`.
 #' @param wired  The page's defaults from roles (`wired_defaults()`).
 #' @return `list(name, fns, optional, on, inputs, selector, params,
-#'         methods)`. `params` are the controls of the step's function (the
-#'         first, when several share them); the selector's `choices` are
-#'         the registry rows of all of them, annotated (`annotate_choice()`);
-#'         `methods` holds, for a wrapper that passes its `...` on, each
-#'         method's own controls (those the wrapper does not have), by the
-#'         method's id; `design` names the controls that only apply to a
-#'         method with a model of the samples (`design` other than
-#'         `"none"`).
+#'         methods, design, covariates, title)`. `params` are the controls
+#'         of the step's function (the first, when several wrappers share
+#'         them; with atima's choice of function, the selector and the
+#'         controls all the functions share); the selector's `choices` are
+#'         the registry rows of all of them, or the functions, annotated
+#'         (`annotate_choice()`); `methods` holds, for a wrapper that passes
+#'         its `...` on, each method's own controls (those the wrapper does
+#'         not have), and with atima's choice of function each function's
+#'         own, by the method's id; `design` names the controls that only
+#'         apply to a method with a model of the samples (`design` other
+#'         than `"none"`), and `covariates` those a method that compares
+#'         one grouping does not use.
 #' @noRd
 step_schema <- function (name, step, ctx, wired) {
 
-  fn     <- step[['fn']][[1]]
-  sel    <- step_selector(step)
-  own    <- identical(sel, fn_selector)
-  params <- if (own) list() else relabel_params(offered_params(mieco_entry(fn)[['params']], step[['hide']]), step[['labels']])
-  params <- rules_as_when(fn, params)
+  sel  <- step_selector(step)
+  fns  <- fn_selected(step)
+  dots <- any(vapply(step[['fn']], passes_dots, logical(1)))
+  ctx[['unavailable']] <- step[['unavailable']]
 
-  # Defaults: atima's for the step, then those from the roles.
-  for (arg in intersect(names(params), names(step[['defaults']])))
-    params[[arg]][['default']] <- step[['defaults']][[arg]]
-  for (arg in intersect(names(params), names(wired))) {
-    params[[arg]][['default']] <- wired[[arg]]
-    params[[arg]][['wired']]   <- TRUE
-  }
+  # The step's own controls: its function's (the first's, when several
+  # wrappers share them); with atima's choice of function, the selector and
+  # the controls that all the functions share, described alike.
+  params <- if (fns) c(stats::setNames(list(fn_selector_param(step)), sel), shared_params(step))
+            else step_params(step, step[['fn']][[1]])
+  params <- with_defaults(params, step, wired)
 
   methods <- NULL
 
   if (!is.null(sel)) {
 
     choices <- step_choices(step)
-    if (own)
-      params[[sel]] <- list(
-        name = sel, label = "Analysis", type = "choice",
-        desc = "Which analysis the step runs.", default = step[['defaults']][[sel]] %||% fn )
     params[[sel]][['choices']] <- lapply(choices, function (ch) annotate_choice(ch[setdiff(names(ch), "wrapper")], ch[['wrapper']], ctx))
     params[[sel]][['default']] <- usable_default(step, params[[sel]][['default']], ctx)
 
-    # The method's own controls: those of the function a wrapper passes its
-    # `...` on to, or, with the step's own selector, each function's.
-    if (own || any(vapply(step[['fn']], passes_dots, logical(1)))) {
+    # Each method's own controls: those of the function a wrapper passes its
+    # `...` on to, or, with atima's choice of function, those of each
+    # function that the others do not share.
+    if (fns || dots) {
       methods <- list()
       for (ch in choices) {
-        if (!own && (!passes_dots(ch[['wrapper']]) || is.na(ch[['fn']] %||% NA))) next
-        mine <- relabel_params(offered_params(mieco_entry(ch[['fn']])[['params']], c(step[['hide']], names(params))), step[['labels']])
-        mine <- rules_as_when(ch[['fn']], mine)
-        for (arg in intersect(names(mine), names(step[['defaults']])))
-          mine[[arg]][['default']] <- step[['defaults']][[arg]]
-        for (arg in intersect(names(mine), names(wired))) {
-          mine[[arg]][['default']] <- wired[[arg]]
-          mine[[arg]][['wired']]   <- TRUE
-        }
-        methods[[ch[['id']]]] <- unname(mine)
+        if (!fns && (!passes_dots(ch[['wrapper']]) || is.na(ch[['fn']] %||% NA))) next
+        methods[[ch[['id']]]] <- unname(with_defaults(step_params(step, ch[['fn']], exclude = names(params)), step, wired))
       }
     }
   }
 
   out <- list(
-    name     = name,
-    fns      = as.list(step[['fn']]),
-    optional = step[['optional']],
-    on       = step[['on']],
-    inputs   = step[['inputs']],
-    selector = sel,
-    params   = unname(params),
-    methods  = methods,
-    design   = as.list(if (any(vapply(step[['fn']], passes_dots, logical(1)))) intersect(design_params, names(params))) )
+    name       = name,
+    fns        = as.list(step[['fn']]),
+    optional   = step[['optional']],
+    on         = step[['on']],
+    inputs     = step[['inputs']],
+    selector   = sel,
+    params     = unname(params),
+    methods    = methods,
+    design     = as.list(if (dots) intersect(design_params, names(params))),
+    covariates = as.list(intersect(c("given", "formula"), names(params))) )
   out[['title']] <- step[['title']]
   out
+}
+
+
+#' The controls of one function of a step: the arguments it offers, with
+#' the labels the step gives them, mieco's rules as conditions (`when`) and
+#' where their default comes from another step's result.
+#' @param exclude  Arguments shown elsewhere (the wrapper's own).
+#' @noRd
+step_params <- function (step, fn, exclude = character(0)) {
+  params <- offered_params(mieco_entry(fn)[['params']], c(step[['hide']], exclude))
+  params <- relabel_params(params, step[['labels']])
+  params <- rules_as_when(fn, params)
+  derived_params(step, params)
+}
+
+
+#' The controls the functions of a step that atima chooses among share: the
+#' arguments every one of them describes alike (`log_ratio()` and
+#' `balance()` share their features, not their pseudocount).
+#' @noRd
+shared_params <- function (step) {
+  each <- lapply(step[['fn']], function (fn) step_params(step, fn))
+  same <- Filter(function (arg) all(vapply(each[-1], function (p) identical(p[[arg]], each[[1]][[arg]]), logical(1))), names(each[[1]]))
+  each[[1]][same]
+}
+
+
+#' Controls with their defaults: atima's for the step, then those from the
+#' roles; and the note on a model's control when the page builds a model
+#' from the roles for some methods (`design_note()`).
+#' @noRd
+with_defaults <- function (params, step, wired) {
+  for (arg in intersect(names(params), names(step[['defaults']])))
+    params[[arg]][['default']] <- step[['defaults']][[arg]]
+  for (arg in intersect(names(params), names(wired))) {
+    params[[arg]][['default']] <- wired[[arg]]
+    params[[arg]][['wired']]   <- TRUE
+  }
+  if (!is.null(params[['formula']])) params[['formula']][['wired_note']] <- design_note(wired)
+  params
 }
 
 
@@ -415,10 +504,11 @@ rules_as_when <- function (fn, params) {
 
 #' Does a wrapper return the result of the method it chose? mieco describes
 #' such a wrapper's result by one of its methods' (`alpha_test()` returns
-#' `kind` "alpha_kruskal", `dist_test()` "permanova"); a wrapper that makes
-#' a result of its own (`batch_correct()`, `rarefaction_curve()`,
-#' `dist_ord()`) has a kind of its own, and its methods' descriptions say
-#' nothing of its result.
+#' `kind` "alpha_kruskal", `dist_test()` "permanova", `da_test()` "da_lm"),
+#' and each method's description says what its result can draw. A wrapper
+#' that makes a result of its own (`batch_correct()`, `rarefaction_curve()`,
+#' `dist_ord()`, `da_sensitivity()`) has a kind of its own, and its methods'
+#' descriptions say nothing of its result.
 #' @noRd
 returns_method <- function (fn) {
   sel <- selector_of(fn)
@@ -429,32 +519,58 @@ returns_method <- function (fn) {
 }
 
 
-#' The functions whose results a step can give, for their plots: its own,
-#' then, for a wrapper that returns its method's result, those of the
-#' methods its selector offers, which say more precisely what their results
-#' can draw (a wrapper's are those all its methods share).
+#' Does mieco describe what a function returns?
 #' @noRd
-step_plot_fns <- function (step) {
-  wrappers <- Filter(returns_method, step[['fn']])
-  choices  <- Filter(function (ch) ch[['wrapper']] %in% wrappers, step_choices(step))
-  methods  <- vapply(choices, function (ch) as.character(ch[['fn']] %||% NA), character(1))
-  methods  <- methods[!is.na(methods) & methods %in% getNamespaceExports("mieco")]
-  methods  <- Filter(function (fn) !is.null(tryCatch(mieco_entry(fn)[['returns']], error = function (e) NULL)), methods)
-  unique(c(step[['fn']], methods))
+has_returns <- function (fn) {
+  is_scalar_character(fn) && !is.na(fn) && fn %in% getNamespaceExports("mieco") &&
+    !is.null(tryCatch(mieco_entry(fn)[['returns']], error = function (e) NULL))
 }
 
 
-#' What a checked step's result can be: the `returns` of the method that
-#' runs, where its wrapper returns the method's result and mieco describes
-#' it, else of the step's function.
-#' @param s  The checked step, `list(fn, args)`.
+#' What a step's results can be, for their plots: for each of its
+#' functions, its own `returns`; for a wrapper that returns its method's
+#' result, the `returns` of each method's function (the default method's
+#' first), and its own for the methods mieco does not describe; for
+#' atima's choice of function, each function's. Each carries `methods`, the
+#' ids of the step's methods whose result it describes (`NULL` for a step
+#' without a selector).
+#' @return A list of mieco `returns` descriptions.
 #' @noRd
-step_returns <- function (step, s) {
-  sel <- selector_of(s[['fn']])
-  if (!is.null(sel) && returns_method(s[['fn']])) {
-    fn <- step_method(step, s[['args']][[sel]])[['choice']][['fn']]
-    if (is_scalar_character(fn) && fn %in% step_plot_fns(step)) return (mieco_entry(fn)[['returns']])
+step_returns <- function (step) {
+
+  choices <- step_choices(step)
+  sel     <- step_selector(step)
+  ids     <- function (chs) vapply(chs, function (ch) ch[['id']], character(1))
+  first   <- if (!is.null(sel)) step_method(step, step[['defaults']][[sel]] %||% NA_character_)
+  out     <- list()
+
+  for (fn in step[['fn']]) {
+    mine <- Filter(function (ch) identical(ch[['wrapper']], fn), choices)
+    if (!is.null(sel) && length(mine) == 0) next
+    if (fn_selected(step) || !returns_method(fn)) {
+      out <- c(out, list(c(mieco_entry(fn)[['returns']], list(methods = if (!is.null(sel)) ids(mine)))))
+      next
+    }
+    fns <- unique(unlist(lapply(Filter(function (ch) has_returns(ch[['fn']]), mine), function (ch) ch[['fn']])))
+    if (isTRUE(first[['choice']][['fn']] %in% fns)) fns <- unique(c(first[['choice']][['fn']], fns))
+    for (f in fns)
+      out <- c(out, list(c(mieco_entry(f)[['returns']], list(methods = ids(Filter(function (ch) identical(ch[['fn']], f), mine))))))
+    rest <- Filter(function (ch) !has_returns(ch[['fn']]), mine)
+    if (length(rest) > 0) out <- c(out, list(c(mieco_entry(fn)[['returns']], list(methods = ids(rest)))))
   }
+
+  out
+}
+
+
+#' What one checked step's result can be: the `returns` of the method that
+#' ran, for a wrapper that returns its method's result and atima's choice
+#' of function, else of the step's function.
+#' @param s  The checked step, `list(fn, own, args)`.
+#' @noRd
+checked_returns <- function (step, s) {
+  own <- s[['own']]
+  if (!fn_selected(step) && returns_method(s[['fn']]) && has_returns(own)) return (mieco_entry(own)[['returns']])
   mieco_entry(s[['fn']])[['returns']]
 }
 
@@ -470,28 +586,37 @@ relabel_params <- function (params, labels) {
 #' The ways a page's results can be drawn, and the controls of each.
 #'
 #' A result's plots are its own (`attr(x, ".mieco")$plots`), which only the
-#' worker sees; here are all the plots the functions of each drawn step can
-#' give, so that the browser has the controls of whichever the result has.
+#' worker sees; here are all the plots each drawn step's results can have
+#' (`step_returns()`), so that the browser has the controls of whichever
+#' the result has. A plot that only some of the step's methods' results
+#' have says which (`methods`), and so does an argument that the plot of
+#' only some of them takes; where the methods' results of one type of plot
+#' take different arguments, the plot has all of them. A drawing step
+#' (`draws_itself()`) has one plot, its own call, whose controls are the
+#' step's.
 #'
 #' @param def    The page's definition.
 #' @param wired  The page's defaults from roles.
-#' @return A list of `list(step, type, fn, kind, params)`, by drawn step,
-#'         each step's default plot first.
+#' @return A list of `list(step, type, fn, kind, params, methods)`, by drawn
+#'         step, each step's default plot first.
 #' @noRd
 plot_schemas <- function (def, wired) {
 
-  plots <- list()
+  plots  <- list()
+  every  <- list()   # by step: the ids of its methods
+  offers <- list()   # by plot: the methods whose result has it
+  takers <- list()   # by plot and argument: the methods whose result's plot takes it
 
-  for (step in def[['draw']]) for (fn in step_plot_fns(def[['chain']][[step]])) {
-    if (draws_itself(fn)) {
-      # A drawing step: its controls are the step's.
-      plots[[length(plots) + 1]] <- list(step = step, type = sub("^plot_", "", fn), fn = fn, kind = NULL, params = list())
-      break
+  for (step in def[['draw']]) {
+
+    s <- def[['chain']][[step]]
+    if (draws_itself(s[['fn']])) {
+      plots[[length(plots) + 1]] <- list(step = step, type = sub("^plot_", "", s[['fn']][[1]]), fn = s[['fn']][[1]], kind = NULL, params = list())
+      next
     }
-    returns <- mieco_entry(fn)[['returns']]
-    for (type in unlist(returns[['plots']])) {
-      have <- vapply(plots, function (p) paste(p[['step']], p[['type']]), character(1))
-      if (paste(step, type) %in% have) next
+    every[[step]] <- vapply(step_choices(s), function (ch) ch[['id']], character(1))
+
+    for (returns in step_returns(s)) for (type in unlist(returns[['plots']])) {
       plot_fn <- paste0("plot_", type)
       kinds   <- mieco_entry(plot_fn)[['kinds']]
       kind    <- intersect(unlist(returns[['kind']]), names(kinds))
@@ -501,7 +626,28 @@ plot_schemas <- function (def, wired) {
         params[[arg]][['default']] <- wired[[arg]]
         params[[arg]][['wired']]   <- TRUE
       }
+      key <- paste(step, type)
+      offers[[key]] <- c(offers[[key]], returns[['methods']])
+      for (arg in names(params)) takers[[key]][[arg]] <- c(takers[[key]][[arg]], returns[['methods']])
+      have <- vapply(plots, function (p) paste(p[['step']], p[['type']]), character(1))
+      if (key %in% have) {
+        i     <- match(key, have)
+        known <- vapply(plots[[i]][['params']], function (p) p[['name']], character(1))
+        plots[[i]][['params']] <- c(plots[[i]][['params']], unname(params[setdiff(names(params), known)]))
+        next
+      }
       plots[[length(plots) + 1]] <- list(step = step, type = type, fn = plot_fn, kind = kind[[1]], params = unname(params))
+    }
+  }
+
+  for (i in seq_along(plots)) {
+    key  <- paste(plots[[i]][['step']], plots[[i]][['type']])
+    have <- unique(offers[[key]])
+    if (length(have) == 0) next
+    if (!setequal(have, every[[plots[[i]][['step']]]])) plots[[i]][['methods']] <- as.list(have)
+    for (j in seq_along(plots[[i]][['params']])) {
+      some <- unique(takers[[key]][[plots[[i]][['params']][[j]][['name']]]])
+      if (!setequal(some, have)) plots[[i]][['params']][[j]][['methods']] <- as.list(some)
     }
   }
 
@@ -531,7 +677,7 @@ page_schema <- function (id, summary, state) {
 
   if (is.null(def[['chain']])) return (base)
 
-  ctx   <- choice_context(summary, state)
+  ctx   <- page_choice_context(def, summary, state)
   wired <- wired_defaults(def[['wired']], state)
 
   c(base, list(
@@ -655,7 +801,7 @@ check_page_request <- function (id, request, summary, state) {
     preparation <- check_preparation(request[['preparation']], summary, state[['data_type']])
 
   prep_state <- utils::modifyList(state, list(preparation = page_preparation(def, state, preparation)), keep.null = TRUE)
-  ctx        <- choice_context(summary, prep_state)
+  ctx        <- page_choice_context(def, summary, prep_state, preparation)
   wired      <- wired_defaults(def[['wired']], state)
   data       <- check_data(summary, prep_state)
 
@@ -694,23 +840,28 @@ check_page_request <- function (id, request, summary, state) {
 
 
 #' One step's part of `check_page_request()`.
-#' @return `list(fn, args)`.
+#' @return `list(fn, own, args, derive)`: the function that runs, the
+#'         function of the method it runs (`NA` or `NULL` where there is
+#'         none), the arguments as mieco reads them, and the arguments whose
+#'         default the worker works out from another step's result
+#'         (`step(defaults_from)`).
 #' @noRd
 check_step <- function (step, given, wired, data, ctx) {
 
   fn  <- step[['fn']][[1]]
   sel <- step_selector(step)
-  own <- identical(sel, fn_selector)
+  fns <- fn_selected(step)
+  ctx[['unavailable']] <- step[['unavailable']]
 
-  # With the step's own selector, the arguments are the chosen function's.
-  if (own) {
+  # With atima's choice of function, the arguments are the chosen one's.
+  if (fns) {
     method <- step_method(step, given[[sel]] %||% usable_default(step, step[['defaults']][[sel]] %||% fn, ctx))
     if (is.null(method)) stop(sprintf("`%s` is not one of the choices this page offers", sel))
     fn <- method[['fn']]
   }
 
   params  <- mieco_entry(fn)[['params']]
-  offered <- names(offered_params(params, step[['hide']]))
+  offered <- c(names(offered_params(params, step[['hide']])), if (fns) sel)
 
   # A default from the roles applies to an argument the step hides, too:
   # the user sets it with the roles, not on the page.
@@ -727,18 +878,27 @@ check_step <- function (step, given, wired, data, ctx) {
   hidden <- intersect(names(given), c(page_hidden, step[['hide']]))
   if (length(hidden) > 0) stop("`", hidden[[1]], "` is not an argument this page offers")
 
+  own <- NULL
+
   if (!is.null(sel)) {
     if (!sel %in% names(given)) {
-      mine <- if (!own) Filter(function (p) identical(p[['name']], sel), params)
-      args[[sel]] <- usable_default(step, args[[sel]] %||% (if (own) fn) %||% mine[[1]][['default']], ctx)
+      mine <- if (!fns) Filter(function (p) identical(p[['name']], sel), params)
+      args[[sel]] <- usable_default(step, args[[sel]] %||% (if (fns) fn) %||% mine[[1]][['default']], ctx)
     }
-    method <- step_method(step, args[[sel]] %||% (if (own) fn))
+    method <- step_method(step, args[[sel]] %||% (if (fns) fn))
     if (is.null(method))
       stop(sprintf("`%s` is not one of the choices this page offers", sel))
     fn          <- method[['fn']]
+    own         <- method[['choice']][['fn']]
     args[[sel]] <- method[['id']]
     if (!is.null(why <- choice_disabled(method[['choice']], ctx)))
       stop(sprintf("`%s = \"%s\"` cannot be used. %s", sel, method[['id']], why))
+
+    # The method's own arguments, passed on by the wrapper, take their
+    # defaults from the roles too.
+    passed <- setdiff(intersect(names(wired), method_own_params(step, method[['choice']], offered)), names(given))
+    for (arg in passed) args[[arg]] <- wired[[arg]]
+    wired_here <- c(wired_here, passed)
 
     # A method with no model of the samples takes no groups; a default
     # from the roles does not apply to it. (Only where the wrapper hands its
@@ -747,8 +907,12 @@ check_step <- function (step, given, wired, data, ctx) {
     if (identical(method[['choice']][['design']], "none") && passes_dots(fn))
       args <- args[setdiff(names(args), intersect(wired_here, design_params))]
 
-    # The step's own selector is not an argument of the function.
-    if (own) args[[sel]] <- NULL
+    # The rest of the design follows the method (`finish_design()`).
+    args <- finish_design(args, method[['choice']], wired, wired_here, given,
+      c(offered, method_own_params(step, method[['choice']], offered)))
+
+    # atima's own selector of the function is no argument of it.
+    if (fns) args[[sel]] <- NULL
   }
 
   args <- c(args[setdiff(names(args), names(step[['fixed']]))], step[['fixed']])
@@ -757,7 +921,14 @@ check_step <- function (step, given, wired, data, ctx) {
   # it out (`groups` of `hill_extrapolation()` without `incidence`).
   args <- args[setdiff(names(args), intersect(wired_here, rules_forbid(fn, args)))]
 
-  list(fn = fn, args = mieco_check(fn, args, data = data))
+  # Arguments whose default is worked out from another step's result
+  # (`step(defaults_from)`) are checked with stand-ins, and left out.
+  derive  <- derived_pending(step, given)
+  args    <- c(args, derived_stand_ins(derive, args, data))
+  checked <- mieco_check(fn, args, data = data)
+  checked <- checked[setdiff(names(checked), derive)]
+
+  list(fn = fn, own = own, args = checked, derive = derive)
 }
 
 
@@ -785,12 +956,21 @@ rules_forbid <- function (fn, args) {
 
 
 #' The plot's part of `check_page_request()`.
+#'
+#' The plot asked for must be one that the step's results can have
+#' (`step_returns()`). When the method that runs cannot draw it (the plot
+#' of another method's result, asked for while it was shown), it is the
+#' first plot of this method's result, and a note says so if the plot was
+#' asked for by name; the worker does the same for what only the result
+#' itself shows (`result_plot()`).
+#'
 #' @param steps  The checked steps that run, by name.
 #' @param plot   `list(step, type, args)`, any of them left out: the
 #'               result's default plot.
-#' @return `list(step, type, fn, kind, args, chosen)`: `chosen` says
-#'         whether the request named the type (else the worker draws the
-#'         result's own first plot, `result_plot()`).
+#' @return `list(step, type, fn, kind, args, chosen, note)`: `chosen` says
+#'         whether the request named the type that is drawn (else the
+#'         worker draws the result's own first plot, `result_plot()`);
+#'         `note`, why another plot than the one named is drawn.
 #' @noRd
 check_plot <- function (def, steps, plot, wired, data) {
 
@@ -812,9 +992,23 @@ check_plot <- function (def, steps, plot, wired, data) {
     return (list(step = step, type = type, fn = steps[[step]][['fn']], kind = NULL, args = steps[[step]][['args']]))
   }
 
-  returns <- step_returns(def[['chain']][[step]], steps[[step]])
+  returns <- checked_returns(def[['chain']][[step]], steps[[step]])
   types   <- unlist(returns[['plots']])
   type    <- plot[['type']] %||% types[[1]]
+  chosen  <- !is.null(plot[['type']])
+  note    <- NULL
+  given   <- plot[['args']] %||% list()
+  if (!is.list(given) || (length(given) > 0 && is.null(names(given)))) stop("must give the plot's arguments by name")
+
+  # A plot that another method's result has, but not this one's: this
+  # result's first plot.
+  others <- unlist(lapply(step_returns(def[['chain']][[step]]), function (r) unlist(r[['plots']])))
+  if (!is_one_of(type, types) && is_one_of(type, others)) {
+    note   <- sprintf("This result has no %s plot, so it is drawn as %s.", type, types[[1]])
+    type   <- types[[1]]
+    given  <- list()
+    chosen <- FALSE
+  }
   if (!is_one_of(type, types)) stop("asks for a plot, '", log_truncate(as.character(type), 40L), "', that this result cannot have")
 
   plot_fn <- paste0("plot_", type)
@@ -822,17 +1016,20 @@ check_plot <- function (def, steps, plot, wired, data) {
   kind    <- intersect(unlist(returns[['kind']]), names(kinds))[[1]]
   offered <- names(offered_params(kinds[[kind]][['args']]))
 
+  # Arguments the plots of other methods' results take, but not this one.
+  shown <- unlist(lapply(Filter(function (p) p[['step']] == step && p[['type']] == type, plot_schemas(def, wired)),
+    function (p) vapply(p[['params']], function (q) q[['name']], character(1))))
+  given <- given[!names(given) %in% setdiff(shown, offered)]
+
   args <- list()
   for (arg in intersect(names(wired), offered)) args[[arg]] <- wired[[arg]]
-  given <- plot[['args']] %||% list()
-  if (!is.list(given) || (length(given) > 0 && is.null(names(given)))) stop("must give the plot's arguments by name")
   for (arg in names(given)) args[[arg]] <- given[[arg]]
 
   args <- tryCatch(
     expr  = mieco_check(plot_fn, args, data = data, kind = kind),
     error = function (e) stop(call. = FALSE, "has a problem in the plot: ", plain_message(e)) )
 
-  list(step = step, type = type, fn = plot_fn, kind = kind, args = args, chosen = !is.null(plot[['type']]))
+  list(step = step, type = type, fn = plot_fn, kind = kind, args = args, chosen = chosen, note = note)
 }
 
 

@@ -113,17 +113,41 @@ export function show(container, id, settings = null) {
   // result's own first plot can depend on the result.
   let shown = null;
 
+  /** The id of the method a step has chosen, or null. */
+  function plotMethod(stepName) {
+    const step = schema.steps.find(s => s.name === stepName);
+    const ch   = step ? S.chosen(step, st.values[step.name] || {}) : null;
+    return ch ? ch.id : null;
+  }
+
+  /**
+   * Is a plot one the schema offers, and can the result of the method its
+   * step has chosen have it? A plot that only some methods' results have
+   * names them (`methods`); the server draws such a result's first plot.
+   */
+  function available(pl) {
+    const p = pl && S.plotFor(schema, pl.step, pl.type);
+    if (!p) return false;
+    const m = plotMethod(pl.step);
+    return !(m && p.methods && !p.methods.includes(m));
+  }
+
+  /** A plot's name, for its tab: by its type, and the kind of result it draws. */
+  function plotName(step, type) {
+    return S.plotLabel(type, (S.plotFor(schema, step, type) || {}).kind);
+  }
+
   /** The plot to ask for: the user's, else the one last drawn, else none (the result's first). */
   function askedPlot() {
-    if (st.plot && S.plotFor(schema, st.plot.step, st.plot.type)) return st.plot;
-    if (shown && S.plotFor(schema, shown.step, shown.type)) return shown;
+    if (available(st.plot)) return st.plot;
+    if (available(shown)) return shown;
     return null;
   }
 
   function currentPlot() {
     const asked = askedPlot();
     if (asked) return asked;
-    const first = (schema.plots || []).find(p => p.step === schema.result);
+    const first = (schema.plots || []).find(p => p.step === schema.result && available(p));
     return first ? { step: first.step, type: first.type } : null;
   }
 
@@ -143,7 +167,7 @@ export function show(container, id, settings = null) {
     // A plot of a step other than the result is named with the step too.
     const tabLabel = pl => {
       const step = pl.step !== schema.result && schema.steps.find(s => s.name === pl.step);
-      return step ? `${S.plotLabel(pl.type)} · ${stepTitle(step)}` : S.plotLabel(pl.type);
+      return step ? `${plotName(pl.step, pl.type)} · ${stepTitle(step)}` : plotName(pl.step, pl.type);
     };
     fill(tabBar,
       plotTabs.map(pl => tabButton(`${pl.step}/${pl.type}`, tabLabel(pl), 'chart-simple',
@@ -195,8 +219,8 @@ export function show(container, id, settings = null) {
     const pl  = now && S.plotFor(schema, now.step, now.type);
     const key = pl ? `${pl.step}/${pl.type}` : null;
     const plotBox = pl && pl.params.length
-      ? h('div.step', h('div.step-head', h('h3', `Plot: ${S.plotLabel(pl.type)}`)),
-          controlList(S.plotControls(pl, st.plotValues[key] || {}), st.plotValues[key] || {}, (name, v) => setPlotValue(key, name, v), env))
+      ? h('div.step', h('div.step-head', h('h3', `Plot: ${plotName(pl.step, pl.type)}`)),
+          controlList(S.plotControls(pl, st.plotValues[key] || {}, plotMethod(pl.step)), st.plotValues[key] || {}, (name, v) => setPlotValue(key, name, v), env))
       : null;
 
     fill(aside,
@@ -312,7 +336,7 @@ export function show(container, id, settings = null) {
     if (!was || was.step !== shown.step || was.type !== shown.type) drawControls();
 
     lastPlots = (resp.plots || []).flatMap(p => (p.types || []).map(type => ({ step: p.step, type, title: p.title })));
-    img.alt = `${S.plotLabel(resp.plot.type)} of ${(lastPlots.find(p => p.step === resp.plot.step) || {}).title || schema.label}.`;
+    img.alt = `${plotName(resp.plot.step, resp.plot.type)} of ${(lastPlots.find(p => p.step === resp.plot.step) || {}).title || schema.label}.`;
     drawTabs(lastPlots);
     drawPrep(resp.preparation);
 

@@ -78,6 +78,13 @@ page_areas <- list(
 #'                  of `as.data.frame()` of it: an element of a list (a
 #'                  result that is a list of tables, or what a plot function
 #'                  returns), or else an attribute.
+#' @param unavailable  A function of a method's registry row that says why
+#'                  the step's function cannot run that method, or `NULL`
+#'                  if it can: such a method is shown, disabled, with the
+#'                  reason.
+#' @param defaults_from  Arguments whose default is worked out from another
+#'                  step's result, when the user leaves them empty
+#'                  (`from_result()`, `R/schema-methods.R`).
 #' @return A list of class `page_step`.
 #'
 #' A step whose function is one of mieco's plot functions (`plot_*()`)
@@ -85,16 +92,30 @@ page_areas <- list(
 #' is a *drawing step* (`draws_itself()`). The figure is that call; the
 #' step's table is a part of what the call returns (`table`).
 #'
-#' A step of several functions none of which chooses a method from a
-#' registry (`c("enterotype", "dmm")`) gets a selector of its own,
-#' `fn_selector`, whose choices are the functions.
+#' A step of several functions has one selector, whatever kind they are:
+#' several wrappers that each choose a method from a registry
+#' (`c("dist_ord", "count_ord")`) offer all their methods in the selector
+#' they share; several functions none of which does
+#' (`c("enterotype", "dmm", "valencia")`, `c("log_ratio", "balance")`) get
+#' atima's own selector, `method` (`fn_selector`), whose choices are the
+#' functions, named and explained as their help pages are. Either way the
+#' method chosen decides the function that runs, the controls of its own
+#' (`methods` in the schema) and the plots its result can have.
 #' @noRd
 step <- function (fn, ..., optional = FALSE, defaults = list(), fixed = list(), hide = character(0), on = FALSE,
-                  title = NULL, only = NULL, labels = list(), omit = character(0), table = NULL) {
+                  title = NULL, only = NULL, labels = list(), omit = character(0), table = NULL,
+                  unavailable = NULL, defaults_from = NULL) {
   stopifnot(is.character(fn), length(fn) >= 1)
   stopifnot(all(fn %in% getNamespaceExports("mieco")))
   stopifnot(is.null(title) || is_scalar_character(title), is.null(only) || is.character(only))
   stopifnot(is.list(labels), is.character(omit), is.null(table) || is_scalar_character(table))
+  stopifnot(is.null(unavailable) || is.function(unavailable), is.null(defaults_from) || inherits(defaults_from, "page_from_result"))
+  if (length(fn) > 1) {
+    sels <- lapply(fn, selector_of)
+    nones <- vapply(sels, is.null, logical(1))
+    stopifnot(all(nones) || (!any(nones) && length(unique(unlist(sels))) == 1))
+    if (all(nones)) stopifnot(!any(vapply(fn, function (f) fn_selector %in% names(formals(getExportedValue("mieco", f))), logical(1))))
+  }
   structure(class = "page_step", list(
     fn       = fn,
     inputs   = list(...),
@@ -107,7 +128,9 @@ step <- function (fn, ..., optional = FALSE, defaults = list(), fixed = list(), 
     only     = only,
     labels   = labels,
     omit     = omit,
-    table    = table ))
+    table    = table,
+    unavailable   = unavailable,
+    defaults_from = defaults_from ))
 }
 
 
@@ -125,22 +148,26 @@ page_hidden <- c("margin")
 
 
 #' A default taken from one of the project's roles (`R/project-state.R`).
-#' For a role that holds several columns (`group`), the first; for a role
-#' that holds a column and some of its values (`control`), the column, or,
-#' with `flag`, a logical column that atima adds to the metadata: `TRUE`
-#' for the samples whose value is one of the role's levels (`flag_column()`).
+#' For a role that holds several columns (`group`), the first, or all of
+#' them with `all` (`covariates`, for an argument that takes several
+#' columns); for a role that holds a column and some of its values
+#' (`control`), the column, or, with `flag`, a logical column that atima
+#' adds to the metadata: `TRUE` for the samples whose value is one of the
+#' role's levels (`flag_column()`).
 #' @param class  For an argument that takes only columns of one class
 #'               (`"numeric"`): the role's first column of that class, else
 #'               the project's first column of that class, which the control
-#'               shows as its default.
+#'               shows as its default (with `all`: the role's columns of
+#'               that class).
 #' @param flag   For a role that holds a column and some of its values: the
 #'               logical column of the samples that have one of the values.
+#' @param all    For a role that holds several columns: all of them.
 #' @noRd
-role <- function (name, class = NULL, flag = FALSE) {
+role <- function (name, class = NULL, flag = FALSE, all = FALSE) {
   stopifnot(
     is_one_of(name, state_roles), is.null(class) || is_one_of(class, c("categorical", "numeric")),
-    !isTRUE(flag) || name %in% state_roles_levels )
-  structure(list(role = name, class = class, flag = isTRUE(flag)), class = "page_role")
+    !isTRUE(flag) || name %in% state_roles_levels, !(isTRUE(flag) && isTRUE(all)) )
+  structure(list(role = name, class = class, flag = isTRUE(flag), all = isTRUE(all)), class = "page_role")
 }
 
 
@@ -303,6 +330,7 @@ page_needed <- function (def, on = character(0), fns = list()) {
     takes  <- names(formals(getExportedValue("mieco", fn)))
     for (arg in names(inputs))
       if (arg %in% takes) visit(inputs[[arg]])
+    if (!is.null(chain[[name]][['defaults_from']])) visit(chain[[name]][['defaults_from']][['step']])
   }
 
   for (name in unique(wanted)) visit(name)

@@ -33,7 +33,7 @@ test_that("the registry lists 36 pages in ten areas, with Ordination built", {
   expect_length(page_areas, 10L)
 
   # Built pages are those with a chain; each step that builds pages adds its own.
-  expect_true(all(c("ordination", built_alpha_beta) %in% built_pages()))
+  expect_true(all(c("ordination", built_alpha_beta, "da-test") %in% built_pages()))
   expect_identical(built_pages(), names(Filter(function (p) !is.null(p$chain), reg)))
 
   # Every page names the mieco functions it calls, and they exist.

@@ -21,7 +21,7 @@ test_that("Compare: a metric of each sample, tested between the groups", {
   body <- page_run(op, "alpha")
   expect_identical(body$plot$type, "box")
   expect_identical(body$tables[[1]]$title, "Kruskal-Wallis Test")
-  expect_identical(unlist(body$tables[[2]]$columns), c("", "shannon"))
+  expect_identical(unlist(body$tables[[2]]$columns), c("sample", "shannon"))
   expect_page_result(op, "alpha", body, c("test", "alpha"),
     words = c("Shannon", "Kruskal", "rarefied"),
     calls = c("shannon(counts", "alpha_kruskal(alpha, groups = \"Body Site\", data = metadata)", "plot_box(test"))

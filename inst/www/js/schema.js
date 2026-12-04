@@ -67,6 +67,8 @@ export function stepControls(step, values) {
   return all.map(p => {
     if (choice && (step.design || []).includes(p.name) && choice.design === 'none')
       return { p, active: false, why: `${choice.name} has no model of the samples.` };
+    if (choice && (step.covariates || []).includes(p.name) && choice.design === 'groups')
+      return { p, active: false, why: `${choice.name} compares one grouping, with no covariates.` };
     if (!holds(p, value))
       return { p, active: false, why: whenText(p) };
     return { p, active: true, why: null };
@@ -94,10 +96,19 @@ export function stepArgs(step, values) {
   return args;
 }
 
-/** A plot's controls in force, as for a step's. */
-export function plotControls(plot, values) {
+/**
+ * A plot's controls in force, as for a step's. A control that only the
+ * results of some of the step's methods take (`methods`, by id) has no
+ * effect for the others.
+ * @param {string|null} method  The id of the method the step has chosen.
+ */
+export function plotControls(plot, values, method = null) {
   const value = name => { const p = plot.params.find(q => q.name === name); return p ? valueOf(p, values) : null; };
-  return plot.params.map(p => (holds(p, value) ? { p, active: true, why: null } : { p, active: false, why: whenText(p) }));
+  return plot.params.map(p => {
+    if (method && p.methods && !p.methods.includes(method))
+      return { p, active: false, why: 'Not used for the result of this method.' };
+    return holds(p, value) ? { p, active: true, why: null } : { p, active: false, why: whenText(p) };
+  });
 }
 
 /** The plot description in the schema for a step and type, or null. */
@@ -129,7 +140,9 @@ export function request(schema, st) {
   if (pl && isOn(schema.steps.find(s => s.name === pl.step), st.on)) {
     const values = (st.plotValues || {})[`${pl.step}/${pl.type}`] || {};
     const args = {};
-    for (const { p, active } of plotControls(pl, values))
+    const step = schema.steps.find(s => s.name === pl.step);
+    const ch   = step ? chosen(step, (st.values || {})[step.name]) : null;
+    for (const { p, active } of plotControls(pl, values, ch ? ch.id : null))
       if (active && Object.prototype.hasOwnProperty.call(values, p.name)) args[p.name] = values[p.name];
     out.plot = { step: pl.step, type: pl.type, args };
   }
@@ -214,9 +227,13 @@ export function prune(schema, st, biom) {
   return { ...st, values, plotValues, plot };
 }
 
-/** A plot type's name, for its tab: "scatter" -> "Scatter". */
-export function plotLabel(type) {
-  const words = { null: 'Null distribution', rank: 'Loadings', scatter: 'Scatter' };
+/**
+ * A plot type's name, for its tab: "scatter" -> "Scatter". The rank plot
+ * of an ordination (`kind` "ord") ranks its loadings; of other results,
+ * their features.
+ */
+export function plotLabel(type, kind = null) {
+  const words = { null: 'Null distribution', rank: kind === 'ord' ? 'Loadings' : 'Ranks', scatter: 'Scatter', ma: 'MA' };
   return words[type] || String(type).charAt(0).toUpperCase() + String(type).slice(1).replace(/_/g, ' ');
 }
 

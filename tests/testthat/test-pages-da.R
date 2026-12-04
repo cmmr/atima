@@ -1,0 +1,463 @@
+# The pages of the area "Differential abundance" (`R/pages-da.R`): their
+# controls from mieco's own descriptions, the design taken from the roles,
+# and each page run end to end on the demo data, with the figure on three
+# devices, the table, the Methods paragraph and R code that runs on its own.
+
+da_run <- function (op, page, request = list(), image = NULL) {
+  args <- list(page = page, request = request)
+  if (!is.null(image)) args$image <- image
+  resp <- op$post("/api/page/run", args)
+  body <- response_json(resp)
+  if (resp$status != 200L) stop("page run answered ", resp$status, ": ", body$error$message)
+  body
+}
+
+da_refused <- function (op, page, request = list()) {
+  resp <- op$post("/api/page/run", list(page = page, request = request))
+  expect_identical(resp$status, 400L)
+  response_json(resp)$error$message
+}
+
+da_image <- function (op, body) file.path(op$temp, basename(body$image_url))
+
+da_stored_file <- function (op) {
+  row <- DBI::dbGetQuery(op$DB, paste(
+    "SELECT b.file FROM sessions s JOIN drafts d ON d.draft_id = s.draft_id",
+    "JOIN biom_files b ON b.biom_file_id = d.bf_id WHERE s.session_key = ?"), params = list(op$session$session_key))
+  file.path(op$REQ$CONFIG$data_dir, "files", row$file)
+}
+
+# Run a page's R code on the stored file; the environment it ran in.
+da_eval_code <- function (op, code) {
+  code <- sub("rbiom::read_biom\\(\"[^\"]+\"\\)", sprintf("rbiom::read_biom(%s)", deparse(da_stored_file(op))), code)
+  env  <- new.env()
+  grDevices::pdf(NULL)
+  on.exit(grDevices::dev.off(), add = TRUE)
+  withCallingHandlers(eval(parse(text = code), envir = env), warning = function (w) invokeRestart("muffleWarning"))
+  env
+}
+
+# A result table as a data frame of its columns.
+da_table_df <- function (t) {
+  cols <- unlist(t$columns)
+  as.data.frame(stats::setNames(lapply(seq_along(cols), function (j) vapply(t$rows, function (r) {
+    v <- r[[j]]; if (is.null(v)) NA_character_ else as.character(v) }, "")), cols), check.names = FALSE)
+}
+
+da_set_state <- function (op, ...) {
+  resp <- op$post("/api/project/state", list(state = list(confirmed = TRUE, ...)))
+  expect_identical(resp$status, 200L)
+  invisible(response_json(resp))
+}
+
+da_hmp50 <- function () {
+  biom <- withCallingHandlers(rbiom::hmp50, warning = function (w) {
+    if (grepl("native encoding|translated to UTF-8", conditionMessage(w))) invokeRestart("muffleWarning") })
+  biom_summary(biom)
+}
+
+da_state <- function (summary, ...) utils::modifyList(state_effective(list(), summary$detected), list(...), keep.null = TRUE)
+
+da_step  <- function (schema, name) Filter(function (s) s$name == name, schema$steps)[[1]]
+da_param <- function (step, name) Filter(function (p) p$name == name, step$params)[[1]]
+
+
+#______________________________________________________________________________
+# Test
+
+test_that("Test: its controls are mieco's, recommended methods first, with the counts before rarefying", {
+
+  summary <- da_hmp50()
+  state   <- da_state(summary, roles = list(group = "Body Site", covariates = c("Age", "Sex")))
+
+  expect_true("da-test" %in% built_pages())
+  expect_match(page_unmet(page_def("da-test"), da_state(summary)), "sample groups")
+
+  schema <- page_schema("da-test", summary, state)
+  expect_null(schema$unmet)
+  expect_match(schema$preparation, "counts before rarefying")
+  expect_no_match(schema$preparation, "rarefied to")
+
+  test <- da_step(schema, "test")
+  expect_identical(test$selector, "test")
+  sel <- da_param(test, "test")
+  expect_identical(sel$default, "linda")
+  tiers <- vapply(sel$choices, `[[`, "", "tier")
+  expect_identical(tiers, tiers[order(match(tiers, choice_tiers))])
+  expect_true(all(vapply(sel$choices, function (ch) is_scalar_character(ch$use_when) && nzchar(ch$use_when), logical(1))))
+  expect_setequal(vapply(sel$choices, `[[`, "", "id"), mieco::list_da_tests("id"))
+
+  # Counts as they are, here on purpose: no method warns about depth.
+  expect_false(any(vapply(sel$choices, function (ch) !is.null(ch$warn), logical(1))))
+  expect_false(any(vapply(sel$choices, function (ch) !is.null(ch$disabled), logical(1))))
+
+  # The roles: the groups, and the covariates as a model's adjustment.
+  expect_identical(da_param(test, "groups")$default, "Body Site")
+  expect_identical(da_param(test, "given")$default, c("Age", "Sex"))
+  expect_false("term" %in% vapply(test$params, `[[`, "", "name"))
+  expect_setequal(unlist(test$covariates), c("given", "formula"))
+
+  # Each method's own controls, without the wrapper's.
+  expect_true(all(c("zero_handling", "pseudocount") %in% vapply(test$methods$linda, `[[`, "", "name")))
+  expect_true("norm" %in% vapply(test$methods$da_wilcoxon, `[[`, "", "name"))
+
+  # The plots of every method's result: LinDA's volcano first, ANCOM's dot
+  # chart and LEfSe's bars too.
+  types <- vapply(schema$plots, `[[`, "", "type")
+  expect_identical(types[[1]], "volcano")
+  expect_true(all(c("effect", "ma", "forest", "rank", "dotchart", "bar") %in% types))
+  expect_true(all(vapply(schema$plots, function (p) p$step == "test", logical(1))))
+
+  # An argument that the plots of only some methods' results take says which.
+  volcano <- Filter(function (p) p$type == "volcano", schema$plots)[[1]]
+  shrunk  <- Filter(function (p) p$name == "shrunk", volcano$params)[[1]]
+  expect_setequal(unlist(shrunk$methods), c("deseq2", "deseq2_lrt"))
+  expect_null(Filter(function (p) p$name == "labels", volcano$params)[[1]]$methods)
+})
+
+
+test_that("Test: methods that need counts are unavailable for relative abundances, with the reason", {
+
+  summary <- da_hmp50()
+  props   <- da_state(summary, data_type = "proportions", preparation = list(depth = list(route = "as_is")))
+  sel     <- da_param(da_step(page_schema("da-test", summary, utils::modifyList(props, list(roles = list(group = "Sex")))), "test"), "test")
+
+  needs <- Filter(function (ch) identical(ch$input, "counts"), sel$choices)
+  expect_true(all(c("deseq2", "edger", "dirmult_ttest") %in% vapply(needs, `[[`, "", "id")))
+  for (ch in needs) expect_match(ch$disabled, "whole-number counts", info = ch$id)
+  for (ch in Filter(function (ch) !identical(ch$input, "counts"), sel$choices)) expect_null(ch$disabled, info = ch$id)
+
+  check <- function (t) check_page_request("da-test", list(steps = list(test = list(test = t))), summary,
+    utils::modifyList(props, list(roles = list(group = "Sex"))))
+  expect_error(check("deseq2"), "whole-number counts")
+  expect_identical(check("linda")$steps$test$args$test, "linda")
+})
+
+
+test_that("Test: the design follows the method, from the roles", {
+
+  summary <- da_hmp50()
+  state   <- da_state(summary, roles = list(group = "Body Site", covariates = c("Age", "Sex")))
+  args    <- function (t, given = list(), st = state)
+    check_page_request("da-test", list(steps = list(test = c(list(test = t), given))), summary, st)$steps$test$args
+
+  # A model method adjusts for the covariates; a method that compares one
+  # grouping takes the groups alone.
+  expect_identical(args("linda")[c("groups", "given")], list(groups = "Body Site", given = c("Age", "Sex")))
+  expect_null(args("da_wilcoxon")$given)
+  expect_identical(args("da_wilcoxon")$groups, "Body Site")
+
+  # The subjects: a random intercept in a model built from parts, for the
+  # methods that take one; the others adjust for the covariates.
+  subj <- utils::modifyList(state, list(roles = list(subject = "BMI")))
+  expect_identical(args("linda", st = subj)$formula, "~ `Body Site` + Age + Sex + (1 | BMI)")
+  expect_null(args("linda", st = subj)$given)
+  expect_identical(args("da_lm", st = subj)$formula, "~ `Body Site` + Age + Sex + (1 | BMI)")
+  expect_identical(args("ancombc2", st = subj)$given, c("Age", "Sex"))
+  expect_null(args("ancombc2", st = subj)$formula)
+  expect_null(args("da_wilcoxon", st = subj)$formula)
+
+  # The user's own model, or covariates, are kept as given.
+  expect_identical(args("linda", list(formula = "~ `Body Site` * Age"), st = subj)$formula, "~`Body Site` * Age")
+  expect_identical(args("linda", list(given = list("Age")), st = subj)$given, "Age")
+  expect_null(args("linda", list(given = NULL))$given)
+
+  # The plot: the result's own, falling back to its first when the method
+  # changed under a plot that its result does not have.
+  r <- check_page_request("da-test", list(steps = list(test = list(test = "ancom")), plot = list(step = "test", type = "volcano")), summary, state)
+  expect_identical(r$plot[c("type", "fn", "kind")], list(type = "dotchart", fn = "plot_dotchart", kind = "ancom"))
+  r <- check_page_request("da-test", list(steps = list(test = list(test = "da_wilcoxon")), plot = list(step = "test", type = "ma", args = list(covariate = "x", labels = 5))), summary, state)
+  expect_identical(r$plot$args$labels, 5L)
+  expect_null(r$plot$args$covariate)                                       # not an argument of this result's plot
+  expect_error(check_page_request("da-test", list(plot = list(step = "test", type = "scatter")), summary, state), "scatter")
+})
+
+
+test_that("Test runs on the demo data: figures, table, Methods and R code that gives the same result", {
+
+  op <- local_open_project()
+  da_set_state(op, roles = list(group = list("Sex"), covariates = list("Age")))
+
+  body <- da_run(op, "da-test")
+
+  # The figure: LinDA's volcano.
+  expect_identical(body$plot, list(step = "test", type = "volcano"))
+  expect_gt(file.size(da_image(op, body)), 5000)
+  expect_true(all(c("volcano", "effect", "ma", "forest", "rank") %in% unlist(body$plots[[1]]$types)))
+
+  # The table: a row per feature and covariate.
+  tab <- body$tables[[1]]
+  expect_identical(tab$step, "test")
+  expect_true(all(c("feature", "p_value", "p_adjusted", "reject") %in% unlist(tab$columns)))
+  expect_gt(tab$n_rows, 100)
+
+  # Methods: the counts as they are, LinDA, its references.
+  expect_no_match(body$methods$text, "rarefied", ignore.case = TRUE)
+  expect_match(body$methods$text, "LinDA")
+  expect_true(any(grepl("Zhou", unlist(body$methods$references))))
+  expect_identical(anyDuplicated(split_sentences(body$methods$text)), 0L)
+  expect_match(body$preparation, "counts before rarefying")
+
+  # The code names the method that ran, with the model from the roles.
+  code <- body$code
+  expect_match(code, "linda(counts, formula = \"~Sex + Age\", term = \"Sex\"", fixed = TRUE)
+  expect_no_match(code, "rarefy(", fixed = TRUE)
+  expect_no_match(code, "da_test(", fixed = TRUE)
+  expect_match(code, "plot_volcano(test", fixed = TRUE)
+
+  env <- da_eval_code(op, code)
+  got <- da_table_df(tab)
+  ran <- as.data.frame(env$test)
+  expect_identical(nrow(ran), tab$n_rows)
+  expect_identical(as.character(ran$feature), got$feature)
+  expect_equal(signif(ran$p_value, 6), as.numeric(got$p_value), tolerance = 1e-6)
+
+  # The same result, drawn as SVG and PDF, and its other plots, from the cache.
+  n   <- length(list.files(file.path(op$REQ$CONFIG$data_dir, "cache", "atima"), pattern = "^step_"))
+  svg <- da_run(op, "da-test", image = list(format = "svg", width = 600, height = 480))
+  pdf <- da_run(op, "da-test", image = list(format = "pdf", width = 600, height = 480))
+  expect_match(paste(readLines(da_image(op, svg), warn = FALSE), collapse = ""), "<svg")
+  expect_identical(rawToChar(readBin(da_image(op, pdf), "raw", 5)), "%PDF-")
+  for (type in c("effect", "ma", "forest", "rank")) {
+    b <- da_run(op, "da-test", list(plot = list(step = "test", type = type)))
+    expect_identical(b$plot$type, type)
+    expect_gt(file.size(da_image(op, b)), 3000)
+  }
+  expect_identical(length(list.files(file.path(op$REQ$CONFIG$data_dir, "cache", "atima"), pattern = "^step_")), n)
+})
+
+
+test_that("Test runs other methods: a group method, ANCOM, ANCOM-BC2 and DESeq2, each with its own plots", {
+
+  op <- local_open_project()
+  da_set_state(op, roles = list(group = list("Body Site"), covariates = list("Age")))
+
+  # A Wilcoxon test of two of the body sites, without the covariates.
+  da_set_state(op, roles = list(group = list("Sex"), covariates = list("Age")))
+  wil <- da_run(op, "da-test", list(steps = list(test = list(test = "da_wilcoxon"))))
+  expect_match(wil$code, "da_wilcoxon(counts, groups = \"Sex\"", fixed = TRUE)
+  expect_no_match(wil$code, "Age", fixed = TRUE)
+  expect_match(wil$methods$text, "Wilcoxon")
+  env <- da_eval_code(op, wil$code)
+  expect_equal(signif(env$test$p_value, 6), as.numeric(da_table_df(wil$tables[[1]])$p_value), tolerance = 1e-6)
+
+  # ANCOM, whose result is a dot chart, asked for while the volcano was shown.
+  anc <- da_run(op, "da-test", list(steps = list(test = list(test = "ancom")), plot = list(step = "test", type = "volcano")))
+  expect_identical(anc$plot$type, "dotchart")
+  expect_identical(unlist(anc$plots[[1]]$types), "dotchart")
+  expect_gt(file.size(da_image(op, anc)), 3000)
+  expect_match(anc$code, "plot_dotchart(test", fixed = TRUE)
+
+  # ANCOM-BC2 with the covariate, and DESeq2 on the counts.
+  bc2 <- da_run(op, "da-test", list(steps = list(test = list(test = "ancombc2"))))
+  expect_match(bc2$code, "ancombc2(counts", fixed = TRUE)
+  expect_match(bc2$code, "Age", fixed = TRUE)
+  expect_true(any(grepl("Lin", unlist(bc2$methods$references))))
+
+  des <- da_run(op, "da-test", list(steps = list(test = list(test = "deseq2"))))
+  expect_true("dispersion" %in% unlist(des$plots[[1]]$types))
+  disp <- da_run(op, "da-test", list(steps = list(test = list(test = "deseq2")), plot = list(step = "test", type = "dispersion")))
+  expect_gt(file.size(da_image(op, disp)), 3000)
+  env <- da_eval_code(op, des$code)
+  expect_identical(nrow(as.data.frame(env$test)), des$tables[[1]]$n_rows)
+
+  # A method that cannot run on these data says why, in mieco's words.
+  msg <- da_refused(op, "da-test", list(steps = list(test = list(test = "da_wilcoxon", norm = "rle"))))
+  expect_match(msg, "failed|cannot|must", ignore.case = TRUE)
+})
+
+
+#______________________________________________________________________________
+# Sensitivity
+
+test_that("Sensitivity: its controls, and the methods it cannot vary shown unavailable with the reason", {
+
+  summary <- da_hmp50()
+  state   <- da_state(summary, roles = list(group = "Sex", covariates = c("Age")))
+  schema  <- page_schema("sensitivity", summary, state)
+
+  expect_true("sensitivity" %in% built_pages())
+  expect_match(page_unmet(page_def("sensitivity"), da_state(summary)), "sample groups")
+  expect_match(schema$preparation, "counts before rarefying")
+
+  sens <- da_step(schema, "sensitivity")
+  expect_identical(sens$selector, "test")
+  expect_identical(da_param(sens, "test")$default, "ancombc2")
+  expect_identical(da_param(sens, "pseudocounts")$default, c(0.1, 0.5, 1))
+  expect_true(all(c("zeros", "scale_sds", "crossed") %in% vapply(sens$params, `[[`, "", "name")))
+
+  # The base run's design is the method's own arguments, from the roles.
+  groups <- Filter(function (p) p$name == "groups", sens$methods$linda)[[1]]
+  expect_identical(groups$default, "Sex")
+  expect_true(groups$wired)
+
+  choices <- da_param(sens, "test")$choices
+  find    <- function (id) Filter(function (ch) ch$id == id, choices)[[1]]
+  expect_match(find("deseq2")$disabled, "no setting to vary")
+  expect_match(find("edger")$disabled, "no setting to vary")
+  for (id in c("ancombc2", "linda", "da_wilcoxon", "dirmult_ttest", "lefse")) expect_null(find(id)$disabled, info = id)
+  expect_error(check_page_request("sensitivity", list(steps = list(sensitivity = list(test = "deseq2"))), summary, state), "no setting to vary")
+
+  # A model method without `given` takes the covariates in a model built from parts.
+  args <- check_page_request("sensitivity", list(), summary, state)$steps$sensitivity$args
+  expect_identical(args[c("test", "groups", "formula")], list(test = "ancombc2", groups = "Sex", formula = "~ Sex + Age"))
+  expect_null(check_page_request("sensitivity", list(steps = list(sensitivity = list(test = "da_wilcoxon"))), summary, state)$steps$sensitivity$args$formula)
+})
+
+
+test_that("Sensitivity runs on the demo data with ANCOM-BC2, a Wilcoxon test and the Dirichlet-multinomial t-test", {
+
+  op <- local_open_project()
+  da_set_state(op, roles = list(group = list("Sex")))
+
+  body <- da_run(op, "sensitivity")
+  expect_identical(body$plot, list(step = "sensitivity", type = "heatmap"))
+  expect_gt(file.size(da_image(op, body)), 5000)
+  expect_setequal(unlist(body$plots[[1]]$types), c("heatmap", "curve"))
+
+  tab <- body$tables[[1]]
+  expect_true(all(c("feature", "run", "setting", "effect", "reject") %in% unlist(tab$columns)))
+
+  # Methods: the base run's method and references, then the runs.
+  expect_match(body$methods$text, "ANCOM-BC2|ANCOMBC2|bias correction", ignore.case = TRUE)
+  expect_match(body$methods$text, "Sensitivity", ignore.case = TRUE)
+  expect_true(any(grepl("Lin", unlist(body$methods$references))))
+
+  # The code runs on its own, with the base run's groups and data.
+  expect_match(body$code, "da_sensitivity\\(counts,\\s+test = \"ancombc2\"")
+  expect_match(body$code, "groups = \"Sex\"", fixed = TRUE)
+  expect_match(body$code, "data = metadata", fixed = TRUE)
+  env <- da_eval_code(op, body$code)
+  ran <- as.data.frame(env$sensitivity)
+  expect_identical(nrow(ran), tab$n_rows)
+  expect_identical(as.character(ran$setting), da_table_df(tab)$setting)
+
+  # The curve, and SVG and PDF.
+  curve <- da_run(op, "sensitivity", list(plot = list(step = "sensitivity", type = "curve")))
+  expect_gt(file.size(da_image(op, curve)), 3000)
+  svg <- da_run(op, "sensitivity", image = list(format = "svg", width = 600, height = 480))
+  pdf <- da_run(op, "sensitivity", image = list(format = "pdf", width = 600, height = 480))
+  expect_match(paste(readLines(da_image(op, svg), warn = FALSE), collapse = ""), "<svg")
+  expect_identical(rawToChar(readBin(da_image(op, pdf), "raw", 5)), "%PDF-")
+
+  # Other methods: a Wilcoxon test over pseudocounts, and the
+  # Dirichlet-multinomial t-test over scale uncertainties.
+  wil <- da_run(op, "sensitivity", list(steps = list(sensitivity = list(test = "da_wilcoxon"))))
+  expect_match(wil$code, "da_sensitivity\\(counts,\\s+test = \"da_wilcoxon\"")
+  expect_match(wil$methods$text, "Wilcoxon")
+  env <- da_eval_code(op, wil$code)
+  expect_identical(nrow(as.data.frame(env$sensitivity)), wil$tables[[1]]$n_rows)
+
+  dir <- da_run(op, "sensitivity", list(steps = list(sensitivity = list(test = "dirmult_ttest", pseudocounts = NA, scale_sds = c(0, 0.5)))))
+  expect_match(dir$code, "scale_sds = c(0, 0.5)", fixed = TRUE)
+  expect_no_match(dir$code, "pseudocounts", fixed = TRUE)
+  expect_gt(file.size(da_image(op, dir)), 3000)
+
+  # A setting the method has no use for: mieco's reason, as the page's error.
+  msg <- da_refused(op, "sensitivity", list(steps = list(sensitivity = list(test = "maaslin2"))))
+  expect_match(msg, "pseudocount")
+})
+
+
+#______________________________________________________________________________
+# Log ratios
+
+test_that("Log ratios: the function is a choice, and the features come from a ranking unless chosen", {
+
+  summary <- da_hmp50()
+  state   <- da_state(summary, roles = list(group = "Sex"))
+  schema  <- page_schema("log-ratios", summary, state)
+
+  expect_true("log-ratios" %in% built_pages())
+  expect_identical(vapply(schema$steps, `[[`, "", "name"), c("ranking", "ratio"))
+  expect_identical(schema$result, "ratio")
+
+  # log_ratio() or balance(), named as their help pages name them.
+  ratio <- da_step(schema, "ratio")
+  expect_identical(ratio$selector, "method")
+  method <- da_param(ratio, "method")
+  expect_identical(method$default, "log_ratio")
+  expect_identical(vapply(method$choices, `[[`, "", "id"), c("log_ratio", "balance"))
+  expect_identical(vapply(method$choices, `[[`, "", "name"), c("Log Ratio of Summed Abundances", "Isometric Log-Ratio Balance"))
+  for (ch in method$choices) expect_true(nzchar(ch$use_when), info = ch$id)
+  expect_match(da_param(ratio, "numerator")$wired_note, "log_ratio_features")
+
+  # A ranking needs effects with a direction.
+  sel <- da_param(da_step(schema, "ranking"), "test")$choices
+  expect_match(Filter(function (ch) ch$id == "ancom", sel)[[1]]$disabled, "no effect with a direction")
+  expect_null(Filter(function (ch) ch$id == "linda", sel)[[1]]$disabled)
+
+  # The plots: the ratio's, then the ranking's.
+  expect_identical(paste(schema$plots[[1]]$step, schema$plots[[1]]$type), "ratio log_ratio")
+  expect_true("ranking rank" %in% vapply(schema$plots, function (p) paste(p$step, p$type), ""))
+
+  # Left empty, both sides are worked out; a side the user chose is kept.
+  r <- check_page_request("log-ratios", list(), summary, state)
+  expect_identical(r$needed, c("ranking", "ratio"))
+  expect_identical(r$steps$ratio$derive, c("numerator", "denominator"))
+  expect_identical(r$plot$args$groups, "Sex")
+  r <- check_page_request("log-ratios", list(steps = list(ratio = list(method = "balance", numerator = list("Unc01yki")))), summary, state)
+  expect_identical(r$steps$ratio[c("fn", "derive")], list(fn = "balance", derive = "denominator"))
+  expect_null(r$steps$ratio$args$method)
+  expect_error(check_page_request("log-ratios", list(steps = list(ratio = list(numerator = list("No such feature")))), summary, state), "No such feature")
+  expect_error(check_page_request("log-ratios", list(steps = list(ratio = list(method = "clr"))), summary, state), "method")
+})
+
+
+test_that("Log ratios run on the demo data: of a ranking's ends, of chosen features, and as a balance", {
+
+  op <- local_open_project()
+  da_set_state(op, roles = list(group = list("Body Site")), preparation = list(rank = "Genus"))
+
+  body <- da_run(op, "log-ratios")
+  expect_identical(body$plot, list(step = "ratio", type = "log_ratio"))
+  expect_gt(file.size(da_image(op, body)), 5000)
+  expect_identical(vapply(body$plots, `[[`, "", "step"), c("ratio", "ranking"))
+
+  # A value per sample.
+  tab <- body$tables[[1]]
+  expect_identical(unlist(tab$columns), c("sample", "log_ratio"))
+  expect_identical(tab$n_rows, 50L)
+
+  # The code runs on its own, with the features worked out written out.
+  expect_match(body$code, "ranking  <- linda(counts", fixed = TRUE)
+  expect_match(body$code, "ratio    <- log_ratio(counts,", fixed = TRUE)
+  expect_match(body$code, "numerator = c(", fixed = TRUE)
+  expect_match(body$code, "plot_log_ratio(ratio, groups = \"Body Site\", data = metadata)", fixed = TRUE)
+  expect_match(body$methods$text, "LinDA")
+  expect_match(body$methods$text, "Log Ratio of Summed Abundances")
+  env <- da_eval_code(op, body$code)
+  shown <- suppressWarnings(vapply(tab$rows, function (r) as.numeric(r[[2]] %||% NA), 0))   # NA for a sum of 0
+  expect_equal(unname(signif(as.numeric(env$ratio), 6)), shown, tolerance = 1e-6)
+
+  # The features those ends are.
+  sel <- mieco::log_ratio_features(env$ranking)
+  expect_setequal(attr(env$ratio, "numerator"), sel$numerator)
+  expect_setequal(attr(env$ratio, "denominator"), sel$denominator)
+
+  # The ranking, drawn; SVG and PDF.
+  rank <- da_run(op, "log-ratios", list(plot = list(step = "ranking", type = "rank")))
+  expect_gt(file.size(da_image(op, rank)), 3000)
+  svg <- da_run(op, "log-ratios", image = list(format = "svg", width = 600, height = 480))
+  pdf <- da_run(op, "log-ratios", image = list(format = "pdf", width = 600, height = 480))
+  expect_match(paste(readLines(da_image(op, svg), warn = FALSE), collapse = ""), "<svg")
+  expect_identical(rawToChar(readBin(da_image(op, pdf), "raw", 5)), "%PDF-")
+
+  # Chosen features, as a balance, ranked by a Wilcoxon test instead.
+  genera <- unlist(op$BIOM$taxa$Genus)
+  bal <- da_run(op, "log-ratios", list(steps = list(
+    ranking = list(test = "da_wilcoxon"),
+    ratio   = list(method = "balance", numerator = list(genera[[1]], genera[[2]]), denominator = list(genera[[3]])))))
+  expect_match(bal$code, "balance(counts", fixed = TRUE)
+  expect_match(bal$code, "ranking  <- da_wilcoxon(counts", fixed = TRUE)
+  expect_identical(unlist(bal$tables[[1]]$columns), c("sample", "balance"))
+  env <- da_eval_code(op, bal$code)
+  expect_identical(attr(env$ratio, "numerator"), c(genera[[1]], genera[[2]]))
+  expect_identical(attr(env$ratio, "denominator"), genera[[3]])
+
+  # Only the numerator chosen: the denominator from the ranking's low end, without it.
+  one <- da_run(op, "log-ratios", list(steps = list(ratio = list(numerator = list(genera[[1]])))))
+  env <- da_eval_code(op, one$code)
+  expect_identical(attr(env$ratio, "numerator"), genera[[1]])
+  expect_false(genera[[1]] %in% attr(env$ratio, "denominator"))
+})

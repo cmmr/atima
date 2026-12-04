@@ -67,7 +67,8 @@ page_code <- function (file, prep, state, retyped, prepared, steps, plot) {
       "counts   <- counts[keep, , drop = FALSE]",
       "metadata <- droplevels(metadata[keep, , drop = FALSE])" )
 
-  # Features none of the samples has any of.
+  # Features none of the samples kept has any of, left out before mieco's
+  # first step as atima does (`prepare_table()`).
   lines <- c(lines, "", "counts   <- counts[, Matrix::colSums(counts) > 0, drop = FALSE]")
 
   # The preparation mieco did (rolling up to a rank, rarefying).

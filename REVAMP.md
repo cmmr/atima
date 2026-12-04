@@ -359,7 +359,7 @@ and pushes its work to `main` when the step's tests pass.
 | R1 | Design and decisions | | done (2026-12-03) |
 | R2 | **The slice.** Page registry, chain runner, devices, cache, the one page type in the browser; migration 009; upload confirmation; preparation line; the Ordination page, end to end | R1 | done (2026-12-04) |
 | R3 | Alpha diversity, Beta diversity, Composition, Data check | R2 | not started |
-| R4 | Differential abundance | R2 | not started |
+| R4 | Differential abundance | R2 | done (2026-12-04) |
 | R5 | Longitudinal, Associations, Prediction, Ecology, Planning | R2 | not started |
 | R6 | Methods, R code, downloads, the Report, the visit log | R3, R4 | not started |
 | R7 | Guided Analysis | R6; mieco's `tier` and `use_when` | not started |
@@ -426,3 +426,34 @@ atima writes the R code from a result's `history` itself.
 - mieco's `methods_text()` gives no references for functions outside its
   registries (`hill_extrapolation()`, `simper()`, `beta_partition()`, ...),
   so those pages cite only mieco and atima until mieco does.
+
+### R4 (2026-12-04)
+
+- Built: `da-test`, `sensitivity` and `log-ratios` (`R/pages-da.R`). They
+  need the group role, and use the counts before rarefying
+  (`prep_instead(depth = "as_is")`): the preparation line says so.
+- Roles reach the methods by their design (`finish_design()` in
+  `R/schema-methods.R`): a method that compares one grouping takes
+  `groups` alone; a model takes the covariates as `given`, or, with a
+  subject role and random effects, a model built from parts with the
+  subjects as a random intercept. A formula the user writes replaces the
+  covariates. `role(name, all = TRUE)` wires every column of a role.
+- A step may refuse choices itself (`step(unavailable = )`, beside
+  mieco's `count_values` gate) and take defaults from an earlier step's
+  result (`step(defaults_from = from_result(step, fn, parts))`: the
+  log-ratio features from the ranking). A step of several functions
+  (`c("log_ratio", "balance")`) gets a `method` selector named from the Rd
+  titles.
+- A step whose function returns the chosen method's result (`da_test()`,
+  `plots_depend`) draws that result's plots; the schema gives each plot
+  the union of the methods' controls, a control marked with the methods
+  whose results take it. The page schema's `covariates` names the
+  controls a method that compares one grouping does not use.
+- `mieco_norm_error` reaches the user reworded (`step_failure()`), naming
+  the control to change, not the R it came from.
+- A step's history is completed with the `...` arguments mieco leaves out
+  (`complete_history()`), so the R code reproduces `da_sensitivity()`.
+- Fixed from R2: subsetting out zero-count features lost the table's
+  history (the rank rollup was missing from the R code); the R code now
+  drops those features too.
+- Every DA method is a native port in mieco: nothing extra is installed.
