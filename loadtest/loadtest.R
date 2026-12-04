@@ -547,8 +547,8 @@ phase_browse <- function (seconds) {
 # accounts they are callers who have not, as a browser is before it signs
 # in, and their jobs count against their address together. Every answer
 # carries the figure as a PNG. They speak revision 2026-07-28, which has
-# no sessions; running a page keeps nothing, so it needs no session and
-# makes no guest (R/mcp-session.R).
+# no sessions; running a page keeps nothing, so it needs no guest, and
+# its results carry no guest_id to send back (R/mcp-session.R).
 phase_agents <- function () {
 
   phase <<- "agents"

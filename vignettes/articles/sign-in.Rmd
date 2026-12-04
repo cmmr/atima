@@ -260,9 +260,10 @@ database.
 ## What people who use the server should know
 
 **Signing in lasts `signin_days`.** After 30 days (by default) the browser
-has to sign in again. There is no silent renewal. Signing in and signing
-out both close the browser's open atima tabs on the server, and unsaved
-changes in them are lost, so save first.
+has to sign in again. There is no silent renewal. Signing out closes the
+browser's open atima tabs on the server, and unsaved changes in them are
+lost, so save first. Signing in keeps them (see below); signing in as
+someone else while another person is signed in closes that person's tabs.
 
 **Signing out of atima does not sign out of the provider.** On a shared
 computer, sign out of the provider as well, or the next person can sign
@@ -272,16 +273,27 @@ straight back in.
 are deleted `guest_days` after the guest's last visit, and are lost
 earlier if the browser's cookies are cleared. A guest cannot share a
 project with a named person, search for people, or publish a project.
-An AI app that has not signed in is a guest too, tied to its MCP session
-in place of a cookie (see [Connecting an AI app](ai-apps.html)): its
-projects go when the session ends.
+An AI app that has not signed in is a guest too, tied to a guest id in
+place of a cookie: its MCP session, or, for apps of the newest revision
+of MCP, a `guest_id` that the app sends back with every call (see
+[Connecting an AI app](ai-apps.html)). Its projects go when that ends.
 
 **What happens to a guest's data at sign-in.** When a guest signs in from
-the same browser, everything they saved as a guest becomes theirs: their
-projects, their collections, and the access they had to other projects.
-The guest is then deleted. Unsaved changes in the open tab are not carried
-over. An AI app that signs in brings its guest's work the same way, and
-its working copies with their unsaved changes too.
+the same browser, everything they had as a guest becomes theirs: their
+projects, their collections, the access they had to other projects, and
+the working copy of every open tab, with its unsaved changes (the
+project's roles and preparation, the results kept for the Report, the
+visit log and where they are in a guided workflow). The tab they signed
+in from comes back to the same project and page, says that it kept its
+unsaved changes, and offers Save as before; their other tabs go on as
+they were, now signed in. The guest is then deleted. A tab is a working
+copy of its own, so if the person already has a tab open on the same
+project elsewhere, with changes of its own, both are kept, and whichever
+is saved later wins for what both changed (the Save rule). An AI app that
+signs in brings its guest's work the same way, through the same code,
+with its working copies and their unsaved changes; an app has one working
+copy per project, so there the guest's copy is kept and the account's own
+copy of that project, if it had one, is dropped, and the app is told.
 
 **A sign-in must be finished within ten minutes** of choosing "Sign in",
 in the same browser. If the server is restarted in between, the person

@@ -151,29 +151,45 @@ copy a public project with `copy_project`, and upload its own datasets
 or publish anything, or change the data of a project it did not make.
 
 A browser is told apart from other browsers by its cookie; an app is told
-apart by its MCP session. The server gives the app a session id (the
-`Mcp-Session-Id` header) when it connects, and the app sends it with
-every request after; apps do this by themselves. The first time the app
-needs somewhere to keep something (a result in a working copy, a saved
-project, an upload), the session becomes a guest, and everything the app
-keeps belongs to that guest and is reached only through that session.
-Another app, or another session of the same app, is another guest and
-sees none of it.
+apart by a guest id that the server gives it, and that it sends back with
+every request. How it sends it back depends on the revision of MCP the
+app speaks (see "Protocol revisions"):
 
-**What a guest keeps lasts only as long as its session.** The session ends
-when the app ends it (most apps do when they close), or when it has not
-been used for `guest_days` (30 by default). Then the guest's working
-copies and the projects it saved, copied or uploaded are deleted, and
-nobody can reach them again, the app included. An app that loses its
-session, because it was restarted for example, starts a new one with
-nothing in it. Each result tells the app this, under
-`working_copy.guest_note`.
+- **Revision 2026-07-28** has no sessions. The first time the app needs
+  somewhere to keep something (a result in a working copy, a saved
+  project, an upload), the server makes a guest, and the result of that
+  call starts with `guest_id` and a sentence that tells the model to send
+  it with every later call in the conversation. Every tool takes a
+  `guest_id` argument, every result for the guest repeats it, and the
+  server's instructions to the model say the same, so models do this
+  without being told by you. If the model leaves it out, the next call
+  that needs a guest makes a new one, which sees nothing of the first.
+- **The 2025 revisions** have sessions. The server gives the app a
+  session id (the `Mcp-Session-Id` header) when it connects, and the app
+  sends it with every request after; apps do this by themselves, and
+  nothing about it reaches the model. The first time the app needs
+  somewhere to keep something, the session becomes a guest.
+
+Either way, everything the app keeps belongs to that guest and is reached
+only with its id. Another app, another conversation, or another session
+of the same app is another guest and sees none of it. A guest id that the
+server does not know (made up, ended, or unused for too long) is refused
+with one answer, which tells the model to call again without it; the
+model then starts as a new guest.
+
+**What a guest keeps lasts only while its id is in use.** A session ends
+when the app ends it (most apps do when they close); a guest id of
+revision 2026-07-28 ends with the conversation that holds it. Either ends
+when it has not been used for `guest_days` (30 by default). Then the
+guest's working copies and the projects it saved, copied or uploaded are
+deleted, and nobody can reach them again, the app included. Each result
+tells the app this, under `working_copy.guest_note`.
 
 There are two ways to keep a guest's work:
 
 - **Save as.** As in the browser, `save_project_as` turns the working
   copy's unsaved changes into a project of the guest's, which then lasts
-  as long as the session rather than `session_hours` (24 hours by
+  as long as the guest rather than `session_hours` (24 hours by
   default).
 - **Signing in.** The app calls `sign_in`, which answers with the
   server's request to sign in, and the app takes you through the steps
@@ -181,17 +197,22 @@ There are two ways to keep a guest's work:
   saved, copied or uploaded, and its working copies with their unsaved
   changes, under the same project keys, so the app can go on where it
   was. The approval page says so before you connect. The app's next
-  result lists what came over, under `signed_in`.
+  result lists what came over, under `signed_in`. If you already had a
+  working copy of one of those projects in an app, the guest's copy is
+  the one kept and yours is dropped; the result says which, under
+  `replaced`. (This is the browser's rule too: the copy in use is kept
+  as it is, see [Signing in](sign-in.html).)
 
 Signing in keeps the guest's work whichever way the app goes about it.
-Some apps keep their session and send the new access token with it: the
-first such request moves the guest's work. Others start a new session
-once they have a token: for them, the server's request to sign in names a
-one-time code (a scope `guest:...`) that the app sends on to the approval
-page. The code works once, for ten minutes, for the app that first brings
-it to the approval page, and moves the guest's work only when that app
-exchanges its sign-in for a token. After the move, the old session id
-opens nothing without your access token.
+Some apps send the new access token with their guest id (the session
+header, or the `guest_id` argument, which the model goes on sending): the
+first such request moves the guest's work. Others start afresh once they
+have a token: for them, the server's request to sign in names a one-time
+code (a scope `guest:...`) that the app sends on to the approval page.
+The code works once, for ten minutes, for the app that first brings it
+to the approval page, and moves the guest's work only when that app
+exchanges its sign-in for a token. After the move, the old guest id opens
+nothing without your access token, and the model is told to leave it out.
 
 This has been tried with Claude Code and with Claude's own apps (a
 custom connector), and with no other app yet. Apps that run on a
@@ -285,15 +306,22 @@ python atima_mcp.py --url http://127.0.0.1:8080/mcp --project hmp50 --page ordin
 Each request is one JSON-RPC message, which also says in three headers
 which revision of MCP it speaks, what it asks for and which tool it
 calls; the script's `Atima` class does this, and `main()` is where to
-ask other questions. It opens a session as an app of the 2025 revisions
-does, sends the session's id with every request, and ends the session
-when it is done. The script does not sign in: on your own computer it
+ask other questions. The script does not sign in: on your own computer it
 acts as you, and on a shared server as a guest, with the public projects.
-With `--keep` it also keeps the result in its working copy, and with
-`--upload FILE` it uploads a dataset and describes it. On a shared
-server, what a guest keeps or uploads is deleted when the script ends its
-session; `--keep-session` leaves the session open and prints its id, and
-`--session ID` uses it again in a later run.
+With `--keep` it also keeps the result in its working copy, with
+`--save-as TITLE` it saves the working copy as a new project, and with
+`--upload FILE` it uploads a dataset and uses it.
+
+By default the script speaks revision 2026-07-28: on a shared server it
+takes the `guest_id` from the first result that gives one, sends it with
+every later call, and prints it at the end; `--guest-id ID` goes on with
+that guest in a later run. With `--protocol 2025-11-25` it opens a
+session as an app of the 2025 revisions does, sends the session's id with
+every request, and ends the session when it is done, which deletes what
+the guest kept; `--keep-session` leaves the session open and prints its
+id, and `--session ID` uses it again. With `--token` and an access token,
+it acts as that account, and the guest it names with `--guest-id` or
+`--session` becomes the account's.
 
 
 ## The tools that read and compute
@@ -441,7 +469,7 @@ that call, and the result gives its key.
 The ticket works once and for 15 minutes, and only for what it was made
 for: a new project of yours, or one part of one project. Whoever sends
 the file, the project is made for the one the ticket was made for; for an
-app that has not signed in, that is its session's guest. The file is held
+app that has not signed in, that is its guest. The file is held
 to the server's upload limit (`max_upload_mb`, 50 MB by default). The
 files that are accepted are the ones the browser takes; the README lists
 them under
@@ -549,7 +577,7 @@ or have the app make a copy with `copy_project` first.
 | Calls at once | Each call is a job that waits for a free worker. On a shared server one person, with all their apps and browser tabs together, may have 16 jobs waiting or running (`jobs_per_user`); the next call is told to wait. On a local install an app that calls many tools at once fills the queue, and further calls are told that the server is busy. |
 | Changes | 60 an hour for each connected app (`app_changes_per_hour`). Reading, analysing and changes to the app's working copy are not counted; saving it is. |
 | A working copy | Kept for `session_hours` (24 by default) after it was last used. |
-| An app that has not signed in | Its jobs count against its guest, or, before it is one, against its address, as a person's do (`jobs_per_user`). Its session, and with it everything the guest kept, is kept for `guest_days` (30 by default) after it was last used. One address may start `guests_per_hour` guests an hour (100 by default), browsers and apps together. |
+| An app that has not signed in | Its jobs count against its guest, or, before it is one, against its address, as a person's do (`jobs_per_user`). Its guest id (its session, or its `guest_id`), and with it everything the guest kept, is kept for `guest_days` (30 by default) after it was last used. One address may start `guests_per_hour` guests an hour (100 by default), browsers and apps together. |
 | Uploads | The server's `max_upload_mb`. A ticket lasts 15 minutes, and an app can hold 10 unused tickets. A table sent as text in the call: 100,000 characters. |
 | Links to figures, tables and exports | They work for `session_hours`, 24 by default, and only while atima runs. Save what you want to keep. |
 | A connection to a shared server | Ends when the app has not been used for 30 days (`app_days`). |
@@ -632,13 +660,25 @@ answer to `initialize` carries an `Mcp-Session-Id`, which the app sends
 with every request after. A request without it is answered 400, one with
 an id the server does not know (made up, ended, or unused for
 `guest_days`) is answered 404, after which the app starts a new session,
-and `DELETE /mcp` with the header ends the session. A local install, and
-any app that speaks 2026-07-28, which has no sessions, needs none.
+and `DELETE /mcp` with the header ends the session. A local install needs
+none.
 
-Because the session is what holds a guest's work, an app that speaks
-2026-07-28 and has not signed in can read and run analyses but cannot
-keep anything: a tool that would keep something (a result, a saved
-project, an upload) answers with the request to sign in, which says why.
+Revision 2026-07-28 has no sessions, and recommends that state a server
+keeps for an app be named by a handle the server makes and the app passes
+back as a tool argument. On a shared server, that handle is `guest_id`,
+for an app that has not signed in: the result of the first call that
+needs a guest gives it, every tool takes it, and every result for the
+guest repeats it. A session header sent with such a request is ignored,
+as that revision asks.
+
+When more than one comes with a request, a valid access token decides
+who the caller is, and a guest id that comes with it only names a guest
+whose work moves to the account. Without a token, the session header
+names the guest on the 2025 revisions (a `guest_id` argument as well must
+name the same guest, or the call is refused), and the `guest_id`
+argument names it on 2026-07-28. An app's guest id works in either place.
+A browser's cookie is never taken as an app's guest id, nor the other
+way round.
 
 On a shared server, signing in follows the specification's
 "Authorization": OAuth 2.1 with PKCE, with atima as the authorization
@@ -672,14 +712,21 @@ or it was not used for `guest_days`. Apps start a new session by
 themselves. What an app that had not signed in kept in the old session
 cannot be reached any more.
 
+**"Unknown guest_id".** A shared server: the model sent a `guest_id` that
+the server does not know: one from another conversation that has not
+been used for `guest_days`, one that was carried over when the app
+signed in (it then needs no guest id), or one it made up. The answer
+tells it to call again without it, as a new guest. What the old guest
+kept cannot be reached any more.
+
+**The app's results or saved projects are gone after a few calls.** A
+shared server, revision 2026-07-28: the model did not send `guest_id`
+back, so each call that needed a guest made a new one. Ask it to send the
+`guest_id` from its first result with every call, or sign in.
+
 **400, "the Mcp-Session-Id header is missing".** A shared server: the app
 speaks a 2025 revision but did not send the session id it was given. A
 script has to send it (see "From a script").
-
-**401 when an app that has not signed in keeps a result, saves or
-uploads, "this app speaks a revision of MCP that has none".** The app
-speaks revision 2026-07-28, which has no sessions, so the server has
-nowhere to keep a guest's work. Sign in.
 
 **"Too many people have started to use this server from your network in
 the last hour without signing in."** The limit on new guests per address
