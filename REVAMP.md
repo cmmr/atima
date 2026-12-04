@@ -361,7 +361,7 @@ and pushes its work to `main` when the step's tests pass.
 | R3 | Alpha diversity, Beta diversity, Composition, Data check | R2 | done (2026-12-04) |
 | R4 | Differential abundance | R2 | done (2026-12-04) |
 | R5 | Longitudinal, Associations, Prediction, Ecology, Planning | R2 | done (2026-12-04) |
-| R6 | Methods, R code, downloads, the Report, the visit log | R3, R4 | not started |
+| R6 | Methods, R code, downloads, the Report, the visit log | R3, R4 | done (2026-12-04) |
 | R7 | Guided Analysis | R6; mieco's `tier` and `use_when` | not started |
 | R8 | MCP tools, legacy import, articles, load test, the server | R7 | not started |
 
@@ -539,3 +539,85 @@ atima writes the R code from a result's `history` itself.
 - Source tracking's default sink depth can be more than the sinks of the
   demo data have, and it then errors until the depth is lowered (seen in
   R5's review; with three body sites of hmp50 as the sources it runs).
+
+### R6 (2026-12-04)
+
+- Methods: the preparation is said once, in atima's words; the 50
+  functions mieco can only name get a sentence of atima's from their
+  arguments, with the references of their help pages (`own_methods` in
+  `R/methods-own.R`); R and mieco are cited. mieco should take these over.
+- **Needs** (`R/needs.R`). A page whose controls are not enough for its
+  figure is answered, not refused. The request check
+  (`check_page_request()`) finds them from the schema without a worker:
+  required controls with no value (mieco's `required`, and what each
+  method needs, `requires` in the schema by method id), the groups of a
+  method whose `design` is `"groups"`, and mieco's `mieco_input_error`
+  from `mieco_check()` on an argument the page shows. A mieco input error
+  at run time becomes a need in mieco's words. The answer is a 200:
+
+      { "needs": [ { "step": "test", "param": "groups", "label": "Groups",
+                     "box": "Test", "message": "Choose a column under 'Groups'
+                     in the Test box: the Kruskal-Wallis Test needs it. Marking
+                     a column as the project's sample groups fills this in on
+                     every page." } ],
+        "preparation": "..." }
+
+  `param` is set only for a control the page shows. A needs answer makes
+  no visit-log entry and no usage event (`needs_response()` clears
+  `REQ$USAGE`), and `/api/page/download` answers the same way. A mieco
+  input error on an argument the page does not show is a malformed
+  request (400). `role_value()` no longer falls back to a column of the
+  right class: no column is guessed. Required column controls start on
+  "Choose a column…".
+- **Visit log** (`page_visits`, migration `010_report.sql`; `R/report.R`).
+  One row per working copy (draft, or project once saved), page and
+  settings (`settings_key`, a hash of the page, its checked steps and
+  preparation; not the plot or size). A re-run updates `last_utc`,
+  `n_runs`, `outcome` (`ran`/`failed`) and `message`; `who` and `user_id`
+  are the last runner. Failures logged: user errors and timeouts (400,
+  504) with their message, internal errors as "An internal error." At
+  most `visit_log_max` (200) per working copy, the oldest dropped. Rows
+  are copied with the draft on open, save and save-as (`report_copy()`)
+  and are read only through the session's draft (`/api/visits`), so only
+  those who can see the project see them. Nothing goes to the usage
+  tables. `/api/page/run` takes `workflow` (an id) and `workflow_step`
+  (an int), stored on the visit, for R7.
+- **Report** (`report_items`, same migration; `R/report-items.R`,
+  `R/worker-report.R`). An item is a page's request as the browser sent
+  it (`attr(request, "sent")`), the figure's size, the project state when
+  kept, caption, note, position, who and workflow. At most `report_max`
+  (50). Items travel with the draft like visits. The Report is made again
+  by a worker from each item's request and kept state, on the current
+  file. Methods are combined: the preparation once (again only when it
+  changes), steps in order, one merged reference list; one R script.
+  "What else was tried" is the visit log's unkept entries, failures too,
+  on by default (`tried = FALSE` leaves it out).
+- Routes: `POST /api/page/download` (`what`: `tables`, `table` + `table`,
+  `methods`, `code`, `zip`; the figure itself is `/api/page/run` with
+  `image.format` and a size), `/api/visits`, `/api/report/keep`, `list`,
+  `update` (caption, note), `remove`, `order` (every item id once),
+  `view`, `download` (`format`: `html`, `zip`, `docx`). Downloads are made
+  by a worker into the session's temp dir with safe file names
+  (`safe_filename()`); usage kind `download`. The page zip holds the
+  figure as PNG, SVG and PDF, `tables/NN-title.csv`, `methods.txt`,
+  `<page>.R` and a README naming project, page, settings and versions.
+  The Report zip holds `report.html` (figures embedded), `figures/` in
+  three formats, `tables/`, `methods.txt`, `report.R` and a README.
+  Word is pandoc from the HTML page (the `pandoc` package was already
+  imported).
+- `zip` moved from Suggests to Imports (the exports already used it).
+- Source tracking: mieco rarefies the pooled sources to `depth = 1000`
+  and each sink to `sink_depth = depth`, and errors when a sink or pooled
+  source has fewer reads. The summary keeps the reads by value of each
+  categorical column (`level_reads`, for the server only), and the page's
+  defaults (`step(data_defaults = )`, applied by `page_def_for()`) are
+  the depths the project's sources and sinks allow.
+- Nestedness's null model always drew its plot, as a second tab; turning
+  an optional step on now shows its own plot.
+- For R7: a workflow run passes `workflow` and `workflow_step` to
+  `/api/page/run` and `/api/report/keep`; needs tell a guided step what
+  to ask for; the Report is where a workflow's kept results go.
+- For R8: MCP tools can return `needs` as the answer to a call with
+  missing settings, and use `/api/page/download` and the Report
+  downloads; the visit log's `who` is a name, which public viewers of a
+  shared project can see (a decision for the owner).
