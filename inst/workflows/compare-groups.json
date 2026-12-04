@@ -89,7 +89,7 @@
       "page": "da-test",
       "title": "Which taxa differ between the groups?",
       "when": { "answers": { "taxa": "yes" } },
-      "say": "This tests each genus in turn for a difference in abundance between the groups, with a method that allows for the counts being proportions of each sample. In the volcano plot, genera far to the left or right changed the most and those high up are the most certain; those marked significant passed the correction for testing many genera at once. Methods can disagree, so treat a genus found here as a candidate to confirm, especially when its change is small.",
+      "say": "This tests each genus in turn for a difference in abundance between the groups, with a method that allows for the counts being proportions of each sample. In the volcano plot, genera far to the left or right changed the most and those high up are the most certain; those marked significant passed the correction for testing many genera at once. With more than two groups, each is compared with the first group, and the title says which comparison is drawn. Methods can disagree, so treat a genus found here as a candidate to confirm, especially when its change is small.",
       "preset": {
         "steps": {
           "test": {

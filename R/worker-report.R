@@ -24,7 +24,9 @@
 #' Make the Report, or one of its downloads.
 #'
 #' @param items    The kept results, in order: `list(item_id, page, label,
-#'                 caption, note, summary, request, image, state)`.
+#'                 caption, note, summary, request, image, state, workflow,
+#'                 workflow_title)`, the last two saying which guided
+#'                 workflow and step a result was kept from ("" if none).
 #' @param what     `"view"`, `"html"`, `"zip"` or `"docx"`.
 #' @param tried    What else was tried (`report_job()`), or `NULL`.
 #' @param project  The project's title.
@@ -50,6 +52,7 @@ work_report <- function (ctx, file, out_dir, items, what, tried = NULL, project 
         m  <- made[[i]]
         c(
           lapply(it[c("item_id", "page", "label", "caption", "note", "summary")], unbox),
+          if (nzchar(it[['workflow']] %||% "")) list(workflow_label = unbox(it[['workflow']])),
           if (!is.null(m[['error']])) list(error = unbox(m[['error']]))
           else list(
             file     = m[['file']],
@@ -197,6 +200,7 @@ report_html <- function (items, made, methods, tried, project, versions, embed =
     paste0(
       sprintf('<section><h2>%i. %s</h2>', i, e(report_label(it))),
       if (nzchar(it[['caption']] %||% "")) sprintf('<p class="page">%s</p>', e(it[['label']])) else "",
+      if (nzchar(it[['workflow']] %||% "")) sprintf('<p class="page">From %s</p>', e(it[['workflow']])) else "",
       if (!is.null(m[['error']])) sprintf('<p class="error">This result could not be made again: %s</p>', e(m[['error']]))
       else paste0(
         figure(m),
@@ -225,12 +229,28 @@ report_html <- function (items, made, methods, tried, project, versions, embed =
     sprintf("<h1>%s</h1>", e(title)),
     sprintf('<p class="meta">Made with ATIMA %s, mieco %s and R %s on %s UTC.</p>',
       e(versions[['atima']] %||% ""), e(versions[['mieco']] %||% ""), e(versions[['R']] %||% ""), format(Sys.time(), "%Y-%m-%d %H:%M", tz = "UTC")),
+    report_workflows_html(items),
     paste(sections, collapse = ""),
     "<section><h2>Methods</h2><p>", e(methods[['text']]), "</p>",
     "<h3>References</h3><ol class=\"refs\">", refs, "</ol></section>",
     tried_html,
     "</main></body></html>" )
 }
+
+#' The Report's word on the guided workflows its results were kept from:
+#' each workflow by name, with the numbers of its results.
+#' @noRd
+report_workflows_html <- function (items) {
+  titles <- vapply(items, function (it) it[['workflow_title']] %||% "", "")
+  if (!any(nzchar(titles))) return ("")
+  said <- vapply(unique(titles[nzchar(titles)]), FUN.VALUE = "", function (t) {
+    n <- which(titles == t)
+    sprintf("%s (%s %s)", sub("^Guided Analysis: ", "", t), if (length(n) == 1) "result" else "results", paste(n, collapse = ", "))
+  })
+  sprintf('<p class="meta">Results kept while following the guided workflow%s %s.</p>',
+          if (length(said) == 1) "" else "s", html_escape(paste(said, collapse = "; ")))
+}
+
 
 # The most rows of a table the Report's page shows.
 report_table_rows <- 20L

@@ -66,11 +66,11 @@
       "page": "coda-lasso",
       "title": "A short signature of genus ratios",
       "when": { "answers": { "signature": "yes", "outcome": ["binary", "numeric"] } },
-      "say": "This finds a few genera whose balance, the abundance of one set relative to another, predicts the outcome best, using penalised regression on log ratios. The figure shows the genera in the signature: those on one side push the prediction up and those on the other push it down. A signature is easy to report and to test again in new samples, which is its strength over the forest.",
+      "say": "This finds the taxa whose balance, the abundance of one set relative to another, predicts the outcome best, using penalised regression on log ratios. On the left are the taxa in the signature with their weights, those that raise the score on one side and those that lower it on the other; on the right, each sample's score by outcome, with the cross-validated AUC for how well it predicts samples it was not fitted to. It works with orders rather than genera, because searching the ratios among hundreds of genera takes minutes on a large project; change the rank in the line above the figure to try genera.",
       "preset": {
-        "steps": { "lasso": { "y": { "answer": "outcome" } } },
+        "steps": { "lasso": { "y": { "answer": "outcome" }, "n_folds": 5 } },
         "plot": { "step": "lasso", "type": "signature" },
-        "preparation": { "rank": [ "Genus", "Family", "Order" ] }
+        "preparation": { "rank": [ "Order", "Class", "Family", "Genus" ] }
       }
     }
   ]

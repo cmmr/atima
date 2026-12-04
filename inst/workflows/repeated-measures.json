@@ -31,7 +31,7 @@
     {
       "page": "volatility",
       "title": "How does diversity change over time?",
-      "say": "Each thin line follows one subject's Shannon diversity from one sample to the next, and the thick line is the average at each time. Look for a trend that most subjects share, and for subjects whose diversity jumps around much more than the rest. When the subjects are in groups, compare the groups' average lines.",
+      "say": "Each thin line follows one subject's Shannon diversity from one sample to the next, and the thick line, with its error bars, is the average at each time (one line per group when there are groups). Look for a trend that most subjects share, and for subjects whose diversity jumps around much more than the rest. When the subjects are in groups, compare the groups' average lines.",
       "preset": {
         "steps": { "alpha": { "metric": "shannon" } },
         "plot": { "step": "vol", "type": "volatility" }
@@ -81,7 +81,7 @@
       "page": "response-curves",
       "title": "Do the groups change differently?",
       "when": { "answers": { "group": "set" } },
-      "say": "Principal response curves draw each group's community over time as its distance from the first group, which is the reference. Curves that move apart mean the groups' communities diverge over time; curves that stay together mean they change alike. The bars at the side show which taxa follow the curves most strongly, and the test in the Table tab says whether the groups differ over time by more than chance.",
+      "say": "Principal response curves draw each group's community over time relative to a reference group, which is the flat line at zero. Curves that move apart mean the groups' communities diverge over time; curves that stay together mean they change alike. The weights at the side show which taxa follow the curves most strongly, and the test in the Table tab says whether the groups differ over time by more than chance.",
       "preset": {
         "steps": { "prc": {} },
         "preparation": { "rank": [ "Genus", "Family", "Order" ] }
@@ -91,7 +91,7 @@
       "page": "feature-volatility",
       "title": "Which taxa change the most?",
       "when": { "answers": { "taxa": "yes" } },
-      "say": "A random forest learns to tell the time of a sample from its genera, and ranks the genera by how much they help. The chart follows the most important ones over time for each subject. These are the genera whose abundance changes most consistently with time; they are worth a closer look, not proof that time causes the change.",
+      "say": "A random forest learns to tell the time of a sample from its genera, and ranks the genera by how much they help. The bars on the left rank the genera, and the chart on the right follows the most important one over time, subject by subject. These are the genera whose abundance changes most consistently with time; they are worth a closer look, not proof that time causes the change.",
       "preset": {
         "steps": { "fv": {} },
         "preparation": { "rank": [ "Genus", "Family", "Order" ] }

@@ -104,7 +104,9 @@ report_items_json <- function (rows) {
       summary  = unbox(r$summary),
       kept_utc = unbox(format(r$kept_utc, "%Y-%m-%dT%H:%M:%SZ", tz = "UTC")),
       who      = unbox(r$who),
-      workflow = if (!is.na(r$workflow)) unbox(r$workflow) )
+      workflow = if (!is.na(r$workflow)) unbox(r$workflow),
+      workflow_step  = if (!is.na(r$workflow_step)) unbox(r$workflow_step),
+      workflow_label = if (!is.null(w <- workflow_label(r$workflow, r$workflow_step))) unbox(w) )
   })
 }
 
@@ -225,6 +227,8 @@ report_job <- function (REQ, what, tried, finish) {
     list(
       item_id = r$item_id, page = r$page, label = page_label(r$page), caption = r$caption, note = r$note,
       summary = r$summary, request = jsonlite::fromJSON(r$request, simplifyVector = FALSE),
+      workflow = workflow_label(r$workflow, r$workflow_step) %||% "",
+      workflow_title = workflow_label(r$workflow) %||% "",
       image   = jsonlite::fromJSON(r$image, simplifyVector = TRUE), state = r$state )
   })
 

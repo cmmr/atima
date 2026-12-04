@@ -22,7 +22,7 @@
     {
       "page": "alpha",
       "title": "Does diversity follow the gradient?",
-      "say": "Each point is a sample: its Shannon diversity against its place on the gradient, with a fitted line. The linear model in the Table tab says how much diversity changes for each unit of the gradient and whether that slope is larger than chance. A curve rather than a line, such as diversity peaking in the middle, will show as points that bend away from the line.",
+      "say": "Each point is a sample: its Shannon diversity against its place on the gradient. The linear model in the Table tab says how much diversity changes for each unit of the gradient and whether that slope is larger than chance. The model fits a straight line, so look at the points too: diversity that peaks in the middle of the gradient can hide from a straight line.",
       "preset": {
         "steps": {
           "alpha": { "metric": "shannon" },
