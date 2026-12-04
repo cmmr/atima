@@ -86,7 +86,7 @@ test_that("a request to a Composition page is checked before a worker is used", 
   expect_identical(r$plot$args, r$steps$bars$args)
   expect_identical(r$plot$args$groups, "Body Site")
   expect_error(check_page_request("stacked-bars", list(plot = list(type = "scatter")), summary, state), "cannot have")
-  expect_error(check_page_request("stacked-bars", list(steps = list(bars = list(n_features = 0))), summary, state), "n_features")
+  expect_match(check_page_request("stacked-bars", list(steps = list(bars = list(n_features = 0))), summary, state)$needs[[1]]$message, "n_features")
 
   # The step's own selector chooses the function, and is not passed on.
   r <- check_page_request("community-types", list(steps = list(types = list(method = "dmm", n_types = 2:3))), summary, state)
@@ -97,6 +97,7 @@ test_that("a request to a Composition page is checked before a worker is used", 
   expect_identical(r$steps$types$fn, "enterotype")
   expect_identical(r$needed, c("dist", "types"))
   expect_error(check_page_request("community-types", list(steps = list(types = list(method = "kmeans"))), summary, state), "method")
+  # An argument the chosen method does not take is a malformed request.
   expect_error(check_page_request("community-types", list(steps = list(types = list(method = "dmm", ch = "medoids"))), summary, state), "ch")
 })
 
@@ -196,11 +197,12 @@ test_that("Ternary runs in features mode and in samples mode", {
   page_check(op, "ternary", list(steps = list(ternary = list(parts = list("Streptococcus", "Corynebacterium 1", "Bacteroides"), ellipses = "confidence"))),
     code = "parts = c(\"Streptococcus\", \"Corynebacterium 1\", \"Bacteroides\")")
 
-  # A group that does not have three levels says so.
+  # A group that does not have three levels says so: what to change, not an
+  # error.
   page_check_state(op, roles = list(group = list("Body Site")), preparation = list(rank = "Genus"))
   resp <- op$post("/api/page/run", list(page = "ternary", request = list()))
-  expect_identical(resp$status, 400L)
-  expect_match(response_json(resp)$error$message, "3")
+  expect_identical(resp$status, 200L)
+  expect_match(response_json(resp)$needs[[1]]$message, "3")
 })
 
 

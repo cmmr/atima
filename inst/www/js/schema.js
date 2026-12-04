@@ -63,8 +63,11 @@ export function stepControls(step, values) {
   const own    = choice && step.methods ? (step.methods[choice.id] || []) : [];
   const all    = [...step.params, ...own];
   const value  = name => { const p = all.find(q => q.name === name); return p ? valueOf(p, values) : null; };
+  // What the chosen method cannot do without is asked for, not optional.
+  const needs  = choice && step.requires ? (step.requires[choice.id] || []) : [];
 
-  return all.map(p => {
+  return all.map(q => {
+    const p = needs.includes(q.name) && !q.required ? { ...q, required: true } : q;
     if (choice && (step.design || []).includes(p.name) && choice.design === 'none')
       return { p, active: false, why: `${choice.name} has no model of the samples.` };
     if (choice && (step.covariates || []).includes(p.name) && choice.design === 'groups')

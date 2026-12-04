@@ -325,7 +325,9 @@ arg_state <- function (...) {
 #'
 #' If the project's summary is not in memory, nothing is checked here: the
 #' handler gets `list(raw = <request>)` and the worker makes the checks
-#' before it does anything else.
+#' before it does anything else. Either way the request as it was sent is
+#' the attribute `sent` (what the visit log and the Report keep, to run it
+#' again).
 #'
 #' @param page_arg  The name of the argument that names the page. It must
 #'                  be declared before this one.
@@ -335,9 +337,9 @@ arg_page_request <- function (page_arg = "page", ...) {
     page <- args[[page_arg]]
     if (!is_one_of(page, built_pages())) stop("cannot be checked without a valid '", page_arg, "'")
     summary <- known_summary(REQ)
-    if (is.null(summary)) return (list(raw = x))
+    if (is.null(summary)) return (structure(list(raw = x), sent = x))
     state <- state_effective(state_parse(REQ[['SESSION']][['state']]), summary[['detected']])
-    check_page_request(page, x, summary, state)
+    structure(check_page_request(page, x, summary, state), sent = x)
   })
 }
 

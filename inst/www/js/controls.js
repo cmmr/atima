@@ -166,7 +166,11 @@ const editors = {
   samples(p, env, value, emit, id) {
     const def  = S.defaultOf(p);
     const cols = S.columns(env.biom, p.class || 'any');
-    const opts = [{ value: null, label: 'None', title: p.null ? noDot(p.null) : null }]
+    // A column the step cannot do without has no "None": it asks for one,
+    // and until one is chosen the page says what to set (`needs`).
+    const opts = [p.required
+      ? { value: null, label: 'Choose a column…', title: 'Choose a column: this step needs one.' }
+      : { value: null, label: 'None', title: p.null ? noDot(p.null) : null }]
       .concat(cols.map(c => ({ value: c.name, label: c.name, title: `${c.name} (${c.cls})` })));
     const shown = value === UNSET ? def : value;
     // A column a role gives (time points as numbers, say) is shown even when
@@ -233,6 +237,7 @@ export function control(p, { value, set, active = true, why = null, env }) {
   if (ed instanceof Node) row.body.append(ed);
   else { row.body.append(ed.inline); if (ed.below) row.more.append(ed.below); }
   if (!active) row.el.classList.add('inactive');
+  row.el.dataset.param = p.name;
   return row.el;
 }
 
@@ -261,6 +266,7 @@ export function selector(p, { value, set }) {
   if (off.length) row.more.append(h('p.control-note.dim', { title: [...new Set(off.map(c => c.disabled))].join(' ') },
     `${off.length} not available for this project (hover to see why).`));
   row.el.classList.add('selector');
+  row.el.dataset.param = p.name;
   return row.el;
 }
 

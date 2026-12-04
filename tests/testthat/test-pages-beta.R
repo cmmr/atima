@@ -154,19 +154,20 @@ test_that("Matrix correlation: a Mantel test of a variable, a partial one, and r
   expect_identical(Filter(function (p) p$name == "groups", test$params)[[1]]$label, "Variable")
   expect_false("y" %in% vapply(unlist(test$methods, recursive = FALSE), function (p) p$name, ""))
 
-  # The variable defaults to the first numeric column, without a numeric
-  # covariate; with one, to that.
-  expect_identical(Filter(function (p) p$name == "groups", test$params)[[1]]$default, "Age")
+  # The variable defaults to the first numeric covariate; without one, there
+  # is no default, and the page says what to choose (it does not guess).
+  expect_null(Filter(function (p) p$name == "groups", test$params)[[1]]$default)
+  expect_match(page_run(op, "mantel")$needs[[1]]$message, "Choose a column under 'Variable' in the Mantel test box", fixed = TRUE)
   set_roles(op, list(covariates = c("Body Site", "BMI")))
   test <- Filter(function (s) s$name == "test", page_schema_of(op, "mantel")$steps)[[1]]
   expect_identical(Filter(function (p) p$name == "groups", test$params)[[1]]$default, "BMI")
   set_roles(op, list())
 
-  body <- page_run(op, "mantel")
+  body <- page_run(op, "mantel", list(steps = list(test = list(groups = "Age"))))
   expect_identical(body$plot, list(step = "test", type = "null"))
   expect_page_result(op, "mantel", body, "test",
     words = "Mantel", calls = c("mantel(dist, y = \"Age\", data = metadata)", "plot_null(test)"))
-  expect_page_formats(op, "mantel")
+  expect_page_formats(op, "mantel", list(steps = list(test = list(groups = "Age"))))
 
   # A partial Mantel test, Spearman, and a regression on two variables.
   body <- page_run(op, "mantel", list(

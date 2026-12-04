@@ -265,7 +265,8 @@ test_that("a request is checked with mieco_check() before a worker is used", {
   # Refused, in words that complete "Argument 'request' ...".
   refused <- function (request, pattern) expect_error(check(request), pattern)
   refused(list(steps = list(dist = list(metric = "no_such_metric"))), "metric")
-  refused(list(steps = list(test = list(groups = "No Such Column"))), "No Such Column")
+  # A setting mieco refuses is what the controls need, in mieco's words.
+  expect_match(check(list(steps = list(test = list(groups = "No Such Column"))))$needs[[1]]$message, "No Such Column")
   refused(list(steps = list(dist = list(r_only_thing = 1))), "r_only_thing")
   refused(list(steps = list(nope = list())), "nope")
   refused(list(plot = list(step = "ord", type = "nope")), "nope")

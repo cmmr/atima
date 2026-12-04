@@ -12,10 +12,17 @@ da_run <- function (op, page, request = list(), image = NULL) {
   body
 }
 
+# A request refused: a setting to change (`needs`, in mieco's words), or an
+# error.
 da_refused <- function (op, page, request = list()) {
   resp <- op$post("/api/page/run", list(page = page, request = request))
+  body <- response_json(resp)
+  if (resp$status == 200L) {
+    expect_gt(length(body$needs), 0L)
+    return (paste(vapply(body$needs, `[[`, "", "message"), collapse = " "))
+  }
   expect_identical(resp$status, 400L)
-  response_json(resp)$error$message
+  body$error$message
 }
 
 da_image <- function (op, body) file.path(op$temp, basename(body$image_url))
@@ -417,7 +424,7 @@ test_that("Log ratios: the function is a choice, and the features come from a ra
   r <- check_page_request("log-ratios", list(steps = list(ratio = list(method = "balance", numerator = list("Unc01yki")))), summary, state)
   expect_identical(r$steps$ratio[c("fn", "derive")], list(fn = "balance", derive = "denominator"))
   expect_null(r$steps$ratio$args$method)
-  expect_error(check_page_request("log-ratios", list(steps = list(ratio = list(numerator = list("No such feature")))), summary, state), "No such feature")
+  expect_match(check_page_request("log-ratios", list(steps = list(ratio = list(numerator = list("No such feature")))), summary, state)$needs[[1]]$message, "No such feature")
   expect_error(check_page_request("log-ratios", list(steps = list(ratio = list(method = "clr"))), summary, state), "method")
 })
 

@@ -16,7 +16,7 @@ pages_prediction <- function () list(
     area   = "prediction",
     label  = "Random forest",
     chain  = list(
-      rf = step("random_forest", title = "Random forest", table = c("importance", "performance")) ),
+      rf = step("random_forest", title = "Random forest", table = c("importance", "performance"), labels = list(y = "Outcome")) ),
     result = "rf",
     wired  = list(y = role("group")),
     aspect = 1.25 ),
@@ -28,8 +28,8 @@ pages_prediction <- function () list(
     area   = "prediction",
     label  = "Log-ratio signature",
     chain  = list(
-      lasso    = step("coda_lasso", title = "Log-ratio signature"),
-      pairwise = step("coda_lasso_pairwise", optional = TRUE, title = "From pairs of features") ),
+      lasso    = step("coda_lasso", title = "Log-ratio signature", labels = list(y = "Outcome")),
+      pairwise = step("coda_lasso_pairwise", optional = TRUE, title = "From pairs of features", labels = list(y = "Outcome")) ),
     result = "lasso",
     draw   = c("lasso", "pairwise"),
     wired  = list(y = role("group")),

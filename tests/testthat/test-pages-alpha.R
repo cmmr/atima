@@ -71,8 +71,8 @@ test_that("Compare without sample groups says what to choose", {
 
   op   <- local_open_project()
   resp <- op$post("/api/page/run", list(page = "alpha", request = list(steps = list(alpha = list(metric = "shannon")))))
-  expect_identical(resp$status, 400L)
-  expect_match(response_json(resp)$error$message, "groups")
+  expect_identical(resp$status, 200L)
+  expect_match(response_json(resp)$needs[[1]]$message, "Choose a column under 'Groups' in the Test box", fixed = TRUE)
 })
 
 

@@ -302,8 +302,8 @@ wired_defaults <- function (wired, state) {
 
 #' The column(s) a `role()` stands for in a project, or `NULL` if one of its
 #' roles is not set: the role's column (the first of several, or all of
-#' them with `all`), of the class asked for (else the project's first column
-#' of that class); for several roles, each one's; for a role with `made`,
+#' them with `all`), of the class asked for (no other column: atima does not
+#' guess one); for several roles, each one's; for a role with `made`,
 #' the column atima makes from it (`role_columns()`).
 #' @noRd
 role_value <- function (r, state) {
@@ -316,7 +316,7 @@ role_value <- function (r, state) {
     value <- as.character(unlist(value))
     if (!is.null(r[['class']])) {
       of    <- names(Filter(function (k) identical(as.character(k), r[['class']]), state[['columns']] %||% list()))
-      value <- if (isTRUE(r[['all']])) intersect(value, of) else c(intersect(value, of), of)
+      value <- intersect(value, of)
     }
     if (length(value) == 0) return (NULL)
     out <- c(out, if (isTRUE(r[['all']])) value else value[[1]])
@@ -411,7 +411,7 @@ step_method <- function (step, value) {
 #' @param ctx    From `choice_context()`.
 #' @param wired  The page's defaults from roles (`wired_defaults()`).
 #' @return `list(name, fns, optional, on, inputs, selector, params,
-#'         methods, design, covariates, title)`. `params` are the controls
+#'         methods, design, covariates, requires, title)`. `params` are the controls
 #'         of the step's function (the first, when several wrappers share
 #'         them; with atima's choice of function, the selector and the
 #'         controls all the functions share); the selector's `choices` are
@@ -422,7 +422,9 @@ step_method <- function (step, value) {
 #'         own, by the method's id; `design` names the controls that only
 #'         apply to a method with a model of the samples (`design` other
 #'         than `"none"`), and `covariates` those a method that compares
-#'         one grouping does not use; `title`, what the step is called.
+#'         one grouping does not use; `requires`, by method id, the
+#'         controls that method cannot do without (`NULL` if none);
+#'         `title`, what the step is called.
 #'         Arguments the step fixes are not offered.
 #' @noRd
 step_schema <- function (name, step, ctx, wired) {
@@ -459,6 +461,23 @@ step_schema <- function (name, step, ctx, wired) {
     }
   }
 
+  # The controls each method cannot do without: a method that compares
+  # groups needs the groups, and a method's own required arguments. The
+  # browser asks for a value there rather than offering none.
+  requires <- NULL
+  if (!is.null(sel)) {
+    names_shown <- c(names(params), unlist(lapply(methods, function (m) vapply(m, `[[`, "", "name"))))
+    for (ch in step_choices(step)) {
+      own_fn <- ch[['fn']] %||% NA
+      req    <- c(
+        if (identical(ch[['design']], "groups")) "groups",
+        if (!is.na(own_fn)) vapply(Filter(function (p) isTRUE(p[['required']]) && !isTRUE(p[['r_only']]) && is.null(p[['default']]),
+                                          mieco_entry(own_fn)[['params']]), `[[`, "", "name") )
+      req <- intersect(req, names_shown)
+      if (length(req) > 0) requires[[ch[['id']]]] <- as.list(unique(req))
+    }
+  }
+
   out <- list(
     name       = name,
     fns        = as.list(step[['fn']]),
@@ -470,7 +489,8 @@ step_schema <- function (name, step, ctx, wired) {
     methods    = methods,
     design     = as.list(if (dots) intersect(design_params, names(params))),
     covariates = as.list(intersect(c("given", "formula"), names(params))) )
-  out[['title']] <- step[['title']]
+  out[['requires']] <- requires
+  out[['title']]    <- step[['title']]
   out
 }
 
@@ -704,7 +724,7 @@ plot_schemas <- function (def, wired) {
 #' @noRd
 page_schema <- function (id, summary, state) {
 
-  def   <- page_def(id)
+  def   <- page_def_for(id, summary, state)
   unmet <- page_unmet(def, state, isTRUE(as.logical(summary[['tree']])))
 
   base <- list(
@@ -815,11 +835,13 @@ check_data <- function (summary, state, made = list()) {
 #'         steps to run, in order; the plot `list(step, type, fn, kind,
 #'         args)`;
 #'         the user's override of the preparation, or `NULL`; and the
-#'         columns made from the roles (`role_columns()`).
+#'         columns made from the roles (`role_columns()`). Or, when the
+#'         controls are not yet enough to run the page, `list(needs,
+#'         preparation, made)`: what to set, as `need_entry()` has it.
 #' @noRd
 check_page_request <- function (id, request, summary, state) {
 
-  def <- page_def(id)
+  def <- page_def_for(id, summary, state)
   if (is.null(def[['chain']])) stop("names a page that is not built yet")
 
   if (!is.null(why <- page_unmet(def, state, isTRUE(as.logical(summary[['tree']])))))
@@ -847,11 +869,19 @@ check_page_request <- function (id, request, summary, state) {
   data       <- check_data(summary, prep_state, made)
   tree       <- isTRUE(as.logical(summary[['tree']]))
 
+  # What the controls still need, by step (`R/needs.R`): a step that needs
+  # something is not checked further, nor is the plot.
+  needs <- list()
+
   check_one <- function (name, given) {
     if (!is.null(why <- step_unmet(def[['chain']][[name]], state, tree)))
       stop(call. = FALSE, sprintf("has a step, '%s', that cannot be run for this project. %s", name, why))
     tryCatch(
       expr  = check_step(def[['chain']][[name]], given, wired, data, ctx, state),
+      atima_needs = function (e) {
+        needs <<- c(needs, lapply(e[['needs']], function (n) need_entry(def, name, n)))
+        list(fn = def[['chain']][[name]][['fn']][[1]], needs = TRUE)
+      },
       error = function (e) stop(call. = FALSE, sprintf("has a problem in step '%s': %s", name, plain_message(e))) )
   }
 
@@ -876,10 +906,22 @@ check_page_request <- function (id, request, summary, state) {
   for (name in needed)
     if (is.null(out[[name]])) out[[name]] <- check_one(name, list())
 
+  if (length(needs) > 0)
+    return (list(needs = needs, preparation = preparation, made = made))
+
+  plot <- tryCatch(
+    expr = check_plot(def, out[needed], request[['plot']], wired, data, state),
+    atima_needs = function (e) {
+      needs <<- lapply(e[['needs']], function (n) need_entry(def, "plot", n))
+      NULL
+    })
+  if (length(needs) > 0)
+    return (list(needs = needs, preparation = preparation, made = made))
+
   list(
     steps       = out[needed],
     needed      = needed,
-    plot        = check_plot(def, out[needed], request[['plot']], wired, data, state),
+    plot        = plot,
     preparation = preparation,
     made        = made )
 }
@@ -925,7 +967,9 @@ check_step <- function (step, given, wired, data, ctx, state = list()) {
   hidden <- intersect(names(given), c(page_hidden, step[['hide']], names(fixed)))
   if (length(hidden) > 0) stop("`", hidden[[1]], "` is not an argument this page offers")
 
-  own <- NULL
+  own    <- NULL
+  shown  <- offered
+  design <- NULL
 
   if (!is.null(sel)) {
     if (!sel %in% names(given)) {
@@ -943,6 +987,8 @@ check_step <- function (step, given, wired, data, ctx, state = list()) {
 
     # The method's own arguments, passed on by the wrapper, take their
     # defaults from the roles too.
+    shown  <- c(offered, method_own_params(step, method[['choice']], offered))
+    design <- method[['choice']][['design']]
     passed <- setdiff(intersect(names(wired), method_own_params(step, method[['choice']], offered)), names(given))
     for (arg in passed) args[[arg]] <- wired[[arg]]
     wired_here <- c(wired_here, passed)
@@ -988,7 +1034,32 @@ check_step <- function (step, given, wired, data, ctx, state = list()) {
   stand  <- c(
     derived_stand_ins(derive, args, data),
     lapply(stats::setNames(nm = inputs), function (arg) numeric(max(2L, data[['n_samples']], na.rm = TRUE))) )
-  checked <- mieco_check(fn, c(args[setdiff(names(args), names(stand))], stand), data = data)
+
+  # An argument the page shows that mieco requires and that has no value,
+  # and a setting mieco refuses, are what the controls still need: not an
+  # error (`R/needs.R`).
+  missing <- setdiff(missing_required(c(fn, own), args, shown), c(names(stand), names(derive)))
+
+  # A method that compares groups takes them as the wrapper's `groups`,
+  # whatever the method itself calls them (`mantel()`'s `y`).
+  if (identical(design, "groups") && "groups" %in% shown &&
+      !has_value(args[['groups']]) && !has_value(args[['formula']]))
+    missing <- union("groups", missing)
+
+  if (length(missing) > 0) {
+    of_own <- if (!is.null(own) && !is.na(own)) vapply(Filter(function (p) isTRUE(p[['required']]), mieco_entry(own)[['params']]), `[[`, "", "name")
+    stop(needs_condition(lapply(missing, function (arg) list(
+      param = arg, message = NULL, fns = c(fn, own),
+      why   = if (arg %in% of_own || (arg == "groups" && identical(design, "groups"))) need_why(step, own) ))))
+  }
+  checked <- tryCatch(
+    expr = mieco_check(fn, c(args[setdiff(names(args), names(stand))], stand), data = data),
+    mieco_input_error = function (e) {
+      # An argument the page does not show is a malformed request, not a
+      # setting to change.
+      if (is_scalar_character(e[['arg']]) && !e[['arg']] %in% c(shown, names(fixed))) stop(e)
+      stop(needs_condition(list(need_from_input_error(e, shown))))
+    })
   checked <- checked[setdiff(names(checked), names(stand))]
 
   list(fn = fn, own = own, args = c(checked, fixed[intersect(names(fixed), r_only)]), derive = derive)
@@ -1103,6 +1174,7 @@ check_plot <- function (def, steps, plot, wired, data, state = list()) {
 
   args <- tryCatch(
     expr  = mieco_check(plot_fn, args, data = data, kind = kind),
+    mieco_input_error = function (e) stop(needs_condition(list(need_from_input_error(e)))),
     error = function (e) stop(call. = FALSE, "has a problem in the plot: ", plain_message(e)) )
 
   # Arguments the worker gives columns of the metadata: the data frame of
