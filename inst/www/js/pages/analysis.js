@@ -238,6 +238,10 @@ export function show(container, id, settings = null) {
         h('input', { type: 'checkbox', checked: on, onchange: e => {
           st = { ...st, on: { ...st.on, [step.name]: e.target.checked } };
           if (!e.target.checked && st.plot && st.plot.step === step.name) st = { ...st, plot: null };
+          // A step turned on to see it shows its own plot, if it has one;
+          // the result's plot stays a tab away.
+          const own = e.target.checked && (schema.plots || []).find(p => p.step === step.name && available(p));
+          if (own) { st = { ...st, plot: { step: own.step, type: own.type } }; tab = 'figure'; }
           drawControls(); changed();
         } }), 'Run') : null;
       return h('div.step', { class: on ? '' : 'off', dataset: { step: step.name } },
