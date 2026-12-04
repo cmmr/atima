@@ -29,12 +29,19 @@ pages_composition <- function () list(
     wired  = list(groups = role("group")),
     aspect = 1.25 ),
 
-  # The features present in most samples, overall or in each group.
+  # The features present in most samples, overall or in each group; and,
+  # optionally, how much of each sample the core of all samples makes up
+  # (`core_abundance()`, so without its groups), tested between the groups.
   core = page(
     area   = "composition",
     label  = "Core features",
-    chain  = list(core = step("core_features")),
+    chain  = list(
+      core      = step("core_features"),
+      abundance = step("core_abundance", title = "Core abundance", fixed = list(groups = NULL), omit = "data"),
+      test      = step("alpha_test", x = "abundance", title = "Core abundance between groups", optional = TRUE,
+                       defaults = list(test = "alpha_kruskal")) ),
     result = "core",
+    draw   = c("core", "test"),
     wired  = list(groups = role("group")),
     aspect = 1.4 ),
 

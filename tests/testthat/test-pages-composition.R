@@ -228,3 +228,55 @@ test_that("the Composition and Data check pages run on relative abundances", {
   expect_match(response_json(resp)$error$message, "counts")
   expect_identical(op$post("/api/page/run", list(page = "reads"))$status, 400L)
 })
+
+
+test_that("a composition plot groups its features at a coarser rank of the taxonomy", {
+
+  summary <- comp_summary()
+  state   <- comp_state(summary, roles = list(group = "Body Site"))
+
+  # The control offers the ranks coarser than the preparation's.
+  bars <- comp_step(page_schema("stacked-bars", summary, state), "bars")
+  expect_identical(comp_param(bars, "feature_groups")$type, "rank")
+  expect_true("n_feature_groups" %in% vapply(bars$params, `[[`, "", "name"))
+  expect_identical(check_data(summary, state)$ranks, c("Kingdom", "Phylum", "Class", "Order", "Family", "Genus"))
+  expect_identical(check_data(summary, comp_state(summary, preparation = list(rank = "Family")))$ranks, c("Kingdom", "Phylum", "Class", "Order"))
+
+  # The worker is told to give each feature's group at that rank.
+  r <- check_page_request("stacked-bars", list(steps = list(bars = list(feature_groups = "Phylum"))), summary, state)
+  expect_identical(r$plot$columns$feature_groups, list(rank = "Phylum"))
+  r <- check_page_request("heat-map", list(steps = list(heatmap = list(feature_groups = "Phylum"))), summary, state)
+  expect_identical(r$plot$columns$feature_groups, list(rank = "Phylum"))
+  r <- check_page_request("stacked-bars", list(steps = list(bars = list(feature_groups = "Family"))), summary,
+                          comp_state(summary, roles = list(group = "Body Site"), preparation = list(rank = "Family")))
+  expect_identical(r$needs[[1]]$param, "feature_groups")
+
+  # A rule of a kind of result (rarefaction curves drawn by coverage take
+  # no depth) is a condition of the control.
+  curve <- Filter(function (pl) identical(pl$type, "curve"), page_schema("reads", summary, state)$plots)[[1]]
+  depth <- comp_param(curve, "depth")
+  expect_true(any(vapply(depth$when, identical, NA, list(param = "by", not = "coverage"))))
+
+  # Each feature's group, with those of no name pooled.
+  tax <- data.frame(.otu = c("a", "b", "c"), Phylum = c("P1", "", NA), Genus = c("G1", "G2", "G2"))
+  expect_identical(rank_groups(tax, c("c", "a"), "Phylum"), c(feature_unclassified, "P1"))
+  expect_identical(rank_groups(tax, c("G2", "G1"), "Phylum", from = "Genus"), c(feature_unclassified, "P1"))
+})
+
+
+test_that("Stacked bars by phylum, and Core features with the core's abundance tested between groups", {
+
+  op <- local_open_project()
+  set_roles(op, list(group = "Body Site"))
+
+  page_check(op, "stacked-bars", list(steps = list(bars = list(feature_groups = "Phylum", n_feature_groups = 3))), formats = "png", code = c(
+    "feature_groups <- as.character(biom$taxonomy[[\"Phylum\"]][match(colnames(counts), biom$taxonomy[[\".otu\"]])])",
+    "feature_groups = feature_groups", "n_feature_groups = 3"))
+
+  body <- page_run(op, "core", list(steps = list(test = TRUE), plot = list(step = "test", type = "box")))
+  expect_identical(body$plot, list(step = "test", type = "box"))
+  expect_identical(vapply(body$plots, `[[`, "", "step"), c("core", "test"))
+  expect_page_result(op, "core", body, c("core", "test"), refs = 1,
+    words = "total relative abundance of the core features",
+    calls = c("abundance <- core_abundance(counts)", "alpha_kruskal(abundance, groups = \"Body Site\", data = metadata)"))
+})

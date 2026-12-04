@@ -96,6 +96,28 @@ test_that("a setting mieco's rules refuse comes back in mieco's words, and sever
 })
 
 
+test_that("mieco's rules that ask for one of several settings, or for so many groups, are needs before a worker", {
+
+  op <- local_r5_project(roles = list(group = list("Body Site"), covariates = list("BMI")))
+
+  # Regression on distances needs its formula (mieco: `...` or `formula`).
+  n <- need_of(run_no_job(op, "mantel", list(steps = list(regression = list()))), "formula")
+  expect_identical(n$step, "regression")
+
+  # Variation partitioning needs its sets.
+  n <- need_of(run_no_job(op, "explains", list(steps = list(parts = list()))), "sets")
+  expect_identical(n$step, "parts")
+
+  # MiRKAT compares two groups; the body sites are five.
+  n <- need_of(run_no_job(op, "group-tests", list(steps = list(test = list(test = "mirkat")))), "groups")
+  expect_identical(n$step, "test")
+
+  # The ternary plot needs a grouping of three, among the samples kept.
+  n <- run_no_job(op, "ternary")$needs[[1]]
+  expect_match(n$message, "3")
+})
+
+
 test_that("a setting mieco refuses only when it runs is a need too, from the worker", {
 
   # Log-ratio signature takes two groups; Body Site has five.
