@@ -67,9 +67,16 @@ function dropdown(options, value, onchange, id) {
   return el;
 }
 
-/** What a default reads as, short. */
+/**
+ * What a default reads as, short. mieco's null text "Allowed." (its word
+ * when the help says nothing of what NULL does) reads as "Default".
+ */
 function describe(p, v) {
-  if (v === null || v === undefined) return p.null ? (noDot(p.null).length <= 18 ? noDot(p.null) : 'None') : 'None';
+  if (v === null || v === undefined) {
+    if (!p.null) return 'None';
+    const text = noDot(p.null);
+    return text === 'Allowed' ? 'Default' : (text.length <= 18 ? text : 'None');
+  }
   if (v === true) return 'Yes';
   if (v === false) return 'No';
   if (Array.isArray(v)) return v.join(', ');
@@ -181,7 +188,7 @@ const editors = {
   // Features, at the page's rank.
   features(p, env, value, emit, id) {
     const el = picker({
-      id, multiple: true, placeholder: 'None',
+      id, multiple: true, placeholder: p.placeholder || 'None',
       options: (env.features || []).map(f => ({ value: f, label: f })),
       value: Array.isArray(value) ? value : [],
       onchange: v => emit(v.length ? v : UNSET) });

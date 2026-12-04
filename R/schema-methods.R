@@ -43,10 +43,13 @@ step_returns <- function (step) {
   out <- list()
   for (fn in step[['fn']]) {
     if (!returns_method(fn)) { out <- c(out, list(mieco_entry(fn)[['returns']])); next }
-    fns <- unique(unlist(lapply(Filter(function (ch) identical(ch[['wrapper']], fn), step_choices(step)), function (ch) ch[['fn']])))
+    choices <- Filter(function (ch) identical(ch[['wrapper']], fn), step_choices(step))
+    fns <- unique(unlist(lapply(choices, function (ch) ch[['fn']])))
     def <- step_method(step, step[['defaults']][[selector_of(fn)]] %||% NA_character_)
     if (!is.null(def)) fns <- unique(c(def[['choice']][['fn']], fns))
-    out <- c(out, lapply(fns, function (f) mieco_entry(f)[['returns']]))
+    # Each with the ids of the methods whose result it describes.
+    out <- c(out, lapply(fns, function (f) c(mieco_entry(f)[['returns']], list(
+      methods = unlist(lapply(Filter(function (ch) identical(ch[['fn']], f), choices), function (ch) ch[['id']])) ))))
   }
   out
 }
@@ -300,9 +303,11 @@ from_result <- function (step, fn, parts, ...) {
 derived_params <- function (step, params) {
   d <- step[['defaults_from']]
   if (is.null(d)) return (params)
-  for (arg in intersect(d[['parts']], names(params)))
+  for (arg in intersect(d[['parts']], names(params))) {
     params[[arg]][['wired_note']] <- sprintf(
       "Left empty, it is worked out from the result of the step '%s', by mieco's %s()", d[['step']], d[['fn']] )
+    params[[arg]][['placeholder']] <- sprintf("From the %s", d[['step']])
+  }
   params
 }
 

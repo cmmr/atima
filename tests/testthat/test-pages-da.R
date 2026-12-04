@@ -107,6 +107,12 @@ test_that("Test: its controls are mieco's, recommended methods first, with the c
   expect_identical(types[[1]], "volcano")
   expect_true(all(c("effect", "ma", "forest", "rank", "dotchart", "bar") %in% types))
   expect_true(all(vapply(schema$plots, function (p) p$step == "test", logical(1))))
+
+  # An argument that the plots of only some methods' results take says which.
+  volcano <- Filter(function (p) p$type == "volcano", schema$plots)[[1]]
+  shrunk  <- Filter(function (p) p$name == "shrunk", volcano$params)[[1]]
+  expect_setequal(unlist(shrunk$methods), c("deseq2", "deseq2_lrt"))
+  expect_null(Filter(function (p) p$name == "labels", volcano$params)[[1]]$methods)
 })
 
 

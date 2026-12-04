@@ -108,6 +108,18 @@ export function show(container, id, settings = null) {
     changed();
   }
 
+  /** The id of the method a step has chosen, or null. */
+  function plotMethod(stepName) {
+    const step = schema.steps.find(s => s.name === stepName);
+    const ch   = step ? S.chosen(step, st.values[step.name] || {}) : null;
+    return ch ? ch.id : null;
+  }
+
+  /** A plot's name, for its tab: by its type, and the kind of result it draws. */
+  function plotName(step, type) {
+    return S.plotLabel(type, (S.plotFor(schema, step, type) || {}).kind);
+  }
+
   function currentPlot() {
     if (st.plot && S.plotFor(schema, st.plot.step, st.plot.type)) return st.plot;
     const first = (schema.plots || []).find(p => p.step === schema.result);
@@ -128,7 +140,7 @@ export function show(container, id, settings = null) {
     const tabButton = (key, label, ico, onclick, on, title = null) => h('button', {
       type: 'button', role: 'tab', 'aria-selected': String(on), title, onclick }, icon(ico), h('span', label));
     fill(tabBar,
-      plotTabs.map(pl => tabButton(`${pl.step}/${pl.type}`, S.plotLabel(pl.type), 'chart-simple',
+      plotTabs.map(pl => tabButton(`${pl.step}/${pl.type}`, plotName(pl.step, pl.type), 'chart-simple',
         () => choosePlot(pl), tab === 'figure' && now && pl.step === now.step && pl.type === now.type, pl.title || null)),
       tabButton('table', 'Table', 'table', () => showTab('table'), tab === 'table'),
       tabButton('methods', 'Methods', 'book-open', () => showTab('methods'), tab === 'methods'),
@@ -176,8 +188,8 @@ export function show(container, id, settings = null) {
     const pl  = now && S.plotFor(schema, now.step, now.type);
     const key = pl ? `${pl.step}/${pl.type}` : null;
     const plotBox = pl && pl.params.length
-      ? h('div.step', h('div.step-head', h('h3', `Plot: ${S.plotLabel(pl.type)}`)),
-          controlList(S.plotControls(pl, st.plotValues[key] || {}), st.plotValues[key] || {}, (name, v) => setPlotValue(key, name, v), env))
+      ? h('div.step', h('div.step-head', h('h3', `Plot: ${plotName(pl.step, pl.type)}`)),
+          controlList(S.plotControls(pl, st.plotValues[key] || {}, plotMethod(pl.step)), st.plotValues[key] || {}, (name, v) => setPlotValue(key, name, v), env))
       : null;
 
     fill(aside,
@@ -294,7 +306,7 @@ export function show(container, id, settings = null) {
       keep();
       drawControls();
     }
-    img.alt = `${S.plotLabel(resp.plot.type)} of ${(lastPlots.find(p => p.step === resp.plot.step) || {}).title || schema.label}.`;
+    img.alt = `${plotName(resp.plot.step, resp.plot.type)} of ${(lastPlots.find(p => p.step === resp.plot.step) || {}).title || schema.label}.`;
     drawTabs(lastPlots);
     drawPrep(resp.preparation);
 

@@ -357,7 +357,9 @@ step_schema <- function (name, step, ctx, wired) {
 #' @noRd
 plot_schemas <- function (def, wired) {
 
-  plots <- list()
+  plots  <- list()
+  offers <- list()   # by plot: the methods whose result has it
+  takers <- list()   # by plot and argument: the methods whose result's plot takes it
 
   for (step in def[['draw']]) for (returns in step_returns(def[['chain']][[step]])) {
     for (type in unlist(returns[['plots']])) {
@@ -370,6 +372,9 @@ plot_schemas <- function (def, wired) {
         params[[arg]][['default']] <- wired[[arg]]
         params[[arg]][['wired']]   <- TRUE
       }
+      key <- paste(step, type)
+      offers[[key]] <- c(offers[[key]], returns[['methods']])
+      for (arg in names(params)) takers[[key]][[arg]] <- c(takers[[key]][[arg]], returns[['methods']])
       have <- vapply(plots, function (p) paste(p[['step']], p[['type']]), character(1))
       if (paste(step, type) %in% have) {
         i     <- match(paste(step, type), have)
@@ -378,6 +383,16 @@ plot_schemas <- function (def, wired) {
         next
       }
       plots[[length(plots) + 1]] <- list(step = step, type = type, fn = plot_fn, kind = kind[[1]], params = unname(params))
+    }
+  }
+
+  # An argument that the plots of only some methods' results take says
+  # which (`methods`), so that it has no effect for the others.
+  for (i in seq_along(plots)) {
+    key <- paste(plots[[i]][['step']], plots[[i]][['type']])
+    for (j in seq_along(plots[[i]][['params']])) {
+      some <- takers[[key]][[plots[[i]][['params']][[j]][['name']]]]
+      if (length(offers[[key]]) > 0 && !setequal(some, offers[[key]])) plots[[i]][['params']][[j]][['methods']] <- as.list(unique(some))
     }
   }
 
