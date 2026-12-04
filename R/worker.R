@@ -534,6 +534,50 @@ work_change_class <- function (ctx, file, col_num) {
 
 
 #______________________________________________________________________________
+#' A project as a phyloseq object, built from its parts: the counts (taxa in
+#' rows), the sample metadata, the taxonomy under its own rank names, and
+#' the tree and sequences where the project has them.
+#'
+#' Built here rather than through a BIOM file, which loses the rank names
+#' (they come back as Rank1, Rank2, ...) and needs more packages to read.
+#'
+#' @param biom  An rbiom object.
+#' @return A phyloseq object.
+#' @noRd
+as_phyloseq <- function (biom) {
+
+  ps  <- function (name) utils::getFromNamespace(name, "phyloseq")
+  ids <- biom$otus
+
+  parts <- list(ps("otu_table")(as.matrix(biom$counts)[ids, , drop = FALSE], taxa_are_rows = TRUE))
+
+  metadata <- as.data.frame(biom$metadata, stringsAsFactors = FALSE)
+  if (ncol(metadata) > 1) {
+    rownames(metadata) <- metadata[['.sample']]
+    parts <- c(parts, list(ps("sample_data")(metadata[, setdiff(colnames(metadata), ".sample"), drop = FALSE])))
+  }
+
+  taxonomy <- as.data.frame(biom$taxonomy, stringsAsFactors = FALSE)
+  ranks    <- setdiff(colnames(taxonomy), ".otu")
+  if (length(ranks) > 0) {
+    taxa <- as.matrix(taxonomy[match(ids, taxonomy[['.otu']]), ranks, drop = FALSE])
+    storage.mode(taxa) <- "character"
+    dimnames(taxa)     <- list(ids, ranks)
+    parts <- c(parts, list(ps("tax_table")(taxa)))
+  }
+
+  if (!is.null(biom$tree)) parts <- c(parts, list(biom$tree))
+
+  if (!is.null(biom$sequences) && requireNamespace("Biostrings", quietly = TRUE)) {
+    seqs  <- biom$sequences
+    parts <- c(parts, list(utils::getFromNamespace("DNAStringSet", "Biostrings")(seqs[intersect(ids, names(seqs))])))
+  }
+
+  do.call(ps("phyloseq"), parts)
+}
+
+
+#______________________________________________________________________________
 #' Write part of a project to a file the browser can download.
 #'
 #' @param src    The stored BIOM file to export from.
@@ -565,7 +609,7 @@ work_export <- function (ctx, src, dest, what, format, title, description, depth
     xlsx     = export_xlsx(annotate_biom(biom, title, description), tmp, depth),
     qiime2   = export_zip(biom, tmp, what, title),
     mothur   = export_zip(biom, tmp, what, title),
-    phyloseq = saveRDS(convert_to_phyloseq(biom), tmp) )))
+    phyloseq = saveRDS(as_phyloseq(biom), tmp) )))
 
   NULL
 }

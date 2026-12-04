@@ -14,7 +14,7 @@
 #' @importFrom pandoc pandoc_convert
 #' @importFrom parallelly availableCores
 #' @importFrom mieco count_rollup methods_text mieco_check mieco_schema rarefy
-#' @importFrom rbiom as_rbiom convert_to_phyloseq write_biom write_mothur
+#' @importFrom rbiom as_rbiom write_biom write_mothur
 #'   write_qiime2 write_tree write_xlsx
 #' @importFrom rlang %||% exprs_auto_name
 #'   is_scalar_character is_scalar_integer is_scalar_integerish is_string

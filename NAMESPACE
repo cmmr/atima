@@ -52,7 +52,6 @@ importFrom(pandoc,pandoc_convert)
 importFrom(parallelly,availableCores)
 importFrom(rbiom,
   as_rbiom,
-  convert_to_phyloseq,
   write_biom,
   write_mothur,
   write_qiime2,
