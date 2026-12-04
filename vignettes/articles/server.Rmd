@@ -595,10 +595,12 @@ plots. For a server built from `deploy/`:
    `docker compose run --rm backup backup`.
 2. Pull and rebuild: `git pull`, then `docker compose build`. The image
    now installs mieco from GitHub (`cmmr/mieco`, named in `Remotes:` in
-   `DESCRIPTION`); the build needs to reach github.com, and a GitHub token
-   passed as a build secret only raises GitHub's rate limit
-   (`docker compose build --secret id=github_pat,env=GITHUB_PAT`, or
-   `GITHUB_PAT=... docker compose build`). zip and svglite are now
+   `DESCRIPTION`), so the build needs to reach github.com. If GitHub
+   turns the build away for too many requests, build the image with a
+   GitHub token, which is used only during the build and not stored in
+   the image: from the repository root,
+   `docker build --secret id=github_pat,env=GITHUB_PAT -f deploy/Dockerfile -t atima:local .`
+   with `GITHUB_PAT` set in your shell, then continue with step 3. zip and svglite are now
    required packages and pandoc is used for the Report's Word download;
    the image has all three. The packages that only rbiom's plots used
    (fillpattern, Rtsne, uwot, ggdensity, lmerTest, ggbeeswarm, ggrepel)
