@@ -17,7 +17,7 @@
 
 import { h, fill, icon, button, debounce } from '../dom.js';
 import { call } from '../api.js';
-import { notify, showError, spinner } from '../widgets.js';
+import { showError, spinner } from '../widgets.js';
 import { go } from '../actions.js';
 import * as A from '../address.js';
 import * as store from '../store.js';
@@ -400,7 +400,6 @@ function showStep(container, id, number) {
       },
       onKeep(k) {
         if (gone) return;
-        if (k.kept && !keep.kept) notify(`Kept for the report: step ${index() + 1} of "${wf.title}".`);
         keep = k;
         drawKeep();
       },
