@@ -229,6 +229,41 @@ work_page_run <- function (ctx, file, out_dir, page, def, request, state, image,
 
 
 #______________________________________________________________________________
+#' The samples a preparation keeps: those with the values it keeps, less
+#' the controls (the role's), unless the page keeps them.
+#' @param metadata  The metadata, with the column classes the state sets.
+#' @return Their names, in the metadata's order.
+#' @noRd
+kept_samples <- function (metadata, state, prep) {
+  keep <- rep(TRUE, nrow(metadata))
+  for (col in names(prep[['samples']]))
+    keep <- keep & as.character(metadata[[col]]) %in% prep[['samples']][[col]]
+  control <- state[['roles']][['control']]
+  if (!is.null(control) && control[['column']] %in% names(metadata) && !identical(prep[['controls']], "keep"))
+    keep <- keep & !as.character(metadata[[control[['column']]]]) %in% control[['levels']]
+  rownames(metadata)[keep]
+}
+
+
+#' The read totals of the samples a preparation keeps, for the Preparation
+#' dialog to say how many of them a depth keeps (`/api/project/depths`).
+#' The project's `depths` are its totals without repeats, which cannot be
+#' counted as samples.
+#' @param samples  The preparation's samples to keep, by column.
+#' @return `list(n_kept, depths)`: how many samples the preparation keeps
+#'         before rarefying, and their totals, sorted.
+#' @noRd
+work_prep_depths <- function (ctx, file, state, samples) {
+  worker_init(ctx)
+  parts    <- biom_parts(read_biom(ctx, stored_path(ctx, file)))
+  metadata <- apply_columns(parts[['metadata']], state[['columns']])
+  sums     <- stats::setNames(Matrix_row_sums(parts[['counts']]), rownames(parts[['counts']]))
+  kept     <- kept_samples(metadata, state, list(samples = samples))
+  list(n_kept = unbox(length(kept)), depths = sort(as.numeric(sums[kept])))
+}
+
+
+#______________________________________________________________________________
 #' The table every step of a page starts from.
 #'
 #' @return `list(key, counts, metadata, tree, taxonomy, n_start, n_kept,
@@ -263,13 +298,7 @@ prepare_table <- function (ctx, file, state, prep) {
     warnings <- character(0)
 
     # Samples kept, and controls left out unless the page keeps them.
-    keep <- rep(TRUE, nrow(metadata))
-    for (col in names(prep[['samples']]))
-      keep <- keep & as.character(metadata[[col]]) %in% prep[['samples']][[col]]
-    control <- state[['roles']][['control']]
-    if (!is.null(control) && control[['column']] %in% names(metadata) && !identical(prep[['controls']], "keep"))
-      keep <- keep & !as.character(metadata[[control[['column']]]]) %in% control[['levels']]
-    samples <- rownames(metadata)[keep]
+    samples <- kept_samples(metadata, state, prep)
     n_kept  <- length(samples)
     if (length(samples) < 2)
       stop_user("The preparation keeps fewer than two samples. Choose other samples to keep.")

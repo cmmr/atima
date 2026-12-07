@@ -5,7 +5,7 @@
 // part of the project's state, saved with the project), or to the open
 // page alone.
 
-import { h, icon, newId } from './dom.js';
+import { h, icon, newId, debounce } from './dom.js';
 import { call } from './api.js';
 import { dialog, picker, showError } from './widgets.js';
 import * as S from './schema.js';
@@ -49,7 +49,7 @@ export async function editPreparation(prep, { allowPage = true, notes = [] } = {
     const id = newId('keep');
     const el = picker({ id, multiple: true, placeholder: 'All', value: samples[col.name] || [],
       options: col.levels.map(v => ({ value: v, label: v === '' ? '(empty)' : v })),
-      onchange: v => { if (v.length) samples[col.name] = v; else delete samples[col.name]; } });
+      onchange: v => { if (v.length) samples[col.name] = v; else delete samples[col.name]; askKept(); } });
     return h('div.prep-row', h('label', { for: id }, col.name), h('div', el, el.chips));
   });
 
@@ -67,17 +67,34 @@ export async function editPreparation(prep, { allowPage = true, notes = [] } = {
   const n      = h('input', { id: nId, type: 'number', min: 1, max: most, step: 1,
     value: depth.route === 'rarefy' ? depth.depth : ((biom.detected || {}).depth || '') });
   const seed   = h('input', { type: 'number', min: 0, step: 1, value: depth.seed ?? 0, 'aria-label': 'Seed' });
-  const kept   = h('p.hint');
+  const kept   = h('p.hint', { role: 'status' });
+  // The samples the choices above keep, before rarefying (less the
+  // controls), each with its total: `biom.depths` has the totals without
+  // repeats, which cannot be counted as samples. Asked for again when the
+  // samples to keep change.
+  let keptNow = null, asked = 0;
+  const askKept = debounce(async () => {
+    if (!counts) return;
+    const mine = ++asked;
+    try {
+      const got = await call('/api/project/depths', { samples });
+      if (mine === asked) { keptNow = got; sayKept(); }
+    } catch (err) { if (mine === asked) { keptNow = null; sayKept(); } }
+  }, 250);
+  /** How many of the samples kept have at least `d` reads, or null until known. */
+  const reaching = d => (keptNow ? [].concat(keptNow.depths).filter(x => x >= d).length : null);
   const sayKept = () => {
-    const d = Number(n.value);
-    kept.textContent = route.value === 'rarefy' && d > 0
-      ? `${depths.filter(x => x >= d).length.toLocaleString()} of ${biom.n_samples} samples have at least ${d.toLocaleString()} reads.`
-      : '';
+    const d = Number(n.value), c = reaching(d);
+    const all = Number(biom.n_samples), nKept = keptNow ? Number(keptNow.n_kept) : null;
+    kept.textContent = route.value !== 'rarefy' || !(d > 0) || c === null ? ''
+      : nKept === all ? `${c.toLocaleString()} of ${all.toLocaleString()} samples have at least ${d.toLocaleString()} reads.`
+      : `${c.toLocaleString()} of the ${nKept.toLocaleString()} samples kept (of ${all.toLocaleString()}) have at least ${d.toLocaleString()} reads.`;
     n.disabled = seed.disabled = route.value !== 'rarefy';
   };
   route.addEventListener('change', sayKept);
   n.addEventListener('input', sayKept);
   sayKept();
+  askKept();
 
   const read = () => ({
     samples,
@@ -89,6 +106,7 @@ export async function editPreparation(prep, { allowPage = true, notes = [] } = {
     const d = Number(n.value);
     if (!Number.isInteger(d) || d < 1) return 'Enter a whole number of reads to rarefy to.';
     if (d > most) return `No sample has ${d.toLocaleString()} reads; the most is ${most.toLocaleString()}.`;
+    if (reaching(d) !== null && reaching(d) < 2) return `Fewer than two of the samples kept have ${d.toLocaleString()} reads. Choose a lower depth.`;
     return null;
   };
 

@@ -247,6 +247,17 @@ test_that("rarefying says which samples it left out, and too few left is the use
   expect_true(any(grepl("samples had fewer than .* reads and were left out by rarefying", unlist(body$prep_warnings))))
   expect_false(any(grepl("left out by rarefying", unlist(body$warnings))))
 
+  # The Preparation dialog counts the samples a depth keeps as the run does:
+  # one total per sample, not the project's totals without repeats.
+  kept <- response_json(op$post("/api/project/depths", list()))
+  expect_identical(kept$n_kept, op$BIOM$n_samples)
+  lost <- sum(unlist(kept$depths) < deep)
+  expect_true(any(grepl(sprintf("^%i of %i samples had fewer", lost, kept$n_kept), unlist(body$prep_warnings))))
+  female <- response_json(op$post("/api/project/depths", list(samples = list(Sex = "Female"))))
+  expect_lt(female$n_kept, kept$n_kept)
+  expect_length(unlist(female$depths), female$n_kept)
+  expect_identical(op$post("/api/project/depths", list(samples = list(Sex = "Nobody")))$status, 400L)
+
   resp <- op$post("/api/page/run", list(page = "ordination", request = list(
     preparation = list(depth = list(route = "rarefy", depth = max(depths))))))
   expect_identical(resp$status, 400L)

@@ -320,26 +320,25 @@ label.inline { display: flex; align-items: center; gap: 7px; font-weight: 400; f
 .prep-edit { flex: none; display: inline-flex; gap: 5px; align-items: center; color: var(--navy-3); font-weight: 600; }
 .prep-note { flex: none; color: var(--warn); }
 
-/* The recently visited pages, under the figure: rows of tabs, each with an
-   "x", and on the right the buttons that add and take away rows. */
-.recent-bar { --recent-row: 30px; }
-.unmet-page { display: flex; flex-direction: column; height: 100%; }
-.unmet-page > .page { flex: 1; overflow: auto; width: 100%; }
-.recent-bar { flex: none; display: flex; align-items: flex-start; gap: 6px; padding: 3px 8px 3px 14px; border-top: 1px solid var(--line); background: var(--card); }
-.recent-bar.closed { justify-content: flex-end; padding-top: 1px; padding-bottom: 1px; }
-.recent-tabs { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-content: flex-start; align-items: center; column-gap: 4px; overflow: hidden; }
-.recent-tab { height: var(--recent-row); display: inline-flex; align-items: center; max-width: 240px; padding: 2px 0; }
-.recent-tab > * { height: 100%; border: 1px solid var(--line); background: var(--bg); }
-.recent-link { display: flex; align-items: center; min-width: 0; padding: 0 4px 0 10px; border-right: 0 !important; border-radius: var(--radius) 0 0 var(--radius); color: var(--text); font-size: 12px; text-decoration: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.recent-link:hover { color: var(--accent); }
-.recent-x { flex: none; width: 22px; padding: 0; border-left: 0 !important; border-radius: 0 var(--radius) var(--radius) 0; color: var(--text-soft); font-size: 10px; cursor: pointer; }
-.recent-x:hover { color: var(--danger); }
-.recent-tab.on > * { background: var(--accent-soft); border-color: var(--accent); }
+/* The recently visited pages, under the figure: rows of tabs that hang
+   from the page above them, the current one joined to it, each with an
+   "x"; on the right, the buttons that add and take away rows. */
+.recent-bar { --recent-row: 30px; --recent-strip: #e6eaf0; flex: none; display: flex; align-items: flex-start; gap: 6px; padding: 0 8px 3px 10px; border-top: 1px solid var(--line); background: var(--recent-strip); }
+.recent-bar.closed { justify-content: flex-end; padding-bottom: 0; }
+.recent-tabs { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; column-gap: 3px; align-content: flex-start; align-items: flex-start; overflow: hidden; margin-top: -1px; }
+.recent-tab { position: relative; height: var(--recent-row); max-width: 220px; display: inline-flex; align-items: center; border: 1px solid #d3d9e1; border-top: 0; border-radius: 0 0 8px 8px; background: none; color: var(--text-soft); }
+.recent-tab:hover { background: rgb(255 255 255 / 55%); color: var(--text); }
+.recent-tab.on { background: var(--bg); border-color: var(--line); color: var(--navy-2); z-index: 1; }
+.recent-link { flex: 1; min-width: 0; align-self: stretch; display: flex; align-items: center; padding: 0 2px 0 13px; color: inherit; font-size: 12.5px; text-decoration: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .recent-tab.on .recent-link { font-weight: 600; }
-.recent-more { height: var(--recent-row); padding: 0 6px; font-size: 12px; }
+.recent-link:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: 0 0 8px 8px; }
+.recent-x { flex: none; width: 18px; height: 18px; margin: 0 7px 0 4px; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--text-soft); font-size: 10px; line-height: 18px; cursor: pointer; opacity: 0; }
+.recent-tab:hover .recent-x, .recent-tab.on .recent-x, .recent-x:focus-visible { opacity: 1; }
+.recent-x:hover { background: rgb(0 30 64 / 12%); color: var(--text); }
+.recent-more { align-self: center; height: auto; margin-left: 6px; padding: 0 4px; font-size: 12px; }
 .recent-tools { flex: none; display: flex; gap: 2px; height: var(--recent-row); align-items: center; }
 .recent-rows { width: 24px; height: 22px; padding: 0; border: 1px solid transparent; border-radius: var(--radius); background: none; color: var(--text-soft); font-size: 11px; cursor: pointer; }
-.recent-rows:hover:not(:disabled) { border-color: var(--line); color: var(--accent); }
+.recent-rows:hover:not(:disabled) { background: rgb(0 30 64 / 6%); color: var(--navy-2); }
 .recent-rows:disabled { opacity: .35; cursor: default; }
 .recent-bar.closed .recent-tools { height: 22px; }
 .prep-row { display: grid; grid-template-columns: minmax(0, 180px) minmax(0, 1fr); align-items: center; gap: 4px 12px; margin: 6px 0; }

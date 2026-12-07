@@ -321,6 +321,18 @@ arg_state <- function (...) {
   })
 }
 
+#' A preparation's samples to keep (values by categorical column), checked
+#' against the open project's summary as `check_preparation()` checks them.
+#' @noRd
+arg_prep_samples <- function (...) {
+  arg_spec("prep_samples", context = TRUE, ..., check = function (x, REQ = NULL, args = list()) {
+    summary <- known_summary(REQ)
+    if (is.null(summary)) stop("cannot be checked until the project has been shown; reload the page and try again")
+    if (is.null(x) || length(x) == 0) return (list())
+    check_preparation(list(samples = x), summary, type = "counts")[['samples']]
+  })
+}
+
 #' The steps' arguments, plot and preparation of a page request, checked
 #' against the page registry, mieco's descriptions and the open project
 #' (`check_page_request()` in `R/schema.R`). What the handler gets is the

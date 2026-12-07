@@ -13,6 +13,25 @@ api_project_state <- function (REQ, state) {
 
 
 #______________________________________________________________________________
+#' The read totals of the samples a preparation would keep: the samples
+#' chosen, less the controls (`work_prep_depths()`).
+#' @param samples  The values to keep, by column, as checked
+#'                 (`arg_prep_samples()`).
+#' @return list(n_kept, depths)
+#' @noRd
+api_project_depths <- function (REQ, samples = list()) {
+  summary <- known_summary(REQ)
+  state   <- state_parse(REQ[['SESSION']][['state']])
+  if (!is.null(summary)) state <- state_effective(state, summary[['detected']])
+  job("work_prep_depths", list(
+    ctx     = worker_ctx(REQ[['CONFIG']]),
+    file    = biom_path(REQ, REQ[['SESSION']][['bf_id']]),
+    state   = state,
+    samples = samples ))
+}
+
+
+#______________________________________________________________________________
 #' Overwrites the original project with the working draft.
 #' @return list(BIOM)
 #' @noRd

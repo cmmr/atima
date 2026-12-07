@@ -89,6 +89,11 @@ route_table <- function () {
     route("POST /api/project/state", "api_project_state", "viewer", "compute", usage = "manage", args = list(
       state = arg_state() )),
 
+    # How many samples the preparation dialog's choices keep, and their
+    # read totals, for it to say how many a depth keeps.
+    route("POST /api/project/depths", "api_project_depths", "viewer", "compute", args = list(
+      samples = arg_prep_samples(optional = TRUE, default = list()) )),
+
     route("POST /api/project/save", "api_save", "editor", "compute", usage = "save", args = list(
       title       = arg_string(min = 3L, max = 100L),
       description = arg_html(max = 5000L) )),
