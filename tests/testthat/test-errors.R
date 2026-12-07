@@ -60,7 +60,7 @@ test_that("the stop_ shorthands set the right status", {
 })
 
 
-test_that("an unexpected error tells the browser nothing", {
+test_that("an unexpected error says so, with a report for a bug report", {
 
   read_log <- local_log()
 
@@ -69,9 +69,14 @@ test_that("an unexpected error tells the browser nothing", {
   body <- response_json(resp)
 
   expect_identical(resp$status, 500L)
-  expect_named(body$error, c("message", "id"))
-  expect_no_match(resp$body, "secret_internal_name")
+  expect_named(body$error, c("message", "id", "report"))
   expect_match(body$error$message, "^Internal error")
+  expect_no_match(body$error$message, "secret_internal_name")
+
+  # The report, which the browser keeps folded away, says what it was.
+  expect_match(body$error$report, "object 'secret_internal_name' not found", fixed = TRUE)
+  expect_match(body$error$report, paste("Error id:", body$error$id), fixed = TRUE)
+  expect_match(body$error$report, "Versions: atima ", fixed = TRUE)
 
   entry <- log_errors(read_log())[[1]]
   expect_identical(entry$id, body$error$id)
@@ -98,11 +103,16 @@ test_that("a database error reaches the log, not the browser", {
 
   expect_identical(resp$status, 500L)
   expect_named(body, "error")
-  expect_named(body$error, c("message", "id"))
+  expect_named(body$error, c("message", "id", "report"))
 
-  # Nothing about the query is in the response.
-  for (leak in c("SELECT", "no_such_column", "users", "ada@example.org", "Leak1", "db_query", "api_heartbeat"))
-    expect_no_match(resp$body, leak, fixed = TRUE)
+  # The message says nothing of the query; the report has the statement
+  # and what the database said, but not its parameters.
+  for (leak in c("SELECT", "no_such_column", "Leak1"))
+    expect_no_match(body$error$message, leak, fixed = TRUE)
+  for (said in c("SELECT no_such_column FROM users WHERE email = ?", "Leak1", "/api/session/heartbeat"))
+    expect_match(body$error$report, said, fixed = TRUE)
+  expect_no_match(resp$body, "ada@example.org", fixed = TRUE)
+  expect_match(body$error$report, "call_handler > do.call > <anonymous> > db_query", fixed = TRUE)
 
   # All of it is in the log, under the id the browser was given.
   entry <- log_errors(read_log())[[1]]
@@ -200,4 +210,23 @@ test_that("with_user_errors turns a failure into a message for the user", {
   err <- expect_error(with_user_errors("Never shown.", stop_forbidden("No.")), class = "atima_http_error")
   expect_identical(err$status, 403L)
   expect_identical(conditionMessage(err), "No.")
+})
+
+
+test_that("an error's report leaves out the server's folders and anything like a key", {
+
+  REQ  <- list(CONFIG = list(data_dir = file.path(tempdir(), "atima-data")), SESSION = list(session_key = "Sk12"))
+  file <- file.path(REQ$CONFIG$data_dir, "files", "abc.biom")
+  err  <- tryCatch(stop("cannot open '", file, "' with key Sk12 and token ", strrep("aB3", 10)), error = identity)
+  text <- error_details(err, REQ, NULL, "Id12Id12")
+
+  expect_match(text, "cannot open '<dir>", fixed = TRUE)
+  expect_no_match(text, tempdir(), fixed = TRUE)
+  expect_no_match(text, normalizePath(tempdir(), winslash = "/", mustWork = FALSE), fixed = TRUE)
+  expect_no_match(text, "Sk12", fixed = TRUE)
+  expect_no_match(text, strrep("aB3", 10), fixed = TRUE)
+  expect_match(text, "<redacted>", fixed = TRUE)
+
+  # Errors written for the user have no report.
+  expect_null(error_report(http_condition(400L, "No."))$report)
 })

@@ -6,11 +6,12 @@ import * as store from './store.js';
 
 /** A failed request: `status`, the server's `message`, error `id` and `code`. */
 export class ApiError extends Error {
-  constructor(status, message, { id = null, code = null } = {}) {
+  constructor(status, message, { id = null, code = null, report = null } = {}) {
     super(message);
     this.status = status;
     this.id     = id;
     this.code   = code;
+    this.report = report;   // an internal error's report, for a bug report (R/errors.R)
   }
   /** Replaced by a newer request, cancelled, or stopped by the user: nothing to show. */
   get superseded() { return this.status === 409 || this.status === 0; }

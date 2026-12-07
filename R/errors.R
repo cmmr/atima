@@ -110,10 +110,12 @@ stop_db <- function (err_code, parent, sql = NULL, params = NULL) {
 #' @param REQ    The request environment, if one had been built.
 #' @param calls  The call stack at the point of the error, from
 #'               `sys.calls()`.
-#' @return `list(status, message, id, code)`: the HTTP status, the message
-#'         that is safe to show (the error's own if it was written for the
-#'         user, else "Internal error ..."), the id the details were logged
-#'         under, and the error's `code` or `NULL`.
+#' @return `list(status, message, id, code, report)`: the HTTP status, the
+#'         message that is safe to show (the error's own if it was written
+#'         for the user, else "Internal error ..."), the id the details were
+#'         logged under, the error's `code` or `NULL`, and for an internal
+#'         error the report for the user to send with a bug report
+#'         (`error_details()`), else `NULL`.
 #' @noRd
 error_report <- function (e, REQ = NULL, calls = NULL) {
 
@@ -153,7 +155,89 @@ error_report <- function (e, REQ = NULL, calls = NULL) {
     status  = status,
     message = message,
     id      = id,
-    code    = if (inherits(e, "atima_http_error") && is_scalar_character(e[['code']])) e[['code']] )
+    code    = if (inherits(e, "atima_http_error") && is_scalar_character(e[['code']])) e[['code']],
+    report  = if (status >= 500L && !inherits(e, "atima_http_error")) error_details(e, REQ, calls, id) )
+}
+
+
+#______________________________________________________________________________
+#' What an internal error was, for the user to send with a bug report: the
+#' error's own message, where it happened (the route and the innermost
+#' calls), and the versions. The browser shows it folded away, under the
+#' plain message.
+#'
+#' It leaves out what the log keeps for the server's administrator alone: a
+#' database statement's parameters, the server's folders (`scrub_report()`)
+#' and anything that looks like a key or a token.
+#'
+#' @param e,REQ,calls  As for `error_report()`.
+#' @param id           The error id.
+#' @return A string.
+#' @noRd
+error_details <- function (e, REQ, calls, id) {
+
+  clean <- function (x, max) scrub_report(gsub("\033\\[[0-9;]*[A-Za-z]", "", log_truncate(x, max)), REQ)
+
+  # The functions called, without their arguments: a call's arguments can
+  # hold the user's data and a query's parameters, which stay in the log.
+  stack <- call_names(e[['stack']] %||% calls)
+
+  pkg_version <- function (pkg) tryCatch(as.character(utils::packageVersion(pkg)), error = function (e) "not installed")
+
+  lines <- c(
+    paste("Error id:", id),
+    paste("Time:", format(Sys.time(), "%Y-%m-%d %H:%M:%S UTC", tz = "UTC")),
+    if (!is.null(REQ)) paste("Request:", REQ[['METHOD']] %||% "", REQ[['ROUTE']][['path']] %||% REQ[['PATH']] %||% ""),
+    paste("Class:", paste(class(e), collapse = ", ")),
+    paste("Message:", clean(conditionMessage(e), 1000L)),
+    if (!is.null(e[['err_code']])) paste("Database error code:", e[['err_code']]),
+    if (!is.null(e[['detail']]))   paste("Detail:", clean(e[['detail']], 2000L)),
+    if (!is.null(e[['sql']]))      paste("SQL:", clean(e[['sql']], 1000L)),
+    if (length(stack)) paste("Calls, innermost last:", paste(stack, collapse = " > ")),
+    sprintf("Versions: atima %s, mieco %s, rbiom %s, %s on %s",
+      pkg_version("atima"), pkg_version("mieco"), pkg_version("rbiom"),
+      R.version.string, utils::sessionInfo()[['running']] %||% R.version[['platform']] ))
+
+  paste(lines, collapse = "\n")
+}
+
+
+#' The names of the innermost functions of a call stack (`sys.calls()`, or
+#' a worker's stack trace as text), without the condition-handling frames
+#' and with no arguments.
+#' @noRd
+call_names <- function (calls, n = 15L) {
+  if (length(calls) == 0) return (character(0))
+  names <- vapply(calls, FUN.VALUE = character(1), function (call) {
+    head <- if (is.call(call)) call[[1]] else NULL
+    text <- if (is.symbol(head) || (is.call(head) && identical(head[[1]], as.name("::"))))
+              paste(deparse(head), collapse = "")
+            else if (is.call(call)) "<anonymous>"
+            else sub("\\(.*$", "", trimws(paste(as.character(call), collapse = " ")))
+    if (!grepl("^[A-Za-z.][A-Za-z0-9._:]*$|^<anonymous>$", text)) "<anonymous>" else text })
+  drop <- names %in% c("stop", ".handleSimpleError", "h", "withCallingHandlers", "tryCatch", "tryCatchList",
+    "tryCatchOne", "doTryCatch", "withRestarts", "withOneRestart", "doWithOneRestart", "eval", "force",
+    "withVisible") | grepl("^stop_", names)
+  tail(names[!drop], n)
+}
+
+
+#' Take out of a report what is the server's own: its folders (the data
+#' directory, the temporary directories, R's libraries and home) and
+#' anything that looks like a key, a token or a session's key.
+#' @noRd
+scrub_report <- function (text, REQ = NULL) {
+
+  dirs <- c(REQ[['CONFIG']][['data_dir']], tempdir(), dirname(tempdir()), .libPaths(), R.home(), path.expand("~"))
+  dirs <- unique(unlist(lapply(dirs[nzchar(dirs)], function (d) {
+    d <- c(d, tryCatch(normalizePath(d, winslash = "/", mustWork = FALSE), error = function (e) d))
+    c(d, gsub("/", "\\\\", d), gsub("\\\\", "/", d)) })))
+  dirs <- dirs[nchar(dirs) > 3L]
+  for (d in dirs[order(-nchar(dirs))]) text <- gsub(d, "<dir>", text, fixed = TRUE)
+
+  key  <- REQ[['SESSION']][['session_key']]
+  if (is_scalar_character(key) && nzchar(key)) text <- gsub(key, "<key>", text, fixed = TRUE)
+  gsub("[A-Za-z0-9_-]{24,}", "<redacted>", text)
 }
 
 
@@ -187,8 +271,10 @@ error_response <- function (e, REQ = NULL, calls = NULL) {
 
   code <- if (!is.null(report[['code']])) list(code = unbox(report[['code']]))
 
+  details <- if (!is.null(report[['report']])) list(report = unbox(report[['report']]))
+
   response(
-    body   = list(error = c(list(message = unbox(message), id = unbox(id)), code)),
+    body   = list(error = c(list(message = unbox(message), id = unbox(id)), code, details)),
     status = status )
 }
 

@@ -83,7 +83,9 @@ export function notify(message, kind = 'info', { detail = null, ms = kind === 'e
     h('div', h('div', message), detail ? h('div.notice-detail', detail) : null),
     h('button.notice-close', { type: 'button', title: 'Dismiss', onclick: () => el.remove() }, icon('xmark')));
   notices().append(el);
-  if (ms) setTimeout(() => el.remove(), ms);
+  const timer = ms ? setTimeout(() => el.remove(), ms) : null;
+  // A notice whose details the user opens stays until they close it.
+  el.addEventListener('toggle', () => clearTimeout(timer), true);
   return el;
 }
 
@@ -99,44 +101,75 @@ export function isFailure(err) {
   return err.status >= 500 && err.status !== 503 && err.status !== 504;
 }
 
+/** What to tell the user about an error, plainly: ATIMA's failures say only that something went wrong. */
+export function errorText(err) {
+  if (!isFailure(err)) return (err && err.message) || 'Something went wrong.';
+  return typeof err.status === 'number' ? 'Something went wrong on the server. Please try again.'
+    : 'Something went wrong on this page. Please try again, or reload the page.';
+}
+
 const ISSUES = 'https://github.com/cmmr/atima/issues';
 
 /**
- * "If you think this is a bug in ATIMA, open an issue on GitHub", with a
- * link to a new issue that already says what went wrong: the message, the
- * error id, the page (its route only, not its settings), the versions and
- * the browser. The user sees all of it on GitHub before sending it.
+ * The report of an error, for a bug report: the server's own report of an
+ * internal error (`error_details()` in R/errors.R), or the error's message
+ * and stack, then the page and its settings, the versions and the browser.
  */
-export function bugLink(err) {
-  const foot    = document.querySelector('.nav-foot');
-  const message = String((err && err.message) || 'Something went wrong.');
-  const route   = window.location.hash.split('/').slice(0, 3).join('/') || '#/';
-  const body = [
-    '**What I was doing**', '', '', '',
-    '**What happened**', '', '```', message, '```', '',
+function reportText(err) {
+  const foot   = document.querySelector('.nav-foot');
+  const hash   = window.location.hash || '#/';
+  const parts  = hash.split('/');
+  let settings = null;
+  try { settings = parts[3] ? JSON.parse(atob(parts[3].replace(/-/g, '+').replace(/_/g, '/'))) : null; } catch { settings = null; }
+  const own = err && err.report ? [String(err.report)] : [
     err && err.id ? `Error id: ${err.id}` : null,
-    `Page: ${route}`,
-    foot ? `atima ${foot.dataset.atima} · mieco ${foot.dataset.mieco}` : null,
+    err && typeof err.status === 'number' ? `Status: ${err.status}` : null,
+    `Message: ${(err && err.message) || String(err)}`,
+    err && err.stack ? `Stack:\n${String(err.stack).split(window.location.origin).join('')}` : null,
+    foot ? `Versions: atima ${foot.dataset.atima}, mieco ${foot.dataset.mieco}` : null ];
+  return [...own,
+    `Page: ${parts.slice(0, 3).join('/')}`,
+    settings ? `Settings: ${JSON.stringify(settings)}` : null,
     `Browser: ${navigator.userAgent}` ].filter(x => x !== null).join('\n');
-  const url = `${ISSUES}/new?${new URLSearchParams({ title: message.slice(0, 100), body })}`;
-  return h('span.bug-link', 'If you think this is a bug in ATIMA, please ',
-    h('a', { href: url, target: '_blank', rel: 'noopener noreferrer' }, 'open an issue on GitHub'), '.');
 }
 
 /**
- * Show a failed request, unless it was only replaced or stopped. The
- * server's message is text; its id lets an administrator find the log line.
- * ATIMA's own failures say where to report them, and stay up longer.
+ * "Report this problem", folded away: opened, it says to open an issue on
+ * GitHub, and shows the report to include, with a button to copy it and a
+ * link to a new issue that already holds it. The user sees all of it on
+ * GitHub before sending anything.
+ */
+export function bugReport(err) {
+  const text  = reportText(err);
+  const title = `Error: ${String((err && err.message) || err || '').slice(0, 90)}`;
+  const body  = ['**What I was doing**', '', '', '', '**Error report**', '', '```', text.slice(0, 5000), '```'].join('\n');
+  const url   = `${ISSUES}/new?${new URLSearchParams({ title, body })}`;
+  const copy  = button('Copy report', async () => {
+    try { await navigator.clipboard.writeText(text); copy.querySelector('span').textContent = 'Copied'; }
+    catch { window.getSelection().selectAllChildren(pre); }
+  }, { icon: 'copy', kind: 'small' });
+  const pre = h('pre.bug-report-text', text);
+  return h('details.bug-report',
+    h('summary', 'Report this problem'),
+    h('p', 'If you think this is a bug in ATIMA, please open an issue on GitHub and include this report. ',
+      'It says what went wrong and where, which helps find the cause.'),
+    pre,
+    h('div.bug-report-actions', copy,
+      h('a.btn.small', { href: url, target: '_blank', rel: 'noopener noreferrer' }, icon('arrow-up-right-from-square'), h('span', 'Open an issue on GitHub'))));
+}
+
+/**
+ * Show a failed request, unless it was only replaced or stopped. A
+ * message written for the user is shown as it is; ATIMA's own failures
+ * say only that something went wrong, with the report folded under it.
  */
 export function showError(err) {
   if (err && err.superseded) return;
   console.error(err);
-  const message = err && err.message ? err.message : 'Something went wrong.';
-  const bug     = isFailure(err);
-  const id      = err && err.id ? `Error id: ${err.id}` : null;
-  notify(message, 'error', {
-    detail: bug ? [id ? h('div', id) : null, bugLink(err)] : id,
-    ms:     bug ? 30000 : 12000 });
+  const bug = isFailure(err);
+  notify(errorText(err), 'error', {
+    detail: bug ? bugReport(err) : (err && err.id ? `Error id: ${err.id}` : null),
+    ms:     bug ? 20000 : 12000 });
 }
 
 let lastCrash = { text: '', at: 0 };
@@ -153,8 +186,7 @@ export function showCrash(err) {
   if (text === lastCrash.text && now - lastCrash.at < 10000) return;
   lastCrash = { text, at: now };
   if (err && typeof err.status === 'number') { showError(err); return; }   // a request nobody showed
-  const shown = { message: `Something went wrong on this page: ${text}` };
-  notify(shown.message, 'error', { detail: bugLink(shown), ms: 30000 });
+  showError(err instanceof Error ? err : new Error(text));
 }
 
 //_____________________________________________________________________________

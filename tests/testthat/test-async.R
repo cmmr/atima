@@ -247,7 +247,8 @@ test_that("a request over the time limit is answered 504, a crashed worker 500",
 
   resp <- export("tree")
   expect_identical(resp$status, 500L)
-  expect_no_match(resp$body, "secret")
+  expect_no_match(response_json(resp)$error$message, "secret")
+  expect_match(response_json(resp)$error$report, "a secret internal detail", fixed = TRUE)
 
   # The details are in the log under the id the browser was given.
   entries <- lapply(readLines(log_file), jsonlite::fromJSON, simplifyVector = FALSE)

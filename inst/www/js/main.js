@@ -8,7 +8,7 @@
 
 import { h, fill, icon, button } from './dom.js';
 import { startSession, loadSchema, startHeartbeat, call } from './api.js';
-import { showError, showCrash, bugLink, isFailure, menu } from './widgets.js';
+import { showError, showCrash, bugReport, errorText, isFailure, menu } from './widgets.js';
 import { uploadProject, saveProject, signIn, signOut, afterSignIn, followSignIns } from './actions.js';
 import * as A from './address.js';
 import * as store from './store.js';
@@ -343,9 +343,8 @@ async function start() {
     [session] = await Promise.all([startSession(), loadSchema()]);
   } catch (err) {
     fill(main, h('div.page.narrow', h('h1', 'ATIMA could not start'),
-      h('p', err.message || 'The server did not answer.'),
-      err.id ? h('p.hint', `Error id: ${err.id}`) : null,
-      isFailure(err) ? h('p.hint', bugLink(err)) : null,
+      h('p', isFailure(err) ? errorText(err) : err.message || 'The server did not answer.'),
+      isFailure(err) ? bugReport(err) : err.id ? h('p.hint', `Error id: ${err.id}`) : null,
       button('Try again', () => window.location.reload(), { icon: 'rotate-right', kind: 'primary' })));
     return;
   }

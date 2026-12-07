@@ -193,6 +193,7 @@ dl.facts dd { margin: 0; overflow-wrap: anywhere; }
 .btn.on-dark { background: transparent; border-color: rgb(255 255 255 / 30%); color: #fff; }
 .btn.on-dark:hover { background: rgb(255 255 255 / 12%); }
 .btn.large { font-size: 15px; padding: 10px 18px; }
+.btn.small { font-size: 12px; padding: 4px 9px; }
 
 input[type="text"], input[type="search"], input[type="number"], input[type="email"], input[type="password"], select, .picker-face, .rich-text {
   font: inherit; font-size: 13px; color: var(--text);
@@ -580,7 +581,14 @@ dialog h2 { font-size: 17px; margin-bottom: 12px; }
 .notice.working > i { animation: pulse 1s ease-in-out infinite; }
 @keyframes pulse { 50% { opacity: .3; } }
 .notice-detail { opacity: .75; font-size: 12px; margin-top: 2px; }
-.notice-detail .bug-link { display: block; margin-top: 4px; }
+/* An error's report for a bug report, folded under the plain message. */
+.bug-report { margin-top: 6px; font-size: 12px; }
+.bug-report > summary { cursor: pointer; opacity: .85; }
+.bug-report > p { margin: 6px 0; }
+.bug-report-text { max-height: 180px; overflow: auto; margin: 6px 0; padding: 6px 8px; border-radius: 6px; font-size: 11px; line-height: 1.4; white-space: pre-wrap; overflow-wrap: anywhere; background: rgb(0 0 0 / 6%); color: inherit; }
+.notice .bug-report-text { background: rgb(0 0 0 / 25%); }
+.bug-report-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+.notice .bug-report-actions .btn { color: #20262d; text-decoration: none; }
 .notice a { color: inherit; text-decoration: underline; }
 .notice-close { background: none; border: 0; color: inherit; opacity: .7; cursor: pointer; padding: 2px; }
 
