@@ -1,0 +1,290 @@
+#______________________________________________________________________________
+# How the analysis pages present mieco's controls.
+#
+# mieco says what each argument is and what it accepts (`mieco_schema()`,
+# checked by `mieco_check()`). How a control looks on a page is atima's
+# business, and is decided here:
+#
+#  * its label (`control_label()`), short, from the tables below or from
+#    the argument's name;
+#  * whether it is on show or folded under "More options" (`tier`), and
+#    its place in the list (`order`);
+#  * its tooltip (`tip`), the first sentence of mieco's description,
+#    without what only an R caller needs to know;
+#  * the short name of each of its choices (`short`, `choice_short()`):
+#    "PCoA" on the control, "Principal Coordinates Analysis" and what it is
+#    for in the open drop-down;
+#  * the few arguments no page offers, because they mean nothing in a web
+#    page (`control_hidden`).
+#
+# Nothing here changes what is valid or what is sent. An argument these
+# tables do not name still appears: labelled from its name, with mieco's
+# first sentence as its tooltip, under "More options" unless it picks
+# metadata columns or features. So a new argument of mieco's shows up
+# without a change here, and this file only places it better.
+#______________________________________________________________________________
+
+
+# What a control is called, where the argument's name is not plain enough.
+# Any other argument is called by its name, with spaces for underscores,
+# and "n_trees" reads "Trees". A function's own labels
+# (`control_fn_labels`) and a page's (`step(labels = )`) come first.
+param_labels <- c(
+  metric      = "Metric",
+  method      = "Method",
+  test        = "Test",
+  norm        = "Transform",
+  groups      = "Groups",
+  given       = "Adjust for",
+  formula     = "Model",
+  strata      = "Block by",
+  n_axes      = "Axes",
+  axes        = "Axes shown",
+  p_adjust    = "P adjust",
+  conf_level  = "Confidence",
+  alpha       = "Significance",
+  pch         = "Symbols",
+  col         = "Colours",
+  col_scale   = "Colour scale",
+  y           = "Outcome",
+  q           = "Order (q)",
+  tol         = "Tolerance",
+  max_iters   = "Max iterations",
+  n_iters     = "Iterations",
+  na.rm       = "Drop missing",
+  conc        = "DNA concentration",
+  cell_values = "Values in cells",
+  bias_corrected   = "Bias-corrected",
+  n_feature_groups = "Groups coloured",
+  n_depths    = "No. of depths",
+  folds       = "Fold column",
+  lfc_threshold = "LFC threshold",
+  nti_threshold = "NTI threshold",
+  rc_threshold  = "RC threshold",
+  p_max       = "Max p-value",
+  ci          = "Band (SD)",
+  loo         = "Leave one out",
+  horiz       = "Horizontal",
+  rfe         = "Feature elimination",
+  rfe_step    = "RFE step",
+  rfe_folds   = "RFE folds",
+  mn_ratio    = "MN ratio",
+  fp_ratio    = "FP ratio",
+  n_pcoa_axes   = "PCoA axes",
+  max_pcoa_axes = "Max PCoA axes",
+  mems        = "MEMs",
+  wbinary     = "Binary weights",
+  fit_type    = "Fit type",
+  cooks       = "Cook's cutoff",
+  t           = "Diffusion time" )
+
+
+# Labels of one function's arguments, where the argument's usual name
+# means something else there.
+control_fn_labels <- list(
+  beta_div              = list(alpha = "GUniFrac alpha", power = "Minkowski power"),
+  mantel_correlogram    = list(y = "Variables"),
+  diffusion_map         = list(alpha = "Alpha"),
+  hill_extrapolation    = list(q = "Orders (q)"),
+  rarefaction_curve     = list(q = "Order (q)") )
+
+
+#' A control's label: the function's own, else the general one, else its
+#' name ("n_trees" -> "Trees", "max_depth" -> "Max depth").
+#' @param fn  The mieco function (or plot function) whose argument it is.
+#' @noRd
+param_label <- function (name, fn = NULL) {
+  own <- if (!is.null(fn)) control_fn_labels[[fn]][[name]]
+  if (!is.null(own)) return (own)
+  if (name %in% names(param_labels)) return (param_labels[[name]])
+  label <- sub("^n_", "", name)
+  label <- gsub("[_.]", " ", label)
+  paste0(toupper(substr(label, 1, 1)), substring(label, 2))
+}
+
+
+#______________________________________________________________________________
+# On show or under "More options"
+
+# The arguments that are on show wherever they appear, in this order: what
+# the analysis is of (the variables), then what shapes the figure most.
+# Before them comes the step's selector; after them, under "More options",
+# everything else in mieco's order.
+control_main <- c(
+  "y", "groups", "treatment", "time", "control", "subjects", "states", "batch", "conc",
+  "given", "sets", "parts", "numerator", "denominator", "feature_groups", "annotations",
+  "method", "metric", "index", "incidence", "detection", "prevalence", "coverage",
+  "threshold", "sign", "removal", "effect_size", "sizes", "power",
+  "covariate", "parameter", "feature", "group", "which", "importance", "pairs", "by",
+  "n_types", "q", "depth", "n_features", "ellipses", "layout", "mems" )
+
+# The arguments that pick metadata columns or features but are seldom
+# changed: under "More options" although of a type that is on show.
+control_more <- c("strata", "folds", "plots", "links")
+
+# The types of argument that pick metadata columns or features: on show,
+# unless `control_more` names them.
+control_data_types <- c("samples", "columns", "features", "column_sets", "levels", "rank")
+
+# Arguments no page offers: they mean nothing in a web page (`add` draws
+# over a plot that is not there; `keep_forest` keeps a fitted object for
+# R). Each keeps mieco's default.
+control_hidden <- c("add", "keep_forest")
+
+# One function's arguments that no page offers: the number of decimal
+# places of an alpha diversity value is for printing in R.
+control_fn_hidden <- list(
+  alpha_div         = "digits",
+  rarefaction_curve = "digits" )
+
+
+#' Where each control goes: `tier` ("main", on show, or "more", under "More
+#' options") and `order` (its place among those on show), and its tooltip
+#' (`tip`) and its choices' short names.
+#'
+#' On show: the step's selector, first; what `control_main` names; a
+#' control whose default comes from the project's roles; one that picks
+#' metadata columns or features (but not `control_more`'s); one that has an
+#' effect only for some of the selector's choices (`when` the selector is
+#' one of them), since it is shown only then and belongs to that choice;
+#' and a step's model (`formula`), when the step has no `given` to show
+#' instead. A method's own controls are under "More options", unless the
+#' method needs them (the browser shows those it `requires`).
+#'
+#' @param params  Controls, named by argument (`offered_params()`).
+#' @param sel     The step's selector, if any.
+#' @param method  Are these a method's own controls (`methods` in the schema)?
+#' @noRd
+present_params <- function (params, sel = NULL, method = FALSE) {
+  for (name in names(params)) {
+    p    <- params[[name]]
+    when <- vapply(p[['when']] %||% list(), function (c) as.character(c[['param']] %||% ""), "")
+    main <- identical(name, sel) || isTRUE(p[['wired']]) || (!is.null(sel) && sel %in% when) ||
+      (!method && (name %in% control_main ||
+                   (p[['type']] %in% control_data_types && !name %in% control_more) ||
+                   (identical(name, "formula") && !"given" %in% names(params))))
+    p[['tier']]  <- if (main) "main" else "more"
+    p[['order']] <- if (identical(name, sel)) 0L else if (main) match(name, control_main, nomatch = length(control_main)) else 100L
+    p[['tip']]   <- control_tip(p)
+    if (is.list(p[['choices']]))
+      p[['choices']] <- lapply(p[['choices']], function (ch)
+        if (is.list(ch) && !is.null(ch[['id']])) c(ch, list(short = choice_short(ch[['id']], ch[['name']]))) else ch)
+    params[[name]] <- p
+  }
+  params
+}
+
+
+# The arguments of a kind of result's plots that only some methods' results
+# use, by kind of result: the ids of those methods. mieco describes one kind
+# of result for every ordination, whose plots take these arguments whatever
+# the method; for another method's result they do nothing, and the browser
+# does not show them (`plotControls()`, `js/schema.js`). `target` belongs to
+# an ordination fitted to another (Procrustes), which no page's methods make.
+control_plot_methods <- list(
+  ord = list(
+    biplot    = c("dbrda", "capscale", "rda", "cca"),
+    centroids = c("dbrda", "capscale", "rda", "cca", "plsda", "splsda", "oplsda"),
+    links     = c("pca", "rpca", "rpca_phylo"),
+    target    = character(0) ) )
+
+
+#______________________________________________________________________________
+# Tooltips
+
+#' A control's tooltip: the first sentence of mieco's description, without
+#' backticks, and without what an R caller needs to know: what follows a
+#' colon, which says how to give the value ("Colours the samples by group:
+#' the name of a column of `data`, or a vector ..." -> "Colours the samples
+#' by group."); a closing clause of what kind of number it is ("..., a
+#' whole number of at least 2"); and remarks in brackets about defaults and
+#' matching. A default from the project's roles says so.
+#' @noRd
+control_tip <- function (p) {
+  text <- gsub("`", "", p[['desc']] %||% "", fixed = TRUE)
+  text <- split_sentences(text)[1]
+  if (is.na(text)) text <- ""
+  text <- sub("[.]$", "", text)
+  text <- sub("^Optional: ", "", text)
+  head <- regmatches(text, regexpr("^[^:]{15,}?(?=: )", text, perl = TRUE))
+  if (length(head) == 1) text <- head
+  text <- gsub(",? as [^,;()]*(::[^,;()]*|\\(\\))[^,;()]*( does)?", "", text, perl = TRUE)
+  text <- gsub(" ?\\([^()]*(\\bdefault\\b|\\bmatched\\b|case-insensitive|\\bsee |\\bq2's|'s [a-z_.]+\\b|e[.]g[.]|::)[^()]*\\)", "", text, perl = TRUE)
+  text <- sub(", (a|an|one|any) [^,]*\\b(number|numbers|integer)\\b[^,]*$", "", text, perl = TRUE)
+  text <- sub(",? such as [^,]*[(\"'][^,]*$", "", text, perl = TRUE)
+  text <- trimws(sub("[,;]$", "", text))
+  # "The name of an ordination method" -> "Which ordination method to use".
+  text <- sub("^The name of (a|an) (.+)$", "Which \\2 to use", text)
+  if (nzchar(text)) text <- paste0(toupper(substr(text, 1, 1)), substring(text, 2), ".")
+  if (isTRUE(p[['wired']])) text <- trimws(paste(text, "Its default comes from the project's roles."))
+  if (!is.null(p[['wired_note']])) text <- trimws(paste(text, sub("[.]?$", ".", p[['wired_note']])))
+  text
+}
+
+
+#______________________________________________________________________________
+# Short names of choices
+
+# The short names of mieco's methods, metrics, tests and transforms, by id,
+# where the rule of `choice_short()` does not give the one people use.
+choice_short_names <- c(
+  # Ordination
+  capda = "CAP", capscale = "Capscale", dbrda = "db-RDA", diffusion_map = "Diffusion map",
+  isomap = "Isomap", mds = "MDS", nmds = "NMDS", pacmap = "PaCMAP", pcoa = "PCoA",
+  tsne = "t-SNE", umap = "UMAP", pca = "PCA", rda = "RDA", rpca = "RPCA", ca = "CA",
+  cca = "CCA", lda = "LDA", plsda = "PLS-DA", splsda = "sPLS-DA", dpcoa = "DPCoA",
+  oplsda = "OPLS-DA", rpca_phylo = "Phylo-RPCA",
+  # Tests of distances
+  permanova = "PERMANOVA", permdisp = "PERMDISP", anosim = "ANOSIM", mrpp = "MRPP",
+  mirkat = "MiRKAT", mantel = "Mantel", mantel_partial = "Partial Mantel",
+  # Tests of alpha diversity, and differential abundance
+  alpha_cor = "Correlation", alpha_kruskal = "Kruskal-Wallis", alpha_lm = "Linear model",
+  alpha_ttest = "Welch t-test", alpha_wilcoxon = "Wilcoxon",
+  ancom = "ANCOM", da_lm = "Linear model", da_ttest = "Welch t-test", da_wilcoxon = "Wilcoxon",
+  deseq2_lrt = "DESeq2 LRT", dirmult_lm = "DM linear model", dirmult_ttest = "DM t-test",
+  edger_exact = "edgeR exact", edger_lrt = "edgeR LRT", indicator_species = "Indicator species",
+  metagenomeseq = "metagenomeSeq ZILN", metagenomeseq_zig = "metagenomeSeq ZIG",
+  # Associations
+  sparcc = "SparCC", spiec_easi_mb = "SPIEC-EASI MB", spiec_easi_glasso = "SPIEC-EASI glasso",
+  secom_pearson = "SECOM Pearson", secom_spearman = "SECOM Spearman", secom_dcor = "SECOM dCor",
+  rho_p = "Rho", phi_s = "Phi", vlr = "VLR",
+  # Other functions atima chooses among
+  dmm = "DMM", enterotype = "Enterotypes", valencia = "VALENCIA", log_ratio = "Log ratio",
+  balance = "Balance", mmuphin = "MMUPHin",
+  # Transforms
+  percent = "Percent", clr = "CLR", rclr = "rCLR", log = "Log", chisq = "Chi-square",
+  css = "CSS", tmm = "TMM", rle = "RLE", rle_poscounts = "RLE (poscounts)", gmpr = "GMPR",
+  binary = "Presence/absence",
+  # Alpha and beta diversity metrics
+  shannon = "Shannon", simpson = "Gini-Simpson", inv_simpson = "Inverse Simpson",
+  faith = "Faith's PD", observed = "Observed", hill = "Hill", hill_phylo = "Phylogenetic Hill",
+  shannon_phylo = "Phylogenetic entropy", weighted_mpd = "Weighted MPD", weighted_mntd = "Weighted MNTD",
+  weighted_beta_mpd = "Weighted betaMPD", weighted_beta_mntd = "Weighted betaMNTD",
+  bray = "Bray-Curtis", bray_gradient = "Bray-Curtis gradient", bray_balanced = "Bray-Curtis balanced",
+  soergel_gradient = "Ruzicka gradient", soergel_balanced = "Ruzicka balanced",
+  sorensen_turnover = "Simpson (turnover)", jsd = "JSD", jensen = "Jensen-Shannon",
+  generalized_unifrac = "GUniFrac", normalized_unifrac = "Normalized UniFrac",
+  variance_adjusted_unifrac = "VAW-UniFrac", psym_chisq = "Prob. symmetric chi-square",
+  mahalanobis_distance = "Mahalanobis", chisq_distance = "Chi-square", philr_distance = "PhILR",
+  sorensen = "Dice-Sorensen", ochiai = "Ochiai", horn = "Morisita-Horn", clark = "Clark",
+  mcintosh_evenness = "McIntosh evenness", simpson_evenness = "Simpson evenness",
+  goods_coverage = "Good's coverage", dominance = "Simpson dominance", pielou = "Pielou",
+  # Zero replacements
+  mult = "Multiplicative", czm = "CZM", gbm = "GBM", sq = "SQ", bl = "Bayes-Laplace" )
+
+
+#' A choice's short name: from `choice_short_names`, else from its name, of
+#' which a short abbreviation in brackets is the short name ("Jensen-Shannon
+#' Divergence (JSD)" -> "JSD"), else the name without the words that say
+#' what kind of thing it is ("Bray-Curtis Dissimilarity" -> "Bray-Curtis",
+#' "Kruskal-Wallis Test" -> "Kruskal-Wallis").
+#' @noRd
+choice_short <- function (id, name = NULL) {
+  if (id %in% names(choice_short_names)) return (choice_short_names[[id]])
+  name <- name %||% id
+  abbr <- regmatches(name, regexec("\\(([^ ()]{2,14})\\)$", name))[[1]]
+  if (length(abbr) == 2) return (abbr[[2]])
+  name <- sub(" \\([^()]*\\)$", "", name)
+  name <- sub(" (Dissimilarity|Distance|Index|Test|Estimator|Correlation)$", "", name)
+  name
+}

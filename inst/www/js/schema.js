@@ -200,9 +200,9 @@ export function request(schema, st) {
 
 /**
  * A selector's choices in the order and groups a drop-down shows them:
- * mieco's tiers, recommended first, each choice with whether it can be
- * chosen and what to say about it.
- * @return {Array<{label, choices: Array<{id, name, disabled, warn, help}>}>}
+ * mieco's tiers, recommended first, each choice with its short name
+ * (atima's), whether it can be chosen and what to say about it.
+ * @return {Array<{label, choices: Array<{id, name, short, disabled, warn, help}>}>}
  */
 export function choiceGroups(p) {
   const labels = { recommended: 'Recommended', standard: 'Standard', specialist: 'Specialist' };
@@ -212,7 +212,8 @@ export function choiceGroups(p) {
     const label = labels[tier] || 'Other';
     let g = groups.find(x => x.label === label);
     if (!g) groups.push(g = { label, choices: [] });
-    g.choices.push({ id: c.id, name: c.name || c.id, disabled: c.disabled || null, warn: c.warn || null, help: c.use_when || null });
+    g.choices.push({ id: c.id, name: c.name || c.id, short: c.short || c.name || c.id,
+      disabled: c.disabled || null, warn: c.warn || null, help: c.use_when || null });
   }
   return groups;
 }

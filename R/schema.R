@@ -54,33 +54,6 @@ mieco_schema_hash <- function () {
 }
 
 
-# What a control is called, where the argument's name is not plain enough.
-# Any other argument is called by its name, with spaces for underscores.
-# The argument's description is the control's tooltip.
-param_labels <- c(
-  metric     = "Metric",
-  method     = "Method",
-  test       = "Test",
-  norm       = "Transformation",
-  groups     = "Groups",
-  given      = "Adjust for",
-  formula    = "Model",
-  strata     = "Block by",
-  n_axes     = "Axes",
-  axes       = "Axes shown",
-  p_adjust   = "P adjustment",
-  conf_level = "Confidence level",
-  pch        = "Point symbols",
-  col        = "Colours" )
-
-#' @noRd
-param_label <- function (name) {
-  if (name %in% names(param_labels)) return (param_labels[[name]])
-  label <- gsub("_", " ", name, fixed = TRUE)
-  paste0(toupper(substr(label, 1, 1)), substring(label, 2))
-}
-
-
 # The arguments of a wrapper that describe the samples' design, which only a
 # method with a model of the samples (`design` other than "none") reads.
 design_params <- c("groups", "given", "formula")
@@ -180,15 +153,20 @@ fn_selector_param <- function (step) {
 
 
 #' The arguments of a function that a page offers: all but the ones only an
-#' R caller can give, the `...` and those hidden by the page.
+#' R caller can give, the `...`, those no page offers (`page_hidden`,
+#' `control_hidden`, the function's `control_fn_hidden`) and those hidden
+#' by the page.
+#' @param fn  The function (or plot function) whose arguments they are, for
+#'            its own labels and hidden arguments (`R/controls.R`).
 #' @return A list of mieco's argument descriptions, named by argument, each
 #'         with a `label`.
 #' @noRd
-offered_params <- function (params, hide = character(0)) {
+offered_params <- function (params, hide = character(0), fn = NULL) {
+  hidden <- c(page_hidden, control_hidden, if (!is.null(fn)) control_fn_hidden[[fn]], hide)
   params <- Filter(x = params, function (p) {
-    !isTRUE(p[['r_only']]) && !identical(p[['type']], "dots") && !(p[['name']] %in% c(page_hidden, hide)) })
+    !isTRUE(p[['r_only']]) && !identical(p[['type']], "dots") && !(p[['name']] %in% hidden) })
   names(params) <- vapply(params, function (p) p[['name']], character(1))
-  lapply(params, function (p) c(list(name = p[['name']], label = param_label(p[['name']])), p[setdiff(names(p), "name")]))
+  lapply(params, function (p) c(list(name = p[['name']], label = param_label(p[['name']], fn)), p[setdiff(names(p), "name")]))
 }
 
 
@@ -456,10 +434,11 @@ step_schema <- function (name, step, ctx, wired) {
       methods <- list()
       for (ch in choices) {
         if (!fns && (!passes_dots(ch[['wrapper']]) || is.na(ch[['fn']] %||% NA))) next
-        methods[[ch[['id']]]] <- unname(with_defaults(step_params(step, ch[['fn']], exclude = names(params)), step, wired))
+        methods[[ch[['id']]]] <- unname(present_params(with_defaults(step_params(step, ch[['fn']], exclude = names(params)), step, wired), method = !fns))
       }
     }
   }
+  params <- present_params(params, sel)
 
   # The controls each method cannot do without: a method that compares
   # groups needs the groups, and a method's own required arguments. The
@@ -501,7 +480,7 @@ step_schema <- function (name, step, ctx, wired) {
 #' @param exclude  Arguments shown elsewhere (the wrapper's own).
 #' @noRd
 step_params <- function (step, fn, exclude = character(0)) {
-  params <- offered_params(mieco_entry(fn)[['params']], c(step[['hide']], names(step[['fixed']]), exclude))
+  params <- offered_params(mieco_entry(fn)[['params']], c(step[['hide']], names(step[['fixed']]), exclude), fn)
   params <- relabel_params(params, step[['labels']])
   params <- rules_as_when(mieco_entry(fn)[['rules']], params)
   derived_params(step, params)
@@ -683,7 +662,7 @@ plot_schemas <- function (def, wired) {
       kinds   <- mieco_entry(plot_fn)[['kinds']]
       kind    <- intersect(unlist(returns[['kind']]), names(kinds))
       if (length(kind) == 0) next
-      params <- offered_params(kinds[[kind[[1]]]][['args']])
+      params <- offered_params(kinds[[kind[[1]]]][['args']], fn = plot_fn)
       params <- rules_as_when(c(mieco_entry(plot_fn)[['rules']], kinds[[kind[[1]]]][['rules']]), params)
       own    <- def[['plot_defaults']][[step]]
       for (arg in intersect(names(params), names(own))) params[[arg]][['default']] <- own[[arg]]
@@ -691,6 +670,7 @@ plot_schemas <- function (def, wired) {
         params[[arg]][['default']] <- wired[[arg]]
         params[[arg]][['wired']]   <- TRUE
       }
+      params <- present_params(params)
       key <- paste(step, type)
       offers[[key]] <- c(offers[[key]], returns[['methods']])
       for (arg in names(params)) takers[[key]][[arg]] <- c(takers[[key]][[arg]], returns[['methods']])
@@ -711,7 +691,12 @@ plot_schemas <- function (def, wired) {
     if (length(have) == 0) next
     if (!setequal(have, every[[plots[[i]][['step']]]])) plots[[i]][['methods']] <- as.list(have)
     for (j in seq_along(plots[[i]][['params']])) {
-      some <- unique(takers[[key]][[plots[[i]][['params']][[j]][['name']]]])
+      name <- plots[[i]][['params']][[j]][['name']]
+      some <- unique(takers[[key]][[name]])
+      # Only the results of some methods use it, whatever mieco's
+      # description of their kind says (`control_plot_methods`).
+      only <- control_plot_methods[[plots[[i]][['kind']] %||% ""]][[name]]
+      if (!is.null(only)) some <- intersect(some, only)
       if (!setequal(some, have)) plots[[i]][['params']][[j]][['methods']] <- as.list(some)
     }
   }

@@ -246,6 +246,20 @@ label.inline { display: flex; align-items: center; gap: 7px; font-weight: 400; f
 .picker-check { color: var(--navy-3); width: 14px; }
 .picker-note { margin-left: auto; font-size: 11px; color: var(--text-soft); }
 .picker-image { width: 18px; height: 18px; object-fit: contain; }
+/* A wide list (the choices of a method, metric or transform) opens over the
+   page, beside its control, with each option's long name and what it is
+   for under its short name (placed by widgets.js). */
+.picker-popup.wide { position: fixed; z-index: 60; min-width: 0; }
+.picker-popup.wide .picker-list { max-height: 420px; }
+.picker-option { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.picker-head { display: flex; align-items: baseline; gap: 7px; min-width: 0; }
+.picker-head .picker-label { flex: none; }
+.picker-long { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11.5px; font-weight: 400; color: var(--text-soft); }
+.picker-desc { font-size: 11.5px; font-weight: 400; line-height: 1.35; color: var(--text-soft); }
+.picker-desc.warn { color: var(--warn); }
+.picker-list li.disabled { cursor: default; }
+.picker-list li.disabled .picker-label { color: #9aa3ad; }
+.picker-list li.disabled:hover { background: none; }
 .swatch { display: inline-flex; height: 12px; width: 72px; flex: none; border-radius: 2px; overflow: hidden; border: 1px solid rgb(0 0 0 / 15%); }
 .swatch i { flex: 1; }
 .picker-face .swatch { width: 44px; }
@@ -274,8 +288,17 @@ label.inline { display: flex; align-items: center; gap: 7px; font-weight: 400; f
 .control-row { position: relative; display: grid; grid-template-columns: minmax(0, var(--label-w, max-content)) minmax(40%, 1fr) 18px; align-items: center; column-gap: 6px; min-height: 28px; padding-left: 16px; }
 .control-name { display: flex; align-items: center; gap: 4px; min-width: 0; }
 .control-label { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; font-size: 12.5px; }
-.control-help { flex: none; color: #8f98a3; font-size: 11px; cursor: help; opacity: .4; border-radius: 50%; }
-.control-row:hover .control-help, .control-help:focus-visible, .control.inactive > .control-row .control-help { opacity: 1; }
+/* A label that can be asked about: hovering it underlines it, dotted, and
+   shows the help cursor and, after a moment, its tooltip. */
+.has-tip { cursor: help; text-decoration: underline dotted transparent; text-underline-offset: 3px; transition: text-decoration-color .15s; }
+.has-tip:hover, .has-tip:focus-visible { text-decoration-color: currentColor; }
+.control-warn-mark { flex: none !important; color: var(--warn); font-size: 12px; padding: 0 1px; }
+.tooltip {
+  position: fixed; z-index: 80; max-width: 300px; padding: 6px 9px; pointer-events: none;
+  background: #1f2933; color: #fff; border-radius: 5px; font-size: 12px; line-height: 1.4; font-weight: 400;
+  box-shadow: 0 4px 14px rgb(0 0 0 / 22%);
+}
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
 .control-body { min-width: 0; display: flex; align-items: center; gap: 5px; }
 .control-body > * { flex: 1 1 auto; min-width: 0; }
 .control-body > input[type="checkbox"], .control-body > .unit { flex: none; }
@@ -287,10 +310,9 @@ label.inline { display: flex; align-items: center; gap: 7px; font-weight: 400; f
 
 /* Changed from the default: the reset button at the row's edge shows; nothing else. */
 
-/* No effect at the moment (a `when` rule): greyed out; the help icon says why. */
+/* No effect at the moment (a `when` rule): greyed out, where one is drawn. */
 .control.inactive > .control-row .control-label { color: #9aa3ad; }
 .control.inactive > .control-row .control-body, .control.inactive > .control-more { opacity: .45; }
-.control.inactive > .control-row .control-help { color: var(--warn); }
 
 .control-more > * { margin: 1px 18px 5px 16px; }
 /* Sets of columns (varpart's `sets`): a label and a picker on each line. */
@@ -368,12 +390,15 @@ label.inline { display: flex; align-items: center; gap: 7px; font-weight: 400; f
 .step-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-right: 4px; }
 .step-head h3 { margin: 6px 0 4px; font-size: 13px; }
 .step-toggle { font-size: 12px; font-weight: 500; display: inline-flex; gap: 5px; align-items: center; }
-.control-note { margin: 2px 0 4px; font-size: 12px; color: var(--text-soft); }
-.control-note.dim { opacity: .75; cursor: help; }
-.control-warn { margin: 2px 0 4px; font-size: 12px; color: var(--warn); }
-.inactive-list { margin: 4px 0 0 16px; }
-.inactive-list > summary { cursor: pointer; font-size: 12px; color: var(--text-soft); padding: 2px 0; }
-.inactive-list > .control { margin-left: -16px; }
+/* The controls seldom changed, folded under "More options". */
+.more-options { margin: 2px 0 0 16px; }
+.more-options > summary { list-style: none; cursor: pointer; display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text-soft); padding: 3px 0; user-select: none; }
+.more-options > summary::-webkit-details-marker { display: none; }
+.more-options > summary:hover { color: var(--text); }
+.more-arrow { font-size: 9px; width: 9px; transition: transform .15s; }
+.more-options[open] > summary .more-arrow { transform: rotate(90deg); }
+.more-changed { font-size: 11px; color: var(--accent); background: var(--accent-soft); border-radius: 8px; padding: 0 6px; }
+.more-options > .controls { margin-left: -16px; }
 
 /* Warnings from the run, above the figure. */
 .page-warnings { margin: 0 0 8px; padding: 6px 10px; background: var(--warn-soft); color: var(--warn); border-radius: var(--radius); font-size: 12.5px; }
@@ -786,7 +811,21 @@ ul.group-colors .level-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .report-tried-list li { margin: 6px 0; overflow-wrap: anywhere; }
 .report-failed { color: var(--danger); }
 .report-empty p { margin: 6px 0; }
-.plot-tools .btn.on { background: var(--accent-soft); border-color: var(--accent); }
+.plot-tools .btn.on { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
+/* A button that is only an icon (keep, download): square, its tooltip says what it does. */
+.btn.icon-only { width: 32px; height: 30px; padding: 0; justify-content: center; font-size: 14px; }
+
+/* The Download dialog: the figure, in a format and size; or the other files. */
+.download-dialog { display: flex; flex-direction: column; gap: 16px; }
+.download-dialog h3 { margin: 0 0 8px; font-size: 13px; color: var(--text-soft); text-transform: uppercase; letter-spacing: .04em; }
+.download-fields { display: grid; grid-template-columns: max-content minmax(0, 1fr); align-items: center; gap: 8px 12px; margin-bottom: 12px; }
+.download-fields label { font-weight: 500; font-size: 13px; }
+.download-choices { display: flex; flex-direction: column; gap: 4px; }
+.download-choice { display: flex; align-items: center; gap: 10px; width: 100%; padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--radius); background: #fff; font: inherit; font-size: 13px; text-align: left; cursor: pointer; color: var(--text); }
+.download-choice:hover { background: #f0f3f7; }
+.download-choice > i { width: 16px; text-align: center; color: var(--navy-3); }
+.download-choice-label { font-weight: 550; }
+.download-choice-note { margin-left: auto; font-size: 12px; color: var(--text-soft); }
 
 
 /* ---- Guided Analysis ----------------------------------------------------- */

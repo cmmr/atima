@@ -33,6 +33,20 @@ export function dialog({ title, body, buttons = [{ label: 'Close', value: null }
     const el = h('dialog', { class: wide ? 'wide' : '' },
       h('h2', title), h('div.dialog-body', body), problem, footer);
 
+    // A click outside the dialog, on the page behind it, closes it as
+    // Escape does (dismissed, `null`). A press that starts inside, such as
+    // selecting text and letting go outside, does not.
+    const outside = e => {
+      const r = el.getBoundingClientRect();
+      return e.target === el && (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom);
+    };
+    let pressedOutside = false;
+    el.addEventListener('mousedown', e => { pressedOutside = outside(e); });
+    el.addEventListener('click', e => {
+      if (pressedOutside && outside(e)) { result = null; el.close(); }
+      pressedOutside = false;
+    });
+
     el.addEventListener('close', () => { el.remove(); resolve(result); });
     document.body.append(el);
     el.showModal();
@@ -221,18 +235,25 @@ async function record(err) {
 
 /**
  * @param {object} opts
- *   options      [{value, label, group?, note?, swatch?: [colors], image?: url}]
+ *   options      [{value, label, group?, note?, swatch?: [colors], image?: url,
+ *                short?, desc?, disabled?, warn?}]: `short` is what the face
+ *                shows of a chosen option (`label` in the list, beside it);
+ *                `desc` a line under it in the list, saying what it is for;
+ *                `disabled` (why it cannot be chosen) and `warn` (what makes
+ *                it doubtful) take that line's place
  *   value        the selected value, or an array of them when `multiple`
  *   multiple     choose several; the face says how many, and each shows as
  *                a removable chip, in order, in `.chips` (below the face,
  *                unless the caller puts that element somewhere else)
  *   iconOnly     the face shows only the chosen option's picture or swatch
+ *   wide         the list opens wider than the face, over the page, with
+ *                room for each option's description
  *   placeholder  shown when nothing is selected
  *   label        what is being chosen, for screen readers, when no <label> is tied to `id`
  *   onchange     called with the new value (array when `multiple`)
  * @return {HTMLElement} with `.setOptions(options, value)`, `.value` and, when `multiple`, `.chips`.
  */
-export function picker({ options = [], value = null, multiple = false, iconOnly = false, placeholder = 'Choose...', label = null, onchange = () => {}, id = null }) {
+export function picker({ options = [], value = null, multiple = false, iconOnly = false, wide = false, placeholder = 'Choose...', label = null, onchange = () => {}, id = null }) {
 
   const same  = (a, b) => JSON.stringify(a) === JSON.stringify(b);
   const find  = v => options.find(o => same(o.value, v));
@@ -243,14 +264,27 @@ export function picker({ options = [], value = null, multiple = false, iconOnly 
   const chips  = multiple ? h('div.chips', { hidden: true }) : null;
   const search = h('input.picker-search', { type: 'search', placeholder: 'Search...', autocomplete: 'off', 'aria-label': 'Search' });
   const list   = h('ul.picker-list', { role: 'listbox' });
-  const popup  = h('div.picker-popup', { hidden: true }, search, list);
+  const popup  = h('div.picker-popup', { hidden: true, class: wide ? 'wide' : '' }, search, list);
   const root   = h('div.picker', { class: [multiple ? 'multiple' : '', iconOnly ? 'icon-only' : ''].join(' ').trim() }, face, popup, chips);
 
-  const optionFace = o => [
+  const optionFace = (o, short = false) => [
     o.swatch ? h('span.swatch', o.swatch.map(c => h('i', { style: { background: c } }))) : null,
     o.image  ? h('img.picker-image', { src: o.image, alt: '' }) : null,
-    h('span.picker-label', o.label),
+    h('span.picker-label', short && o.short ? o.short : o.label),
     o.note ? h('span.picker-note', o.note) : null ];
+
+  // An option in the list, with its long name and what it is for.
+  const optionRow = o => {
+    if (!o.short && !o.desc && !o.disabled && !o.warn) return optionFace(o);
+    const long = o.short && o.short.toLowerCase() !== String(o.label).toLowerCase() ? o.label : null;
+    const line = o.disabled || o.warn || o.desc;
+    return h('span.picker-option',
+      h('span.picker-head', h('span.picker-label', o.short || o.label), long ? h('span.picker-long', long) : null),
+      line ? h('span.picker-desc', { class: o.disabled ? 'off' : o.warn ? 'warn' : '' },
+        o.warn && !o.disabled ? [icon('triangle-exclamation'), ' '] : null, line) : null);
+  };
+
+  const choosable = o => !o.disabled;
 
   function drawFace() {
     if (multiple) {
@@ -266,28 +300,30 @@ export function picker({ options = [], value = null, multiple = false, iconOnly 
       }));
     } else {
       const o = selected === null || selected === undefined ? null : find(selected);
-      const shown = o && iconOnly ? optionFace(o).slice(0, 2) : o ? optionFace(o) : h('span.picker-placeholder', placeholder);
+      const shown = o && iconOnly ? optionFace(o).slice(0, 2) : o ? optionFace(o, true) : h('span.picker-placeholder', placeholder);
       fill(face, shown, icon('caret-down', 'picker-caret'));
-      // A long value is cut short on the face; this shows it whole.
-      face.title = o ? o.label : '';
+      // A long value is cut short on the face; this shows it whole. A short
+      // name has its long one in the list, where the user chooses.
+      face.title = o && !o.short ? o.label : '';
     }
   }
 
   function drawList() {
     const q = search.value.trim().toLowerCase();
-    const hits = options.filter(o => !q || o.label.toLowerCase().includes(q) || String(o.value).toLowerCase().includes(q));
+    const hits = options.filter(o => !q || [o.label, o.short, o.desc, String(o.value)].some(t => t && t.toLowerCase().includes(q)));
     shown  = hits.slice(0, 200);
     cursor = Math.min(cursor, Math.max(shown.length - 1, 0));
     let group = null;
     const rows = [];
     shown.forEach((o, i) => {
-      if (o.group && o.group !== group) rows.push(h('li.picker-group', o.group));
+      if (o.group && o.group !== group) rows.push(h('li.picker-group', { role: 'presentation' }, o.group));
       group = o.group || null;
       const on = multiple ? selected.some(v => same(v, o.value)) : same(selected, o.value);
       rows.push(h('li', {
-        role: 'option', 'aria-selected': String(on), class: (on ? 'on ' : '') + (i === cursor ? 'cursor' : ''),
-        onmousedown: e => { e.preventDefault(); choose(o.value); },
-      }, multiple ? icon(on ? 'square-check' : 'square', 'picker-check') : null, optionFace(o)));
+        role: 'option', 'aria-selected': String(on), 'aria-disabled': o.disabled ? 'true' : null,
+        class: (on ? 'on ' : '') + (i === cursor ? 'cursor ' : '') + (o.disabled ? 'disabled' : ''),
+        onmousedown: e => { e.preventDefault(); if (choosable(o)) choose(o.value); },
+      }, multiple ? icon(on ? 'square-check' : 'square', 'picker-check') : null, optionRow(o)));
     });
     if (!shown.length) rows.push(h('li.picker-none', 'Nothing matches.'));
     if (hits.length > shown.length) rows.push(h('li.picker-none', `${hits.length - shown.length} more: type to narrow.`));
@@ -308,21 +344,42 @@ export function picker({ options = [], value = null, multiple = false, iconOnly 
     }
   }
 
+  /** Put a wide list over the page, beside the face, where there is room. */
+  function place() {
+    const r     = face.getBoundingClientRect();
+    const vw    = document.documentElement.clientWidth, vh = window.innerHeight;
+    const width = Math.min(380, vw - 16);
+    const below = vh - r.bottom - 8, above = r.top - 8;
+    const up    = below < 300 && above > below;
+    Object.assign(popup.style, {
+      width: `${width}px`,
+      left: `${Math.max(8, Math.min(r.right - width, vw - width - 8))}px`,
+      top: up ? 'auto' : `${r.bottom + 2}px`,
+      bottom: up ? `${vh - r.top + 2}px` : 'auto' });
+    list.style.maxHeight = `${Math.max(160, Math.min(420, (up ? above : below) - (search.hidden ? 8 : 44)))}px`;
+  }
+
   function show() {
     if (open) return;
-    open = true; cursor = 0;
+    open = true;
+    // Start at the chosen option.
+    cursor = multiple ? 0 : Math.max(0, options.findIndex(o => same(o.value, selected)));
     popup.hidden = false;
     search.value = '';
     search.hidden = options.length < 8;
+    if (wide) place();
     drawList();
-    // Open upwards when there is no room below.
-    const box = root.getBoundingClientRect();
-    popup.classList.toggle('up', window.innerHeight - box.bottom < 260 && box.top > 260);
-    // And leftwards when it would pass the window's right edge.
-    popup.classList.remove('left');
-    popup.classList.toggle('left', popup.getBoundingClientRect().right > document.documentElement.clientWidth - 4);
+    if (!wide) {
+      // Open upwards when there is no room below.
+      const box = root.getBoundingClientRect();
+      popup.classList.toggle('up', window.innerHeight - box.bottom < 260 && box.top > 260);
+      // And leftwards when it would pass the window's right edge.
+      popup.classList.remove('left');
+      popup.classList.toggle('left', popup.getBoundingClientRect().right > document.documentElement.clientWidth - 4);
+    }
     (search.hidden ? face : search).focus();
     document.addEventListener('mousedown', outside, true);
+    if (wide) { window.addEventListener('scroll', scrolled, true); window.addEventListener('resize', close); }
   }
 
   function close() {
@@ -330,16 +387,27 @@ export function picker({ options = [], value = null, multiple = false, iconOnly 
     open = false;
     popup.hidden = true;
     document.removeEventListener('mousedown', outside, true);
+    window.removeEventListener('scroll', scrolled, true);
+    window.removeEventListener('resize', close);
   }
 
   function outside(e) { if (!root.contains(e.target)) close(); }
 
+  // A wide list stays where it was put: the page scrolling under it closes it.
+  function scrolled(e) { if (!popup.contains(e.target)) close(); }
+
+  // The next option that can be chosen, from the cursor, in a direction.
+  function step(dir) {
+    for (let i = cursor + dir; i >= 0 && i < shown.length; i += dir)
+      if (choosable(shown[i])) { cursor = i; return; }
+  }
+
   function keys(e) {
     if (e.key === 'Escape') { if (open) { e.stopPropagation(); close(); face.focus(); } return; }
     if (!open) { if (['ArrowDown', 'Enter', ' '].includes(e.key)) { e.preventDefault(); show(); } return; }
-    if (e.key === 'ArrowDown')    { e.preventDefault(); cursor = Math.min(cursor + 1, shown.length - 1); drawList(); }
-    else if (e.key === 'ArrowUp') { e.preventDefault(); cursor = Math.max(cursor - 1, 0); drawList(); }
-    else if (e.key === 'Enter')   { e.preventDefault(); if (shown[cursor]) choose(shown[cursor].value); }
+    if (e.key === 'ArrowDown')    { e.preventDefault(); step(1); drawList(); }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); step(-1); drawList(); }
+    else if (e.key === 'Enter')   { e.preventDefault(); if (shown[cursor] && choosable(shown[cursor])) choose(shown[cursor].value); }
     else if (e.key === 'Tab')     { close(); }
   }
 
@@ -472,4 +540,66 @@ export function section(title, content, { open = false, badge = null } = {}) {
 /** A spinner with a message. */
 export function spinner(message = 'Working...') {
   return h('div.spinner', h('i.spin'), h('span', message));
+}
+
+//_____________________________________________________________________________
+// Tooltips: one box, shared, shown over the page.
+
+const TIP_DELAY = 350;   // ms of hovering before a tooltip shows
+let tipBox = null, tipTimer = null, tipOwner = null;
+
+/**
+ * Give an element a tooltip: shown after a moment of hovering, or at once
+ * while it has the keyboard's focus, and gone when the pointer leaves, a
+ * key is pressed or the page scrolls. The element gets the class `has-tip`
+ * (a label shows it can be asked about: a dotted underline and the help
+ * cursor on hover). Screen readers get the text from the caller, as the
+ * description of the control it is about.
+ * @return {HTMLElement} the element
+ */
+export function tip(el, text) {
+  if (!text) return el;
+  el.classList.add('has-tip');
+  el.dataset.tip = text;
+  el.addEventListener('mouseenter', () => {
+    clearTimeout(tipTimer);
+    tipTimer = setTimeout(() => showTip(el), tipBox && !tipBox.hidden ? 0 : TIP_DELAY);
+  });
+  el.addEventListener('mouseleave', hideTip);
+  el.addEventListener('focus', () => showTip(el));
+  el.addEventListener('blur', hideTip);
+  return el;
+}
+
+function showTip(el) {
+  if (!el.isConnected || !el.dataset.tip) return;
+  if (!tipBox) {
+    tipBox = h('div.tooltip', { role: 'tooltip', hidden: true });
+    document.body.append(tipBox);
+    window.addEventListener('scroll', hideTip, true);
+    window.addEventListener('hashchange', hideTip);
+    document.addEventListener('keydown', hideTip, true);
+    document.addEventListener('mousedown', hideTip, true);
+    // The pointer is over something else now, or the element was drawn
+    // again (or the page changed) under the pointer: the tooltip goes.
+    document.addEventListener('mouseover', e => {
+      if (tipOwner && !(tipOwner.isConnected && tipOwner.contains(e.target))) hideTip();
+    }, true);
+  }
+  tipOwner = el;
+  tipBox.textContent = el.dataset.tip;
+  tipBox.hidden = false;
+  // Under the element, its left edges in line, kept in the window; above
+  // it when there is no room below.
+  const r  = el.getBoundingClientRect(), b = tipBox.getBoundingClientRect();
+  const vw = document.documentElement.clientWidth, vh = window.innerHeight;
+  const up = r.bottom + 6 + b.height > vh - 4 && r.top - 6 - b.height > 4;
+  tipBox.style.left = `${Math.max(4, Math.min(r.left, vw - b.width - 4))}px`;
+  tipBox.style.top  = `${up ? r.top - 6 - b.height : r.bottom + 6}px`;
+}
+
+function hideTip() {
+  clearTimeout(tipTimer);
+  tipOwner = null;
+  if (tipBox) tipBox.hidden = true;
 }

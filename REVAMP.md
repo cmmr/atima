@@ -1260,3 +1260,27 @@ most of the gaps atima had worked around (the list sent to mieco, items
   2026 guest cannot be ended on request, only by expiry; an `end_guest`
   tool would be easy. (5) Open questions (4) and (5) of the previous
   section are settled above.
+
+### Plot controls tidied (2026-12-07)
+
+- **Decided (Daniel).** How a control is presented is atima's, not
+  mieco's: `mieco_schema()` and `mieco_check()` stay in mieco as its
+  input contract (what is valid, enforced by its own validators and
+  tested there); labels, order, what is on show, short names of choices
+  and tooltips are atima's, in `R/controls.R`. An argument the tables
+  there do not name still appears, so new mieco arguments need no atima
+  change to be usable.
+- **What changed on the pages.** Every step shows its selector, the
+  controls that pick the samples' variables, and a few that shape the
+  figure most; the rest is under "More options", which says how many of
+  them are changed and stays open while the user works in it. A control
+  with no effect for the other settings is hidden (before, it was shown
+  greyed out, as RENOVATION.md's step 11 chose). The "(?)" icons are
+  gone: a label that has help underlines, dotted, on hover, with the help
+  cursor, and shows its tooltip. A method, metric, test or transform
+  shows its short name ("PCoA"); the open list shows each one's long name
+  and what it is for, and those the project cannot use, with the reason.
+  Plot options of an ordination that only some methods' results use
+  (biplot, centroids, links) show only for those.
+- **Hidden everywhere:** `add` and `keep_forest` (nothing to do in a web
+  page), and the `digits` of an alpha diversity value.

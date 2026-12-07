@@ -80,7 +80,7 @@ export function show(container) {
     for (const b of tools.querySelectorAll('.report-downloads button')) b.disabled = true;
     fill(body, h('div.card.report-empty',
       h('p', icon('bookmark'), ' Nothing is kept for the report yet.'),
-      h('p.hint', 'On any analysis page, run a result you want to keep and choose "Keep for the report" above its figure.')));
+      h('p.hint', 'On any analysis page, run a result you want to keep and click the bookmark above its figure.')));
   }
 
   function draw(view) {

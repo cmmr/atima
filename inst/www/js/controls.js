@@ -3,15 +3,16 @@
 // an editor for it by `type`; nothing here knows any particular mieco
 // function or argument.
 //
-// A control is one line: its label on the left, its value on the right,
-// with mieco's description as the tooltip of a help icon. It takes more
-// lines only while it holds several values. An editor reports the value
-// to send, or UNSET when the user is back at the default, in which case
-// the argument is left out of the request. A control that has no effect
-// for the other settings stays visible, dimmed, saying why.
+// A control is one line: its label on the left, its value on the right.
+// The label is the control's short name (atima's, `R/controls.R`), and its
+// tooltip says what the control does. It takes more lines only while it
+// holds several values. An editor reports the value to send, or UNSET
+// when the user is back at the default, in which case the argument is left
+// out of the request. A control that has no effect with the other settings
+// is not shown; those seldom changed are folded under "More options".
 
 import { h, icon, newId } from './dom.js';
-import { picker } from './widgets.js';
+import { picker, tip } from './widgets.js';
 import * as S from './schema.js';
 
 export const UNSET = undefined;
@@ -24,22 +25,28 @@ const noDot = text => S.plain(text).replace(/\.$/, '');
 /**
  * One control: a line with the label on the left, the editor on the right
  * and room for a reset button at the edge; under it, whatever needs lines
- * of its own (`more`).
- * @return {{el, body, more}}
+ * of its own (`more`). The label's tooltip is `help`, which screen readers
+ * read as the description of the editor once it is in place (`describe()`,
+ * for the element that has the `id`).
+ * @return {{el, body, more, describe}}
  */
 export function controlRow({ id, label, help = null, reset = null }) {
   const row = {
     body: h('div.control-body'),
     more: h('div.control-more'),
   };
+  const name = h('label.control-label', { for: id, id: `${id}-label` }, label);
+  if (help) tip(name, help);
   row.el = h('div.control',
     h('div.control-row',
-      h('div.control-name',
-        h('label.control-label', { for: id, id: `${id}-label`, title: label }, label),
-        help ? h('span.control-help', { title: help, tabindex: 0, role: 'img', 'aria-label': help }, icon('circle-question')) : null),
+      h('div.control-name', name, help ? h('span.sr-only', { id: `${id}-help` }, help) : null),
       row.body,
-      reset ? h('button.control-reset', { type: 'button', title: reset.title, onclick: reset.onclick }, icon('rotate-left')) : null),
+      reset ? h('button.control-reset', { type: 'button', title: reset.title, 'aria-label': reset.title, onclick: reset.onclick }, icon('rotate-left')) : null),
     row.more);
+  row.describe = () => {
+    const el = help ? row.el.querySelector(`[id="${CSS.escape(id)}"]`) : null;
+    if (el) el.setAttribute('aria-describedby', `${id}-help`);
+  };
   return row;
 }
 
@@ -51,7 +58,6 @@ export function controlRow({ id, label, help = null, reset = null }) {
 // returns an element, or `{inline, below}`, or null for a control the
 // browser cannot set.
 
-/** A native drop-down over options `{value, label, title, disabled, group}`. */
 // Choices that are in the result drawn (mieco's `choices_in`), once a run
 // has said what they are (`env.choices`): one, or several where mieco takes
 // several. `null` until then, and the control is the plain one.
@@ -72,6 +78,7 @@ function fromResult(p, env, value, emit, id) {
   return { inline: el, below: el.chips };
 }
 
+/** A native drop-down over options `{value, label, title, disabled, group}`. */
 function dropdown(options, value, onchange, id) {
   const el = h('select', { id, onchange: () => onchange(options[el.selectedIndex].value) });
   let group = null, parent = el;
@@ -101,7 +108,7 @@ function describe(p, v) {
   if (v === false) return 'No';
   if (Array.isArray(v)) return v.join(', ');
   const c = (p.choices || []).find(x => S.choiceId(x) === v);
-  return c && typeof c === 'object' ? c.name : String(v);
+  return c && typeof c === 'object' ? (c.short || c.name) : String(v);
 }
 
 /** A number box: empty is the default. */
@@ -149,8 +156,19 @@ const editors = {
 
   choice(p, env, value, emit, id) {
     const def = S.defaultOf(p);
+    // Choices from one of mieco's registries (a transform, say) have names
+    // and say what they are for: a picker shows the short name, and in the
+    // open list the long one and what it is for.
+    if ((p.choices || []).some(c => c !== null && typeof c === 'object')) {
+      const opts = p.choices.map(c => c !== null && typeof c === 'object' ? choiceOption(c) : { value: c, label: String(c) });
+      if (!opts.some(o => S.same(o.value, def)))
+        opts.unshift({ value: def, label: describe(p, def), desc: p.null ? noDot(p.null) : null });
+      if (p.null !== undefined && def !== null) opts.push({ value: null, label: describe(p, null), desc: noDot(p.null) });
+      return picker({ id, wide: true, options: opts, value: value === UNSET ? def : value,
+        onchange: v => emit(S.same(v, def) ? UNSET : v) });
+    }
     // A plain list of words, which may also take a yes/no (`spiders`).
-    const opts = (p.choices || []).map(c => ({ value: S.choiceId(c), label: typeof c === 'object' ? c.name : String(c) }));
+    const opts = (p.choices || []).map(c => ({ value: c, label: String(c) }));
     if (!opts.some(o => S.same(o.value, def)))
       opts.unshift({ value: def, label: describe(p, def), title: p.null ? noDot(p.null) : null });
     if (p.null !== undefined && def !== null) opts.push({ value: null, label: describe(p, null), title: noDot(p.null) });
@@ -285,33 +303,41 @@ export function control(p, { value, set, active = true, why = null, env }) {
   const editor = editors[p.type];
   if (!editor) return null;
   const id   = newId('ctl');
-  const help = [noDot(p.desc), p.wired ? 'Its default comes from the project\'s roles.' : null,
-    p.wired_note ? noDot(p.wired_note) : null, why].filter(Boolean).join('. ');
+  const help = [p.tip || (p.desc ? `${noDot(p.desc)}.` : null), why].filter(Boolean).join(' ');
   const row  = controlRow({
-    id, label: p.label || p.name, help: help ? `${help}.` : null,
+    id, label: p.label || p.name, help: help || null,
     reset: value === UNSET ? null : { title: 'Back to the default', onclick: () => set(UNSET) } });
   const ed = editor(p, env, value, set, id);
   if (ed === null) return null;
   if (ed instanceof Node) row.body.append(ed);
   else { row.body.append(ed.inline); if (ed.below) row.more.append(ed.below); }
+  row.describe();
   if (!active) row.el.classList.add('inactive');
   row.el.dataset.param = p.name;
   return row.el;
 }
 
 /**
+ * A registry row (a method, metric, test or transform) as a picker's
+ * option: its short name on the control; in the open list its long name
+ * and what it is for, or why it cannot be chosen, or what makes it doubtful.
+ */
+function choiceOption(c, group = null) {
+  return { value: c.id, label: c.name || c.id, short: c.short || null, group,
+    desc: c.use_when || c.help || null, disabled: c.disabled || null, warn: c.warn || null };
+}
+
+/**
  * The selector of a step: mieco's methods, metrics or tests, recommended
- * first, those this project cannot use disabled with the reason as their
- * tooltip. Under it, what the chosen one is for (`use_when`) and, if the
- * preparation makes it doubtful, the warning.
+ * first. The control shows the chosen one's short name ("PCoA"); the open
+ * list shows each one's long name and what it is for, and those this
+ * project cannot use, disabled, with the reason. A mark beside a choice
+ * the preparation makes doubtful says why in its tooltip.
  */
 export function selector(p, { value, set }) {
   const id     = newId('sel');
   const groups = S.choiceGroups(p);
-  const opts   = groups.flatMap(g => g.choices.map(c => ({
-    value: c.id, group: g.label, disabled: !!c.disabled,
-    label: c.disabled ? `${c.name} (not available)` : c.warn ? `${c.name} ⚠` : c.name,
-    title: c.disabled || c.warn || c.help || c.name })));
+  const opts   = groups.flatMap(g => g.choices.map(c => choiceOption(c, groups.length > 1 ? g.label : null)));
   const def    = S.defaultOf(p);
   const now    = value === UNSET ? def : value;
   const choice = groups.flatMap(g => g.choices).find(c => c.id === now);
@@ -319,38 +345,53 @@ export function selector(p, { value, set }) {
   // choice, which mieco's note describes.
   if (p.null !== undefined) {
     const text = noDot(p.null).replace(/^Default:?\s*(\(NULL\):?)?\s*/, '');
-    opts.unshift({ value: null, label: text.length <= 18 ? text : 'Automatic', title: noDot(p.null) });
+    opts.unshift({ value: null, label: text.length <= 18 ? text : 'Automatic', desc: noDot(p.null) });
   }
-  const row    = controlRow({ id, label: p.label, help: `${noDot(p.desc)}.`,
+  const row    = controlRow({ id, label: p.label, help: p.tip || `${noDot(p.desc)}.`,
     reset: value === UNSET ? null : { title: 'Back to the default', onclick: () => set(UNSET) } });
-  row.body.append(dropdown(opts, now, v => set(v === def ? UNSET : v), id));
-  if (choice && choice.help) row.more.append(h('p.control-note', choice.help));
-  if (choice && choice.warn) row.more.append(h('p.control-warn', icon('triangle-exclamation'), ' ', choice.warn));
-  const off = groups.flatMap(g => g.choices).filter(c => c.disabled);
-  if (off.length) row.more.append(h('p.control-note.dim', { title: [...new Set(off.map(c => c.disabled))].join(' ') },
-    `${off.length} not available for this project (hover to see why).`));
+  row.body.append(picker({ id, wide: true, options: opts, value: now, onchange: v => set(v === def ? UNSET : v) }));
+  if (choice && choice.warn)
+    row.body.append(tip(h('span.control-warn-mark', { tabindex: 0, role: 'img', 'aria-label': choice.warn },
+      icon('triangle-exclamation')), choice.warn));
+  row.describe();
   row.el.classList.add('selector');
   row.el.dataset.param = p.name;
   return row.el;
 }
 
 /**
- * A list of controls, with the ones that have no effect last, under
- * "Not used with these settings".
+ * A list of controls, in atima's order (`order`): those on show (`tier`
+ * "main", and any the step cannot do without), then the others folded
+ * under "More options", which says how many of them the user changed.
+ * Controls that have no effect with the other settings are not shown.
  * @param {Array<{p, active, why}>} items  From `stepControls()` or `plotControls()`.
  * @param {object} values   The user's values, by control.
  * @param {function} set    `set(name, value)`.
  * @param {object} env      As for `control()`.
- * @param {string|null} skip  A control not to draw here (the selector).
+ * @param {object} [opts]   `skip`, a control not to draw here (the
+ *   selector); `lead`, an element to put first (the selector, drawn by
+ *   `selector()`); `open`, whether "More options" is open; `onToggle(open)`,
+ *   called when the user opens or closes it.
  */
-export function controlList(items, values, set, env, skip = null) {
-  const on = [], off = [];
-  for (const { p, active, why } of items) {
-    if (p.name === skip) continue;
+export function controlList(items, values, set, env, { skip = null, lead = null, open = false, onToggle = null } = {}) {
+  const has  = name => Object.prototype.hasOwnProperty.call(values, name);
+  const rank = p => (typeof p.order === 'number' ? p.order : 50);
+  const list = items.map((it, i) => ({ ...it, i }))
+    .filter(({ p, active }) => active && p.name !== skip)
+    .sort((a, b) => rank(a.p) - rank(b.p) || a.i - b.i);
+  const main = [], more = [];
+  let changed = 0;
+  for (const { p, active, why } of list) {
     const el = control(p, { value: values[p.name], set: v => set(p.name, v), active, why, env });
-    if (el) (active ? on : off).push(el);
+    if (!el) continue;
+    if (p.required || p.tier !== 'more') main.push(el);
+    else { more.push(el); if (has(p.name)) changed++; }
   }
-  return h('div.controls', on,
-    off.length ? h('details.inactive-list', h('summary', `Not used with these settings (${off.length})`), off) : null);
+  const fold = more.length
+    ? h('details.more-options', { open: !!open, ontoggle: e => { if (onToggle) onToggle(e.target.open); } },
+        h('summary', icon('chevron-right', 'more-arrow'), h('span', 'More options'),
+          changed ? h('span.more-changed', `${changed} changed`) : null),
+        h('div.controls', more))
+    : null;
+  return h('div.controls', lead, main, fold);
 }
-

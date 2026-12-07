@@ -14,9 +14,9 @@
 // "Reset" goes back to the suggested settings, and each run and kept result
 // says which workflow and step it came from.
 
-import { h, fill, icon, button, debounce, download } from '../dom.js';
+import { h, fill, icon, button, debounce, download, newId } from '../dom.js';
 import { call, abortJobs } from '../api.js';
-import { notify, showError, spinner, menu, bugReport, errorText, isFailure } from '../widgets.js';
+import { notify, showError, spinner, dialog, bugReport, errorText, isFailure } from '../widgets.js';
 import { controlList, selector, UNSET } from '../controls.js';
 import { localTable } from '../tables.js';
 import { codeBlock, methodsBlock, tableRows } from '../results.js';
@@ -33,6 +33,12 @@ import * as store from '../store.js';
 // by its name in the chain.
 const STEP_TITLES = { dist: 'Distances', ord: 'Ordination', test: 'Test' };
 const stepTitle = step => step.title || STEP_TITLES[step.name] || step.name.charAt(0).toUpperCase() + step.name.slice(1);
+
+/** A button that is only an icon; what it does is its tooltip and its name. */
+const iconButton = (ico, label, onclick) => h('button.btn.icon-only', { type: 'button', title: label, 'aria-label': label, onclick }, icon(ico));
+
+// Where the browser keeps the Download dialog's last format and size.
+const DOWNLOAD_KEY = 'atima.download';
 
 /** A fresh set of settings. */
 const blank = () => ({ values: {}, on: {}, plot: null, plotValues: {}, preparation: null });
@@ -100,28 +106,28 @@ export function show(container, id, settings = null, embed = null) {
   const tabBar = h('div.tabs', { role: 'tablist' });
   let   tab    = 'figure';
 
-  const format = h('select', { 'aria-label': 'File format', title: 'File format' },
-    ['png', 'svg', 'pdf'].map(f => h('option', { value: f }, f.toUpperCase())));
-  // The figure's size in the file: as on screen, or a size for print (a
-  // PNG at 300 pixels to the inch).
+  // What to download, chosen in the Download dialog (`openDownloads()`),
+  // and kept for the next time it opens: the figure's file format, and
+  // its size in the file, as on screen or a size for print (a PNG at 300
+  // pixels to the inch).
+  const formatId = newId('dl-format'), sizeId = newId('dl-size');
+  const format = h('select', { id: formatId },
+    h('option', { value: 'png' }, 'PNG (picture)'),
+    h('option', { value: 'svg' }, 'SVG (editable vector)'),
+    h('option', { value: 'pdf' }, 'PDF (vector)'));
   const SIZES = { screen: null, small: [3.5, 3], medium: [7, 5], large: [10, 7.5] };
-  const size = h('select', { 'aria-label': 'Figure size', title: 'The size of the figure in the file' },
+  const size = h('select', { id: sizeId },
     h('option', { value: 'screen' }, 'As on screen'),
     h('option', { value: 'small' }, '3.5 \u00d7 3 in'),
     h('option', { value: 'medium' }, '7 \u00d7 5 in'),
     h('option', { value: 'large' }, '10 \u00d7 7.5 in'));
-  const downloadBtn = button('Download', downloadFigure, { icon: 'download', title: 'Download the figure in this format and size', disabled: true });
-  // The other downloads, made by the server from the same settings.
-  const moreDownloads = menu({ face: [icon('file-zipper'), h('span', 'More')], label: 'Download the tables, the methods, the R script, or everything',
-    items: [
-      { label: 'Tables (CSV)', icon: 'table', onclick: () => downloadPart('tables') },
-      { label: 'Methods and references (text)', icon: 'book-open', onclick: () => downloadPart('methods') },
-      { label: 'R script (.R)', icon: 'code', onclick: () => downloadPart('code') },
-      'divider',
-      { label: 'Everything for this page (zip)', icon: 'file-zipper', onclick: () => downloadPart('zip') } ] });
+  for (const el of [format, size]) el.addEventListener('change', rememberDownload);
+  const downloadBtn = iconButton('download', 'Download the figure, its tables, the methods or the R code', openDownloads);
+  downloadBtn.disabled = true;
   // Keeping the result for the project's Report.
   let keptId = null, visitId = null;
-  const keepBtn = button('Keep for the report', toggleKeep, { icon: 'bookmark', title: 'Keep this result, with its settings, for the project\'s Report', disabled: true });
+  const keepBtn = iconButton('bookmark', 'Keep this result, with its settings, for the project\'s Report', toggleKeep);
+  keepBtn.disabled = true;
 
   //___________________________________________________________________________
   // Right: controls
@@ -248,7 +254,7 @@ export function show(container, id, settings = null, embed = null) {
       tabButton('table', 'Table', 'table', () => showTab('table'), tab === 'table'),
       tabButton('methods', 'Methods', 'book-open', () => showTab('methods'), tab === 'methods'),
       tabButton('code', 'R code', 'code', () => showTab('code'), tab === 'code'),
-      h('div.plot-tools', embed ? null : keepBtn, format, size, downloadBtn, moreDownloads));
+      h('div.plot-tools', embed ? null : keepBtn, downloadBtn));
     for (const [key, pane] of Object.entries(panes)) pane.hidden = key !== tab;
   }
 
@@ -267,6 +273,11 @@ export function show(container, id, settings = null, embed = null) {
     drawControls();
     if (!now || now.step !== pl.step || now.type !== pl.type) changed();
   }
+
+  // The boxes whose "More options" the user opened, by step (".plot" for
+  // the plot's), kept open as the controls are drawn again.
+  const opened = new Set();
+  const folded = key => ({ open: opened.has(key), onToggle: open => { if (open) opened.add(key); else opened.delete(key); } });
 
   function drawControls() {
     const biom = store.get('biom');
@@ -302,9 +313,9 @@ export function show(container, id, settings = null, embed = null) {
         } }), 'Run') : null;
       return h('div.step', { class: on ? '' : 'off', dataset: { step: step.name } },
         h('div.step-head', h('h3', stepTitle(step)), toggle),
-        on ? [
-          sel ? selector(sel, { value: values[sel.name], set: v => setValue(step.name, sel.name, v) }) : null,
-          controlList(S.stepControls(step, values), values, (name, v) => setValue(step.name, name, v), env, step.selector) ] : null);
+        on ? controlList(S.stepControls(step, values), values, (name, v) => setValue(step.name, name, v), env, {
+          skip: step.selector, ...folded(step.name),
+          lead: sel ? selector(sel, { value: values[sel.name], set: v => setValue(step.name, sel.name, v) }) : null }) : null);
     });
 
     const now = currentPlot();
@@ -313,7 +324,7 @@ export function show(container, id, settings = null, embed = null) {
     const plotBox = pl && pl.params.length
       ? h('div.step', { dataset: { step: '.plot' } }, h('div.step-head', h('h3', `Plot: ${plotName(pl.step, pl.type)}`)),
           controlList(S.plotControls(pl, st.plotValues[key] || {}, plotMethod(pl.step)), st.plotValues[key] || {}, (name, v) => setPlotValue(key, name, v),
-            { ...env, choices: resultChoices[pl.step] || {} }))
+            { ...env, choices: resultChoices[pl.step] || {} }, folded('.plot')))
       : null;
 
     fill(aside,
@@ -382,7 +393,14 @@ export function show(container, id, settings = null, embed = null) {
 
   function markNeeds() {
     for (const el of aside.querySelectorAll('.control.needed')) el.classList.remove('needed');
-    for (const n of needs) { const el = n.param && needControl(n); if (el) el.classList.add('needed'); }
+    for (const n of needs) {
+      const el = n.param && needControl(n);
+      if (!el) continue;
+      el.classList.add('needed');
+      // A control folded under "More options" is shown.
+      const fold = el.closest('details.more-options');
+      if (fold) fold.open = true;
+    }
   }
 
   function needsBlock() {
@@ -525,6 +543,51 @@ export function show(container, id, settings = null, embed = null) {
     finally { note.remove(); }
   }
 
+  // The format and size chosen last, on any page, are the ones the Download
+  // dialog opens with (kept in the browser, key `atima.download`).
+  function rememberDownload() {
+    try { window.localStorage.setItem(DOWNLOAD_KEY, JSON.stringify({ format: format.value, size: size.value })); }
+    catch { /* no storage: not remembered */ }
+  }
+
+  function recallDownload() {
+    let saved = null;
+    try { saved = JSON.parse(window.localStorage.getItem(DOWNLOAD_KEY)); } catch { /* no storage */ }
+    if (!saved) return;
+    for (const [el, v] of [[format, saved.format], [size, saved.size]])
+      if ([...el.options].some(o => o.value === v)) el.value = v;
+  }
+
+  /**
+   * The Download dialog:the figure, in the format and size chosen; or the
+   * tables, the methods, the R script or all of it, which the server makes
+   * from the same settings. Choosing one closes the dialog and starts it.
+   */
+  function openDownloads() {
+    recallDownload();
+    const start = (e, fn) => { e.currentTarget.closest('dialog').close(); fn(); };
+    const other = (label, ico, what, note) => h('button.download-choice', { type: 'button', onclick: e => start(e, () => downloadPart(what)) },
+      icon(ico), h('span.download-choice-label', label), h('span.download-choice-note', note));
+    dialog({
+      title: 'Download',
+      body: h('div.download-dialog',
+        h('section',
+          h('h3', 'Figure'),
+          h('div.download-fields',
+            h('label', { for: formatId }, 'Format'), format,
+            h('label', { for: sizeId }, 'Size'), size),
+          h('button.btn.primary', { type: 'button', onclick: e => start(e, downloadFigure) }, icon('image'), h('span', 'Download figure'))),
+        h('section',
+          h('h3', 'Other files'),
+          h('div.download-choices',
+            other('Tables', 'table', 'tables', 'CSV'),
+            other('Methods and references', 'book-open', 'methods', 'Text'),
+            other('R script', 'code', 'code', '.R'),
+            other('Everything', 'file-zipper', 'zip', 'All of these, zipped')))),
+      buttons: [{ label: 'Close', value: null }],
+    });
+  }
+
   /** The request for the settings on screen, with the size of the figure. */
   const current = (fmt = 'png') => ({ page: id, request: S.request(schema, { ...st, plot: askedPlot() }), image: imageArgs(fmt) });
 
@@ -547,8 +610,9 @@ export function show(container, id, settings = null, embed = null) {
     keepBtn.disabled = !visitId && !keptId;
     keepBtn.classList.toggle('on', !!keptId);
     keepBtn.setAttribute('aria-pressed', String(!!keptId));
-    keepBtn.querySelector('span').textContent = keptId ? 'Kept for the report' : 'Keep for the report';
-    keepBtn.title = keptId ? 'This result is in the project\'s Report. Click to take it out.' : 'Keep this result, with its settings, for the project\'s Report';
+    const said = keptId ? 'Kept in the project\'s Report: click to take it out' : 'Keep this result, with its settings, for the project\'s Report';
+    keepBtn.title = said;
+    keepBtn.setAttribute('aria-label', said);
     tellKeep();
   }
 
