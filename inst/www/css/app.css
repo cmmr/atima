@@ -580,6 +580,8 @@ dialog h2 { font-size: 17px; margin-bottom: 12px; }
 .notice.working > i { animation: pulse 1s ease-in-out infinite; }
 @keyframes pulse { 50% { opacity: .3; } }
 .notice-detail { opacity: .75; font-size: 12px; margin-top: 2px; }
+.notice-detail .bug-link { display: block; margin-top: 4px; }
+.notice a { color: inherit; text-decoration: underline; }
 .notice-close { background: none; border: 0; color: inherit; opacity: .7; cursor: pointer; padding: 2px; }
 
 /* A file is being dragged over the page. */

@@ -88,14 +88,73 @@ export function notify(message, kind = 'info', { detail = null, ms = kind === 'e
 }
 
 /**
+ * Is this error ATIMA's own failure rather than something the user can
+ * fix: the server's internal errors (500, a worker that failed or stopped)
+ * and the page's own (not a request's)? 503 (busy) and 504 (too long) are
+ * not; nor is a server that could not be reached.
+ */
+export function isFailure(err) {
+  if (!err || err.superseded) return false;
+  if (typeof err.status !== 'number') return true;
+  return err.status >= 500 && err.status !== 503 && err.status !== 504;
+}
+
+const ISSUES = 'https://github.com/cmmr/atima/issues';
+
+/**
+ * "If you think this is a bug in ATIMA, open an issue on GitHub", with a
+ * link to a new issue that already says what went wrong: the message, the
+ * error id, the page (its route only, not its settings), the versions and
+ * the browser. The user sees all of it on GitHub before sending it.
+ */
+export function bugLink(err) {
+  const foot    = document.querySelector('.nav-foot');
+  const message = String((err && err.message) || 'Something went wrong.');
+  const route   = window.location.hash.split('/').slice(0, 3).join('/') || '#/';
+  const body = [
+    '**What I was doing**', '', '', '',
+    '**What happened**', '', '```', message, '```', '',
+    err && err.id ? `Error id: ${err.id}` : null,
+    `Page: ${route}`,
+    foot ? `atima ${foot.dataset.atima} · mieco ${foot.dataset.mieco}` : null,
+    `Browser: ${navigator.userAgent}` ].filter(x => x !== null).join('\n');
+  const url = `${ISSUES}/new?${new URLSearchParams({ title: message.slice(0, 100), body })}`;
+  return h('span.bug-link', 'If you think this is a bug in ATIMA, please ',
+    h('a', { href: url, target: '_blank', rel: 'noopener noreferrer' }, 'open an issue on GitHub'), '.');
+}
+
+/**
  * Show a failed request, unless it was only replaced or stopped. The
  * server's message is text; its id lets an administrator find the log line.
+ * ATIMA's own failures say where to report them, and stay up longer.
  */
 export function showError(err) {
   if (err && err.superseded) return;
   console.error(err);
   const message = err && err.message ? err.message : 'Something went wrong.';
-  notify(message, 'error', { detail: err && err.id ? `Error id: ${err.id}` : null });
+  const bug     = isFailure(err);
+  const id      = err && err.id ? `Error id: ${err.id}` : null;
+  notify(message, 'error', {
+    detail: bug ? [id ? h('div', id) : null, bugLink(err)] : id,
+    ms:     bug ? 30000 : 12000 });
+}
+
+let lastCrash = { text: '', at: 0 };
+
+/**
+ * Show an error in the page's own code, which would otherwise only reach
+ * the console: a control that would not draw, a click that did nothing.
+ * The same one is shown once, not once per event.
+ */
+export function showCrash(err) {
+  if (err && err.superseded) return;
+  const text = String((err && err.message) || err || 'Unknown error');
+  const now  = Date.now();
+  if (text === lastCrash.text && now - lastCrash.at < 10000) return;
+  lastCrash = { text, at: now };
+  if (err && typeof err.status === 'number') { showError(err); return; }   // a request nobody showed
+  const shown = { message: `Something went wrong on this page: ${text}` };
+  notify(shown.message, 'error', { detail: bugLink(shown), ms: 30000 });
 }
 
 //_____________________________________________________________________________

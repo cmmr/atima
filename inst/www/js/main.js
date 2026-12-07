@@ -8,7 +8,7 @@
 
 import { h, fill, icon, button } from './dom.js';
 import { startSession, loadSchema, startHeartbeat, call } from './api.js';
-import { showError, menu } from './widgets.js';
+import { showError, showCrash, bugLink, isFailure, menu } from './widgets.js';
 import { uploadProject, saveProject, signIn, signOut, afterSignIn, followSignIns } from './actions.js';
 import * as A from './address.js';
 import * as store from './store.js';
@@ -328,6 +328,15 @@ function projectChanged(biom, before) {
 //_____________________________________________________________________________
 // Start
 
+// Errors in the page's own code, and failed requests that nothing caught,
+// would only reach the console: show them, with where to report them.
+// Errors from other scripts (a browser extension's) are not ours to show.
+window.addEventListener('error', e => {
+  if (!e.filename || !e.filename.startsWith(`${window.location.origin}/www/`)) return;
+  showCrash(e.error || e.message);
+});
+window.addEventListener('unhandledrejection', e => showCrash(e.reason));
+
 async function start() {
   let session;
   try {
@@ -336,6 +345,7 @@ async function start() {
     fill(main, h('div.page.narrow', h('h1', 'ATIMA could not start'),
       h('p', err.message || 'The server did not answer.'),
       err.id ? h('p.hint', `Error id: ${err.id}`) : null,
+      isFailure(err) ? h('p.hint', bugLink(err)) : null,
       button('Try again', () => window.location.reload(), { icon: 'rotate-right', kind: 'primary' })));
     return;
   }

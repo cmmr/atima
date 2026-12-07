@@ -16,7 +16,7 @@
 
 import { h, fill, icon, button, debounce, download } from '../dom.js';
 import { call, abortJobs } from '../api.js';
-import { notify, showError, spinner, menu } from '../widgets.js';
+import { notify, showError, spinner, menu, bugLink, isFailure } from '../widgets.js';
 import { controlList, selector, UNSET } from '../controls.js';
 import { localTable } from '../tables.js';
 import { codeBlock, methodsBlock, tableRows } from '../results.js';
@@ -360,11 +360,14 @@ export function show(container, id, settings = null, embed = null) {
     hint.hidden = !said.hint;
   }
 
-  function showMessage(text, { id: errId = null, retry = false } = {}) {
+  // `bug`: the error that stopped the run, when it may be ATIMA's: the
+  // message then says where to report it.
+  function showMessage(text, { id: errId = null, retry = false, bug = null } = {}) {
     message.hidden = !text;
     message.classList.remove('needs');
     if (text) fill(message, icon('triangle-exclamation'), h('p', text),
       errId ? h('p.hint', `Error id: ${errId}`) : null,
+      bug ? h('p.hint', bugLink(bug)) : null,
       retry ? button('Try again', () => run(), { icon: 'rotate-right' }) : null);
     img.classList.toggle('stale', !!text);
   }
@@ -438,9 +441,11 @@ export function show(container, id, settings = null, embed = null) {
     }
     catch (err) {
       if (mine !== seq || err.superseded) return;
-      if (err.status === 400) showMessage(err.message);
-      else if (err.status === 503 || err.status === 504) showMessage(err.message, { retry: true });
-      else { showMessage(err.message, { id: err.id, retry: true }); console.error(err); }
+      // A method can refuse the data (400), which may still be ATIMA asking
+      // it for the wrong thing; a run that failed (500) is ATIMA's.
+      if (err.status === 400) showMessage(err.message, { bug: err });
+      else if (err.status === 503 || err.status === 504 || err.status === -1) showMessage(err.message, { retry: true });
+      else { showMessage(err.message, { id: err.id, retry: true, bug: err }); console.error(err); }
       downloadBtn.disabled = keepBtn.disabled = true;
       tellKeep();
     }
@@ -597,7 +602,8 @@ export function show(container, id, settings = null, embed = null) {
     try { resp = await call('/api/page/schema', { page: id }); }
     catch (err) {
       if (gone) return;
-      fill(container, h('div.page.narrow', h('h1', 'This page could not be opened'), h('p', err.message)));
+      fill(container, h('div.page.narrow', h('h1', 'This page could not be opened'), h('p', err.message),
+        err.id ? h('p.hint', `Error id: ${err.id}`) : null, isFailure(err) ? h('p.hint', bugLink(err)) : null));
       return;
     }
     if (gone) return;

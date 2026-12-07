@@ -172,6 +172,8 @@ test_that("no page of the app asks another host for anything", {
     "https://cmmr.github.io/atima/",
     "https://cmmr.github.io/atima/articles/ai-apps.html",
     "https://github.com/cmmr/atima",
+    # Where an error that may be ATIMA's says to report it (js/widgets.js).
+    "https://github.com/cmmr/atima/issues",
     # mieco, which works out every result: on the "How to cite" page.
     "https://github.com/cmmr/mieco",
     # On the administrators' Usage page: its documentation, and the credit
