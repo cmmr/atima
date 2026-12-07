@@ -30,7 +30,7 @@ list(
     chain  = list(
       dist = step("beta_div", defaults = list(metric = "bray"), hide = c("pairs", "clust")),
       ord  = step(c("dist_ord", "count_ord"), dm = "dist", defaults = ord_defaults),
-      test = step("dist_test", dm = "dist", optional = TRUE, defaults = list(test = "permanova")) ),
+      test = step("dist_test", dm = "dist", title = "Distance test", optional = TRUE, defaults = list(test = "permanova")) ),
     result = "ord",
     draw   = c("ord", "test"),
     wired  = list(groups = role("group")),
@@ -56,7 +56,7 @@ list(
     needs  = page_needs(roles = "group"),
     chain  = list(
       dist = step("beta_div", defaults = list(metric = "bray"), hide = c("pairs", "clust")),
-      test = step("dist_test", dm = "dist", title = "Test", only = dist_group_tests, defaults = list(test = "permanova")),
+      test = step("dist_test", dm = "dist", title = "Distance test", only = dist_group_tests, defaults = list(test = "permanova")),
       disp = step("dist_test", dm = "dist", title = "Spread", only = "permdisp",
                   defaults = list(test = "permdisp"), optional = TRUE, on = TRUE) ),
     result = "test",

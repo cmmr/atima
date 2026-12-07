@@ -319,3 +319,15 @@ test_that("the default depth leaves the control samples out, and follows the con
   expect_match(ran$preparation, "before rarefying")
   expect_false(any(grepl("left out by rarefying", unlist(c(ran$warnings, ran$prep_warnings)))))
 })
+
+
+test_that("the preparation in a few words: rank, samples kept once known, and whether rarefied", {
+
+  counts <- list(data_type = "counts")
+  expect_identical(preparation_short(list(rank = "Genus", depth = list(route = "rarefy", depth = 1000)), counts, n = 38L),
+                   "Genus | 38 samples | Rarefied")
+  expect_identical(preparation_short(list(depth = list(route = "as_is")), counts), "OTUs | Not rarefied")
+  expect_identical(preparation_short(list(rank = "Phylum"), list(data_type = "proportions"), n = 1L),
+                   "Phylum | 1 sample | Proportions")
+  expect_identical(preparation_short(list(), counts, n = 12345L), "OTUs | 12,345 samples | Not rarefied")
+})

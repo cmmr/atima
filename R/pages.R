@@ -276,6 +276,8 @@ prep_instead <- function (why, depth = NULL, controls = NULL) {
 #' @param fns  For a page that is not built yet: the mieco functions it will
 #'             call, which the navigation names. A built page's functions
 #'             are its chain's.
+#' @param title  What the page is called above its controls, where `label`
+#'               (the navigation's, short) does not say enough on its own.
 #' @param plot_defaults  By step: values for the controls of its plots
 #'                (those of its plot types that have the argument). A
 #'                `role()` for an argument only R can give is the data
@@ -283,9 +285,9 @@ prep_instead <- function (why, depth = NULL, controls = NULL) {
 #' @noRd
 page <- function (area, label, needs = page_needs(), chain = NULL, result = NULL,
                   draw = result, wired = list(), prep = NULL, aspect = 1.25, fns = character(0),
-                  plot_defaults = list()) {
+                  plot_defaults = list(), title = label) {
 
-  stopifnot(is_one_of(area, names(page_areas)), is_scalar_character(label))
+  stopifnot(is_one_of(area, names(page_areas)), is_scalar_character(label), is_scalar_character(title))
 
   if (!is.null(chain)) {
     stopifnot(
@@ -299,6 +301,7 @@ page <- function (area, label, needs = page_needs(), chain = NULL, result = NULL
   list(
     area   = area,
     label  = label,
+    title  = title,
     needs  = needs,
     chain  = chain,
     result = result,

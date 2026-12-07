@@ -12,20 +12,23 @@ import * as S from './schema.js';
 import * as store from './store.js';
 
 /**
- * The line: a button that shows the preparation and opens the editor.
- * @param {string} text        What the server says the preparation is.
+ * The line: a button that shows the preparation in a few words ("Genus |
+ * 38 samples | Rarefied") and opens the editor; its tooltip says it in
+ * full.
+ * @param {string} text        What the server says the preparation is, in full.
  * @param {function} onclick
- * @param {object} [opts]       `own`: a preparation for this page only;
- *   `notes`: how many notes the preparation has (samples it left out), which
- *   the editor shows.
+ * @param {object} [opts]       `short`: the same in a few words; `own`: a
+ *   preparation for this page only; `notes`: how many notes the preparation
+ *   has (samples it left out), which the editor shows.
  */
-export function prepLine(text, onclick, { own = false, notes = 0 } = {}) {
-  return h('button.prep-line', { type: 'button', onclick, title: notes
-      ? 'The data every result on this page starts from. It has notes: click to read them, or to change it.'
-      : 'The data every result on this page starts from. Click to change it.' },
-    icon('filter'), h('span.prep-text', text), own ? h('span.tag', 'this page only') : null,
-    notes ? h('span.prep-note', { 'aria-label': 'Has notes' }, icon('triangle-exclamation')) : null,
-    h('span.prep-edit', icon('pen'), 'Change'));
+export function prepLine(text, onclick, { short = null, own = false, notes = 0 } = {}) {
+  const full = `The data every result on this page starts from: ${String(text || '').replace(/\.?$/, '.')} ${notes
+    ? 'It has notes: click to read them, or to change it.' : 'Click to change it.'}`;
+  return h('button.prep-line', { type: 'button', onclick, title: full, 'aria-label': full, class: own ? 'own' : '' },
+    h('span.prep-text', short || text),
+    own ? h('span.prep-own', 'this page') : null,
+    notes ? h('span.prep-note', icon('triangle-exclamation')) : null,
+    icon('filter'));
 }
 
 /**

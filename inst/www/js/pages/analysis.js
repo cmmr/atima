@@ -31,7 +31,7 @@ import * as store from '../store.js';
 
 // What a step is called in the controls: its title in the registry, else
 // by its name in the chain.
-const STEP_TITLES = { dist: 'Distances', ord: 'Ordination', test: 'Test' };
+const STEP_TITLES = { dist: 'Distances', ord: 'Ordination', test: 'Statistical test' };
 const stepTitle = step => step.title || STEP_TITLES[step.name] || step.name.charAt(0).toUpperCase() + step.name.slice(1);
 
 /** A button that is only an icon; what it does is its tooltip and its name. */
@@ -232,8 +232,14 @@ export function show(container, id, settings = null, embed = null) {
   //___________________________________________________________________________
   // Drawing the page
 
-  function drawPrep(text) {
-    fill(prepBox, prepLine(text || schema.preparation, changePreparation, { own: !!st.preparation, notes: prepNotes.length }));
+  // What the last run said of the preparation: in full, and in a few words
+  // with the number of samples it kept. Until a run says, the schema's.
+  let prepSaid = null;
+
+  function drawPrep(text = null, short = null) {
+    if (text) prepSaid = { text, short };
+    else if (!prepSaid) prepSaid = { text: schema.preparation, short: schema.preparation_short };
+    fill(prepBox, prepLine(prepSaid.text, changePreparation, { short: prepSaid.short, own: !!st.preparation, notes: prepNotes.length }));
   }
 
   /** The tabs: one for each plot the last result has, then Table, Methods and R code. */
@@ -328,8 +334,10 @@ export function show(container, id, settings = null, embed = null) {
       : null;
 
     fill(aside,
+      // The preparation first, level with the tabs beside it.
+      prepBox,
       h('div.plot-controls-head',
-        h('h2', { title: schema.label }, schema.label),
+        h('h2', { title: schema.title || schema.label }, schema.title || schema.label),
         embed
           ? button('', resetSettings, { icon: 'rotate-left', title: 'Put every control back to the suggested settings' })
           : button('', () => { st = { ...blank(), preparation: st.preparation }; shown = null; drawControls(); changed(); },
@@ -365,7 +373,7 @@ export function show(container, id, settings = null, embed = null) {
 
   function refreshStatus() {
     if (!busy) return;
-    const said = R.progress(schema.label, status, (Date.now() - since) / 1000);
+    const said = R.progress(schema.title || schema.label, status, (Date.now() - since) / 1000);
     heading.textContent = said.heading;
     hint.textContent = said.hint;
     hint.hidden = !said.hint;
@@ -454,7 +462,7 @@ export function show(container, id, settings = null, embed = null) {
       const resp = await call('/api/page/run', { page: id, request: S.request(schema, { ...st, plot: askedPlot() }), image, ...from },
         { signal: controller.signal });
       if (mine !== seq) return;
-      if (resp.needs && resp.needs.length) { prepNotes = []; showNeeds(resp.needs); drawPrep(resp.preparation); }
+      if (resp.needs && resp.needs.length) { prepNotes = []; showNeeds(resp.needs); drawPrep(resp.preparation, resp.preparation_short); }
       else showResult(resp, image);
     }
     catch (err) {
@@ -515,7 +523,7 @@ export function show(container, id, settings = null, embed = null) {
     img.alt = `${plotName(resp.plot.step, resp.plot.type)} of ${(lastPlots.find(p => p.step === resp.plot.step) || {}).title || schema.label}.`;
     drawTabs(lastPlots);
     prepNotes = resp.prep_warnings || [];
-    drawPrep(resp.preparation);
+    drawPrep(resp.preparation, resp.preparation_short);
 
     warnings.hidden = !(resp.warnings || []).length;
     fill(warnings, (resp.warnings || []).map(w => h('p', icon('triangle-exclamation'), ' ', w)));
@@ -626,6 +634,7 @@ export function show(container, id, settings = null, embed = null) {
     if (!schema) return;
     st = { ...suggested };
     shown = null;
+    prepSaid = null;
     drawControls(); drawPrep(null);
     changed();
   }
@@ -651,7 +660,7 @@ export function show(container, id, settings = null, embed = null) {
     const now  = st.preparation || (biom.state || {}).preparation || {};
     const done = await editPreparation(now, { notes: prepNotes });
     if (!done || gone) return;
-    if (done.scope === 'page') { st = { ...st, preparation: done.preparation }; drawPrep(null); changed(); return; }
+    if (done.scope === 'page') { st = { ...st, preparation: done.preparation }; prepSaid = null; drawPrep(null); changed(); return; }
     st = { ...st, preparation: null };
     keep();
     // The project's state changes; the page follows (`onBiom`).
@@ -676,7 +685,7 @@ export function show(container, id, settings = null, embed = null) {
     if (schema.unmet) {
       fill(container, h('div.unmet-page',
         h('div.page.narrow',
-          h('h1', schema.label),
+          h('h1', schema.title || schema.label),
           h('p.warning', icon('circle-info'), ' ', schema.unmet),
           button('Set the roles', openRoles, { icon: 'tags', kind: 'primary' })),
         recent ? recent.el : null));
@@ -687,9 +696,10 @@ export function show(container, id, settings = null, embed = null) {
     if (embed) suggested = S.prune(schema, { ...blank(), ...(embed.suggested || {}) }, store.get('biom'));
 
     fill(container, h('div.plot-page.analysis',
-      h('section.plot-main', prepBox, h('div.tabbed', tabBar, Object.values(panes)), recent ? recent.el : null),
+      h('section.plot-main', h('div.tabbed', tabBar, Object.values(panes)), recent ? recent.el : null),
       aside));
 
+    prepSaid = null;
     drawPrep(null);
     drawTabs([]);
     drawControls();

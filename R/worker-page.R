@@ -68,6 +68,7 @@ work_page <- function (ctx, file, out_dir, page, request, state, image, checked 
   needing <- function (needs) list(
     needs       = needs,
     preparation = page_preparation_text(def, state, request[['preparation']]),
+    preparation_short = page_preparation_short(def, state, request[['preparation']]),
     data        = data )
   if (!is.null(request[['needs']])) return (needing(request[['needs']]))
 
@@ -222,6 +223,7 @@ work_page_run <- function (ctx, file, out_dir, page, def, request, state, image,
     warnings    = unique(warnings),
     prep_warnings = unique(as.character(prepared[['warnings']])),
     preparation = page_preparation_text(def, state, request[['preparation']]),
+    preparation_short = page_preparation_short(def, state, request[['preparation']], n = nrow(prepared[['counts']])),
     frames      = frames,
     request     = if (full) request,
     data        = data )

@@ -42,14 +42,14 @@ test_that("Alpha's Compare without a group role asks for the groups, by label an
   op   <- local_r5_project()
   body <- run_no_job(op, "alpha", list(steps = list(test = list())))
 
-  expect_named(body, c("needs", "preparation"))
+  expect_named(body, c("needs", "preparation", "preparation_short"))
   expect_length(body$needs, 1L)
   n <- body$needs[[1]]
   expect_identical(n$step, "test")
   expect_identical(n$param, "groups")
   expect_identical(n$label, "Groups")
-  expect_identical(n$box, "Test")
-  expect_match(n$message, "^Choose a column under 'Groups' in the Test box: the Kruskal-Wallis Test needs it\\.")
+  expect_identical(n$box, "Diversity test")
+  expect_match(n$message, "^Choose a column under 'Groups' in the Diversity test box: the Kruskal-Wallis Test needs it\\.")
   expect_match(n$message, "Marking a column as the project's sample groups fills this in on every page.", fixed = TRUE)
   expect_true(is.character(body$preparation))
 
@@ -87,7 +87,7 @@ test_that("a setting mieco's rules refuse comes back in mieco's words, and sever
   body <- run_no_job(op, "alpha", list(steps = list(test = list(test = "alpha_lm", given = "BMI", formula = "~ Sex"))))
   expect_length(body$needs, 1L)
   expect_match(body$needs[[1]]$message, "`formula` can't be given when `given` is given", fixed = TRUE)
-  expect_match(body$needs[[1]]$message, "in the Test box", fixed = TRUE)
+  expect_match(body$needs[[1]]$message, "in the Diversity test box", fixed = TRUE)
 
   # Two steps, each needing its own.
   op   <- local_r5_project()

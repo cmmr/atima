@@ -31,7 +31,7 @@ test_that("each page and settings is one entry of the visit log; running it agai
   expect_identical(v$n_runs, c(2L, 1L))
   expect_identical(v$outcome, c("ran", "ran"))
   expect_true(all(!is.na(v$draft_id)) && all(is.na(v$project_id)))
-  expect_match(v$summary[[1]], "Test: alpha_test(test = 'alpha_kruskal', groups = 'Body Site')", fixed = TRUE)
+  expect_match(v$summary[[1]], "Diversity test: alpha_test(test = 'alpha_kruskal', groups = 'Body Site')", fixed = TRUE)
   expect_true(all(nzchar(v$who)))
 
   # The workflow and step a run came from, for R7.
@@ -65,7 +65,7 @@ test_that("a run that fails is in the log with its reason; one that needs settin
   # Keeping only one body site leaves Compare's groups one value: a need,
   # in mieco's words, and no entry.
   one <- J(op$post("/api/page/run", list(page = "alpha", request = c(alpha_req, list(preparation = list(samples = list(`Body Site` = list("Stool"))))))))
-  expect_match(one$needs[[1]]$message, "at least two different values ('Groups' in the Test box)", fixed = TRUE)
+  expect_match(one$needs[[1]]$message, "at least two different values ('Groups' in the Diversity test box)", fixed = TRUE)
   expect_identical(nrow(visits_of(op)), 1L)
 
   # Needs: no entry.
@@ -156,7 +156,7 @@ test_that("a page's downloads: the figure's parts as files, safe names, and a zi
   expect_match(readme, "Project:     Human Microbiome Project", fixed = TRUE)
   expect_match(readme, "Page:        Compare (Alpha diversity)", fixed = TRUE)
   expect_match(readme, sprintf("ATIMA %s, mieco %s, R %s", packageVersion("atima"), packageVersion("mieco"), getRversion()), fixed = TRUE)
-  expect_match(readme, "Test: alpha_test(test = 'alpha_kruskal', groups = 'Body Site')", fixed = TRUE)
+  expect_match(readme, "Diversity test: alpha_test(test = 'alpha_kruskal', groups = 'Body Site')", fixed = TRUE)
   expect_match(readme, "672 x 480 pixels", fixed = TRUE)
   expect_identical(readBin(file.path(dir, "compare.pdf"), "raw", 4), charToRaw("%PDF"))
 

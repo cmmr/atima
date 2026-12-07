@@ -75,7 +75,8 @@ api_page_run <- function (REQ, page, request = list(), image = check_image(list(
   # job, no entry in the visit log and no run in the usage record
   # (`R/needs.R`).
   if (run[['checked']] && !is.null(request[['needs']]))
-    return (needs_response(REQ, request[['needs']], page_preparation_text(page_def(page), run[['state']], request[['preparation']])))
+    return (needs_response(REQ, request[['needs']], page_preparation_text(page_def(page), run[['state']], request[['preparation']]),
+                           page_preparation_short(page_def(page), run[['state']], request[['preparation']])))
 
   sent  <- attr(request, "sent") %||% list()
   visit <- if (run[['checked']]) visit_settings(page, request, run[['state']]) else visit_settings_raw(page, request)
@@ -92,7 +93,7 @@ api_page_run <- function (REQ, page, request = list(), image = check_image(list(
     finish = function (result) {
 
       if (!is.null(result[['data']])) memo_set(REQ, result[['data']])
-      if (!is.null(result[['needs']])) return (needs_response(REQ, result[['needs']], result[['preparation']]))
+      if (!is.null(result[['needs']])) return (needs_response(REQ, result[['needs']], result[['preparation']], result[['preparation_short']]))
 
       visit_id <- log_visit(REQ, page, result[['visit']] %||% visit, sent, "ran", workflow = workflow, workflow_step = workflow_step)
 
@@ -107,6 +108,7 @@ api_page_run <- function (REQ, page, request = list(), image = check_image(list(
         warnings    = as.character(result[['warnings']]),
         prep_warnings = as.character(result[['prep_warnings']]),
         preparation = unbox(result[['preparation']]),
+        preparation_short = unbox(result[['preparation_short']]),
         filename    = unbox(safe_filename(page_def(page)[['label']], page)),
         visit_id    = if (!is.null(visit_id)) unbox(visit_id),
         kept        = if (!is.null(kept <- kept_item(REQ, page, (result[['visit']] %||% visit)[['key']]))) unbox(kept) )
@@ -149,12 +151,14 @@ page_job_args <- function (REQ, page, request, image) {
 
 
 #' The answer to a page run whose controls are not yet enough to make its
-#' figure: `list(needs, preparation)`, a 200, which the usage record does
-#' not count as a run.
+#' figure: `list(needs, preparation, preparation_short)`, a 200, which the
+#' usage record does not count as a run.
 #' @noRd
-needs_response <- function (REQ, needs, preparation) {
+needs_response <- function (REQ, needs, preparation, short = NULL) {
   REQ[['USAGE']] <- NULL
-  list(needs = needs_json(needs), preparation = unbox(preparation))
+  out <- list(needs = needs_json(needs), preparation = unbox(preparation))
+  if (!is.null(short)) out[['preparation_short']] <- unbox(short)
+  out
 }
 
 

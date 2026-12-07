@@ -721,6 +721,7 @@ page_schema <- function (id, summary, state) {
   base <- list(
     id     = id,
     label  = def[['label']],
+    title  = def[['title']] %||% def[['label']],
     area   = def[['area']],
     aspect = def[['aspect']],
     unmet  = unmet )
@@ -735,7 +736,8 @@ page_schema <- function (id, summary, state) {
     draw        = as.list(def[['draw']]),
     prep        = def[['prep']],
     preparation = page_preparation_text(def, state),
-    steps       = unname(lapply(names(def[['chain']]), function (name) c(
+    preparation_short = page_preparation_short(def, state),
+    steps       =unname(lapply(names(def[['chain']]), function (name) c(
       step_schema(name, def[['chain']][[name]], ctx, wired),
       list(unmet = step_unmet(def[['chain']][[name]], state, ctx[['tree']])) ))),
     plots       = plot_schemas(def, wired),
@@ -774,6 +776,14 @@ page_preparation_text <- function (def, state, override = NULL) {
   if (!is.null(override)) return (paste0(text, " (for this page only)"))
   if (!is.null(def[['prep']])) return (paste0(text, ". ", def[['prep']][['why']]))
   text
+}
+
+
+#' The same in a few words (`preparation_short()`), with the number of
+#' samples it keeps once a run has said (`n`).
+#' @noRd
+page_preparation_short <- function (def, state, override = NULL, n = NULL) {
+  preparation_short(page_preparation(def, state, override), state, n)
 }
 
 

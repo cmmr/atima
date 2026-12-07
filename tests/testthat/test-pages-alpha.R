@@ -12,7 +12,7 @@ test_that("Compare: a metric of each sample, tested between the groups", {
   expect_page_schema(schema, c("alpha", "test"))
   test <- Filter(function (s) s$name == "test", schema$steps)[[1]]
   expect_identical(Filter(function (p) p$name == "groups", test$params)[[1]]$default, "Body Site")
-  expect_identical(test$title, "Test")
+  expect_identical(test$title, "Diversity test")
   metric <- Filter(function (p) p$name == "metric", schema$steps[[1]]$params)[[1]]
   expect_identical(metric$default, "shannon")
   expect_identical(metric$choices[[1]]$tier, "recommended")
@@ -72,7 +72,7 @@ test_that("Compare without sample groups says what to choose", {
   op   <- local_open_project()
   resp <- op$post("/api/page/run", list(page = "alpha", request = list(steps = list(alpha = list(metric = "shannon")))))
   expect_identical(resp$status, 200L)
-  expect_match(response_json(resp)$needs[[1]]$message, "Choose a column under 'Groups' in the Test box", fixed = TRUE)
+  expect_match(response_json(resp)$needs[[1]]$message, "Choose a column under 'Groups' in the Diversity test box", fixed = TRUE)
 })
 
 

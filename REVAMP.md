@@ -1284,3 +1284,13 @@ most of the gaps atima had worked around (the list sent to mieco, items
   (biplot, centroids, links) show only for those.
 - **Hidden everywhere:** `add` and `keep_forest` (nothing to do in a web
   page), and the `digits` of an alpha diversity value.
+- **The preparation is one line at the top of the controls** ("Genus |
+  38 samples | Rarefied", the count from the last run), level with the
+  tabs and as high, its full wording the tooltip; a click opens the
+  Preparation dialog. Keep and Download are two icons beside the tabs;
+  Download opens a dialog (format and size remembered in the browser).
+  Every dialog closes on a click outside it.
+- **Boxes once called "Test"** say what is tested: "Diversity test",
+  "Distance test", "Differential abundance" (the page heading there is
+  "Differential abundance test", a page's `title`; its navigation label
+  stays "Test").

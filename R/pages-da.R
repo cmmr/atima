@@ -58,9 +58,10 @@ pages_da <- function () list(
   `da-test` = page(
     area   = "da",
     label  = "Test",
+    title  = "Differential abundance test",
     needs  = page_needs(roles = "group"),
     chain  = list(
-      test = step("da_test", defaults = list(test = "linda"), hide = c("term")) ),
+      test = step("da_test", title = "Differential abundance", defaults = list(test = "linda"), hide = c("term")) ),
     result = "test",
     wired  = da_wired(),
     prep   = da_prep(),

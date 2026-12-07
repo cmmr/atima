@@ -572,6 +572,24 @@ preparation_text <- function (state, summary = NULL) {
 }
 
 
+#' The preparation in a few words, for the line above a page's controls
+#' ("Genus | 38 samples | Rarefied"); `preparation_text()` says it in full,
+#' as the line's tooltip.
+#' @param prep  The preparation in force (`page_preparation()`).
+#' @param n     How many samples it keeps, once a run has said; `NULL` leaves
+#'              them out.
+#' @noRd
+preparation_short <- function (prep, state, n = NULL) {
+  depth <- prep[['depth']]
+  paste(collapse = " | ", c(
+    prep[['rank']] %||% "OTUs",
+    if (!is.null(n)) sprintf("%s sample%s", format(n, big.mark = ",", scientific = FALSE), if (n == 1) "" else "s"),
+    if (identical(depth[['route']], "rarefy")) "Rarefied"
+    else if (identical(state[['data_type']], "counts")) "Not rarefied"
+    else { type <- data_type_short(state[['data_type']]); paste0(toupper(substr(type, 1, 1)), substring(type, 2)) } ))
+}
+
+
 #' A data type in two or three words, for the preparation line.
 #' @noRd
 data_type_short <- function (type) {

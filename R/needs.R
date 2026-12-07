@@ -114,7 +114,7 @@ step_shown <- function (step, fn, own = NULL) {
 #' `js/pages/analysis.js` has it).
 #' @noRd
 step_box_title <- function (name, step) {
-  titles <- c(dist = "Distances", ord = "Ordination", test = "Test")
+  titles <- c(dist = "Distances", ord = "Ordination", test = "Statistical test")
   if (!is.null(step[['title']])) return (step[['title']])
   if (name %in% names(titles)) return (titles[[name]])
   paste0(toupper(substr(name, 1, 1)), substring(name, 2))

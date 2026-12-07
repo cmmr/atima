@@ -552,7 +552,8 @@ run <- function(
     most       = if (config[['auth']] == 'none') 1 else 0.5,
     time_limit = time_limit,
     timeout_note = if (config[['auth']] != 'none') timeout_note_shared,
-    max_user   = if (config[['auth']] == 'none') Inf else jobs_per_user )
+    max_user   = if (config[['auth']] == 'none') Inf else jobs_per_user,
+    init       = dev_worker_init() )
   on.exit(pool_stop(pool), add = TRUE, after = FALSE)
 
   if (db_is_empty(db)) {
@@ -862,4 +863,21 @@ check_request_headers <- function (req, max_upload_bytes) {
       }
     }
   )
+}
+
+
+#______________________________________________________________________________
+#' When atima runs from its source (`pkgload::load_all()`, as in
+#' development), its workers load the same source, not an installed copy
+#' that may be older: a function for `pool_start(init = )`, else `NULL`.
+#' @noRd
+dev_worker_init <- function () {
+  if (!requireNamespace("pkgload", quietly = TRUE) || !pkgload::is_dev_package("atima")) return (NULL)
+  init <- function () {
+    if (!isNamespaceLoaded("atima"))
+      pkgload::load_all(path, quiet = TRUE, attach = FALSE, helpers = FALSE, attach_testthat = FALSE)
+  }
+  path <- pkgload::pkg_path(dirname(system.file("DESCRIPTION", package = "atima")))
+  environment(init) <- list2env(list(path = path), parent = baseenv())
+  init
 }

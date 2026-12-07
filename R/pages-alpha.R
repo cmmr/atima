@@ -16,7 +16,7 @@ pages_alpha <- function () list(
     label  = "Compare",
     chain  = list(
       alpha = step("alpha_div", title = "Diversity", defaults = list(metric = "shannon")),
-      test  = step("alpha_test", x = "alpha", title = "Test", defaults = list(test = "alpha_kruskal")) ),
+      test  = step("alpha_test", x = "alpha", title = "Diversity test", defaults = list(test = "alpha_kruskal")) ),
     result = "test",
     draw   = c("test", "alpha"),
     wired  = list(groups = role("group")),

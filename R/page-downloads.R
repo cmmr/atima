@@ -46,7 +46,8 @@ api_page_download <- function (REQ, page, request, image = check_image(list()), 
 
   run <- page_job_args(REQ, page, request, image)
   if (run[['checked']] && !is.null(request[['needs']]))
-    return (needs_response(REQ, request[['needs']], page_preparation_text(page_def(page), run[['state']], request[['preparation']])))
+    return (needs_response(REQ, request[['needs']], page_preparation_text(page_def(page), run[['state']], request[['preparation']]),
+                           page_preparation_short(page_def(page), run[['state']], request[['preparation']])))
 
   sql     <- "SELECT title FROM projects WHERE project_id = ?"
   project <- db_query(REQ[['DB']], sql, "PDown1", list(REQ[['SESSION']][['project_id']])) %||% ""
@@ -57,7 +58,7 @@ api_page_download <- function (REQ, page, request, image = check_image(list()), 
     cpus = Inf,
     finish = function (result) {
       if (!is.null(result[['data']])) memo_set(REQ, result[['data']])
-      if (!is.null(result[['needs']])) return (needs_response(REQ, result[['needs']], result[['preparation']]))
+      if (!is.null(result[['needs']])) return (needs_response(REQ, result[['needs']], result[['preparation']], result[['preparation_short']]))
       list(
         download_url = unbox(paste0(REQ[['SESSION']][['client_temp']], "/", result[['file']])),
         filename     = unbox(result[['filename']]) )
