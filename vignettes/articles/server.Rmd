@@ -587,6 +587,8 @@ can include values from the failed request. Other events worth knowing:
 | `worker_killed`, `worker_lost` | A worker process had to be ended, or died; a new one took its place. |
 | `cleanup` | Old sessions, guests, drafts or files were deleted. |
 | `usage_failed` | An action could not be added to the record of use, or the record could not be counted. The request itself was not affected. |
+| `browser_error` | The page in someone's browser failed in its own code (see Errors below). |
+| `error_record_failed` | An error could not be added to the record of errors; it is still in the log. |
 | `db_backup`, `db_migration` | A schema upgrade (see below). |
 | `legacy_import_failed` | A project could not be imported from an older atima. |
 | `unhealthy` | The health check failed. |
@@ -594,6 +596,27 @@ can include values from the failed request. Other events worth knowing:
 Docker keeps container logs without limit unless told otherwise; set up
 [log rotation](https://docs.docker.com/engine/logging/configure/) for the
 Docker daemon.
+
+### Errors
+
+The administrators' **Errors** page (under About) lists every error that
+was atima's own, newest first: the server's internal errors, and errors
+in the page's own code, which the browser sends to the server. Each says
+who it happened to (name and email address), the project they had open
+and its stored file, the page and its settings, and opens to everything
+the log has: the report the person was shown, the calls, the SQL and its
+parameters, the request's arguments and the project's state. Search finds
+an error by the id a person quotes, or someone's errors by their email
+address, name or project. Errors are kept in the database (`errors`) and
+deleted after `usage_months`; a server that does not record its use
+(`usage = FALSE`) keeps none.
+
+A person who hits such an error is told only that something went wrong.
+Under it, folded away, is a report they can copy into a GitHub issue: the
+error's message, the functions called, the SQL without its parameters
+and the versions, with the server's folders and anything like a key taken
+out. On a server that keeps the record, it also says the error's id is
+all its administrators need.
 
 ### Health
 
@@ -719,7 +742,8 @@ plots. For a server built from `deploy/`:
    was made from, migration 13 the working copies of AI apps and what
    each draft started from, and migration 14 the sessions of AI apps
    that have not signed in (`mcp_sessions`) and the record of new guests
-   per address (`guest_starts`). The log shows a `db_backup` line and
+   per address (`guest_starts`), and migration 15 the record of errors
+   (`errors`). The log shows a `db_backup` line and
    a `db_migration` line for each step.
 4. Check `docker compose ps` (healthy) and open a project you can edit:
    it shows the confirmation screen, where an editor confirms the data

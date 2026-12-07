@@ -130,6 +130,14 @@ export function show(container) {
          'how many people were active, from which countries and organisations, which analyses were run, and for each number that stands for a person, the days on which it was active.'],
         ['Who sees it. Only the administrators of this server, as counts and charts. They are not shown names, email addresses or what any one person did.'])) : null,
 
+    // Checked against R/errors-record.R and inst/sql/015_errors.sql.
+    conf.usage ? section('When something goes wrong',
+      h('p', 'When ATIMA itself fails, on the server or in the page in your browser, this server keeps a record of the error for its administrators, so that they can find and fix the cause. ',
+        'The record holds the time, your name and email address if you have signed in, the project you had open and its stored file, the page and its settings, ',
+        'the name of your browser, and the technical details of the error, which can include values from your request and the settings of your project. ',
+        `Only the administrators of this server see it, and it is deleted after ${count(conf.usage_months, 'month')}. `,
+        'The error id you are shown is enough for them to find it.')) : null,
+
     // Checked against R/oauth.R (what a connection is and how long it
     // lasts), R/mcp-tools.R and R/mcp-write.R (what an app can do),
     // R/apps.R (the record of changes) and R/mcp-upload.R.

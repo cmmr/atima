@@ -195,6 +195,22 @@ dl.facts dd { margin: 0; overflow-wrap: anywhere; }
 .btn.large { font-size: 15px; padding: 10px 18px; }
 .btn.small { font-size: 12px; padding: 4px 9px; }
 
+/* The administrators' Errors page (js/pages/errors.js). */
+.errors-page .table-tools input { flex: 1; max-width: 420px; }
+.error-list { display: flex; flex-direction: column; gap: 4px; margin: 8px 0; }
+.error-entry { border: 1px solid var(--line-soft); border-radius: var(--radius); background: #fff; }
+.error-entry > summary { display: grid; grid-template-columns: 150px 80px 200px 220px 1fr; gap: 10px; padding: 6px 10px; cursor: pointer; font-size: 13px; align-items: baseline; }
+.error-entry > summary > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.error-entry[open] > summary { border-bottom: 1px solid var(--line-soft); }
+.error-entry > :not(summary) { margin-left: 12px; margin-right: 12px; }
+.error-entry h3 { font-size: 13px; margin: 12px 12px 4px; }
+.error-when { color: var(--text-soft); }
+.error-message { color: var(--danger); }
+.error-facts { display: grid; grid-template-columns: max-content 1fr; gap: 3px 12px; font-size: 13px; margin: 10px 12px; }
+.error-facts dt { color: var(--text-soft); }
+.error-facts dd { margin: 0; overflow-wrap: anywhere; }
+.error-text { max-height: 360px; overflow: auto; padding: 8px 10px; background: #f6f8fa; border-radius: 6px; font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; margin-bottom: 12px; }
+
 input[type="text"], input[type="search"], input[type="number"], input[type="email"], input[type="password"], select, .picker-face, .rich-text {
   font: inherit; font-size: 13px; color: var(--text);
   width: 100%; min-height: 30px; padding: 4px 8px;

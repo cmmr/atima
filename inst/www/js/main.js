@@ -25,6 +25,7 @@ import * as privacy   from './pages/privacy.js';
 import * as cite      from './pages/cite.js';
 import * as apps      from './pages/apps.js';
 import * as usage     from './pages/usage.js';
+import * as errors    from './pages/errors.js';
 import * as report    from './pages/report.js';
 import * as guided    from './pages/guided.js';
 import { watchLabels } from './label-align.js';
@@ -45,6 +46,7 @@ const pages = {
   cite:     { show: cite.show },
   apps:     { show: apps.show },
   usage:    { show: usage.show },
+  errors:   { show: errors.show },
   report:   { show: report.show },
   guided:   { show: guided.show },
 };
@@ -150,7 +152,8 @@ function buildNav() {
       navOutside(SOURCE_URL, 'GitHub', 'Source code and issue tracker (opens in a new tab)'),
       navLink('#/privacy', 'Privacy', null, 'Privacy and terms'),
       // For the administrators of a server that records its use.
-      conf.is_admin && conf.usage ? navLink('#/usage', 'Usage', null, 'Usage of this server (administrators only)') : null));
+      conf.is_admin && conf.usage ? navLink('#/usage', 'Usage', null, 'Usage of this server (administrators only)') : null,
+      conf.is_admin && conf.usage ? navLink('#/errors', 'Errors', null, 'Errors on this server, newest first (administrators only)') : null));
 
   // One group is open at a time: opening one closes the others.
   const all = [...nav.querySelectorAll('details.nav-group')];

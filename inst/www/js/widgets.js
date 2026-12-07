@@ -2,6 +2,8 @@
 // picker, tabs. All text is inserted as text.
 
 import { h, fill, icon, button, newId } from './dom.js';
+import { call } from './api.js';
+import * as store from './store.js';
 
 //_____________________________________________________________________________
 // Dialogs, on the browser's own <dialog> element.
@@ -151,6 +153,9 @@ export function bugReport(err) {
   const pre = h('pre.bug-report-text', text);
   return h('details.bug-report',
     h('summary', 'Report this problem'),
+    // Kept in the server's record (R/errors-record.R): its id finds it.
+    err && err.recorded && err.id ? h('p', 'This server keeps a record of the error, as ', h('strong', err.id), '. ',
+      'If you write to the people who run it, this id is all they need to find it.') : null,
     h('p', 'If you think this is a bug in ATIMA, please open an issue on GitHub and include this report. ',
       'It says what went wrong and where, which helps find the cause.'),
     pre,
@@ -186,7 +191,29 @@ export function showCrash(err) {
   if (text === lastCrash.text && now - lastCrash.at < 10000) return;
   lastCrash = { text, at: now };
   if (err && typeof err.status === 'number') { showError(err); return; }   // a request nobody showed
-  showError(err instanceof Error ? err : new Error(text));
+  const shown = err instanceof Error ? err : new Error(text);
+  record(shown).finally(() => showError(shown));
+}
+
+/**
+ * Send an error in the page's own code to the server's record, where
+ * there is one (`POST /api/error`, on a shared server only), and note the
+ * id it was kept as. Never fails, and gives up after a few seconds.
+ */
+async function record(err) {
+  const conf = store.get('conf') || {};
+  if (!conf.usage || !store.get('sessionKey')) return;
+  const parts = (window.location.hash || '#/').split('/');
+  const sent  = call('/api/error', {
+    message: String(err.message || err).slice(0, 2000),
+    stack:   err.stack ? String(err.stack).split(window.location.origin).join('').slice(0, 10000) : undefined,
+    page:    parts.slice(0, 3).join('/').slice(0, 200),
+    settings: parts[3] ? parts[3].slice(0, 10000) : undefined });
+  const late = new Promise(resolve => setTimeout(() => resolve(null), 4000));
+  try {
+    const resp = await Promise.race([sent, late]);
+    if (resp && resp.id) { err.id = resp.id; err.recorded = !!resp.recorded; }
+  } catch { /* not kept: the report says what it was */ }
 }
 
 //_____________________________________________________________________________

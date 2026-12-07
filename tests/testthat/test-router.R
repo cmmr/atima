@@ -45,6 +45,7 @@ valid_args <- list(
   "POST /mcp"                          = list(body = charToRaw('{"jsonrpc":"2.0"}'), headers = c("mcp-method" = "tools/list")),
   "DELETE /mcp"                        = list(body = raw(0), headers = c("mcp-session-id" = strrep("a", 64))),
   "POST /oauth/approve"                = list(request = strrep("a", 43), csrf = strrep("b", 43), decision = "connect"),
+  "POST /api/error"                    = list(message = "p.choices.map is not a function"),
   "POST /api/upload"                   = list(ticket = paste0("atu_", strrep("a", 40)), file = list(filename = "study.biom", value = as.raw(1:10))),
   "GET /unsaved/:session_key/:file"    = list(session_key = "12abcDEF", file = "full.json"),
   "GET /:access_key/:file"             = list(access_key = "hmp50", file = "full.tab.gz"),

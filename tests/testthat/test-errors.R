@@ -103,7 +103,7 @@ test_that("a database error reaches the log, not the browser", {
 
   expect_identical(resp$status, 500L)
   expect_named(body, "error")
-  expect_named(body$error, c("message", "id", "report"))
+  expect_named(body$error, c("message", "id", "report", "recorded"))
 
   # The message says nothing of the query; the report has the statement
   # and what the database said, but not its parameters.

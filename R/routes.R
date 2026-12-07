@@ -427,6 +427,22 @@ route_table <- function () {
 
 
     #__________________________________________________________________________
+    # The record of ATIMA's own errors (`R/errors-record.R`): an error in
+    # the browser's own code, sent by the page, and the list of those kept,
+    # for the administrators' "Errors" page. Only a shared server keeps it.
+
+    route("POST /api/error", "api_error_report", "session", "fast", modes = "oidc", args = list(
+      message  = arg_string(max = 2000L),
+      stack    = arg_string(max = 10000L, trim = FALSE, optional = TRUE),
+      page     = arg_string(max = 200L, optional = TRUE),
+      settings = arg_string(max = 10000L, optional = TRUE) )),
+
+    route("POST /api/errors/list", "api_errors_list", "admin", "fast", modes = "oidc", args = list(
+      search = arg_string(max = 200L, optional = TRUE),
+      before = arg_string(pattern = "^[A-Za-z0-9]{1,20}$", optional = TRUE) )),
+
+
+    #__________________________________________________________________________
     # A file sent for a tool call (`R/mcp-upload.R`). An AI app that is
     # allowed to change data asks for a ticket with the `upload_file` tool
     # and is given a command that sends the file here. The ticket is the

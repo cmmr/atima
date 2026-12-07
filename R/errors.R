@@ -115,7 +115,8 @@ stop_db <- function (err_code, parent, sql = NULL, params = NULL) {
 #'         for the user, else "Internal error ..."), the id the details were
 #'         logged under, the error's `code` or `NULL`, and for an internal
 #'         error the report for the user to send with a bug report
-#'         (`error_details()`), else `NULL`.
+#'         (`error_details()`), else `NULL`; and `recorded`, whether the
+#'         error was kept in the server's record (`error_record()`).
 #' @noRd
 error_report <- function (e, REQ = NULL, calls = NULL) {
 
@@ -151,12 +152,21 @@ error_report <- function (e, REQ = NULL, calls = NULL) {
     params   = params,
     calls    = if (status >= 500L) format_calls(e[['stack']] %||% calls) )
 
+  internal <- status >= 500L && !inherits(e, "atima_http_error")
+  report   <- if (internal) error_details(e, REQ, calls, id)
+
+  # On a shared server, kept for its administrators with everything the log
+  # has and who it happened to (`R/errors-record.R`).
+  recorded <- internal && error_record(REQ, id, "server", conditionMessage(e), status = status,
+    details = error_record_details(e, REQ, calls, report))
+
   list(
-    status  = status,
-    message = message,
-    id      = id,
-    code    = if (inherits(e, "atima_http_error") && is_scalar_character(e[['code']])) e[['code']],
-    report  = if (status >= 500L && !inherits(e, "atima_http_error")) error_details(e, REQ, calls, id) )
+    status   = status,
+    message  = message,
+    id       = id,
+    code     = if (inherits(e, "atima_http_error") && is_scalar_character(e[['code']])) e[['code']],
+    report   = report,
+    recorded = recorded )
 }
 
 
@@ -271,7 +281,9 @@ error_response <- function (e, REQ = NULL, calls = NULL) {
 
   code <- if (!is.null(report[['code']])) list(code = unbox(report[['code']]))
 
-  details <- if (!is.null(report[['report']])) list(report = unbox(report[['report']]))
+  details <- c(
+    if (!is.null(report[['report']])) list(report = unbox(report[['report']])),
+    if (isTRUE(report[['recorded']]))  list(recorded = unbox(TRUE)) )
 
   response(
     body   = list(error = c(list(message = unbox(message), id = unbox(id)), code, details)),

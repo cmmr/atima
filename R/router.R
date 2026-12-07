@@ -609,6 +609,9 @@ handle_request <- function (request, app) {
     args <- if (route[['raw']]) request_raw(request) else request_args(request)
     args <- validate_args(route, c(args, matched[['params']]), REQ)
 
+    # For the record of an internal error, should one happen (`error_record()`).
+    if (!route[['raw']]) REQ[['ARGS']] <- args
+
     usage_args(REQ, route, args)
 
     check_rule(REQ, route, args)

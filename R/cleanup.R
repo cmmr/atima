@@ -54,7 +54,8 @@ cleanup_run <- function (DB, config, now = Sys.time()) {
     tokens     = cleanup_tokens(DB, now),
     projects   = cleanup_projects(DB, now - config[['trash_ttl']]),
     apps       = cleanup_apps(DB, now),
-    biom_files = cleanup_biom_files(DB) ))
+    biom_files = cleanup_biom_files(DB),
+    errors     = cleanup_errors(DB, now, config[['usage_months']] %||% 25L) ))
 
   removed[['stored_files']] <- cleanup_stored_files(DB, config, session_cutoff)
   removed[['temp_files']]   <- cleanup_temp(DB, config, session_cutoff, now - 3600)
