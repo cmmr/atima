@@ -123,6 +123,24 @@ test_that("Test: its controls are mieco's, recommended methods first, with the c
 })
 
 
+test_that("Test: a method's control with one choice reaches the browser as a list (MaAsLin 2's analysis_method)", {
+
+  summary <- da_hmp50()
+  state   <- da_state(summary, roles = list(group = "Body Site"))
+  sent    <- jsonlite::fromJSON(as.character(jsonlite::toJSON(
+    page_schema_json(page_schema("da-test", summary, state)), null = "null")), simplifyVector = FALSE)
+
+  test   <- da_step(sent, "test")
+  method <- Filter(function (p) p$name == "analysis_method", test$methods$maaslin2)[[1]]
+  expect_identical(method$choices, list("lm"))
+
+  # Every choice control, of every method, has its choices as a list.
+  params <- c(test$params, unlist(test$methods, recursive = FALSE))
+  for (p in Filter(function (p) identical(p$type, "choice") && !is.null(p$choices), params))
+    expect_true(is.list(p$choices), info = p$name)
+})
+
+
 test_that("Test: methods that need counts are unavailable for relative abundances, with the reason", {
 
   summary <- da_hmp50()

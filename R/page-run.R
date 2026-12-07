@@ -34,12 +34,17 @@ api_page_schema <- function (REQ, page) {
 }
 
 
-#' A page schema with single values unboxed, for `toJSON()`.
+#' A page schema with single values unboxed, for `toJSON()`. A control's
+#' `choices` stay a list even when there is one (MaAsLin 2's
+#' `analysis_method` has only "lm").
 #' @noRd
 page_schema_json <- function (x) {
   if (is.list(x)) {
     if (length(x) == 0) return (if (is.null(names(x))) list() else structure(list(), names = character(0)))
-    return (lapply(x, page_schema_json))
+    out <- lapply(x, page_schema_json)
+    if (!is.null(names(x)) && !is.null(x[['type']]) && !is.null(x[['choices']]) && is.atomic(x[['choices']]))
+      out[['choices']] <- x[['choices']]
+    return (out)
   }
   if (length(x) == 1 && !is.null(x)) return (unbox(x))
   x
