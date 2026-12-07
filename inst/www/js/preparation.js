@@ -15,17 +15,27 @@ import * as store from './store.js';
  * The line: a button that shows the preparation and opens the editor.
  * @param {string} text        What the server says the preparation is.
  * @param {function} onclick
+ * @param {object} [opts]       `own`: a preparation for this page only;
+ *   `notes`: how many notes the preparation has (samples it left out), which
+ *   the editor shows.
  */
-export function prepLine(text, onclick, { own = false } = {}) {
-  return h('button.prep-line', { type: 'button', onclick, title: 'The data every result on this page starts from. Click to change it.' },
-    icon('filter'), h('span.prep-text', text), own ? h('span.tag', 'this page only') : null, h('span.prep-edit', icon('pen'), 'Change'));
+export function prepLine(text, onclick, { own = false, notes = 0 } = {}) {
+  return h('button.prep-line', { type: 'button', onclick, title: notes
+      ? 'The data every result on this page starts from. It has notes: click to read them, or to change it.'
+      : 'The data every result on this page starts from. Click to change it.' },
+    icon('filter'), h('span.prep-text', text), own ? h('span.tag', 'this page only') : null,
+    notes ? h('span.prep-note', { 'aria-label': 'Has notes' }, icon('triangle-exclamation')) : null,
+    h('span.prep-edit', icon('pen'), 'Change'));
 }
 
 /**
  * The editor. Resolves to `{scope: 'all'|'page', preparation}` or null.
  * @param {object} prep   The preparation now in force.
+ * @param {object} [opts] `allowPage`: offer "This page only"; `notes`: what
+ *   the last run said of the preparation (samples left out by rarefying),
+ *   which is said here rather than on every page.
  */
-export async function editPreparation(prep, { allowPage = true } = {}) {
+export async function editPreparation(prep, { allowPage = true, notes = [] } = {}) {
 
   const biom   = store.get('biom');
   const state  = biom.state || {};
@@ -86,6 +96,7 @@ export async function editPreparation(prep, { allowPage = true } = {}) {
     title: 'Preparation', wide: true,
     body: [
       h('p.hint', 'What every result starts from. Changing it here changes it for every page of this project, and is saved with the project; or for this page only.'),
+      notes.length ? h('div.page-warnings', { role: 'status' }, notes.map(w => h('p', icon('triangle-exclamation'), ' ', w))) : null,
       h('h3', 'Samples to keep'),
       keepRows.length ? keepRows : h('p.hint', 'This project has no categorical columns to choose samples by.'),
       (state.roles || {}).control ? h('p.hint', 'Control samples are left out, as the project\'s roles say. Until you choose a depth, the depth is the default, chosen from the samples that are not controls.') : null,

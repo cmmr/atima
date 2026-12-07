@@ -753,7 +753,27 @@ page_schema <- function (id, summary, state) {
     steps       = unname(lapply(names(def[['chain']]), function (name) c(
       step_schema(name, def[['chain']][[name]], ctx, wired),
       list(unmet = step_unmet(def[['chain']][[name]], state, ctx[['tree']])) ))),
-    plots       = plot_schemas(def, wired) ))
+    plots       = plot_schemas(def, wired),
+    role_args   = role_args(def[['wired']]) ))
+}
+
+
+#' The arguments whose default is a role's column, whether that role is set
+#' or not, by argument: the role, and whether the argument takes all of the
+#' role's columns (`all`) and of which class. The browser offers to make a
+#' column the user chooses for such an argument the role's (`js/roles.js`).
+#' Only a role of one column, or of several, is offered so: not one made into
+#' a column of its own (`made`), nor several roles at once (coordinates).
+#' @noRd
+role_args <- function (wired) {
+  out <- list()
+  for (arg in names(wired)) {
+    r <- wired[[arg]]
+    if (!inherits(r, "page_role") || length(r[['role']]) != 1 || !is.null(r[['made']])) next
+    if (r[['role']] %in% state_roles_levels) next
+    out[[arg]] <- c(list(role = r[['role']], all = isTRUE(r[['all']])), if (!is.null(r[['class']])) list(class = r[['class']]))
+  }
+  if (length(out) == 0) structure(list(), names = character(0)) else out
 }
 
 
@@ -1058,6 +1078,9 @@ check_step <- function (step, given, wired, data, ctx, state = list()) {
     # defaults from the roles too.
     shown  <- c(offered, method_own_params(step, method[['choice']], offered))
     design <- method[['choice']][['design']]
+    # atima's default for an argument only some methods take (`n_axes`)
+    # is for those methods.
+    args <- args[setdiff(names(args), setdiff(names(step[['defaults']]), c(shown, names(given))))]
     passed <- setdiff(intersect(names(wired), method_own_params(step, method[['choice']], offered)), names(given))
     for (arg in passed) args[[arg]] <- wired[[arg]]
     wired_here <- c(wired_here, passed)

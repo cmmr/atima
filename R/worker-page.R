@@ -43,7 +43,8 @@
 #'                 They are not when it did not have the project's summary;
 #'                 the worker makes the summary, then the checks.
 #' @return `list(file, image, plots, tables, methods, code, warnings,
-#'         preparation, data)`; `data` is the summary, when it was made
+#'         prep_warnings, preparation, data)`; `prep_warnings`, what the
+#'         preparation says (`prepare_table()`), apart from the rest; `data` is the summary, when it was made
 #'         here, and then `visit` too (`visit_settings()`). Or `list(needs,
 #'         preparation, data)` when the controls are not yet enough to make
 #'         the figure (`R/needs.R`).
@@ -90,8 +91,9 @@ work_page_run <- function (ctx, file, out_dir, page, def, request, state, image,
   cache    <- worker_cache(ctx)
   warnings <- character(0)
 
+  # What the preparation says (samples left out by rarefying) is kept
+  # apart: the browser shows it with the preparation, not on every page.
   prepared <- prepare_table(ctx, file, state, prep)
-  warnings <- c(warnings, prepared[['warnings']])
   metadata <- add_role_columns(prepared[['metadata']], request[['made']])
 
   # The steps.
@@ -218,6 +220,7 @@ work_page_run <- function (ctx, file, out_dir, page, def, request, state, image,
     code        = as.character(code),
     sections    = attr(code, "sections"),
     warnings    = unique(warnings),
+    prep_warnings = unique(as.character(prepared[['warnings']])),
     preparation = page_preparation_text(def, state, request[['preparation']]),
     frames      = frames,
     request     = if (full) request,

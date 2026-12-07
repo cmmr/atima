@@ -145,7 +145,8 @@ report_make <- function (ctx, file, out_dir, item, code_file, full = FALSE, form
     expr  = {
       res <- work_page(ctx, file, out_dir, item[['page']], item[['request']], state, image, checked = FALSE, code_file = code_file, full = full)
       if (!is.null(res[['needs']])) list(error = paste(vapply(res[['needs']], `[[`, "", "message"), collapse = " "))
-      else res
+      # A report says what the preparation left out with each result.
+      else c(res[setdiff(names(res), c("warnings", "prep_warnings"))], list(warnings = c(res[['prep_warnings']], res[['warnings']])))
     },
     error = function (e) list(error = plain_message(e)) )
 }

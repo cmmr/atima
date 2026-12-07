@@ -56,7 +56,7 @@ page_schema_json <- function (x) {
 #' @param workflow,workflow_step  The guided workflow and step the run is
 #'                 part of, if any, for the visit log (R7).
 #' @return `list(image_url, image, plot, plots, tables, methods, code,
-#'         warnings, preparation, filename, visit_id, kept)`, or
+#'         warnings, prep_warnings, preparation, filename, visit_id, kept)`, or
 #'         `list(needs, preparation)` when the controls are not yet enough
 #'         (`needs_response()`). `visit_id` is the run's entry in the
 #'         visit log; `kept`, the Report item made from the same settings,
@@ -100,6 +100,7 @@ api_page_run <- function (REQ, page, request = list(), image = check_image(list(
         methods     = list(text = unbox(result[['methods']][['text']]), references = as.character(result[['methods']][['references']])),
         code        = unbox(result[['code']]),
         warnings    = as.character(result[['warnings']]),
+        prep_warnings = as.character(result[['prep_warnings']]),
         preparation = unbox(result[['preparation']]),
         filename    = unbox(safe_filename(page_def(page)[['label']], page)),
         visit_id    = if (!is.null(visit_id)) unbox(visit_id),

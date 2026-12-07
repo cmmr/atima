@@ -194,3 +194,41 @@ test_that("Matrix correlation: a Mantel test of a variable, a partial one, and r
     words = c("Partial Mantel|partial Mantel", "Regression on Distance"),
     calls = c("mantel_partial(dist", "given = \"BMI\"", "method = \"spearman\"", "mantel_regression(dist, formula = \"~Age + BMI\", data = metadata)"))
 })
+
+
+test_that("Ordination starts on two axes, where the method takes them, and says which controls the roles set", {
+
+  op <- local_open_project()
+
+  schema <- page_schema_of(op, "ordination")
+  ord    <- Filter(function (s) s$name == "ord", schema$steps)[[1]]
+  axes   <- function (id) Filter(function (p) p$name == "n_axes", ord$methods[[id]])
+  expect_equal(axes("pcoa")[[1]]$default, 2)
+
+  # A method that takes no number of axes (OPLS-DA, of two groups) is not
+  # given one.
+  without <- setdiff(names(ord$methods), Filter(function (id) length(axes(id)) > 0, names(ord$methods)))
+  usable  <- vapply(Filter(function (p) p$name == "method", ord$params)[[1]]$choices, function (ch) if (is.null(ch$disabled)) ch$id else "", "")
+  other   <- intersect(without, usable)
+  set_roles(op, list(group = "Sex"))
+  ran <- FALSE
+  for (id in other) {
+    body <- page_run(op, "ordination", list(steps = list(ord = list(method = id))))
+    if (!is.null(body$needs)) next
+    expect_no_match(body$code, "n_axes", fixed = TRUE)
+    ran <- TRUE
+    break
+  }
+  expect_true(ran || length(other) == 0)
+  set_roles(op, list())
+
+  # The controls whose default is a role's column, whether the role is set
+  # or not, for the browser to offer the column chosen to the role.
+  expect_identical(schema$role_args$groups$role, "group")
+  expect_false(schema$role_args$groups$all)
+  mantel <- page_schema_of(op, "mantel")$role_args$groups
+  expect_identical(c(mantel$role, mantel$class), c("covariates", "numeric"))
+  expect_length(page_schema_of(op, "explains")$role_args, 0)
+  # A role made into a column of its own (the controls) is not offered so.
+  expect_false("neg" %in% names(page_schema_of(op, "contaminants")$role_args))
+})

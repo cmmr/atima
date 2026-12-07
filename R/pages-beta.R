@@ -12,7 +12,13 @@ dist_mantel_tests <- c("mantel", "mantel_partial")
 
 
 #' @noRd
-pages_beta <- function () list(
+pages_beta <- function () {
+
+# An ordination starts as a PCoA, drawn on two axes: mieco computes three
+# for most methods, which a plot of two does not need.
+ord_defaults <- list(method = "pcoa", n_axes = 2L)
+
+list(
 
   # Distances between samples, then an ordination of them (or of the
   # counts themselves, for the methods of `count_ord()`), and optionally a
@@ -23,7 +29,7 @@ pages_beta <- function () list(
     label  = "Ordination",
     chain  = list(
       dist = step("beta_div", defaults = list(metric = "bray"), hide = c("pairs", "clust")),
-      ord  = step(c("dist_ord", "count_ord"), dm = "dist", defaults = list(method = "pcoa")),
+      ord  = step(c("dist_ord", "count_ord"), dm = "dist", defaults = ord_defaults),
       test = step("dist_test", dm = "dist", optional = TRUE, defaults = list(test = "permanova")) ),
     result = "ord",
     draw   = c("ord", "test"),
@@ -70,7 +76,7 @@ pages_beta <- function () list(
     label  = "What explains it",
     chain  = list(
       dist   = step("beta_div", defaults = list(metric = "bray"), hide = c("pairs", "clust")),
-      ord    = step(c("dist_ord", "count_ord"), dm = "dist", defaults = list(method = "pcoa")),
+      ord    = step(c("dist_ord", "count_ord"), dm = "dist", defaults = ord_defaults),
       fit    = step("envfit", ord = "ord", title = "Fitted variables", omit = "counts",
                     hide = c("norm", "pseudocount"), labels = list(axes = "Axes fitted")),
       select = step("forward_select", x = "dist", title = "Forward selection", optional = TRUE, on = TRUE,
@@ -125,3 +131,4 @@ pages_beta <- function () list(
     draw   = c("test", "regression"),
     wired  = list(groups = role("covariates", class = "numeric")),
     aspect = 1.25 ) )
+}

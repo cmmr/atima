@@ -135,8 +135,6 @@ button.project-title:hover .project-title-edit, button.project-title:focus-visib
 .menu-divider { height: 1px; background: var(--line-soft); margin: 5px 0; }
 #topbar .btn, #topbar select, #topbar .tag { flex: none; }
 .account-name { font-size: 13px; color: rgb(255 255 255 / 90%); max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.topbar-link { font-size: 12px; color: rgb(255 255 255 / 75%); white-space: nowrap; }
-.topbar-link:hover { color: #fff; }
 
 /* ---- Main ---------------------------------------------------------------- */
 
@@ -320,6 +318,30 @@ label.inline { display: flex; align-items: center; gap: 7px; font-weight: 400; f
 .prep-line > .fa-filter { color: var(--navy-3); flex: none; }
 .prep-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .prep-edit { flex: none; display: inline-flex; gap: 5px; align-items: center; color: var(--navy-3); font-weight: 600; }
+.prep-note { flex: none; color: var(--warn); }
+
+/* The recently visited pages, under the figure: rows of tabs, each with an
+   "x", and on the right the buttons that add and take away rows. */
+.recent-bar { --recent-row: 30px; }
+.unmet-page { display: flex; flex-direction: column; height: 100%; }
+.unmet-page > .page { flex: 1; overflow: auto; width: 100%; }
+.recent-bar { flex: none; display: flex; align-items: flex-start; gap: 6px; padding: 3px 8px 3px 14px; border-top: 1px solid var(--line); background: var(--card); }
+.recent-bar.closed { justify-content: flex-end; padding-top: 1px; padding-bottom: 1px; }
+.recent-tabs { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-content: flex-start; align-items: center; column-gap: 4px; overflow: hidden; }
+.recent-tab { height: var(--recent-row); display: inline-flex; align-items: center; max-width: 240px; padding: 2px 0; }
+.recent-tab > * { height: 100%; border: 1px solid var(--line); background: var(--bg); }
+.recent-link { display: flex; align-items: center; min-width: 0; padding: 0 4px 0 10px; border-right: 0 !important; border-radius: var(--radius) 0 0 var(--radius); color: var(--text); font-size: 12px; text-decoration: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.recent-link:hover { color: var(--accent); }
+.recent-x { flex: none; width: 22px; padding: 0; border-left: 0 !important; border-radius: 0 var(--radius) var(--radius) 0; color: var(--text-soft); font-size: 10px; cursor: pointer; }
+.recent-x:hover { color: var(--danger); }
+.recent-tab.on > * { background: var(--accent-soft); border-color: var(--accent); }
+.recent-tab.on .recent-link { font-weight: 600; }
+.recent-more { height: var(--recent-row); padding: 0 6px; font-size: 12px; }
+.recent-tools { flex: none; display: flex; gap: 2px; height: var(--recent-row); align-items: center; }
+.recent-rows { width: 24px; height: 22px; padding: 0; border: 1px solid transparent; border-radius: var(--radius); background: none; color: var(--text-soft); font-size: 11px; cursor: pointer; }
+.recent-rows:hover:not(:disabled) { border-color: var(--line); color: var(--accent); }
+.recent-rows:disabled { opacity: .35; cursor: default; }
+.recent-bar.closed .recent-tools { height: 22px; }
 .prep-row { display: grid; grid-template-columns: minmax(0, 180px) minmax(0, 1fr); align-items: center; gap: 4px 12px; margin: 6px 0; }
 .prep-row > label { font-weight: 500; font-size: 13px; }
 .prep-row .role-help { grid-column: 2; margin: 0 0 4px; font-size: 12px; }
@@ -344,6 +366,12 @@ label.inline { display: flex; align-items: center; gap: 7px; font-weight: 400; f
 .result-table h3 { margin: 0 0 6px; font-size: 14px; }
 .result-table-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .result-table-head h3 { margin: 0; }
+
+/* The data type and roles, in a dialog over the page. */
+dialog.wide:has(.roles-dialog) { width: min(760px, 94vw); }
+.roles-dialog section { margin: 10px 0 14px; }
+.roles-dialog h2 { font-size: 15px; margin: 0 0 6px; }
+.role-ask { margin-top: 8px; }
 
 /* The confirmation screen. */
 .confirm section { margin: 18px 0; }
@@ -618,7 +646,6 @@ body.dropping::after {
 
 @media (max-width: 520px) {
   .tabs > button[role="tab"] > span { display: none; }
-  .topbar-link { display: none; }
 }
 
 /* The approval page for an AI app (served by R/oauth.R as plain HTML), and

@@ -28,6 +28,8 @@ import * as usage     from './pages/usage.js';
 import * as report    from './pages/report.js';
 import * as guided    from './pages/guided.js';
 import { watchLabels } from './label-align.js';
+import { openRoles } from './pages/confirm.js';
+import { visited } from './recent.js';
 
 const pages = {
   home:     { show: home.show },
@@ -64,6 +66,17 @@ let   current = null;     // what the page on screen returned: {onBiom, destroy}
 // checks); the page's full name is its tooltip and the page's own heading.
 function navLink(hash, label, ico, title = null) {
   return h('a.nav-link', { href: hash, title, dataset: { hash } }, ico ? icon(ico) : null, h('span', label));
+}
+
+/** Roles: a dialog over the open page, not a page of its own (`openRoles()`). */
+function rolesLink() {
+  const a = navLink('#/confirm', 'Roles', null, 'Data type and roles of the metadata columns');
+  a.addEventListener('click', e => {
+    if (e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+    e.preventDefault();
+    openRoles();
+  });
+  return a;
 }
 
 /** A link that leaves the app: it opens in a new tab and says so. */
@@ -115,7 +128,8 @@ function buildNav() {
       navLink('#/summary', 'Summary'),
       navLink('#/metadata', 'Metadata'),
       navLink('#/taxonomy', 'Taxonomy'),
-      navLink('#/confirm', 'Roles', null, 'Data type and roles of the metadata columns'),
+      // In a dialog over the page that is open, which keeps its place.
+      rolesLink(),
       store.hasAccounts() ? navLink('#/sharing', 'Sharing') : null),
     // Explore: the analysis pages, chosen by the user. Beside it, Guided
     // Analysis walks through them, one workflow at a time.
@@ -222,8 +236,6 @@ function accountControl(conf) {
   // the sign-in provider's details become the account.
   if (conf.is_guest)
     return h('div.account',
-      // Beside "Sign in": what signing in, and using the server at all, means.
-      h('a.topbar-link', { href: '#/privacy', title: 'Privacy and terms' }, 'Privacy'),
       button('Sign in', signIn, { icon: 'right-to-bracket', kind: 'signin',
         title: 'Sign in, or create an account, with your institution or ORCID' }));
 
@@ -284,6 +296,7 @@ function showPage() {
   const page  = pages[route.page] || pages.home;
   if (current && current.destroy) current.destroy();
   store.set('route', { page: route.page, arg: route.arg });
+  if (route.page === 'page' && route.arg) visited(route.arg);
   main.scrollTop = 0;
   fill(main);
   main.dataset.page = route.page;

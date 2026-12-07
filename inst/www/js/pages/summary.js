@@ -4,6 +4,7 @@
 import { h, fill, icon, button, serverHtml, download } from '../dom.js';
 import { call } from '../api.js';
 import { saveProject, publishProject, newShareLink, uploadComponent, copyText, projectUrl, busy, go, confirmDue } from '../actions.js';
+import { openRoles } from './confirm.js';
 import * as store from '../store.js';
 
 export function show(container) {
@@ -111,7 +112,7 @@ export function show(container) {
       h('div.card.prep-card',
         h('div.card-head',
           h('h2', 'Data type and roles'),
-          button(confirmDue(biom) ? 'Check' : 'Change', () => go('#/confirm'), { icon: 'tags', title: 'The kind of values the table holds, and what the metadata columns are' })),
+          button(confirmDue(biom) ? 'Check' : 'Change', openRoles, { icon: 'tags', title: 'The kind of values the table holds, and what the metadata columns are' })),
         h('p', icon('filter'), ' ', biom.preparation),
         rolesLine(state.roles || {})),
 

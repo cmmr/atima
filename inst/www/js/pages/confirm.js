@@ -6,13 +6,15 @@
 // their defaults from the roles.
 //
 // "Confirm" stores what is on screen; "Skip for now" stores the detected
-// data type and no roles. Either way the screen is not shown again, and it
-// stays at #/confirm for whoever wants to change the roles later.
+// data type and no roles. Either way the screen is not shown again. Later,
+// the roles are changed in a dialog over whatever page is open
+// (`openRoles()`), so that the user does not lose their place.
 
 import { h, fill, icon, button, newId } from '../dom.js';
 import { call } from '../api.js';
-import { picker, showError, notify } from '../widgets.js';
+import { picker, showError, notify, dialog } from '../widgets.js';
 import { go, confirmDue } from '../actions.js';
+import { ROLES, askingOn, setAsking } from '../roles.js';
 import * as store from '../store.js';
 
 const TYPES = [
@@ -20,33 +22,18 @@ const TYPES = [
   { id: 'proportions', label: 'Relative abundances',  help: 'Proportions or percentages of each sample. Methods that need counts are not offered.' },
   { id: 'abundances',  label: 'Other abundances',     help: 'Values that are not counts and not proportions, such as normalised or absolute abundances.' } ];
 
-// The roles, as the screen offers them: the first ones always shown, the
-// rest under "More roles". `kind`: one column, several columns, or a
-// column and some of its values.
-const ROLES = [
-  { id: 'group',      kind: 'many',   label: 'Sample groups',  help: 'What the samples are compared by: a treatment, a body site, a disease status.' },
-  { id: 'subject',    kind: 'one',    label: 'Subject',        help: 'The individual each sample came from, when there are several samples per individual.' },
-  { id: 'time',       kind: 'one',    label: 'Time',           help: 'When each sample was taken.' },
-  { id: 'batch',      kind: 'one',    label: 'Batch',          help: 'The sequencing run, plate or extraction batch.' },
-  { id: 'control',    kind: 'levels', label: 'Controls',       help: 'Negative controls (blanks), which analyses leave out. The default rarefying depth is chosen from the other samples.' },
-  { id: 'covariates', kind: 'many',   label: 'Covariates',     help: 'Other columns a model should take into account, such as age.' },
-  { id: 'concentration', kind: 'one', label: 'DNA concentration', cls: 'numeric', more: true, help: 'For finding contaminants by their frequency.' },
-  { id: 'load',       kind: 'one',    label: 'Microbial load', cls: 'numeric', more: true, help: 'Total microbial load, for absolute abundances.' },
-  { id: 'latitude',   kind: 'one',    label: 'Latitude',       cls: 'numeric', more: true, help: 'Where each sample was taken.' },
-  { id: 'longitude',  kind: 'one',    label: 'Longitude',      cls: 'numeric', more: true, help: 'Where each sample was taken.' },
-  { id: 'source',     kind: 'levels', label: 'Source samples', more: true, help: 'For source tracking: the samples that may have contributed.' },
-  { id: 'sink',       kind: 'levels', label: 'Sink samples',   more: true, help: 'For source tracking: the samples whose sources are sought.' } ];
-
 const CLASSES = [
   { id: 'categorical', label: 'Categories' },
   { id: 'numeric',     label: 'Numbers' },
   { id: 'ignore',      label: 'Ignore' } ];
 
 
-export function show(container) {
-
-  const biom = store.get('biom');
-  if (!biom) { fill(container, h('p.empty', 'No project is open.')); return {}; }
+/**
+ * What the screen and the dialog show: the data type, the roles and the
+ * columns, as they are edited.
+ * @return {{sections, stateFor(full), problem(), fresh}}
+ */
+function rolesEditor(biom) {
 
   const detected = biom.detected || {};
   const state    = biom.state || {};
@@ -174,32 +161,87 @@ export function show(container) {
       preparation: kind === 'counts' ? prep : { ...prep, depth: { route: 'as_is' } } };
   }
 
-  async function store_(full) {
+  /** What is wrong with the roles on screen, or null. */
+  function problem() {
     const missing = Object.entries(roles).find(([, v]) => v && v.levels && v.levels.length === 0);
-    if (full && missing) {
-      notify(`Choose which values of "${missing[1].column}" are the ${ROLES.find(r => r.id === missing[0]).label.toLowerCase()}, or set the role to None.`, 'error');
-      return;
-    }
+    return missing
+      ? `Choose which values of "${missing[1].column}" are the ${ROLES.find(r => r.id === missing[0]).label.toLowerCase()}, or set the role to None.`
+      : null;
+  }
+
+  drawRoles();
+
+  const sections = [
+    h('section', h('h2', 'Values'), typeBox),
+    h('section', h('h2', 'Roles of the metadata columns'), fields.length ? rolesBody : h('p.hint', 'This project has no metadata columns.')),
+    fields.length ? h('section', h('h2', 'Metadata columns'),
+      h('table.columns-table', h('thead', h('tr', h('th', 'Column'), h('th', 'Values'), h('th', 'Read as'))), h('tbody', columnRows))) : null ];
+
+  return { sections, stateFor, problem, fresh };
+}
+
+
+/** The screen at #/confirm: after an upload, before any analysis. */
+export function show(container) {
+
+  const biom = store.get('biom');
+  if (!biom) { fill(container, h('p.empty', 'No project is open.')); return {}; }
+
+  const ed = rolesEditor(biom);
+
+  async function store_(full) {
+    const why = full ? ed.problem() : null;
+    if (why) { notify(why, 'error'); return; }
     try {
-      await call('/api/project/state', { state: stateFor(full) });
-      notify(full ? 'The roles were saved with your working copy.' : 'Skipped. The roles can be set later from the project\'s summary.', 'ok');
+      await call('/api/project/state', { state: ed.stateFor(full) });
+      notify(full ? 'The roles were saved with your working copy.' : 'Skipped. The roles can be set later under Dataset, Roles.', 'ok');
       go('#/summary');
     }
     catch (err) { showError(err); }
   }
 
-  drawRoles();
-
   fill(container, h('div.page.confirm',
-    h('h1', fresh ? `Check "${biom.title}"` : 'Data type and roles'),
+    h('h1', ed.fresh ? `Check "${biom.title}"` : 'Data type and roles'),
     h('p.lead', 'The analysis pages take their defaults from what you say here. It was guessed from the file; correct what is wrong.'),
-    h('section', h('h2', 'Values'), typeBox),
-    h('section', h('h2', 'Roles of the metadata columns'), fields.length ? rolesBody : h('p.hint', 'This project has no metadata columns.')),
-    fields.length ? h('section', h('h2', 'Metadata columns'),
-      h('table.columns-table', h('thead', h('tr', h('th', 'Column'), h('th', 'Values'), h('th', 'Read as'))), h('tbody', columnRows))) : null,
+    ed.sections,
     h('div.button-row',
-      fresh ? button('Skip for now', () => store_(false), { title: 'Use what was detected, with no roles' }) : button('Cancel', () => go('#/summary')),
+      ed.fresh ? button('Skip for now', () => store_(false), { title: 'Use what was detected, with no roles' }) : button('Cancel', () => go('#/summary')),
       button('Confirm', () => store_(true), { icon: 'check', kind: 'primary' }))));
 
   return {};
+}
+
+
+/**
+ * The data type and the roles, in a dialog over the page that is open: a
+ * page that depends on them follows the change (`onBiom`), keeping its own
+ * settings. Saving confirms them, as the screen's "Confirm" does.
+ * Resolves to true when the roles were saved.
+ */
+export async function openRoles() {
+
+  const biom = store.get('biom');
+  if (!biom) return false;
+
+  const ed  = rolesEditor(biom);
+  const ask = h('label.inline.role-ask', { title: 'When you choose a column for a control that a role sets, such as Groups' },
+    h('input', { type: 'checkbox', checked: askingOn(), onchange: e => setAsking(e.target.checked) }),
+    'Ask before a choice on a page changes these roles');
+
+  const ok = await dialog({
+    title: ed.fresh ? `Check "${biom.title}"` : 'Data type and roles', wide: true,
+    body: h('div.confirm.roles-dialog',
+      h('p.hint', 'The analysis pages take their defaults from what you say here. A change is saved with your working copy, and the page you are on follows it.'),
+      ed.sections, ask),
+    buttons: [
+      { label: 'Cancel', value: false },
+      { label: 'Save', value: true, kind: 'primary', validate: () => ed.problem() } ] });
+  if (!ok) return false;
+
+  try {
+    await call('/api/project/state', { state: ed.stateFor(true) });
+    notify('The roles were saved with your working copy.', 'ok');
+    return true;
+  }
+  catch (err) { showError(err); return false; }
 }

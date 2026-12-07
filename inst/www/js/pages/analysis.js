@@ -21,7 +21,9 @@ import { controlList, selector, UNSET } from '../controls.js';
 import { localTable } from '../tables.js';
 import { codeBlock, methodsBlock, tableRows } from '../results.js';
 import { prepLine, editPreparation, savePreparation } from '../preparation.js';
-import { go } from '../actions.js';
+import { followChoice } from '../roles.js';
+import { recentBar } from '../recent.js';
+import { openRoles } from './confirm.js';
 import * as S from '../schema.js';
 import * as A from '../address.js';
 import * as R from '../render.js';
@@ -83,6 +85,11 @@ export function show(container, id, settings = null, embed = null) {
       h('div.render-status', { role: 'status' }, spin, heading), hint, h('div.render-actions', stopBtn)));
   const figureBox = h('div.figure-box', img, message, overlay);
   const warnings  = h('div.page-warnings', { hidden: true, role: 'status' });
+  // What the preparation says (samples left out by rarefying): shown in the
+  // Preparation dialog, not over the figure.
+  let prepNotes   = [];
+  // The pages visited lately, under the figure; not in a workflow's step.
+  const recent    = embed ? null : recentBar(id);
   const tableBody = h('div'), methodsBody = h('div'), codeBody = h('div');
 
   const panes = {
@@ -143,6 +150,7 @@ export function show(container, id, settings = null, embed = null) {
     st = { ...st, values: { ...st.values, [step]: mine } };
     drawControls();
     changed();
+    followRole(name, value);
   }
 
   function setPlotValue(key, name, value) {
@@ -151,6 +159,26 @@ export function show(container, id, settings = null, embed = null) {
     st = { ...st, plotValues: { ...st.plotValues, [key]: mine } };
     drawControls();
     changed();
+    followRole(name, value);
+  }
+
+  /**
+   * A column chosen for a control a role gives its default (Groups, say)
+   * is offered to the role (`roles.js`). When the role takes it, the
+   * controls that hold it are back at their default, which is now that
+   * column; the project's state changed, and the page follows (`onBiom`).
+   */
+  async function followRole(name, value) {
+    if (!schema || value === UNSET || value === null) return;
+    if (!(await followChoice(schema, name, value)) || gone) return;
+    const strip = byKey => Object.fromEntries(Object.entries(byKey).map(([key, mine]) => {
+      if (!S.same(mine[name], value)) return [key, mine];
+      const rest = { ...mine };
+      delete rest[name];
+      return [key, rest];
+    }));
+    st = { ...st, values: strip(st.values), plotValues: strip(st.plotValues) };
+    keep();
   }
 
   // The plot the server drew last, when the user has not chosen one: a
@@ -199,7 +227,7 @@ export function show(container, id, settings = null, embed = null) {
   // Drawing the page
 
   function drawPrep(text) {
-    fill(prepBox, prepLine(text || schema.preparation, changePreparation, { own: !!st.preparation }));
+    fill(prepBox, prepLine(text || schema.preparation, changePreparation, { own: !!st.preparation, notes: prepNotes.length }));
   }
 
   /** The tabs: one for each plot the last result has, then Table, Methods and R code. */
@@ -405,7 +433,7 @@ export function show(container, id, settings = null, embed = null) {
       const resp = await call('/api/page/run', { page: id, request: S.request(schema, { ...st, plot: askedPlot() }), image, ...from },
         { signal: controller.signal });
       if (mine !== seq) return;
-      if (resp.needs && resp.needs.length) { showNeeds(resp.needs); drawPrep(resp.preparation); }
+      if (resp.needs && resp.needs.length) { prepNotes = []; showNeeds(resp.needs); drawPrep(resp.preparation); }
       else showResult(resp, image);
     }
     catch (err) {
@@ -463,6 +491,7 @@ export function show(container, id, settings = null, embed = null) {
     lastPlots = (resp.plots || []).flatMap(p => (p.types || []).map(type => ({ step: p.step, type, title: p.title })));
     img.alt = `${plotName(resp.plot.step, resp.plot.type)} of ${(lastPlots.find(p => p.step === resp.plot.step) || {}).title || schema.label}.`;
     drawTabs(lastPlots);
+    prepNotes = resp.prep_warnings || [];
     drawPrep(resp.preparation);
 
     warnings.hidden = !(resp.warnings || []).length;
@@ -551,7 +580,7 @@ export function show(container, id, settings = null, embed = null) {
   async function changePreparation() {
     const biom = store.get('biom');
     const now  = st.preparation || (biom.state || {}).preparation || {};
-    const done = await editPreparation(now);
+    const done = await editPreparation(now, { notes: prepNotes });
     if (!done || gone) return;
     if (done.scope === 'page') { st = { ...st, preparation: done.preparation }; drawPrep(null); changed(); return; }
     st = { ...st, preparation: null };
@@ -575,10 +604,12 @@ export function show(container, id, settings = null, embed = null) {
     schema = resp.page;
 
     if (schema.unmet) {
-      fill(container, h('div.page.narrow',
-        h('h1', schema.label),
-        h('p.warning', icon('circle-info'), ' ', schema.unmet),
-        button('Set the roles', () => go('#/confirm'), { icon: 'tags', kind: 'primary' })));
+      fill(container, h('div.unmet-page',
+        h('div.page.narrow',
+          h('h1', schema.label),
+          h('p.warning', icon('circle-info'), ' ', schema.unmet),
+          button('Set the roles', openRoles, { icon: 'tags', kind: 'primary' })),
+        recent ? recent.el : null));
       return;
     }
 
@@ -586,7 +617,7 @@ export function show(container, id, settings = null, embed = null) {
     if (embed) suggested = S.prune(schema, { ...blank(), ...(embed.suggested || {}) }, store.get('biom'));
 
     fill(container, h('div.plot-page.analysis',
-      h('section.plot-main', prepBox, h('div.tabbed', tabBar, Object.values(panes))),
+      h('section.plot-main', prepBox, h('div.tabbed', tabBar, Object.values(panes)), recent ? recent.el : null),
       aside));
 
     drawPrep(null);
@@ -619,6 +650,7 @@ export function show(container, id, settings = null, embed = null) {
       seq++;
       schedule.cancel(); resized.cancel();
       watcher.disconnect();
+      if (recent) recent.destroy();
       if (controller) { controller.abort(); abortJobs(); }
     },
     // For a workflow's stepper: its own "Keep for the report" and "Reset to

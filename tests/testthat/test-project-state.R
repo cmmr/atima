@@ -317,5 +317,5 @@ test_that("the default depth leaves the control samples out, and follows the con
   BIOM <- r5_set_state(op, sent)
   ran  <- r5_run(op, "contaminants")
   expect_match(ran$preparation, "before rarefying")
-  expect_false(any(grepl("left out by rarefying", unlist(ran$warnings))))
+  expect_false(any(grepl("left out by rarefying", unlist(c(ran$warnings, ran$prep_warnings)))))
 })

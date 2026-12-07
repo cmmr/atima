@@ -80,7 +80,7 @@ test_that("a page runs its chain on counts, and says what it did", {
   expect_match(code, "rbiom::read_biom(\"http://localhost:8080/", fixed = TRUE)
   expect_match(code, "rarefy(counts, depth = ", fixed = TRUE)
   expect_match(code, "jaccard(counts)", fixed = TRUE)
-  expect_match(code, "pcoa(dist)", fixed = TRUE)
+  expect_match(code, "pcoa(dist, n_axes = 2)", fixed = TRUE)    # the page's two axes
   expect_match(code, "permanova(dist, groups = \"Body Site\", data = metadata)", fixed = TRUE)
   expect_match(code, "plot_scatter(ord", fixed = TRUE)
   expect_no_match(code, "beta_div|dist_ord|dist_test")       # the methods that ran, not the wrappers
@@ -243,7 +243,9 @@ test_that("rarefying says which samples it left out, and too few left is the use
   depths <- unlist(op$BIOM$depths)
   deep   <- sort(depths, decreasing = TRUE)[[3]]
   body   <- run_page(op, list(preparation = list(depth = list(route = "rarefy", depth = deep, seed = 0))))
-  expect_true(any(grepl("samples had fewer than .* reads and were left out by rarefying", unlist(body$warnings))))
+  # Said with the preparation, not among the page's own warnings.
+  expect_true(any(grepl("samples had fewer than .* reads and were left out by rarefying", unlist(body$prep_warnings))))
+  expect_false(any(grepl("left out by rarefying", unlist(body$warnings))))
 
   resp <- op$post("/api/page/run", list(page = "ordination", request = list(
     preparation = list(depth = list(route = "rarefy", depth = max(depths))))))
