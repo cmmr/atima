@@ -74,3 +74,13 @@ expect_no_server_path <- function (text, im = NULL) {
   expect_no_match(text, "Rtmp|atima_import_|atima_test_|atima_temp_")
   expect_no_match(text, "[A-Za-z]:[\\\\/]")
 }
+
+
+# Does a message say each of these? Each is a regular expression, matched
+# without regard to case, so that rbiom can reword a message (name the
+# file, end a sentence differently, add a line) without failing a test that
+# only cares what the message is about.
+expect_says <- function (text, ...) {
+  for (pattern in c(...)) testthat::expect_match(text, pattern, ignore.case = TRUE, perl = TRUE, all = FALSE)
+  invisible(text)
+}

@@ -177,34 +177,35 @@ test_that("a table of counts is imported, and columns that are not counts are na
   out <- im$import(csv, "table.csv")
   expect_identical(out$details[c("n_samples", "n_taxa")], list(n_samples = 8L, n_taxa = 30L))
   expect_identical(out$data$ranks, c(".otu", "Level.1", "Level.2"))
-  expect_identical(out$notes, "Ignoring non-numeric column in 'table.csv': \"Notes\".")
+  expect_length(out$notes, 1)
+  expect_says(out$notes, "non-numeric column", "\"Notes\"")
 
-  # A sample with a word among its counts is not a column of numbers.
-  # rbiom 3.1.0 leaves it out without a word; atima's note names it.
+  # A sample with a word among its counts: rbiom refuses the file, and
+  # says which value of which sample.
   table <- data.frame("#OTU ID" = rownames(counts), counts, check.names = FALSE)
   table[3, 2] <- "n/a"
   tsv <- withr::local_tempfile(fileext = ".tsv")
   utils::write.table(table, tsv, sep = "\t", quote = FALSE, row.names = FALSE)
-  out <- im$import(tsv, "counts.tsv")
-  expect_identical(out$details$n_samples, 7L)
-  expect_identical(out$notes, "Ignoring non-numeric column in 'counts.tsv': \"HMP01\".")
-  expect_no_server_path(out$notes, im)
+  e <- refusal(im$import(tsv, "counts.tsv"))
+  expect_says(conditionMessage(e), "^This file could not be imported", "n/a", "HMP01")
+  expect_no_server_path(conditionMessage(e), im)
 
-  # Comma-separated: rbiom 3.1.0 reads it only unquoted and with "#OTU ID"
-  # over the first column, so R's write.csv() and spreadsheets give a file
-  # it does not read.
+  # Comma-separated, unquoted, and quoted as R's write.csv() and
+  # spreadsheets write it (which rbiom 3.1.0 did not read).
   table <- data.frame("#OTU ID" = rownames(counts), counts, check.names = FALSE)
   utils::write.csv(table, csv, row.names = FALSE, quote = FALSE)
   expect_identical(im$import(csv, "counts.csv")$details$n_samples, 8L)
   utils::write.csv(table, csv, row.names = FALSE)
-  expect_identical(conditionMessage(refusal(im$import(csv, "counts.csv"))), "This file could not be imported.\nNo abundance counts.")
+  expect_identical(im$import(csv, "counts.csv")$details$n_samples, 8L)
 
-  # Decimal commas: rbiom 3.1.0 no longer says what is wrong, but the
-  # note names the column.
+  # Decimal commas: rbiom refuses the file, naming the column and what to
+  # do about it.
   table <- data.frame("#OTU ID" = rownames(counts), counts, check.names = FALSE)
   table[[2]] <- paste0(table[[2]], ",5")
   utils::write.table(table, tsv, sep = "\t", quote = FALSE, row.names = FALSE)
-  expect_identical(im$import(tsv, "counts.tsv")$notes, "Ignoring non-numeric column in 'counts.tsv': \"HMP01\".")
+  e <- refusal(im$import(tsv, "counts.tsv"))
+  expect_says(conditionMessage(e), "^This file could not be imported", "HMP01", "decimal comma")
+  expect_no_server_path(conditionMessage(e), im)
 })
 
 
@@ -243,19 +244,18 @@ test_that("a file that cannot be imported is refused with the reason, and no ser
   refused <- function (file, name, ...) {
     e <- refusal(im$import(file, name))
     expect_match(conditionMessage(e), "^This file could not be imported\\.\n")
-    for (pattern in c(...)) expect_match(conditionMessage(e), pattern, fixed = TRUE)
+    expect_says(conditionMessage(e), ...)
     expect_no_server_path(conditionMessage(e), im)
     invisible(e)
   }
 
   file <- withr::local_tempfile()
 
-  # Not a table at all, nothing at all, and bytes: in rbiom 3.1.0's words
-  # (which call a binary file empty).
-  refused(im$written("this is not a biom file"), "junk.biom", "No abundance counts.")
-  refused(im$written(""), "empty.txt", "Input file is empty.")
+  # Not a table at all, nothing at all, and bytes, in rbiom's words.
+  refused(im$written("this is not a biom file"), "junk.biom", "no abundance counts")
+  refused(im$written(""), "empty.txt", "empty|no data")
   writeBin(as.raw(rep(c(0, 200, 7, 255), 500)), file)
-  refused(file, "photo.png", "Input file is empty.")
+  refused(file, "photo.png", "empty|binary")
 
   # JSON that is not BIOM.
   refused(im$written('{"a": 1}'), "settings.json", "BIOM file is missing")
@@ -266,11 +266,12 @@ test_that("a file that cannot be imported is refused with the reason, and no ser
   refused(file, "counts.xls")
 
   # QIIME 2 files of any kind.
-  refused(upload_fixture("taxonomy.qza"), "taxonomy.qza", "QIIME 2 artifacts (.qza) cannot be read on this server yet.")
+  refused(upload_fixture("taxonomy.qza"), "taxonomy.qza", "QIIME 2 artifacts \\(\\.qza\\) cannot be read on this server yet")
 
   # A file whose name was not sent.
   e <- refusal(work_import(im$ctx, im$upload(im$written("")), filename = NULL))
-  expect_identical(conditionMessage(e), "This file could not be imported.\nInput file is empty.")
+  expect_says(conditionMessage(e), "^This file could not be imported\\.\n", "empty|no data")
+  expect_no_server_path(conditionMessage(e), im)
 
   # Nothing was stored for any of them.
   expect_length(list.files(im$ctx$files_dir, recursive = TRUE), 0)
@@ -312,7 +313,7 @@ test_that("a file whose tree does not match its counts becomes a project without
 
   expect_length(out$notes, 1)
   expect_match(out$notes, "^The phylogenetic tree in this file does not match its counts, so the project was made without a tree\\.")
-  expect_match(out$notes, "OTUs missing from tree: Unc[0-9a-z]+, ")
+  expect_says(out$notes, "OTUs missing from tree: .*Unc[0-9a-z]+")
   expect_match(out$notes, "not offered until a matching tree is added to the project\\.$")
   expect_no_server_path(out$notes, im)
 
@@ -381,7 +382,7 @@ test_that("new metadata must name the project's samples; samples it leaves out a
     e <- refusal(im$replace(project, "metadata", file, name))
     expect_match(conditionMessage(e), "^That file could not be used as the project's metadata\\.\n")
     expect_match(conditionMessage(e), "\nThe metadata was not changed\\.$")
-    for (pattern in c(...)) expect_match(conditionMessage(e), pattern, fixed = TRUE)
+    expect_says(conditionMessage(e), ...)
     expect_no_server_path(conditionMessage(e), im)
   }
 
@@ -389,20 +390,17 @@ test_that("new metadata must name the project's samples; samples it leaves out a
   other <- md
   other$.sample <- paste0("S", seq_len(nrow(md)))
   utils::write.csv(other, csv, row.names = FALSE)
-  refused(csv, "samples.csv",
-    "No matching sample names.",
-    "Expected: \"HMP01\", \"HMP02\"",
-    "Provided: \"S1\", \"S2\"" )
+  refused(csv, "samples.csv", "no matching sample names", "\"HMP01\", \"HMP02\"", "\"S1\", \"S2\"")
 
   # The same names in another case.
   lower <- md
   lower$.sample <- tolower(md$.sample)
   utils::write.csv(lower, csv, row.names = FALSE)
-  refused(csv, "samples.csv", "No matching sample names.", "Provided: \"hmp01\"")
+  refused(csv, "samples.csv", "no matching sample names", "\"hmp01\"")
 
   # Files of another kind.
-  refused(upload_fixture("table.qza"), "table.qza", "QIIME 2 artifacts (.qza) cannot be read on this server yet.")
-  refused(im$written(""), "empty.csv", "Metadata table must have row names or a '.sample' column.")
+  refused(upload_fixture("table.qza"), "table.qza", "QIIME 2 artifacts \\(\\.qza\\) cannot be read on this server yet")
+  refused(im$written(""), "empty.csv", "row names or a '\\.sample' column|empty|no data")
 
   # A refused file leaves the dataset as it was, also the copy a worker
   # keeps in memory.
@@ -427,8 +425,11 @@ test_that("new metadata must name the project's samples; samples it leaves out a
   expect_identical(read_stored_biom(im$stored(out$file))$n_samples, 5L)
   expect_identical(out$data$fields[[6]][c("name", "class")], list(name = unbox("Dose"), class = unbox("categorical")))
 
-  expect_length(out$notes, 1)
-  expect_match(out$notes[[1]], "^Dropping 3 samples from the project since they are not in the new metadata: \"HMP06\", \"HMP07\", and \"HMP08\"\\.$")
+  # rbiom may add its own notes (about the decimal commas, say); one of
+  # them names the samples dropped.
+  dropped <- grep("^Dropping 3 samples", out$notes, value = TRUE)
+  expect_length(dropped, 1)
+  expect_says(dropped, "not in the new metadata", "\"HMP06\", \"HMP07\",? and \"HMP08\"")
   expect_no_server_path(out$notes, im)
 })
 
@@ -444,7 +445,7 @@ test_that("new taxonomy drops the OTUs it leaves out, and says so", {
   # A table that is not about these OTUs.
   e <- refusal(im$replace(project, "taxonomy", system.file("www", "templates", "metadata-template.csv", package = "atima"), "metadata.csv"))
   expect_match(conditionMessage(e), "^That file could not be used as the project's taxonomy\\.\n")
-  expect_match(conditionMessage(e), "Taxonomy table must have row names or an '.otu' column.", fixed = TRUE)
+  expect_says(conditionMessage(e), "must have row names or an? [\"']\\.otu[\"'] column")
   expect_match(conditionMessage(e), "\nThe taxonomy was not changed\\.$")
 
   # Only the five rarest OTUs: no sample reaches the old depth any more.
@@ -477,7 +478,7 @@ test_that("a tree that does not cover the project's OTUs is refused, with what t
     e <- refusal(im$replace(project, "tree", file, name))
     expect_match(conditionMessage(e), "^That file could not be used as the project's tree\\.\n")
     expect_match(conditionMessage(e), "\nThe tree was not changed\\.$")
-    for (pattern in c(...)) expect_match(conditionMessage(e), pattern, fixed = TRUE)
+    expect_says(conditionMessage(e), ...)
     expect_no_server_path(conditionMessage(e), im)
     invisible(e)
   }
@@ -486,15 +487,15 @@ test_that("a tree that does not cover the project's OTUs is refused, with what t
   other <- biom$tree
   other$tip.label <- paste0("T", seq_along(other$tip.label))
   refused(im$written(rbiom::write_tree(other)), "other.nwk",
-    "OTUs missing from tree: Unc",
-    "Use the tree that was built from this project's own OTUs, with the same names.",
-    "Tips the project does not have are fine; they are left out." )
+    "OTUs missing from tree: .*Unc",
+    "Use the tree that was built from this project's own OTUs, with the same names",
+    "Tips the project does not have are fine; they are left out" )
 
   # Not Newick.
-  e <- refused(im$written(c("#NEXUS", "begin trees;", "end;")), "tree.nex", "Invalid Newick string: a tree must begin with '('")
+  e <- refused(im$written(c("#NEXUS", "begin trees;", "end;")), "tree.nex", "newick")
   expect_no_match(conditionMessage(e), "Use the tree that was built")
-  refused(im$written("not a tree"), "notes.txt", "Invalid Newick string")
-  refused(upload_fixture("taxonomy.qza"), "taxonomy.qza", "QIIME 2 artifacts (.qza) cannot be read on this server yet.")
+  refused(im$written("not a tree"), "notes.txt", "newick")
+  refused(upload_fixture("taxonomy.qza"), "taxonomy.qza", "QIIME 2 artifacts \\(\\.qza\\) cannot be read on this server yet")
 
   # The project still has its tree.
   expect_true(work_summary(im$ctx, im$stored(project$file))$data$tree)
@@ -554,7 +555,8 @@ test_that("the upload routes return the notes, and the reason a file was refused
 
   entry <- log_errors(read_log())[[1]]
   expect_identical(entry$level, "info")
-  expect_identical(entry$detail, "No abundance counts.")
+  # rbiom's own reason, whichever problem it found first.
+  expect_says(entry$detail, "non-numeric value|no abundance counts")
 
   # Replacing the metadata of the working copy with a file that lists
   # fewer samples.
@@ -564,7 +566,8 @@ test_that("the upload routes return the notes, and the reason a file was refused
   resp <- handle_request(fake_request("POST", "/api/project/upload_component", form$body, s$session, content_type = form$content_type), s$app)
   expect_identical(resp$status, 200L)
   body <- response_json(resp)
-  expect_identical(body$notes, list("Dropping 2 samples from the project since they are not in the new metadata: \"HMP07\" and \"HMP08\"."))
+  expect_length(body$notes, 1)
+  expect_says(body$notes[[1]], "^Dropping 2 samples", "not in the new metadata", "\"HMP07\" and \"HMP08\"")
   expect_false(body$BIOM$is_saved)
 
   # Nothing to note: an empty list, not a missing one.

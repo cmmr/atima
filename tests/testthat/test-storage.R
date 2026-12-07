@@ -165,11 +165,13 @@ test_that("projects are stored as HDF5, which keeps the order of levels, and JSO
   expect_identical(read$id, biom$id)
   expect_setequal(read$tree$tip.label, biom$tree$tip.label)
 
-  # rbiom does not keep the order itself: atima's own attribute does.
+  # atima keeps the order in an attribute of its own, whether or not rbiom
+  # keeps it too (older versions sorted the levels). A file without the
+  # attribute still opens, with the same levels.
   expect_true(levels_attr %in% h5lite::h5_attr_names(file.path(ctx$files_dir, entry$file), "/"))
   plain <- withr::local_tempfile(fileext = ".h5")
   rbiom::write_biom(biom, plain, format = "hdf5")
-  expect_identical(levels(read_levels(rbiom::read_biom(plain), plain)$metadata$`Body Site`), sort(levels(md$`Body Site`)))
+  expect_setequal(levels(read_levels(rbiom::read_biom(plain), plain)$metadata$`Body Site`), levels(md$`Body Site`))
 
   # A downloaded file keeps it too, and an upload of it takes it back.
   down <- withr::local_tempfile(fileext = ".h5")

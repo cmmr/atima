@@ -145,12 +145,13 @@ test_that("a file that is refused leaves nothing, and its ticket says why", {
   started <- mcp$call("upload_project")
   resp    <- send_file(mcp$app, ticket_of(started), junk)
   expect_identical(resp$status, 400L)
-  expect_identical(response_json(resp)$error$message, "This file could not be imported.\nNo abundance counts.")
+  message <- response_json(resp)$error$message
+  expect_says(message, "^This file could not be imported\\.\n", "no abundance counts")
 
   # The reason is kept for the app to read, with the file's own name.
   status <- mcp$call("upload_status", list(upload = started$structuredContent$upload))$structuredContent
   expect_identical(status$state, "failed")
-  expect_identical(status$message, "This file could not be imported.\nNo abundance counts.")
+  expect_identical(status$message, message)
   expect_no_server_path(status$message)
 
   expect_identical(n(), before)

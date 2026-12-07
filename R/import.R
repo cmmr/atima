@@ -288,7 +288,9 @@ import_notes <- function (warnings, clean) {
     if (!is.null(text)) gsub("\n", " ", text, fixed = TRUE)
   }))
 
-  notes <- as.character(notes)
+  # One note once: rbiom now says itself what `ignored_columns_note()` says
+  # for the versions that did not.
+  notes <- unique(as.character(notes))
 
   if (length(notes) > 5)
     notes <- c(notes[1:4], sprintf("And %i more notes of this kind.", length(notes) - 4L))
