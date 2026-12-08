@@ -439,23 +439,40 @@ label.inline { display: flex; align-items: center; gap: 7px; font-weight: 400; f
 
 /* The data type and roles, in a dialog over the page. */
 dialog.wide:has(.roles-dialog) { width: min(760px, 94vw); }
-.roles-dialog section { margin: 10px 0 14px; }
-.roles-dialog h2 { font-size: 15px; margin: 0 0 6px; }
-.role-ask { margin-top: 8px; }
+.roles-dialog section { margin: 8px 0 10px; }
+.role-ask { margin-top: 10px; }
 
-/* The confirmation screen. */
-.confirm section { margin: 18px 0; }
+/* The confirmation screen, and the dialog: a row for the data type and
+   one for each role, its name, a control no wider than a column's name
+   needs, and what it is beside them. */
+.page.confirm { max-width: 820px; }
+.confirm section { margin: 14px 0; }
+.confirm h2 { font-size: 15px; margin: 0 0 4px; }
 .confirm .lead { color: var(--text-soft); }
+.role-row { display: grid; grid-template-columns: 150px 200px minmax(0, 1fr); align-items: start; gap: 2px 14px; padding: 6px 0; border-top: 1px solid var(--line-soft); }
+.role-row > .role-name { font-weight: 500; font-size: 13px; padding-top: 6px; display: flex; align-items: center; gap: 6px; white-space: nowrap; }
+.role-row > .role-control { min-width: 0; }
+.role-row > .role-control select, .role-row > .role-control .picker { width: 100%; }
+.role-row > .role-control .chips { margin-top: 4px; }
+.role-row > .role-control > div > * + * { margin-top: 4px; }
+.role-row > .role-help { margin: 0; padding-top: 6px; font-size: 12px; line-height: 1.4; }
+.type-row > .type-choices { grid-column: 2 / -1; display: flex; flex-wrap: wrap; gap: 4px 18px; padding-top: 5px; }
+.type-row > .type-choices .choice { align-items: center; gap: 6px; font-size: 13px; }
+.type-row > .role-help { grid-column: 2 / -1; padding-top: 0; }
+.type-detected { white-space: nowrap; }
+.more-roles { border-top: 1px solid var(--line-soft); }
+.more-roles[open] > summary { margin-bottom: 2px; }
+@media (max-width: 640px) {
+  .role-row { grid-template-columns: 110px minmax(0, 1fr); }
+  .role-row > .role-help, .type-row > .type-choices, .type-row > .role-help { grid-column: 2; padding-top: 0; }
+}
 .choice-list { border: 0; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 8px; }
 .choice-list legend { font-weight: 600; margin-bottom: 6px; }
 .choice { display: flex; gap: 10px; align-items: flex-start; cursor: pointer; }
 .choice.disabled { opacity: .5; cursor: not-allowed; }
 .choice > span { display: flex; flex-direction: column; }
 .choice .hint { margin: 0; }
-.more-roles > summary { cursor: pointer; font-weight: 600; font-size: 13px; margin: 8px 0; }
-.columns-table { border-collapse: collapse; width: 100%; font-size: 13px; }
-.columns-table th, .columns-table td { text-align: left; padding: 4px 8px; border-bottom: 1px solid var(--line-soft); }
-.columns-table td.hint { max-width: 420px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.more-roles > summary { cursor: pointer; font-weight: 600; font-size: 13px; padding: 8px 0; }
 .button-row { display: flex; gap: 8px; justify-content: flex-end; margin-top: 18px; }
 
 /* The navigation: a page not built yet, and one the project cannot use. */

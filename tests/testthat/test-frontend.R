@@ -613,5 +613,9 @@ test_that("a project whose state was never confirmed opens on the confirmation s
   expect_match(actions, "go(confirmDue(biom) ? '#/confirm' : '#/summary');", fixed = TRUE)
   expect_match(actions, "go(biom && biom.is_editor && confirmDue(biom) ? '#/confirm' : '#/summary');", fixed = TRUE)
   expect_match(confirm, "const fresh    = confirmDue(biom);", fixed = TRUE)
+  # A column's class is set on the Metadata page, not here: the roles send
+  # back the classes in force.
+  expect_no_match(confirm, "Metadata columns", fixed = TRUE)
+  expect_match(confirm, "columns: state.columns || {},", fixed = TRUE)
   expect_no_match(paste(actions, confirm, read_text(www("js", "pages", "summary.js"))), "Object.keys(biom.stored)", fixed = TRUE)
 })

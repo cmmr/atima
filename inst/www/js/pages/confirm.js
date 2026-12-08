@@ -1,9 +1,10 @@
 // The confirmation screen (REVAMP.md, "Upload"): shown once after a file
 // is uploaded, before any analysis. It says what kind of values the table
-// holds and what the metadata columns are, as the server guessed them from
-// the file, and lets the user correct both and give columns their roles
-// (the sample groups, the subject, the controls, ...). Analysis pages take
-// their defaults from the roles.
+// holds, as the server guessed it from the file, and lets the user correct
+// it and give the metadata columns their roles (the sample groups, the
+// subject, the controls, ...). Analysis pages take their defaults from the
+// roles. Whether a column holds numbers or categories is set on the
+// Metadata page.
 //
 // "Confirm" stores what is on screen; "Skip for now" stores the detected
 // data type and no roles. Either way the screen is not shown again. Later,
@@ -22,15 +23,10 @@ const TYPES = [
   { id: 'proportions', label: 'Relative abundances',  help: 'Proportions or percentages of each sample. Methods that need counts are not offered.' },
   { id: 'abundances',  label: 'Other abundances',     help: 'Values that are not counts and not proportions, such as normalised or absolute abundances.' } ];
 
-const CLASSES = [
-  { id: 'categorical', label: 'Categories' },
-  { id: 'numeric',     label: 'Numbers' },
-  { id: 'ignore',      label: 'Ignore' } ];
-
 
 /**
- * What the screen and the dialog show: the data type, the roles and the
- * columns, as they are edited.
+ * What the screen and the dialog show: the data type and the roles, as
+ * they are edited. Each is a row: its name, its control, and what it is.
  * @return {{sections, stateFor(full), problem(), fresh}}
  */
 function rolesEditor(biom) {
@@ -53,35 +49,34 @@ function rolesEditor(biom) {
   //___________________________________________________________________________
   // The data type
 
-  const typeBox = h('fieldset.choice-list',
-    h('legend', 'The table holds'),
-    TYPES.map(t => {
-      const off = t.id === 'counts' && detected.data_type !== 'counts';
-      return h('label.choice', { class: off ? 'disabled' : '', title: off ? 'Some values are not whole numbers, so they are not counts.' : null },
-        h('input', { type: 'radio', name: 'data-type', value: t.id, checked: type === t.id, disabled: off,
-          onchange: () => { type = t.id; } }),
-        h('span', h('strong', t.label), h('span.hint', t.help)));
-    }),
-    h('p.hint', icon('wand-magic-sparkles'), ' ', `Detected from the file: ${(TYPES.find(t => t.id === detected.data_type) || TYPES[0]).label.toLowerCase()}.`));
+  // The choice's help, under the choices, follows the one chosen.
+  const typeHelp = h('p.hint.role-help');
+  const sayType  = () => {
+    const t = TYPES.find(x => x.id === type) || TYPES[0];
+    fill(typeHelp, t.help, ' ', h('span.type-detected', icon('wand-magic-sparkles'), ' ',
+      `Detected: ${(TYPES.find(x => x.id === detected.data_type) || TYPES[0]).label.toLowerCase()}.`));
+  };
+  const typeId  = newId('data-type');
+  const typeBox = h('div.role-row.type-row',
+    h('span.role-name', { id: typeId }, 'The table holds'),
+    h('div.type-choices', { role: 'radiogroup', 'aria-labelledby': typeId },
+      TYPES.map(t => {
+        const off = t.id === 'counts' && detected.data_type !== 'counts';
+        return h('label.choice', { class: off ? 'disabled' : '', title: off ? 'Some values are not whole numbers, so they are not counts.' : null },
+          h('input', { type: 'radio', name: typeId, value: t.id, checked: type === t.id, disabled: off,
+            onchange: () => { type = t.id; sayType(); } }),
+          t.label);
+      })),
+    typeHelp);
+  sayType();
 
   //___________________________________________________________________________
-  // Columns and their classes
+  // The columns a role can name
 
   const fieldClass = f => kinds[f.name] || f.class;
   const columnsOf  = cls => fields.filter(f => fieldClass(f) !== 'ignore' && (!cls || f.class === cls));
-  const preview    = f => (f.class === 'numeric'
-    ? `${f.min} to ${f.max}`
-    : `${(f.levels || []).length} values: ${(f.levels || []).slice(0, 4).join(', ')}${(f.levels || []).length > 4 ? ', ...' : ''}`);
 
   const rolesBody = h('div.role-list');
-
-  const columnRows = fields.map(f => h('tr',
-    h('th', { scope: 'row' }, f.name),
-    h('td.hint', preview(f)),
-    h('td', h('select', { 'aria-label': `What ${f.name} holds`,
-      onchange: e => { kinds[f.name] = e.target.value; drawRoles(); } },
-      CLASSES.map(c => h('option', { value: c.id, selected: fieldClass(f) === c.id,
-        disabled: c.id === 'numeric' && f.class !== 'numeric' }, c.label))))));
 
   //___________________________________________________________________________
   // Roles
@@ -126,13 +121,13 @@ function rolesEditor(biom) {
     }
 
     const guessed = fresh && detected.roles && detected.roles[r.id] !== undefined;
-    return h('div.prep-row',
-      h('label', { for: id, title: r.help }, r.label, guessed ? h('span.tag', { title: 'Guessed from the column names and values' }, 'guess') : null),
-      editor, h('p.hint.role-help', r.help));
+    return h('div.role-row',
+      h('label.role-name', { for: id }, r.label, guessed ? h('span.tag', { title: 'Guessed from the column names and values' }, 'guess') : null),
+      h('div.role-control', editor), h('p.hint.role-help', r.help));
   }
 
   function drawRoles() {
-    // A role's column the user now ignores, or no longer has the class the role needs, goes.
+    // A role's column that is ignored, or no longer has the class the role needs, goes.
     for (const r of ROLES) {
       const v = roles[r.id];
       if (v === undefined) continue;
@@ -157,7 +152,7 @@ function rolesEditor(biom) {
     return {
       confirmed: true, data_type: kind,
       roles: full ? Object.fromEntries(Object.entries(roles).filter(([, v]) => v && (!v.levels || v.levels.length))) : {},
-      columns: full ? Object.fromEntries(fields.map(f => [f.name, fieldClass(f)])) : (state.columns || {}),
+      columns: state.columns || {},
       preparation: kind === 'counts' ? prep : { ...prep, depth: { route: 'as_is' } } };
   }
 
@@ -173,9 +168,7 @@ function rolesEditor(biom) {
 
   const sections = [
     h('section', h('h2', 'Values'), typeBox),
-    h('section', h('h2', 'Roles of the metadata columns'), fields.length ? rolesBody : h('p.hint', 'This project has no metadata columns.')),
-    fields.length ? h('section', h('h2', 'Metadata columns'),
-      h('table.columns-table', h('thead', h('tr', h('th', 'Column'), h('th', 'Values'), h('th', 'Read as'))), h('tbody', columnRows))) : null ];
+    h('section', h('h2', 'Roles of the metadata columns'), fields.length ? rolesBody : h('p.hint', 'This project has no metadata columns.')) ];
 
   return { sections, stateFor, problem, fresh };
 }
