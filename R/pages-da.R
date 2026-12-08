@@ -27,18 +27,6 @@ da_wired <- function () list(
   random = role("subject") )
 
 
-#' Why `da_sensitivity()` cannot run a method, from mieco's rules for it:
-#' each setting it varies (`pseudocounts`, `zeros`, `scale_sds`) requires
-#' one of some tests, and a test none of them allows has nothing to vary.
-#' @noRd
-da_sensitivity_unavailable <- function (choice) {
-  allowed <- unlist(lapply(mieco_entry("da_sensitivity")[['rules']], function (r)
-    lapply(r[['requires']], function (q) if (is.list(q) && identical(q[['param']], "test")) q[['is']] )))
-  if (length(allowed) == 0 || choice[['id']] %in% allowed) return (NULL)
-  sprintf("%s has no pseudocount or scale model, and models the counts, so there is no setting to vary.", choice[['name']] %||% choice[['id']])
-}
-
-
 #' A ranking of the features needs effects with a direction: ANCOM's W and
 #' LEfSe's LDA score have none (`signed` in mieco's registry).
 #' @noRd
@@ -68,18 +56,17 @@ pages_da <- function () list(
     aspect = 1.25 ),
 
   # One method of `da_test()`, run again over the settings that have no
-  # right value (pseudocounts, zero replacements, scale uncertainties):
-  # which decisions hold in every run. ANCOM-BC2's authors recommend its
-  # pseudocount sensitivity analysis, which is the default.
+  # right value (pseudocounts, zero replacements, scale uncertainties, size
+  # factors): which decisions hold in every run. With no setting given
+  # several values, mieco varies the method's default settings; for
+  # ANCOM-BC2, its pseudocount sensitivity analysis, which its authors
+  # recommend. mieco offers only the methods that have settings to vary.
   sensitivity = page(
     area   = "da",
     label  = "Sensitivity",
     needs  = page_needs(roles = "group"),
     chain  = list(
-      sensitivity = step("da_sensitivity",
-        defaults    = list(test = "ancombc2", pseudocounts = c(0.1, 0.5, 1)),
-        hide        = c("term"),
-        unavailable = da_sensitivity_unavailable) ),
+      sensitivity = step("da_sensitivity", defaults = list(test = "ancombc2"), hide = c("term")) ),
     result = "sensitivity",
     wired  = da_wired(),
     prep   = da_prep(),

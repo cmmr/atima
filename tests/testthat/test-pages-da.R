@@ -307,7 +307,7 @@ test_that("Test runs other methods: a group method, ANCOM, ANCOM-BC2 and DESeq2,
 #______________________________________________________________________________
 # Sensitivity
 
-test_that("Sensitivity: its controls, and the methods it cannot vary shown unavailable with the reason", {
+test_that("Sensitivity: its controls, each method's settings to vary, and no wall without them", {
 
   summary <- da_hmp50()
   state   <- da_state(summary, roles = list(group = "Sex", covariates = c("Age")))
@@ -320,36 +320,50 @@ test_that("Sensitivity: its controls, and the methods it cannot vary shown unava
   sens <- da_step(schema, "sensitivity")
   expect_identical(sens$selector, "test")
   expect_identical(da_param(sens, "test")$default, "ancombc2")
-  expect_identical(da_param(sens, "pseudocounts")$default, c(0.1, 0.5, 1))
-  expect_true(all(c("zeros", "scale_sds", "crossed") %in% vapply(sens$params, `[[`, "", "name")))
+  expect_identical(vapply(sens$params, `[[`, "", "name"), c("test", "crossed"))
 
   # The base run's design is the method's own arguments, from the roles.
   groups <- Filter(function (p) p$name == "groups", sens$methods$linda)[[1]]
   expect_identical(groups$default, "Sex")
   expect_true(groups$wired)
 
-  choices <- da_param(sens, "test")$choices
-  find    <- function (id) Filter(function (ch) ch$id == id, choices)[[1]]
-  expect_match(find("deseq2")$disabled, "no setting to vary")
-  expect_match(find("edger")$disabled, "no setting to vary")
-  for (id in c("ancombc2", "linda", "da_wilcoxon", "dirmult_ttest", "lefse")) expect_null(find(id)$disabled, info = id)
-  expect_error(check_page_request("sensitivity", list(steps = list(sensitivity = list(test = "deseq2"))), summary, state), "no setting to vary")
+  # mieco offers only the methods with settings to vary (DESeq2 its size
+  # factors); none is shown unavailable.
+  ids <- vapply(da_param(sens, "test")$choices, `[[`, "", "id")
+  expect_true(all(c("ancombc2", "linda", "maaslin2", "lefse", "dirmult_ttest", "deseq2") %in% ids))
+  expect_false(any(c("indicator_species", "metagenomeseq_zig") %in% ids))
+  for (ch in da_param(sens, "test")$choices) expect_null(ch$disabled, info = ch$id)
+
+  # Each method's settings take several values, on show, and say so; the
+  # others are the base run's, one value each.
+  setting <- function (id, name) Filter(function (p) p$name == name, sens$methods[[id]])[[1]]
+  pc <- setting("ancombc2", "pseudocount")
+  expect_true(pc$vary)
+  expect_null(pc$max_n)
+  expect_identical(pc$tier, "main")
+  expect_match(pc$tip, "varied over its usual values")
+  expect_null(pc$when)
+  expect_match(setting("ancombc2", "zeros")$tip, "Several values vary it[.]$")
+  expect_true(setting("maaslin2", "zeros")$vary)
+  expect_true(setting("dirmult_ttest", "scale_sd")$vary)
+  expect_true(setting("deseq2", "norm")$vary)
+  expect_null(setting("ancombc2", "alpha")$vary)
+  expect_identical(setting("ancombc2", "alpha")$max_n, 1L)
 
   # A model method without `given` takes the covariates in a model built from parts.
   args <- check_page_request("sensitivity", list(), summary, state)$steps$sensitivity$args
   expect_identical(args[c("test", "groups", "formula")], list(test = "ancombc2", groups = "Sex", formula = "~ Sex + Age"))
   expect_null(check_page_request("sensitivity", list(steps = list(sensitivity = list(test = "da_wilcoxon"))), summary, state)$steps$sensitivity$args$formula)
 
-  # Each setting to vary is in force only for the tests that take it
-  # (mieco's rules turned around), and the page's pseudocounts are not
-  # sent to a test that takes none.
-  expect_identical(da_param(sens, "pseudocounts")$when[[1]]$param, "test")
-  expect_false("maaslin2" %in% da_param(sens, "pseudocounts")$when[[1]]$is)
-  expect_true("maaslin2" %in% da_param(sens, "zeros")$when[[1]]$is)
-  expect_identical(da_param(sens, "scale_sds")$when[[1]]$is, c("dirmult_ttest", "dirmult_lm"))
-  maas <- check_page_request("sensitivity", list(steps = list(sensitivity = list(test = "maaslin2", zeros = TRUE))), summary, state)$steps$sensitivity$args
-  expect_null(maas$pseudocounts)
-  expect_true(maas$zeros)
+  # Nothing to set for any method: with no setting varied, mieco varies its
+  # default settings. Several values of a setting are accepted.
+  for (id in c("maaslin2", "lefse", "deseq2")) {
+    req <- check_page_request("sensitivity", list(steps = list(sensitivity = list(test = id))), summary, state)
+    expect_length(req$needs, 0)
+    expect_identical(req$steps$sensitivity$args$test, id)
+  }
+  maas <- check_page_request("sensitivity", list(steps = list(sensitivity = list(test = "maaslin2", zeros = c("mult", "czm")))), summary, state)$steps$sensitivity$args
+  expect_identical(maas$zeros, c("mult", "czm"))
 })
 
 
@@ -391,22 +405,22 @@ test_that("Sensitivity runs on the demo data with ANCOM-BC2, a Wilcoxon test and
 
   # Other methods: a Wilcoxon test over pseudocounts, and the
   # Dirichlet-multinomial t-test over scale uncertainties.
-  wil <- da_run(op, "sensitivity", list(steps = list(sensitivity = list(test = "da_wilcoxon"))))
+  wil <- da_run(op, "sensitivity", list(steps = list(sensitivity = list(test = "da_wilcoxon", pseudocount = c(0.5, 1)))))
   expect_match(wil$code, "da_sensitivity\\(counts,\\s+test = \"da_wilcoxon\"")
   expect_match(wil$methods$text, "Wilcoxon")
   env <- da_eval_code(op, wil$code)
   expect_identical(nrow(as.data.frame(env$sensitivity)), wil$tables[[1]]$n_rows)
 
-  dir <- da_run(op, "sensitivity", list(steps = list(sensitivity = list(test = "dirmult_ttest", pseudocounts = NA, scale_sds = c(0, 0.5)))))
-  expect_match(dir$code, "scale_sds = c(0, 0.5)", fixed = TRUE)
-  expect_no_match(dir$code, "pseudocounts", fixed = TRUE)
+  dir <- da_run(op, "sensitivity", list(steps = list(sensitivity = list(test = "dirmult_ttest", scale_sd = c(0, 0.5)))))
+  expect_match(dir$code, "scale_sd = c(0, 0.5)", fixed = TRUE)
+  expect_no_match(dir$code, "pseudocount", fixed = TRUE)
   expect_gt(file.size(da_image(op, dir)), 3000)
 
-  # The page's pseudocounts are for the tests that take one: MaAsLin 2
-  # takes none, so what to vary is asked for where it can be set.
-  msg <- da_refused(op, "sensitivity", list(steps = list(sensitivity = list(test = "maaslin2"))))
-  expect_match(msg, "'Zeros'")
-  expect_no_match(msg, "pseudocount")
+  # MaAsLin 2 takes no pseudocount: its zero replacements are varied
+  # instead, chosen in a multiple choice.
+  maas <- da_run(op, "sensitivity", list(steps = list(sensitivity = list(test = "maaslin2", zeros = c("mult", "czm")))))
+  expect_match(maas$code, "da_sensitivity\\(counts,\\s+test = \"maaslin2\"")
+  expect_true(any(grepl("^zeros = ", da_table_df(maas$tables[[1]])$setting)))
 })
 
 

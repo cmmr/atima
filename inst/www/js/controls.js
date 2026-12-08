@@ -155,6 +155,7 @@ function numbersBox(p, value, emit, id, integer) {
 const editors = {
 
   choice(p, env, value, emit, id) {
+    if (p.vary) return severalChoices(p, value, emit, id);
     const def = S.defaultOf(p);
     // Choices from one of mieco's registries (a transform, say) have names
     // and say what they are for: a picker shows the short name, and in the
@@ -322,6 +323,22 @@ export function control(p, { value, set, active = true, why = null, env }) {
  * option: its short name on the control; in the open list its long name
  * and what it is for, or why it cannot be chosen, or what makes it doubtful.
  */
+/**
+ * A setting that a sensitivity analysis varies (`vary`): several choices
+ * vary it, one is the base run's. The default, one value, is shown chosen;
+ * left as it is, or emptied, nothing is sent.
+ */
+function severalChoices(p, value, emit, id) {
+  const def  = S.defaultOf(p);
+  const base = def === null || def === undefined ? [] : [].concat(def);
+  const el = picker({
+    id, multiple: true, wide: true, placeholder: p.null ? noDot(p.null) : 'None',
+    options: (p.choices || []).map(c => c !== null && typeof c === 'object' ? choiceOption(c) : { value: c, label: String(c) }),
+    value: Array.isArray(value) ? value : (value === UNSET || value === null ? base : [value]),
+    onchange: v => emit(v.length && !S.same(v, base) ? v : UNSET) });
+  return { inline: el, below: el.chips };
+}
+
 function choiceOption(c, group = null) {
   return { value: c.id, label: c.name || c.id, short: c.short || null, group,
     desc: c.use_when || c.help || null, disabled: c.disabled || null, warn: c.warn || null };

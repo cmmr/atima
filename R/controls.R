@@ -89,13 +89,19 @@ control_fn_labels <- list(
   rarefaction_curve     = list(q = "Order (q)") )
 
 
-#' A control's label: the function's own, else the general one, else its
+#' A control's label: the function's own, else the general one (`norm` is
+#' "Transform", or "Normalization" beside a `transform`), else its
 #' name ("n_trees" -> "Trees", "max_depth" -> "Max depth").
 #' @param fn  The mieco function (or plot function) whose argument it is.
 #' @noRd
 param_label <- function (name, fn = NULL) {
   own <- if (!is.null(fn)) control_fn_labels[[fn]][[name]]
   if (!is.null(own)) return (own)
+  # A function with a transform of its own as well (`maaslin2()`) has
+  # its `norm` called what it is there.
+  if (identical(name, "norm") && is_scalar_character(fn) && fn %in% getNamespaceExports("mieco") &&
+      "transform" %in% names(formals(getExportedValue("mieco", fn))))
+    return ("Normalization")
   if (name %in% names(param_labels)) return (param_labels[[name]])
   label <- sub("^n_", "", name)
   label <- gsub("[_.]", " ", label)
@@ -222,7 +228,10 @@ control_tip <- function (p) {
   text <- sub(", (a|an|one|any) [^,]*\\b(number|numbers|integer)\\b[^,]*$", "", text, perl = TRUE)
   text <- sub(",? such as [^,]*[(\"'][^,]*$", "", text, perl = TRUE)
   text <- trimws(sub("[,;]$", "", text))
-  # "The name of an ordination method" -> "Which ordination method to use".
+  # "The name of an ordination method" -> "Which ordination method to use";
+  # "The name of a DA method, that has ..." -> "Which DA method to use, one
+  # that has ...".
+  text <- sub("^The name of (a|an) ([^,]+), that (.+)$", "Which \\2 to use, one that \\3", text)
   text <- sub("^The name of (a|an) (.+)$", "Which \\2 to use", text)
   if (nzchar(text)) text <- paste0(toupper(substr(text, 1, 1)), substring(text, 2), ".")
   if (isTRUE(p[['wired']])) text <- trimws(paste(text, "Its default comes from the project's roles."))

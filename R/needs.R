@@ -83,7 +83,8 @@ missing_required <- function (fns, args, shown, data = list()) {
           p[['name']] %in% shown && !has_value(args[[p[['name']]]]))
         out <- c(out, p[['name']])
     for (rule in entry[['rules']]) {
-      if (!all(vapply(rule[['when']], function (cond) cond_holds(cond, arg_value(entry, args, cond[['param']]), data), logical(1))))
+      value <- function (name) arg_value(entry, args, name)
+      if (!all(vapply(rule[['when']], function (cond) cond_holds(cond, value(cond[['param']]), data, value), logical(1))))
         next
       if (length(rule[['when']]) > 0)
         for (arg in intersect(unlist(Filter(is.character, rule[['requires']])), shown))
@@ -93,9 +94,8 @@ missing_required <- function (fns, args, shown, data = list()) {
         if ("..." %in% set) {
           can <- intersect(setdiff(set, "..."), shown)
         } else {
-          # Otherwise only where the others leave some of the set in force
-          # (with MaAsLin 2, of `da_sensitivity()`'s settings to vary, only
-          # `zeros`): the first of those is what to set.
+          # Otherwise only where the others leave some of the set in force:
+          # the first of those is what to set.
           can <- intersect(setdiff(set, rules_forbid(f, args, data)), shown)
           if (length(can) == length(intersect(set, shown))) next
         }

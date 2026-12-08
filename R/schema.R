@@ -434,7 +434,9 @@ step_schema <- function (name, step, ctx, wired) {
       methods <- list()
       for (ch in choices) {
         if (!fns && (!passes_dots(ch[['wrapper']]) || is.na(ch[['fn']] %||% NA))) next
-        methods[[ch[['id']]]] <- unname(present_params(with_defaults(step_params(step, ch[['fn']], exclude = names(params)), step, wired), method = !fns))
+        own <- present_params(with_defaults(step_params(step, ch[['fn']], exclude = names(params)), step, wired), method = !fns)
+        if (!fns && varies_dots(ch[['wrapper']])) own <- vary_settings(own, ch)
+        methods[[ch[['id']]]] <- unname(own)
       }
     }
   }
@@ -471,6 +473,47 @@ step_schema <- function (name, step, ctx, wired) {
   out[['requires']] <- requires
   out[['title']]    <- step[['title']]
   out
+}
+
+
+#' Does a wrapper vary its method's settings? `da_sensitivity()`'s `...`
+#' (mieco's `vary`) takes the settings of its `test` with several values.
+#' @noRd
+varies_dots <- function (fn) {
+  is_scalar_character(fn) && !is.na(fn) &&
+    any(vapply(mieco_entry(fn)[['params']], function (p) identical(p[['type']], "dots") && isTRUE(p[['vary']]), logical(1)))
+}
+
+
+#' The settings a wrapper varies of one of its methods (`varies_dots()`):
+#' those of the method's choice (its `settings` in mieco's registry). Each
+#' takes several values, which vary it, or one, the base run's
+#' (`mieco_check()` allows as much), and is on show, being what the page is
+#' about. With none given several values, mieco varies the method's default
+#' settings (`default_settings`), which their help says. A setting's
+#' condition on another setting (`pseudocount` only without `zeros`) is
+#' dropped: the two are varied in runs of their own.
+#' @param params  The method's controls (`present_params()`).
+#' @param choice  The method's row of the registry.
+#' @noRd
+vary_settings <- function (params, choice) {
+  listed <- function (x) if (is.null(x) || is.na(x)) character(0) else trimws(strsplit(x, ",", fixed = TRUE)[[1]])
+  sets   <- listed(choice[['settings']])
+  dflt   <- listed(choice[['default_settings']])
+  for (name in intersect(names(params), sets)) {
+    p <- params[[name]]
+    p[['max_n']] <- NULL
+    p[['vary']]  <- TRUE
+    p[['tier']]  <- "main"
+    p[['order']] <- 50L
+    p[['when']]  <- Filter(function (c) !any(when_params(list(c)) %in% sets), p[['when']] %||% list())
+    if (length(p[['when']]) == 0) p[['when']] <- NULL
+    p[['tip']]   <- trimws(paste(p[['tip']], if (name %in% dflt)
+      "Several values vary it. With no setting given several values, this one is varied over its usual values."
+      else "Several values vary it."))
+    params[[name]] <- p
+  }
+  params
 }
 
 
@@ -553,8 +596,8 @@ rules_as_when <- function (rules, params) {
 
 
 #' A rule of mieco's that, when one argument is given, requires others to
-#' have some values (`da_sensitivity()`'s `pseudocounts` only with a test
-#' that takes a pseudocount): the argument, and the conditions. `NULL` for
+#' have some values (an argument of one method only with that method's
+#' choice): the argument, and the conditions. `NULL` for
 #' a rule of another shape, as one that requires another argument to be
 #' given (`term` needs `formula`), which is a need, not a condition.
 #' @noRd
@@ -1134,8 +1177,7 @@ check_step <- function (step, given, wired, data, ctx, state = list()) {
 
   # Nor does a default from the roles or atima's apply where the other
   # arguments rule it out (`groups` of `hill_extrapolation()` without
-  # `incidence`; the Sensitivity page's pseudocounts for a test that
-  # takes none).
+  # `incidence`).
   defaulted <- c(wired_here, setdiff(names(step[['defaults']]), names(given)))
   args <- args[setdiff(names(args), intersect(defaulted, rules_forbid(fn, args, data)))]
 
@@ -1189,7 +1231,8 @@ check_step <- function (step, given, wired, data, ctx, state = list()) {
 rules_forbid <- function (fn, args, data = list()) {
   entry <- mieco_entry(fn)
   out   <- character(0)
-  holds <- function (cond) cond_holds(cond, arg_value(entry, args, cond[['param']]), data)
+  value <- function (name) arg_value(entry, args, name)
+  holds <- function (cond) cond_holds(cond, value(cond[['param']]), data, value)
   for (rule in entry[['rules']]) {
     if (!is.null(rule[['forbids']]) && length(rule[['when']]) > 0 &&
         all(vapply(rule[['when']], holds, logical(1))))
@@ -1217,9 +1260,13 @@ arg_value <- function (entry, args, name) {
 #' (a column, or values, with exactly that many levels), `max_levels`
 #' (numbers, or at most that many levels), or `min` and `max`. A column's
 #' levels are those `check_data()` gives; a column it does not describe as
-#' categorical is taken to hold, as `mieco_check()` takes it.
+#' categorical is taken to hold, as `mieco_check()` takes it. A condition
+#' `any` holds when any of its conditions does, each of its own argument,
+#' so it needs `value`, a function of an argument's name.
 #' @noRd
-cond_holds <- function (cond, v, data = list()) {
+cond_holds <- function (cond, v, data = list(), value = NULL) {
+  if (!is.null(cond[['any']]))
+    return (!is.null(value) && any(vapply(cond[['any']], function (c) cond_holds(c, value(c[['param']]), data, value), logical(1))))
   one    <- length(v) == 1 && !is.list(v)
   n_lev  <- function () {
     if (is_scalar_character(v)) {
