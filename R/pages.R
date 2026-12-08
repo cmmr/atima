@@ -32,12 +32,14 @@
 
 
 # The areas, in the order of the navigation, with their labels and icons.
+# `short` is the label in the navigation, where the full one does not fit
+# on one line.
 page_areas <- list(
   data         = list(label = "Data check",             icon = "magnifying-glass-chart"),
   composition  = list(label = "Composition",            icon = "chart-column"),
   alpha        = list(label = "Alpha diversity",        icon = "seedling"),
   beta         = list(label = "Beta diversity",         icon = "diagram-project"),
-  da           = list(label = "Differential abundance", icon = "scale-unbalanced"),
+  da           = list(label = "Differential abundance", icon = "scale-unbalanced", short = "Diff. abundance"),
   longitudinal = list(label = "Longitudinal",           icon = "chart-line"),
   associations = list(label = "Associations",           icon = "circle-nodes"),
   prediction   = list(label = "Prediction",             icon = "bullseye"),
@@ -405,7 +407,7 @@ pages_overview <- function () {
     ids <- names(Filter(function (p) p[['area']] == area, page_registry()))
     list(
       id    = unbox(area),
-      label = unbox(page_areas[[area]][['label']]),
+      label = unbox(page_areas[[area]][['short']] %||% page_areas[[area]][['label']]),
       icon  = unbox(page_areas[[area]][['icon']]),
       pages = lapply(ids, function (id) {
         def <- page_registry()[[id]]

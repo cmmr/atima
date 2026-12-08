@@ -12,7 +12,8 @@ pages_data <- function () list(
   # the counts before rarefying, which is what they help to choose.
   reads = page(
     area   = "data",
-    label  = "Reads and rarefaction",
+    label  = "Rarefaction",
+    title  = "Reads and rarefaction",
     needs  = page_needs(data_type = "counts"),
     chain  = list(rarefaction = step("rarefaction_curve")),
     result = "rarefaction",

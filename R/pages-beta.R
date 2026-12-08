@@ -94,7 +94,8 @@ list(
   # the other's (nestedness).
   turnover = page(
     area   = "beta",
-    label  = "Turnover and nestedness",
+    label  = "Turnover",
+    title  = "Turnover and nestedness",
     chain  = list(
       part = step("beta_partition", title = "Partition", hide = c("pairs", "clust")) ),
     result = "part",
@@ -105,7 +106,8 @@ list(
   # of groups (SIMPER).
   drivers = page(
     area   = "beta",
-    label  = "What drives the difference",
+    label  = "What drives it",
+    title  = "What drives the difference",
     needs  = page_needs(roles = "group"),
     chain  = list(
       contrib = step("simper", title = "Contributions") ),

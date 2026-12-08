@@ -225,11 +225,14 @@ ordination = list(
 
 From mieco's topics registry at `e688b3a`. "Needs" is what must be true of
 the project for the page to be offered; other pages are listed disabled
-with the reason.
+with the reason. Where a label would not fit on one line of the
+navigation, the navigation has a shorter one: a page's full name, its
+heading, is in quotes after it, and an area's short label after its
+name.
 
 | Area | Page | mieco | Needs |
 |---|---|---|---|
-| **Data check** | Reads and rarefaction | `rarefaction_curve()` | counts |
+| **Data check** | Rarefaction ("Reads and rarefaction") | `rarefaction_curve()` | counts |
 | | Zeros | `zero_pattern()` | |
 | | Contaminants | `decontam()`, `decontam_not()` | `control` or `concentration` |
 | | Batch effects | `batch_correct()` (5 methods) | `batch` |
@@ -245,10 +248,10 @@ with the reason.
 | | Distances | `beta_div()` + `plot_heatmap()` | |
 | | Group tests | `dist_test()`: PERMANOVA, PERMDISP, ANOSIM, MRPP, MiRKAT | `group` |
 | | What explains it | `envfit()`, `varpart()`, `forward_select()`, `bioenv()` | numeric or categorical columns |
-| | Turnover and nestedness | `beta_partition()` | |
-| | What drives the difference | `simper()` | `group` |
+| | Turnover ("Turnover and nestedness") | `beta_partition()` | |
+| | What drives it ("What drives the difference") | `simper()` | `group` |
 | | Matrix correlation | `mantel()`, `mantel_partial()`, `mantel_regression()` | |
-| **Differential abundance** | Test | `da_test()` (23 tests), ANCOM-BC's post-hoc tests | `group` or a model |
+| **Differential abundance** ("Diff. abundance") | Test | `da_test()` (23 tests), ANCOM-BC's post-hoc tests | `group` or a model |
 | | Sensitivity | `da_sensitivity()` | |
 | | Log ratios | `log_ratio()`, `balance()` | |
 | **Longitudinal** | Volatility | `volatility()`, `first_differences()`, `first_distances()` | `subject`, `time` |

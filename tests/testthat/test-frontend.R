@@ -240,12 +240,13 @@ test_that("the navigation lists the ten areas and their pages, with short labels
   expect_match(main, "navLink(`#/page/${page.id}`", fixed = TRUE)
   expect_match(main, "page:     { show: analysis.show", fixed = TRUE)
 
-  # A page's link fits one line of the navigation: 26 characters at most
-  # ("What drives the difference"); an area's heading 22.
+  # A page's link fits one line of the navigation, 124 pixels: 19
+  # characters at most ("Log-ratio signature"); an area's heading, 104
+  # pixels in a bolder face, 15 ("Alpha diversity", "Diff. abundance").
   labels <- unlist(lapply(overview$areas, function (a) vapply(a$pages, `[[`, "", "label")))
-  expect_true(all(nchar(labels) <= 26L), info = paste(labels[nchar(labels) > 26L], collapse = ", "))
+  expect_true(all(nchar(labels) <= 19L), info = paste(labels[nchar(labels) > 19L], collapse = ", "))
   areas <- vapply(overview$areas, `[[`, "", "label")
-  expect_true(all(nchar(areas) <= 22L), info = paste(areas[nchar(areas) > 22L], collapse = ", "))
+  expect_true(all(nchar(areas) <= 15L), info = paste(areas[nchar(areas) > 15L], collapse = ", "))
   expect_identical(anyDuplicated(labels), 0L)
 
   # The links written in main.js: navLink('#/page', 'Label', ...).
