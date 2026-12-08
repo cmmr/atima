@@ -251,16 +251,36 @@ label.inline { display: flex; align-items: center; gap: 7px; font-weight: 400; f
    page, beside its control, with each option's long name and what it is
    for under its short name (placed by widgets.js). */
 .picker-popup.wide { position: fixed; z-index: 60; min-width: 0; }
-.picker-popup.wide .picker-list { max-height: 420px; }
-.picker-option { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
-.picker-head { display: flex; align-items: baseline; gap: 7px; min-width: 0; }
+.picker-popup.wide .picker-list { max-height: 420px; padding: 0; }
+.picker-option { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
+.picker-head { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
 .picker-head .picker-label { flex: none; }
 .picker-long { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11.5px; font-weight: 400; color: var(--text-soft); }
 .picker-desc { font-size: 11.5px; font-weight: 400; line-height: 1.35; color: var(--text-soft); }
 .picker-desc.warn { color: var(--warn); }
-.picker-list li.disabled { cursor: default; }
+.picker-desc > i { font-size: 10.5px; }
+
+/* A rich option (short name, long name, what it is for): a row of its own,
+   ruled off from the next, its short name bold; the chosen one has a bar
+   on its left and a check on its right. */
+.picker-list li.rich { align-items: flex-start; gap: 10px; padding: 7px 12px 8px 14px; border-radius: 0; border-bottom: 1px solid var(--line-soft); }
+.picker-list li.rich:last-child { border-bottom: 0; }
+.picker-list li.rich .picker-label { font-weight: 650; color: var(--navy-2); }
+.picker-list li.rich.cursor, .picker-list li.rich:hover { background: #f1f5fb; }
+.picker-list li.rich.on { background: #e8f0fe; box-shadow: inset 3px 0 0 var(--accent); }
+.picker-on { flex: none; margin-left: auto; align-self: center; color: var(--accent); font-size: 12px; }
+.picker-popup.wide .picker-list li.picker-group {
+  position: sticky; top: 0; z-index: 1; padding: 8px 14px 5px; border-bottom: 1px solid var(--line);
+  background: #f7f9fc; border-radius: 0; font-weight: 600; }
+
+/* One that cannot be chosen: faded and flat, the reason why in its place. */
+.picker-list li.disabled { cursor: not-allowed; }
 .picker-list li.disabled .picker-label { color: #9aa3ad; }
-.picker-list li.disabled:hover { background: none; }
+.picker-list li.disabled:hover, .picker-list li.rich.disabled:hover { background: none; }
+.picker-list li.rich.disabled { background: #fafbfc; }
+.picker-list li.rich.disabled .picker-head { opacity: .55; }
+.picker-list li.rich.disabled .picker-label { font-weight: 500; color: var(--text-soft); }
+.picker-desc.off { color: #8a939c; font-style: italic; }
 .swatch { display: inline-flex; height: 12px; width: 72px; flex: none; border-radius: 2px; overflow: hidden; border: 1px solid rgb(0 0 0 / 15%); }
 .swatch i { flex: 1; }
 .picker-face .swatch { width: 44px; }

@@ -273,15 +273,17 @@ export function picker({ options = [], value = null, multiple = false, iconOnly 
     h('span.picker-label', short && o.short ? o.short : o.label),
     o.note ? h('span.picker-note', o.note) : null ];
 
-  // An option in the list, with its long name and what it is for.
+  // An option in the list, with its long name and what it is for (a
+  // "rich" option): or why it cannot be chosen, or what makes it doubtful.
+  const rich = o => !!(o.short || o.desc || o.disabled || o.warn);
   const optionRow = o => {
-    if (!o.short && !o.desc && !o.disabled && !o.warn) return optionFace(o);
+    if (!rich(o)) return optionFace(o);
     const long = o.short && o.short.toLowerCase() !== String(o.label).toLowerCase() ? o.label : null;
     const line = o.disabled || o.warn || o.desc;
     return h('span.picker-option',
       h('span.picker-head', h('span.picker-label', o.short || o.label), long ? h('span.picker-long', long) : null),
       line ? h('span.picker-desc', { class: o.disabled ? 'off' : o.warn ? 'warn' : '' },
-        o.warn && !o.disabled ? [icon('triangle-exclamation'), ' '] : null, line) : null);
+        o.disabled ? [icon('ban'), ' Not available: '] : o.warn ? [icon('triangle-exclamation'), ' '] : null, line) : null);
   };
 
   const choosable = o => !o.disabled;
@@ -321,9 +323,10 @@ export function picker({ options = [], value = null, multiple = false, iconOnly 
       const on = multiple ? selected.some(v => same(v, o.value)) : same(selected, o.value);
       rows.push(h('li', {
         role: 'option', 'aria-selected': String(on), 'aria-disabled': o.disabled ? 'true' : null,
-        class: (on ? 'on ' : '') + (i === cursor ? 'cursor ' : '') + (o.disabled ? 'disabled' : ''),
+        class: (on ? 'on ' : '') + (i === cursor ? 'cursor ' : '') + (o.disabled ? 'disabled ' : '') + (rich(o) ? 'rich' : ''),
         onmousedown: e => { e.preventDefault(); if (choosable(o)) choose(o.value); },
-      }, multiple ? icon(on ? 'square-check' : 'square', 'picker-check') : null, optionRow(o)));
+      }, multiple ? icon(on ? 'square-check' : 'square', 'picker-check') : null, optionRow(o),
+        on && !multiple && rich(o) ? icon('check', 'picker-on') : null));
     });
     if (!shown.length) rows.push(h('li.picker-none', 'Nothing matches.'));
     if (hits.length > shown.length) rows.push(h('li.picker-none', `${hits.length - shown.length} more: type to narrow.`));
