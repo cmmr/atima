@@ -43,7 +43,8 @@ export function chosen(step, values) {
  * Does one of mieco's conditions hold for a value? `is` (a value, or a
  * list of values any of which will do), `not` (none of these), `not_null`,
  * `is_null`, or `min` and `max` (a number within them). A condition of
- * another kind (on a column's levels) is left to the server's check.
+ * another kind (on a column's levels) is left to the server's check. A
+ * condition `any` (several, any one of which will do) is `holds()`'s.
  */
 export function condHolds(c, v) {
   const none = v === null || v === undefined;
@@ -65,7 +66,8 @@ export function condHolds(c, v) {
  * the same step (`condHolds()`). All of them must hold.
  */
 export function holds(p, value) {
-  return (p.when || []).every(c => condHolds(c, value(c.param)));
+  const one = c => (c.any ? c.any.some(one) : condHolds(c, value(c.param)));
+  return (p.when || []).every(one);
 }
 
 /**
@@ -104,7 +106,8 @@ export function whenText(p) {
     const range = [c.min !== undefined ? `at least ${c.min}` : null, c.max !== undefined ? `at most ${c.max}` : null].filter(Boolean);
     return range.length ? `${c.param} is ${range.join(' and ')}` : null;
   };
-  const parts = (p.when || []).map(words).filter(Boolean);
+  const either = c => (c.any ? c.any.map(either).filter(Boolean).join(' or ') : words(c));
+  const parts = (p.when || []).map(either).filter(Boolean);
   return parts.length ? `Only used when ${parts.join(' and ')}.` : '';
 }
 

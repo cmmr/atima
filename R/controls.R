@@ -158,7 +158,7 @@ control_fn_hidden <- list(
 present_params <- function (params, sel = NULL, method = FALSE) {
   for (name in names(params)) {
     p    <- params[[name]]
-    when <- vapply(p[['when']] %||% list(), function (c) as.character(c[['param']] %||% ""), "")
+    when <- when_params(p[['when']])
     main <- identical(name, sel) || isTRUE(p[['wired']]) || (!is.null(sel) && sel %in% when) ||
       (!method && (name %in% control_main ||
                    (p[['type']] %in% control_data_types && !name %in% control_more) ||
@@ -187,6 +187,15 @@ control_plot_methods <- list(
     centroids = c("dbrda", "capscale", "rda", "cca", "plsda", "splsda", "oplsda"),
     links     = c("pca", "rpca", "rpca_phylo"),
     target    = character(0) ) )
+
+
+#' The arguments a control's conditions (`when`) name, also within a
+#' condition `any` (several, any one of which will do).
+#' @noRd
+when_params <- function (when) {
+  unlist(lapply(when %||% list(), function (c)
+    if (!is.null(c[['any']])) when_params(c[['any']]) else as.character(c[['param']] %||% character(0))))
+}
 
 
 #______________________________________________________________________________

@@ -362,6 +362,13 @@ test_that("settings that no longer suit the page or the project are dropped", {
   expect_true(js$get("holds({ when: [{ param: 'by', not: 'coverage' }] }, () => 'depth')"))
   expect_false(js$get("holds({ when: [{ param: 'by', not: 'coverage' }] }, () => 'coverage')"))
   expect_true(js$get("holds({ when: [{ param: 'k', is_null: true }] }, () => null)"))
+  # Any one of several (beta_div()'s pseudocount: a norm or a metric that
+  # takes logs).
+  js$eval("var pc = { when: [{ any: [{ param: 'norm', is: ['clr', 'log'] }, { param: 'metric', is: ['aitchison'] }] }] };")
+  expect_true(js$get("holds(pc, n => ({ norm: 'none', metric: 'aitchison' })[n])"))
+  expect_true(js$get("holds(pc, n => ({ norm: 'clr', metric: 'bray' })[n])"))
+  expect_false(js$get("holds(pc, n => ({ norm: 'none', metric: 'bray' })[n])"))
+  expect_identical(js$get("whenText(pc)"), "Only used when norm is clr or log or metric is aitchison.")
   expect_false(js$get("holds({ when: [{ param: 'k', max: 2 }] }, () => 3)"))
 
   # The ranks a feature can be grouped by: those coarser than the

@@ -55,8 +55,12 @@ test_that("the step's selector and what picks the samples' variables are on show
   expect_identical(c(metric$tier, metric$label), c("main", "Metric"))
   expect_identical(metric$order, 0L)
   expect_identical(by(dist)$norm$tier, "more")
-  # Shown only for the one metric it belongs to, and then on show.
+  # Shown only for the one metric it belongs to, and then on show; also
+  # where its conditions are several, any of which will do (a pseudocount
+  # for a norm or a metric that takes logs).
   expect_identical(by(dist)$power$tier, "main")
+  expect_setequal(when_params(by(dist)$pseudocount$when), c("norm", "metric"))
+  expect_identical(by(dist)$pseudocount$tier, "main")
   expect_identical(by(dist)$power$label, "Minkowski power")
 
   method <- by(ord)$method
