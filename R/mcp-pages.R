@@ -656,7 +656,8 @@ tool_step_json <- function (s) {
 #' @return A list of `list(role, label, value, said)`.
 #' @noRd
 role_changes <- function (before, after) {
-  b   <- before[['roles']] %||% list()
+  # Roles nobody confirmed (the guessed sample groups) were not set.
+  b   <- if (isTRUE(before[['confirmed']])) before[['roles']] %||% list() else list()
   a   <- after[['roles']] %||% list()
   key <- function (x) as.character(toJSON(x, auto_unbox = TRUE, null = "null"))
   out <- list()

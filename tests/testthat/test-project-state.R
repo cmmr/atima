@@ -81,12 +81,36 @@ test_that("an upload is detected, and waits for the confirmation screen", {
   expect_identical(unlist(op$BIOM$detected$roles$group), "Body Site")
   expect_length(op$BIOM$stored, 0L)
   expect_false(op$BIOM$state$confirmed)
-  expect_length(op$BIOM$state$roles, 0L)              # guesses are not used until confirmed
+  # Of the guesses, only the sample groups are in force until confirmed.
+  expect_identical(names(op$BIOM$state$roles), "group")
+  expect_identical(unlist(op$BIOM$state$roles$group), "Body Site")
   expect_match(op$BIOM$preparation, "rarefied to")
 
   # The state in force: what was detected, with a default preparation.
   expect_identical(op$BIOM$state$columns$Age, "numeric")
   expect_identical(op$BIOM$state$preparation$depth$depth, op$BIOM$detected$depth)
+})
+
+
+test_that("a project nothing was confirmed for takes the guessed groups, and only them", {
+
+  detected <- list(
+    data_type = "counts", depth = 100L,
+    columns   = list(Site = "categorical", Patient = "categorical", Age = "numeric"),
+    roles     = list(group = "Site", subject = "Patient", control = list(column = "Site", levels = "blank")) )
+  expect_identical(state_effective(list(), detected)$roles, list(group = "Site"))
+
+  # An older atima's import, with only its depth stored, is not confirmed either.
+  old <- list(preparation = list(depth = list(route = "rarefy", depth = 50L, seed = 0L)))
+  expect_identical(state_effective(old, detected)$roles, list(group = "Site"))
+
+  # Confirmed roles, or none ("Skip for now"), are what is in force.
+  expect_identical(state_effective(list(confirmed = TRUE, roles = list(group = "Patient")), detected)$roles, list(group = "Patient"))
+  expect_length(state_effective(list(confirmed = TRUE, roles = list()), detected)$roles, 0L)
+
+  # No guess, or a guess at a column no longer categorical: no groups.
+  expect_length(state_effective(list(), replace(detected, "roles", list(list(subject = "Patient"))))$roles, 0L)
+  expect_length(state_effective(list(), utils::modifyList(detected, list(columns = list(Site = "ignore"))))$roles, 0L)
 })
 
 

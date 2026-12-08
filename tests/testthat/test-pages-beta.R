@@ -31,6 +31,8 @@ test_that("Distances: a heat map of every pair, and the matrix", {
 test_that("Group tests: PERMANOVA and PERMDISP by default, the other group tests, not the Mantel tests", {
 
   op <- local_open_project()
+  expect_null(page_schema_of(op, "group-tests")$unmet)          # the guessed groups, until confirmed
+  set_roles(op, json_empty())
   expect_match(page_schema_of(op, "group-tests")$unmet, "sample groups")
   set_roles(op, list(group = "Body Site"))
 
@@ -134,6 +136,7 @@ test_that("Turnover and nestedness: the partition of each pair's dissimilarity",
 test_that("What drives the difference: SIMPER between each pair of groups", {
 
   op <- local_open_project()
+  set_roles(op, json_empty())
   expect_match(page_schema_of(op, "drivers")$unmet, "sample groups")
   set_roles(op, list(group = "Sex"))
 

@@ -43,6 +43,16 @@ copy_visits <- function (DB, draft_id) {
 # A request that makes the Compare page run on hmp50: its test needs groups.
 alpha_request <- list(steps = list(test = list(groups = "Body Site")))
 
+# A project's roles set to none, as "Skip for now" leaves them, through
+# `call` (`mcp$call`, or an app's): until the roles are confirmed, a
+# project has its guessed sample groups.
+no_roles <- function (call, key) {
+  state <- call("describe_project", list(project = key))$structuredContent$state
+  state$confirmed <- TRUE
+  state$roles <- json_empty()
+  expect_false(isTRUE(call("set_project_state", list(project = key, state = state))$isError))
+}
+
 
 test_that("the analysis tools are declared like their routes", {
 
@@ -181,6 +191,7 @@ test_that("list_pages lists every page, and with a project why it cannot use som
 test_that("run_page answers a request with missing settings with what to set, not an error", {
 
   mcp <- local_mcp()
+  no_roles(mcp$call, "hmp50")
 
   result <- mcp$call("run_page", list(project = "hmp50", page = "alpha", request = json_empty()))
   expect_false(result$isError)
@@ -196,7 +207,7 @@ test_that("run_page answers a request with missing settings with what to set, no
   # The same answer as the browser's route.
   REQ <- mcp$REQ
   REQ$SESSION <- tool_session(REQ, list(user_id = local_owner(REQ$DB), scope = oauth_scopes), "hmp50", "viewer")
-  route <- api_page_run(REQ, "alpha", check_page_request("alpha", list(), memo_get(REQ), state_effective(list(), memo_get(REQ)$detected)))
+  route <- api_page_run(REQ, "alpha", check_page_request("alpha", list(), memo_get(REQ), state_effective(list(confirmed = TRUE, roles = list()), memo_get(REQ)$detected)))
   expect_identical(json_round(data$needs), json_round(route$needs))
 
   # A request the checks refuse is refused, in the browser's words.
@@ -490,6 +501,7 @@ test_that("results can be kept, listed, ordered, downloaded as the Report, taken
   id  <- project_row(mcp$DB, key)$project_id
 
   # Not a request with needs.
+  no_roles(mcp$call, key)
   expect_tool_refusal(mcp$call("keep_result", list(project = key, page = "alpha", request = json_empty())), "settings are complete")
 
   ran  <- mcp$call("run_page", list(project = key, page = "alpha", request = alpha_request))$structuredContent
@@ -498,7 +510,7 @@ test_that("results can be kept, listed, ordered, downloaded as the Report, taken
   item <- kept$structuredContent$item
   expect_identical(item$caption, "Diversity by body site")
   expect_identical(kept$structuredContent$n_items, 1L)
-  expect_setequal(unlist(kept$structuredContent$working_copy$parts), c("visit_log", "report"))
+  expect_setequal(unlist(kept$structuredContent$working_copy$parts), c("state", "visit_log", "report"))   # state: no_roles()
 
   # In the caller's working copy.
   row <- db_query(mcp$DB, "SELECT * FROM report_items WHERE item_id = ?", "TR1", list(item$item_id))
@@ -597,6 +609,7 @@ test_that("on a server with accounts, the analysis tools follow the app's scope 
 
   # A needs answer is not a run in the usage record; a run is a plot of
   # its page, a download a download of it.
+  no_roles(function (tool, args) call_as(app, writer$access_token, tool, args), key)
   call_as(app, writer$access_token, "run_page", list(project = key, page = "alpha", request = alpha_request))
   call_as(app, writer$access_token, "run_page", list(project = key, page = "alpha", request = json_empty()))
   call_as(app, writer$access_token, "download_page", list(project = key, page = "alpha", request = alpha_request, what = "code"))

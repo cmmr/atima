@@ -172,8 +172,9 @@ sample groups, the subject, the time points, the controls), and its old
 rarefaction depth becomes its preparation's depth. The first time an
 editor opens it, atima shows the confirmation screen with these guesses,
 as it does after an upload. Until they are confirmed, the analysis pages
-use none of the guessed roles: a page that needs one, such as a
-comparison of groups, says so. A viewer is not shown the screen and sees
+use the guessed sample groups and none of the other guessed roles: a
+page that needs one of those, such as one that follows subjects over
+time, says so. A viewer is not shown the screen and sees
 the project as it is.
 
 ### How sharing carries over

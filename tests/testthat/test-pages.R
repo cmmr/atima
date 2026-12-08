@@ -78,7 +78,7 @@ test_that("the registry lists 36 pages in ten areas, with Ordination built", {
 test_that("a page that is not built, or that a project cannot use, says why", {
 
   summary <- hmp50_summary()
-  state   <- hmp50_state(summary)
+  state   <- hmp50_state(summary, roles = NULL)
 
   expect_match(page_unmet(page("beta", "Example", fns = "beta_div"), state), "not built")
   expect_null(page_unmet(page_def("ordination"), state))
@@ -221,8 +221,12 @@ test_that("defaults come from the project's roles", {
   summary <- hmp50_summary()
 
   # No role: no default.
-  schema <- page_schema("ordination", summary, hmp50_state(summary))
+  schema <- page_schema("ordination", summary, hmp50_state(summary, roles = NULL))
   expect_null(param_of(step_of(schema, "test"), "groups")$default)
+
+  # Nothing confirmed: the guessed sample groups.
+  schema <- page_schema("ordination", summary, hmp50_state(summary))
+  expect_identical(param_of(step_of(schema, "test"), "groups")$default, "Body Site")
 
   # The sample groups: the test's groups and the scatter plot's colours.
   schema <- page_schema("ordination", summary, hmp50_state(summary, roles = list(group = "Body Site")))

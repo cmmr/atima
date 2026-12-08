@@ -68,7 +68,8 @@ test_that("a run that fails is in the log with its reason; one that needs settin
   expect_match(one$needs[[1]]$message, "at least two different values ('Groups' in the Diversity test box)", fixed = TRUE)
   expect_identical(nrow(visits_of(op)), 1L)
 
-  # Needs: no entry.
+  # Needs: no entry. (Without the guessed groups, the outcome is not set.)
+  set_roles(op, json_empty())
   J(op$post("/api/page/run", list(page = "random-forest", request = list())))
   expect_identical(nrow(visits_of(op)), 1L)
 })
@@ -162,6 +163,7 @@ test_that("a page's downloads: the figure's parts as files, safe names, and a zi
 
   # A table the page does not have; a request that needs settings.
   expect_identical(op$post("/api/page/download", list(page = "alpha", request = alpha_req, what = "table", table = 9L))$status, 400L)
+  set_roles(op, json_empty())
   body <- J(op$post("/api/page/download", list(page = "alpha", request = list(), what = "zip")))
   expect_identical(body$needs[[1]]$param, "groups")
 

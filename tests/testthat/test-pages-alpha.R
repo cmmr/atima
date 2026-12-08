@@ -70,6 +70,7 @@ test_that("Compare: depth-sensitive metrics warn on counts that are not rarefied
 test_that("Compare without sample groups says what to choose", {
 
   op   <- local_open_project()
+  set_roles(op, json_empty())
   resp <- op$post("/api/page/run", list(page = "alpha", request = list(steps = list(alpha = list(metric = "shannon")))))
   expect_identical(resp$status, 200L)
   expect_match(response_json(resp)$needs[[1]]$message, "Choose a column under 'Groups' in the Diversity test box", fixed = TRUE)

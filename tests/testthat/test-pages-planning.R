@@ -3,6 +3,7 @@
 
 test_that("Power needs the sample groups of the pilot study", {
   op     <- local_open_project()
+  set_roles(op, json_empty())
   schema <- response_json(op$post("/api/page/schema", list(page = "power")))$page
   expect_match(schema$unmet, "sample groups")
 })

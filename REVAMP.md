@@ -140,7 +140,9 @@ Guessing at upload: a column's class from its values; `subject` from a
 categorical column whose values repeat across samples and whose name
 looks like one; `control` from levels such as "blank" or "negative";
 coordinates from their names. Every guess is shown and can be changed or
-cleared. A page that needs a role nobody set asks for it there.
+cleared. Until the roles are confirmed, the guessed sample groups are the
+groups, so a page that compares them runs at once; the other guesses wait
+to be confirmed. A page that needs a role nobody set asks for it there.
 
 ### Preparation
 

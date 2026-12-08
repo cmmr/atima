@@ -749,9 +749,9 @@ plots. For a server built from `deploy/`:
    it shows the confirmation screen, where an editor confirms the data
    type and the roles of the columns (sample groups, subject, time and so
    on) that atima guessed. Every existing project shows it once to its
-   editors. Until the roles are confirmed, a page that needs one (a
-   comparison of groups needs the sample groups) says so instead of
-   running.
+   editors. Until the roles are confirmed, the pages use the guessed
+   sample groups; a page that needs another role (the subjects, the
+   controls) says so instead of running.
 5. Tell your users what changed: uploads of QIIME 2 artifacts (`.qza`)
    and mothur `.shared` files are no longer read (convert them to BIOM
    first), the old plot and table pages and their links are gone, and AI

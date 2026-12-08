@@ -27,6 +27,7 @@ test_that("Random forest predicts the sample groups, or a number", {
 
 test_that("Random forest without groups asks for what to predict", {
   op   <- local_open_project()
+  set_roles(op, json_empty())
   resp <- op$post("/api/page/run", list(page = "random-forest", request = list()))
   expect_identical(resp$status, 200L)
   expect_match(response_json(resp)$needs[[1]]$message, "under 'Outcome' in the Random forest box", fixed = TRUE)

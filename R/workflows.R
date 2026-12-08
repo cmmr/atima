@@ -548,6 +548,9 @@ workflow_answers_check <- function (wf, answers, summary, state) {
   given <- answers
   answers <- workflow_answers_default(wf, state, NULL)
   roles   <- state[['roles']] %||% list()
+  # An answer joins the columns a role holds as confirmed; until then the
+  # guessed sample groups are only a guess, which an answer replaces.
+  kept    <- if (isTRUE(state[['confirmed']])) roles else list()
   changed <- FALSE
   say     <- function (a, ...) stop_user(sprintf("\"%s\": %s", a[['text']], paste0(...)))
 
@@ -586,7 +589,7 @@ workflow_answers_check <- function (wf, answers, summary, state) {
       if (length(lv) == 0) say(a, sprintf("choose which values of '%s' they are.", col))
       value <- list(column = col, levels = lv)
     } else if (role %in% state_roles_many) {
-      value <- unique(c(col, as.character(unlist(roles[[role]]))))
+      value <- unique(c(col, as.character(unlist(kept[[role]]))))
     } else {
       value <- col
     }

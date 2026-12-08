@@ -78,7 +78,7 @@ test_that("Test: its controls are mieco's, recommended methods first, with the c
   state   <- da_state(summary, roles = list(group = "Body Site", covariates = c("Age", "Sex")))
 
   expect_true("da-test" %in% built_pages())
-  expect_match(page_unmet(page_def("da-test"), da_state(summary)), "sample groups")
+  expect_match(page_unmet(page_def("da-test"), da_state(summary, roles = NULL)), "sample groups")
 
   schema <- page_schema("da-test", summary, state)
   expect_null(schema$unmet)
@@ -314,7 +314,7 @@ test_that("Sensitivity: its controls, and the methods it cannot vary shown unava
   schema  <- page_schema("sensitivity", summary, state)
 
   expect_true("sensitivity" %in% built_pages())
-  expect_match(page_unmet(page_def("sensitivity"), da_state(summary)), "sample groups")
+  expect_match(page_unmet(page_def("sensitivity"), da_state(summary, roles = NULL)), "sample groups")
   expect_match(schema$preparation, "counts before rarefying")
 
   sens <- da_step(schema, "sensitivity")

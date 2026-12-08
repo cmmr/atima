@@ -733,8 +733,8 @@ tool_describe_project <- function (REQ, project) {
       ranks       = taxa,
       note        = paste(
         if (!isTRUE(state[['confirmed']])) paste(
-          "Nothing about this project has been confirmed yet: no column has a role, and `detected` holds the",
-          "guesses. Pages take their defaults from the roles." ),
+          "Nothing about this project has been confirmed yet: `detected` holds the guesses, of which only the",
+          "sample groups are in force as a role. Pages take their defaults from the roles." ),
         "Next: list_pages or list_workflows, then describe_page and run_page." ) ))
   })
 }

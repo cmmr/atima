@@ -137,7 +137,7 @@ test_that("a question's answer sets the project's role, saved in its state", {
   group <- Filter(function (a) a$id == "group", q$asks)[[1]]
   expect_identical(group$kind, "role")
   expect_true("Body Site" %in% vapply(group$options, `[[`, "", "name"))
-  expect_null(group$value)
+  expect_identical(group$value, "Body Site")                          # the guess, until confirmed
 
   started <- workflow_post(op, "/api/workflow/start", list(workflow = "compare-groups", answers = list(group = "Sex", subject = "", taxa = "no")))
   expect_identical(started$BIOM$state$roles$group, list("Sex"))

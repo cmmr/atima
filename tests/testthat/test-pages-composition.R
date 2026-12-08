@@ -72,7 +72,7 @@ test_that("the Composition pages are built, with controls from mieco", {
   expect_match(dmm$disabled, "whole-number counts")
 
   # Shared features and the ternary plot need groups.
-  expect_match(page_schema("shared", summary, comp_state(summary))$unmet, "sample groups")
+  expect_match(page_schema("shared", summary, comp_state(summary, roles = NULL))$unmet, "sample groups")
 })
 
 

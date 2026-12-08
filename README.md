@@ -67,7 +67,8 @@ When a project is opened for the first time, atima shows what it detected
 in the file (whole-number counts, proportions or other abundances) and
 its guesses at the roles of the metadata columns: the sample groups, the
 subject each sample came from, time, batch, controls and so on. Once they
-are confirmed, every page takes its defaults from them.
+are confirmed, every page takes its defaults from them; until then, pages
+use the guessed sample groups.
 
 ![The confirmation screen of the hmp50 example, with the detected data type and the guessed sample groups](man/figures/confirm.png)
 

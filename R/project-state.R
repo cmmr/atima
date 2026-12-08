@@ -8,9 +8,10 @@
 # route, `POST /api/project/state`. What is stored is what the user
 # confirmed; `{}` means nothing has been confirmed yet. Until then the data
 # type and the columns' classes come from the file (`detect_project()`,
-# run by a worker when the project's summary is made), no role is set, and
-# the browser shows the confirmation screen. "Skip for now" stores the
-# detected data type and no roles, and the screen is not shown again.
+# run by a worker when the project's summary is made), the guessed sample
+# groups are the groups (no other role is set), and the browser shows the
+# confirmation screen. "Skip for now" stores the detected data type and no
+# roles, and the screen is not shown again.
 #
 #   {
 #     "confirmed": true,
@@ -65,7 +66,10 @@ state_role_labels <- c(
 
 #______________________________________________________________________________
 #' The state of a project that nothing has been confirmed for, given what
-#' was detected from its file.
+#' was detected from its file. Its sample groups are those guessed, so
+#' that a page comparing groups runs before anyone opens the roles; the
+#' other guesses (controls leave samples out, a subject or a time changes
+#' the model) wait to be confirmed.
 #'
 #' @param detected  From `detect_project()`: `list(data_type, columns,
 #'                  roles, depth)`.
@@ -76,9 +80,22 @@ state_default <- function (detected) {
   list(
     confirmed   = FALSE,
     data_type   = detected[['data_type']] %||% "counts",
-    roles       = list(),
+    roles       = guessed_group(detected),
     columns     = detected[['columns']] %||% list(),
     preparation = preparation_default(detected[['data_type']] %||% "counts", detected[['depth']]) )
+}
+
+
+#' The guessed sample groups as roles: `list(group = <column>)`, or none.
+#' A guess that is no longer a categorical column (an older summary) is
+#' left out.
+#' @param detected  From `plain_detected()`.
+#' @noRd
+guessed_group <- function (detected) {
+  col <- detected[['roles']][['group']]
+  col <- if (length(col) > 0) as.character(unlist(col))[[1]]
+  if (is.null(col) || !identical(detected[['columns']][[col]], "categorical")) return (list())
+  list(group = col)
 }
 
 
@@ -733,7 +750,8 @@ control_pattern <- "^(blank|blanks|negative|neg|ntc|water|kit|kitome|extraction_
 
 #' Guesses at the roles of a project's metadata columns (REVAMP.md,
 #' "Roles"). Each guess is shown on the confirmation screen and can be
-#' changed or cleared; none is used until it is confirmed.
+#' changed or cleared. Until the roles are confirmed, the guessed sample
+#' groups are used (`state_default()`); the others are not.
 #' @return A list named by role.
 #' @noRd
 guess_roles <- function (metadata) {

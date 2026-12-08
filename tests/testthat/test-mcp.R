@@ -636,10 +636,11 @@ test_that("describe_project describes a project's samples, fields and ranks", {
   expect_false(grepl("<", data$description, fixed = TRUE))
 
   # The project's state: what the data are, and what every analysis
-  # starts from. hmp50's roles were never confirmed.
+  # starts from. hmp50's roles were never confirmed: only the guessed
+  # sample groups are in force.
   expect_identical(data$data_type, "counts")
   expect_false(data$confirmed)
-  expect_length(data$roles, 0L)
+  expect_identical(unlist(data$roles), c(group = "Body Site"))
   expect_identical(data$preparation$depth, list(route = "rarefy", depth = 1183L, seed = 0L))
   expect_match(data$preparation$text, "rarefied to 1,183$")
   expect_identical(data$depths, list(lowest = 182L, highest = 22117L))
