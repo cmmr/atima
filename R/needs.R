@@ -59,9 +59,11 @@ has_value <- function (v) {
 #' required, of the step's function and of the method it runs, that the
 #' page shows; those one of mieco's rules requires given the others (a
 #' requirement that is a condition, such as three levels of `groups`, is
-#' `mieco_check()`'s); and, of a rule that wants one of `...` and other
+#' `mieco_check()`'s); of a rule that wants one of `...` and other
 #' arguments, the first of the others the page shows, since a page never
-#' gives `...` (`mantel_regression()`'s `formula`, `varpart()`'s `sets`).
+#' gives `...` (`mantel_regression()`'s `formula`, `varpart()`'s `sets`);
+#' and of a rule that wants one of some arguments, some of which the others
+#' rule out (`rules_forbid()`), the first of the rest.
 #'
 #' @param fns    The functions whose arguments these are: the step's, and
 #'               the method's own (`NA` and `NULL` are skipped).
@@ -88,8 +90,15 @@ missing_required <- function (fns, args, shown, data = list()) {
           if (!has_value(args[[arg]])) out <- c(out, arg)
       for (key in c("any_of", "one_of")) {
         set <- unlist(Filter(is.character, rule[[key]]))
-        if (!"..." %in% set) next
-        can <- intersect(setdiff(set, "..."), shown)
+        if ("..." %in% set) {
+          can <- intersect(setdiff(set, "..."), shown)
+        } else {
+          # Otherwise only where the others leave some of the set in force
+          # (with MaAsLin 2, of `da_sensitivity()`'s settings to vary, only
+          # `zeros`): the first of those is what to set.
+          can <- intersect(setdiff(set, rules_forbid(f, args, data)), shown)
+          if (length(can) == length(intersect(set, shown))) next
+        }
         if (length(can) > 0 && !any(vapply(can, function (arg) has_value(args[[arg]]), logical(1))))
           out <- c(out, can[[1]])
       }

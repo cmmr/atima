@@ -539,7 +539,32 @@ rules_as_when <- function (rules, params) {
     for (arg in intersect(as.character(rule[['forbids']]), names(params)))
       params[[arg]][['when']] <- c(params[[arg]][['when']], list(when))
   }
+  # A rule that, when an argument is given, requires others to have some
+  # values says when that argument has an effect as it stands.
+  for (rule in rules) {
+    req <- requires_when_given(rule)
+    if (is.null(req) || is.null(params[[req$arg]])) next
+    for (cond in req$conds)
+      if (!is.null(params[[cond[['param']]]]) && any(c("is", "not", "not_null", "is_null", "min", "max") %in% names(cond)))
+        params[[req$arg]][['when']] <- c(params[[req$arg]][['when']], list(cond))
+  }
   params
+}
+
+
+#' A rule of mieco's that, when one argument is given, requires others to
+#' have some values (`da_sensitivity()`'s `pseudocounts` only with a test
+#' that takes a pseudocount): the argument, and the conditions. `NULL` for
+#' a rule of another shape, as one that requires another argument to be
+#' given (`term` needs `formula`), which is a need, not a condition.
+#' @noRd
+requires_when_given <- function (rule) {
+  when <- rule[['when']]
+  req  <- rule[['requires']]
+  if (!is.null(rule[['forbids']]) || length(when) != 1 || !isTRUE(when[[1]][['not_null']]) ||
+      length(req) == 0 || !all(vapply(req, function (q) is.list(q) && !is.null(q[['param']]), logical(1))))
+    return (NULL)
+  list(arg = when[[1]][['param']], conds = req)
 }
 
 
@@ -1107,9 +1132,12 @@ check_step <- function (step, given, wired, data, ctx, state = list()) {
   r_only <- vapply(Filter(function (p) isTRUE(p[['r_only']]), mieco_entry(fn)[['params']]), `[[`, "", "name")
   args   <- c(args[setdiff(names(args), names(fixed))], fixed[setdiff(names(fixed), r_only)])
 
-  # Nor does a default from the roles apply where the other arguments rule
-  # it out (`groups` of `hill_extrapolation()` without `incidence`).
-  args <- args[setdiff(names(args), intersect(wired_here, rules_forbid(fn, args, data)))]
+  # Nor does a default from the roles or atima's apply where the other
+  # arguments rule it out (`groups` of `hill_extrapolation()` without
+  # `incidence`; the Sensitivity page's pseudocounts for a test that
+  # takes none).
+  defaulted <- c(wired_here, setdiff(names(step[['defaults']]), names(given)))
+  args <- args[setdiff(names(args), intersect(defaulted, rules_forbid(fn, args, data)))]
 
   # What only the worker knows is checked with stand-ins, which are then
   # left out: arguments whose default is worked out from another step's
@@ -1154,15 +1182,22 @@ check_step <- function (step, given, wired, data, ctx, state = list()) {
 
 
 #' The arguments that mieco's rules between arguments forbid, given some
-#' arguments (and the defaults of the others).
+#' arguments (and the defaults of the others): those a rule forbids, and
+#' those a rule allows only where others have some values that they do not
+#' have (`requires_when_given()`).
 #' @noRd
 rules_forbid <- function (fn, args, data = list()) {
   entry <- mieco_entry(fn)
   out   <- character(0)
-  for (rule in entry[['rules']])
+  holds <- function (cond) cond_holds(cond, arg_value(entry, args, cond[['param']]), data)
+  for (rule in entry[['rules']]) {
     if (!is.null(rule[['forbids']]) && length(rule[['when']]) > 0 &&
-        all(vapply(rule[['when']], function (cond) cond_holds(cond, arg_value(entry, args, cond[['param']]), data), logical(1))))
+        all(vapply(rule[['when']], holds, logical(1))))
       out <- c(out, as.character(rule[['forbids']][vapply(rule[['forbids']], is.character, logical(1))]))
+    req <- requires_when_given(rule)
+    if (!is.null(req) && !all(vapply(req$conds, holds, logical(1))))
+      out <- c(out, req$arg)
+  }
   unique(out)
 }
 

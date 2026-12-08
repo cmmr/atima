@@ -339,6 +339,17 @@ test_that("Sensitivity: its controls, and the methods it cannot vary shown unava
   args <- check_page_request("sensitivity", list(), summary, state)$steps$sensitivity$args
   expect_identical(args[c("test", "groups", "formula")], list(test = "ancombc2", groups = "Sex", formula = "~ Sex + Age"))
   expect_null(check_page_request("sensitivity", list(steps = list(sensitivity = list(test = "da_wilcoxon"))), summary, state)$steps$sensitivity$args$formula)
+
+  # Each setting to vary is in force only for the tests that take it
+  # (mieco's rules turned around), and the page's pseudocounts are not
+  # sent to a test that takes none.
+  expect_identical(da_param(sens, "pseudocounts")$when[[1]]$param, "test")
+  expect_false("maaslin2" %in% da_param(sens, "pseudocounts")$when[[1]]$is)
+  expect_true("maaslin2" %in% da_param(sens, "zeros")$when[[1]]$is)
+  expect_identical(da_param(sens, "scale_sds")$when[[1]]$is, c("dirmult_ttest", "dirmult_lm"))
+  maas <- check_page_request("sensitivity", list(steps = list(sensitivity = list(test = "maaslin2", zeros = TRUE))), summary, state)$steps$sensitivity$args
+  expect_null(maas$pseudocounts)
+  expect_true(maas$zeros)
 })
 
 
@@ -391,9 +402,11 @@ test_that("Sensitivity runs on the demo data with ANCOM-BC2, a Wilcoxon test and
   expect_no_match(dir$code, "pseudocounts", fixed = TRUE)
   expect_gt(file.size(da_image(op, dir)), 3000)
 
-  # A setting the method has no use for: mieco's reason, as the page's error.
+  # The page's pseudocounts are for the tests that take one: MaAsLin 2
+  # takes none, so what to vary is asked for where it can be set.
   msg <- da_refused(op, "sensitivity", list(steps = list(sensitivity = list(test = "maaslin2"))))
-  expect_match(msg, "pseudocount")
+  expect_match(msg, "'Zeros'")
+  expect_no_match(msg, "pseudocount")
 })
 
 
