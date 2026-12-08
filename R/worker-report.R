@@ -200,7 +200,7 @@ report_html <- function (items, made, methods, tried, project, versions, embed =
 
   table <- function (t) {
     head <- paste0("<tr>", paste0("<th>", e(as.character(unlist(t[['columns']]))), "</th>", collapse = ""), "</tr>")
-    rows <- vapply(utils::head(t[['rows']], report_table_rows), FUN.VALUE = "", function (r)
+    rows <- vapply(utils::head(table_row_list(t), report_table_rows), FUN.VALUE = "", function (r)
       paste0("<tr>", paste0("<td>", e(vapply(r, function (v) if (is.null(v) || (length(v) == 1 && is.na(v))) "" else as.character(v), "")), "</td>", collapse = ""), "</tr>"))
     more <- if (as.integer(t[['n_rows']]) > report_table_rows)
       sprintf('<p class="note">The first %i of %s rows; the zip has every row.</p>', report_table_rows, format(as.integer(t[['n_rows']]), big.mark = ","))

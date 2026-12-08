@@ -606,7 +606,8 @@ step_frames <- function (step, x, title, drawing = FALSE) {
 #' @param part   The part of the result that is the table (`step(table)`).
 #' @return `list(step, title, columns, rows, n_rows)`; at most
 #'         `table_max_rows` rows, and `table_max_cells` cells, are sent
-#'         (`table_rows_sent()`). The whole table, as a data
+#'         (`table_rows_sent()`), as JSON already (`table_rows_json()`;
+#'         `table_row_list()` reads them back). The whole table, as a data
 #'         frame, is `result_frame()`'s.
 #' @noRd
 result_table <- function (name, x, title = NULL, part = NULL) {
@@ -656,25 +657,46 @@ table_json <- function (name, title, df) {
     step    = unbox(name),
     title   = unbox(title),
     columns = names(df),
-    rows    = unname(lapply(seq_len(nrow(df)), function (i) unname(lapply(df[i, , drop = FALSE], function (v) {
-      v <- v[[1]]
-      if (is.factor(v)) v <- as.character(v)
-      if (is.numeric(v) && !is.na(v)) v <- signif(v, 6)
-      if (length(v) != 1) v <- paste(format(v), collapse = ", ")
-      unbox(v)
-    })))),
+    rows    = table_rows_json(df),
     n_rows  = unbox(n) )
 }
 
+
+#' A table's rows as JSON, made here in the worker and in one call: an
+#' array of rows, each an array of its values (numbers to six significant
+#' digits, a cell of several values as one text). It is of class `json`,
+#' which the main process writes into its answer as it is
+#' (`json_verbatim`, `R/response.r`).
+#' @noRd
+table_rows_json <- function (df) {
+  df <- as.data.frame(lapply(df, function (v) {
+    if (is.factor(v)) return (as.character(v))
+    if (is.numeric(v)) return (signif(v, 6))
+    if (is.list(v)) return (vapply(v, function (x) paste(format(x), collapse = ", "), ""))
+    v
+  }), stringsAsFactors = FALSE, optional = TRUE)
+  toJSON(df, dataframe = "values", digits = NA, na = "null")
+}
+
+
+#' A table's rows as R lists, a row each: from the JSON a run makes
+#' (`table_rows_json()`), or as they are.
+#' @noRd
+table_row_list <- function (t) {
+  rows <- t[['rows']]
+  if (is.character(rows) && length(rows) == 1) return (fromJSON(rows, simplifyVector = FALSE))
+  rows
+}
+
 # The most rows of a result table sent to the browser, and the most cells.
-# The main process turns a run's answer into JSON, at roughly 50
-# microseconds a cell, and answers nobody else meanwhile: a distance matrix
-# of 1,000 samples (a million cells) held the server up for 50 seconds in
-# the load test, and 20,000 cells take a second. A large table is
-# therefore sent in part (5,000 cells, a quarter of a second at most); its
-# download has every row.
-table_max_rows  <- 5000L
-table_max_cells <- 5000L
+# Encoding each cell in the main process took about 20 microseconds a cell,
+# and nobody else was answered meanwhile, so tables were cut to 5,000 cells
+# (four rows of a table with a column per sample of 1,000). The worker now
+# makes the rows' JSON in one call (`table_rows_json()`, a quarter of a
+# second for 200,000 cells), and the main process only passes it on. A
+# larger table is still sent in part; its download has every row.
+table_max_rows  <- 50000L
+table_max_cells <- 200000L
 
 #' How many of a table's rows are sent to the browser.
 #' @noRd

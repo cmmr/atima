@@ -83,9 +83,10 @@ r5_eval_code <- function (op, code) {
 # The table rows of a result table as a data frame of characters and
 # numbers, for comparing.
 r5_rows <- function (t) {
-  if (length(t$rows) == 0) return (data.frame())
+  rows <- table_row_list(t)
+  if (length(rows) == 0) return (data.frame())
   cols <- lapply(seq_along(t$columns), function (j) {
-    v <- lapply(t$rows, function (r) r[[j]])
+    v <- lapply(rows, function (r) r[[j]])
     v <- lapply(v, function (x) if (is.null(x)) NA else x)
     utils::type.convert(as.character(unlist(v)), as.is = TRUE, na.strings = "NA")
   })

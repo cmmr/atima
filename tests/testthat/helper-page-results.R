@@ -37,7 +37,8 @@ page_stored_file <- function (op) {
 
 # A table's rows as the browser gets them, for comparing two tables.
 table_rows <- function (rows) {
-  jsonlite::fromJSON(jsonlite::toJSON(rows, digits = NA, null = "null"), simplifyVector = FALSE)
+  if (!inherits(rows, "json")) rows <- jsonlite::toJSON(rows, digits = NA, null = "null")
+  jsonlite::fromJSON(rows, simplifyVector = FALSE)
 }
 
 

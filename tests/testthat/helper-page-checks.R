@@ -52,7 +52,7 @@ page_check_eval <- function (op, code) {
 # A table as the browser gets it, from an R object (as `result_table()`
 # makes it, through JSON).
 page_check_table <- function (step, x, part = NULL, title = NULL) {
-  jsonlite::fromJSON(jsonlite::toJSON(result_table(step, x, title = title, part = part), null = "null", digits = NA), simplifyVector = FALSE)
+  jsonlite::fromJSON(jsonlite::toJSON(result_table(step, x, title = title, part = part), null = "null", digits = NA, json_verbatim = TRUE), simplifyVector = FALSE)
 }
 
 

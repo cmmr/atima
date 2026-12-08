@@ -89,7 +89,7 @@ export function show(container, id, settings = null, embed = null) {
   const overlay   = h('div.figure-overlay', { hidden: true },
     h('div.render-box', { role: 'group', 'aria-label': 'Running the analysis' },
       h('div.render-status', { role: 'status' }, spin, heading), hint, h('div.render-actions', stopBtn)));
-  const figureBox = h('div.figure-box', img, message, overlay);
+  const figureBox = h('div.figure-box', img, message);
   const warnings  = h('div.page-warnings', { hidden: true, role: 'status' });
   // What the preparation says (samples left out by rarefying): shown in the
   // Preparation dialog, not over the figure.
@@ -696,7 +696,9 @@ export function show(container, id, settings = null, embed = null) {
     if (embed) suggested = S.prune(schema, { ...blank(), ...(embed.suggested || {}) }, store.get('biom'));
 
     fill(container, h('div.plot-page.analysis',
-      h('section.plot-main', h('div.tabbed', tabBar, Object.values(panes)), recent ? recent.el : null),
+      // The overlay of a run under way covers whichever tab is shown: the
+      // table, the Methods and the R code are being made again too.
+      h('section.plot-main', h('div.tabbed', tabBar, h('div.pane-area', Object.values(panes), overlay)), recent ? recent.el : null),
       aside));
 
     prepSaid = null;

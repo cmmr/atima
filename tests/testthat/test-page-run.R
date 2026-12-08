@@ -270,15 +270,27 @@ test_that("a wide table is sent in part, so that its JSON is quick to make", {
   # A distance matrix of 1,000 samples: a million cells. The browser gets
   # as many rows as fit in table_max_cells; the download has them all.
   wide <- as.data.frame(matrix(runif(1000 * 1000), 1000))
-  t    <- table_json("dist", "Distances", wide)
+  made <- system.time(t <- table_json("dist", "Distances", wide))[["elapsed"]]
   expect_identical(t$n_rows, unbox(1000L))
-  expect_length(t$rows, table_max_cells %/% 1000L)
-  expect_length(t$rows[[1]], 1000L)
-  expect_lt(system.time(jsonlite::toJSON(t, null = "null", digits = NA))[["elapsed"]], 2)
+  rows <- table_row_list(t)
+  expect_length(rows, table_max_cells %/% 1000L)
+  expect_length(rows[[1]], 1000L)
+  # The worker makes the rows' JSON in one go, and the main process only
+  # passes it on.
+  expect_s3_class(t$rows, "json")
+  expect_lt(made, 2)
+  expect_lt(system.time(jsonlite::toJSON(t, null = "null", digits = NA, json_verbatim = TRUE))[["elapsed"]], 0.5)
 
   # A long, narrow table: at most table_max_rows rows, and as many as fit.
-  expect_length(table_json("x", "x", data.frame(a = seq_len(9000)))$rows, min(table_max_rows, table_max_cells))
-  expect_length(table_json("x", "x", data.frame(a = seq_len(9000), b = 1, c = "x"))$rows, min(table_max_rows, table_max_cells %/% 3L))
+  long <- function (n, ...) length(table_row_list(table_json("x", "x", data.frame(a = seq_len(n), ...))))
+  expect_identical(long(9000), 9000L)
+  expect_identical(long(table_max_rows + 10L), table_max_rows)
+  expect_identical(long(table_max_rows + 10L, b = 1, c = "x"), min(table_max_rows, table_max_cells %/% 3L))
+
+  # Numbers to six significant digits, missing values as null, a factor as
+  # its labels, a cell of several values as one text.
+  odd <- data.frame(n = c(pi, NA), f = factor(c("a", "b")), l = I(list(1:2, "x")))
+  expect_identical(as.character(table_rows_json(odd)), '[[3.14159,"a","1, 2"],[null,"b","x"]]')
 
   # And always one row at least.
   expect_identical(table_rows_sent(as.data.frame(matrix(0, 2, table_max_cells * 2))), 1L)

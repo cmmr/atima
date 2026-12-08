@@ -458,7 +458,7 @@ mcp_tables <- function (tables) {
     cols  <- as.character(unlist(t[['columns']]))
     n     <- as.integer(t[['n_rows']])
     nc    <- min(length(cols), mcp_table_cols)
-    rows  <- lapply(utils::head(t[['rows']], mcp_table_rows), function (r) unname(utils::head(r, nc)))
+    rows  <- lapply(utils::head(table_row_list(t), mcp_table_rows), function (r) unname(utils::head(r, nc)))
     cut   <- n > length(rows) || length(cols) > nc
     c(
       list(

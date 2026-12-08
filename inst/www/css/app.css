@@ -455,7 +455,9 @@ dialog.wide:has(.roles-dialog) { width: min(760px, 94vw); }
 .figure-box.fitted { overflow: hidden; }
 img.figure { display: block; max-width: none; margin: auto; }
 img.figure.stale, .figure-box.busy img.figure, .figure-box.old img.figure { opacity: .35; }
-.figure-overlay { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; background: rgb(255 255 255 / 55%); }
+/* The panes under the tabs; a run's overlay covers the one shown. */
+.pane-area { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.figure-overlay { position: absolute; inset: 0; z-index: 2; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; background: rgb(255 255 255 / 55%); }
 /* The render box, in the middle while a figure is drawn or waits to be.
    Once the figure is there it stays for as long as the mouse is over it
    (`held`), without the veil, and lets the rest of the figure be used. */

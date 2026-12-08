@@ -53,7 +53,9 @@ response <- function (body = NULL, status = 200L, headers = NULL, ...) {
   # Numbers are written in full. jsonlite's default of four decimal places
   # turned every p-value below 0.00005 into 0, and moved the ends of a
   # numeric field's range inside the values it has.
-  if (inherits(body, 'list'))               body <- toJSON(body, null = 'null', digits = NA)
+  # Parts already made JSON (class `json`, as a result table's rows) are
+  # written as they are.
+  if (inherits(body, 'list'))               body <- toJSON(body, null = 'null', digits = NA, json_verbatim = TRUE)
   if (inherits(body, c('json', 'numeric'))) body <- as.character(body)
   if (length(body) > 0) { body <- paste0(body, collapse = '')         }
   else                  { body <- code_to_msg[[as.character(status)]] }

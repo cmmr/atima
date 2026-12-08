@@ -29,5 +29,5 @@ export function progress(label, status, seconds) {
       heading: `Waiting: place ${status.place} of ${of} in the queue`,
       hint: `The server is working on other results first. ${LEAVE}` };
   }
-  return { heading: `Working out: ${label}`, hint: seconds >= SLOW_SECONDS ? LEAVE : '' };
+  return { heading: `Calculating: ${label}`, hint: seconds >= SLOW_SECONDS ? LEAVE : '' };
 }
