@@ -384,6 +384,22 @@ export function chosenPending(chosen, st, plotKey = null) {
 }
 
 /**
+ * The columns atima chose, one notice for each choice: the same column of
+ * the same role given to several controls (a step's groups and the plot's)
+ * is one, said by the first control's label and confirmed for all of them.
+ * @return {Array<Array<object>>}  The notices, each the entries it covers.
+ */
+export function chosenGroups(list) {
+  const out = new Map();
+  for (const n of list || []) {
+    const key = JSON.stringify([n.from, n.role, [].concat(n.columns || [])]);
+    if (!out.has(key)) out.set(key, []);
+    out.get(key).push(n);
+  }
+  return [...out.values()];
+}
+
+/**
  * The settings with a column atima chose made the user's own, exactly as if
  * the user had picked it in the control: one column, or a list where the
  * control takes several (`multiple`).

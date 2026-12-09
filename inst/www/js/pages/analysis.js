@@ -625,21 +625,22 @@ export function show(container, id, settings = null, embed = null) {
    * and "Confirm all" when there are more than two.
    */
   function drawChosen() {
-    const list = S.chosenPending(chosenSaid || schema.chosen || [], st, plotKey());
-    chosenBox.hidden = !list.length;
-    if (!list.length) { fill(chosenBox); return; }
-    const words = n => `${n.label}: ${[].concat(n.columns || []).join(', ')} was chosen for you.`;
-    const line  = n => h('p', words(n), ' ',
-      h('button.link-button', { type: 'button', title: 'Keep this column, as if you had chosen it', onclick: () => confirmChosen([n]) }, 'Correct'));
-    if (list.length === 1) { fill(chosenBox, line(list[0])); return; }
-    const rest = h('div', { hidden: true }, list.map(line));
+    const list  = S.chosenPending(chosenSaid || schema.chosen || [], st, plotKey());
+    const notes = S.chosenGroups(list);
+    chosenBox.hidden = !notes.length;
+    if (!notes.length) { fill(chosenBox); return; }
+    const words = g => `${g[0].label}: ${[].concat(g[0].columns || []).join(', ')} was chosen for you.`;
+    const line  = g => h('p', words(g), ' ',
+      h('button.link-button', { type: 'button', title: 'Keep this column, as if you had chosen it', onclick: () => confirmChosen(g) }, 'Correct'));
+    if (notes.length === 1) { fill(chosenBox, line(notes[0])); return; }
+    const rest = h('div', { hidden: true }, notes.map(line));
     fill(chosenBox,
-      h('p', `${list.length} columns were chosen for you.`, ' ',
+      h('p', `${notes.length} columns were chosen for you.`, ' ',
         h('button.link-button', { type: 'button', onclick: e => {
           rest.hidden = !rest.hidden;
           e.currentTarget.textContent = rest.hidden ? 'Show' : 'Hide';
         } }, 'Show'),
-        list.length > 2 ? [' ', h('button.link-button', { type: 'button', onclick: () => confirmChosen(list) }, 'Confirm all')] : null),
+        notes.length > 2 ? [' ', h('button.link-button', { type: 'button', onclick: () => confirmChosen(list) }, 'Confirm all')] : null),
       rest);
   }
 
@@ -659,7 +660,7 @@ export function show(container, id, settings = null, embed = null) {
     }
     keep();
     drawControls();
-    for (const n of list.filter(x => x.from === 'guessed'))
+    for (const n of S.chosenGroups(list.filter(x => x.from === 'guessed')).map(g => g[0]))
       if (await confirmRole(n.role, n.columns) && !gone)
         notify(`${[].concat(n.columns).join(', ')} is now the project's ${n.role === 'group' ? 'sample groups' : n.role}: every page starts from it. Change it under Dataset, Roles.`, 'ok');
   }

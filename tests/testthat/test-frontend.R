@@ -441,12 +441,17 @@ test_that("a column atima chose is said until the user confirms it, which makes 
   # Another plot's settings are its own.
   expect_identical(js$get("chosenPending(picked, st, 'ord/rank').length"), 1L)
 
+  # The same column of a role given to a step and to the plot is one notice.
+  js$eval("const twice = [picked[0], { ...picked[0], step: 'plot' }, picked[2]];")
+  expect_identical(js$get("chosenGroups(twice).map(g => g.length)"), c(2L, 1L))
+
   # The page shows them in its quiet line, each with "Correct", and a
   # guessed role is confirmed for the project too (`confirmRole()`).
   analysis <- read_text(www("js", "pages", "analysis.js"))
   expect_match(analysis, "was chosen for you.", fixed = TRUE)
   expect_match(analysis, "'Confirm all'", fixed = TRUE)
   expect_match(analysis, "x.from === 'guessed'", fixed = TRUE)
+  expect_match(analysis, "S.chosenGroups(list)", fixed = TRUE)
 })
 
 test_that("a page's settings go into the address and come back the same", {

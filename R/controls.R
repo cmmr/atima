@@ -85,6 +85,7 @@ control_fn_labels <- list(
   beta_div              = list(alpha = "GUniFrac alpha", power = "Minkowski power"),
   mantel_correlogram    = list(y = "Variables"),
   diffusion_map         = list(alpha = "Alpha"),
+  log_ratio_features    = list(n = "Features from each end"),
   hill_extrapolation    = list(q = "Orders (q)"),
   rarefaction_curve     = list(q = "Order (q)") )
 
