@@ -960,19 +960,30 @@ page_preparation <- function (def, state, override = NULL) {
 
 #______________________________________________________________________________
 #' What `mieco::mieco_resolve()` needs to know about a project
-#' (`mieco::mieco_data()` has the fields): its columns, with the classes the
-#' user confirmed and without those to ignore, and of each categorical
-#' column its levels among the samples the preparation keeps (so that
-#' mieco's rules on a number of levels, such as a ternary plot's three
-#' groups, count those) and, where the main process can know them
-#' (`kept_counts()`), the samples of each level and those without a value;
-#' its features at the preparation's rank, and their number; the ranks of
-#' its taxonomy that can group those features (`taxonomy_ranks()`); its
-#' number of samples (all of them, where the preparation's are not known:
-#' a need of more samples is then taken to be met); whether it has a tree;
-#' and what its table holds, from its data type. What is not known is left
-#' out, and mieco takes a need or a condition about it to be met; the
-#' worker checks again with what it has (`work_page_run()`).
+#' (`mieco::mieco_data()` has the fields), as far as the main process knows
+#' it exactly for the preparation in force (`kept_by()`): a fact it does
+#' not know is left out, and mieco takes a need or a condition about it to
+#' hold, so that no choice is ruled out on a guess; the worker judges again
+#' with what it prepared (`work_page_run()`). Always: the columns, with the
+#' classes the user confirmed and without those to ignore; the ranks of the
+#' taxonomy that can group the features (`taxonomy_ranks()`); whether there
+#' is a tree; what the table holds, from the data type. Where known:
+#'
+#'  * a categorical column's levels among the samples kept: when the samples
+#'    are chosen by this column alone or by none, and rarefying keeps a
+#'    sample of each of them (its deepest sample's reads, `depth_max`);
+#'  * the samples of each level and those without a value (`n`,
+#'    `n_missing`), and a numeric column's distinct values (`n_distinct`):
+#'    when no sample is left out but by this column (`kept_counts()`);
+#'  * the number of samples: when that is known of the column they are
+#'    chosen by, or no sample is left out;
+#'  * the features and their number: when no sample is left out and the
+#'    counts are not rarefied (rarefying and leaving samples out can leave a
+#'    feature with no reads), at the preparation's rank (`n_taxa`).
+#'
+#' The project's features at the rank and its number of samples, known or
+#' not, are the attributes `features` and `n_samples`, for the stand-ins of
+#' what the worker works out or takes from another step.
 #' @param made  The columns a page makes from the roles (`role_columns()`):
 #'              a flag is a column of `FALSE` and `TRUE`.
 #' @noRd
@@ -991,27 +1002,32 @@ check_data <- function (summary, state, made = list()) {
     if (identical(class, "ignore")) next
     # A numeric column taken as categorical has levels the summary does not
     # list: they are not known.
-    lev <- identical(class, "categorical") && identical(f[['class']], "categorical")
+    lev <- if (identical(class, "categorical") && identical(f[['class']], "categorical")) kept_levels_known(name, f, state, kept)
     columns[[name]] <- c(
       list(class = class),
-      if (lev) list(levels = kept_levels(name, f, state)),
+      if (!is.null(lev)) list(levels = lev),
       if (identical(class, f[['class']])) kept_counts(name, f, state, kept) )
   }
   for (name in names(made))
     columns[[name]] <- list(class = "categorical", levels = if (identical(made[[name]][['made']], "flag")) c("FALSE", "TRUE") else made[[name]][['levels']])
 
-  rank    <- state[['preparation']][['rank']] %||% ".otu"
-  n       <- kept[['n_samples']] %||% summary[['n_samples']]
-  values  <- as.character(state[['data_type']] %||% NA)
+  rank     <- state[['preparation']][['rank']] %||% ".otu"
+  n        <- kept[['n_samples']]
+  values   <- as.character(state[['data_type']] %||% NA)
+  features <- as.character(unlist(summary[['taxa']][[rank]]))
+  n_feat   <- summary[['n_taxa']][[rank]]
+  exact    <- isTRUE(kept[['known']]) && length(kept[['by']]) == 0 && !isTRUE(kept[['rarefied']]) && length(n_feat) == 1
 
-  c(
-    list(
-      columns  = columns,
-      features = as.character(unlist(summary[['taxa']][[rank]])),
-      ranks    = taxonomy_ranks(summary[['ranks']], rank),
-      tree     = isTRUE(as.logical(summary[['tree']])) ),
-    if (length(n) == 1 && !is.na(n)) list(n_samples = as.integer(n)),
-    if (values %in% c("counts", "proportions", "abundances")) list(values = values) )
+  structure(
+    c(
+      list(
+        columns = columns,
+        ranks   = taxonomy_ranks(summary[['ranks']], rank),
+        tree    = isTRUE(as.logical(summary[['tree']])) ),
+      if (exact) list(features = features, n_features = as.integer(n_feat)),
+      if (length(n) == 1 && !is.na(n)) list(n_samples = as.integer(n)),
+      if (values %in% c("counts", "proportions", "abundances")) list(values = values) ),
+    features = features, n_samples = summary[['n_samples']] )
 }
 
 
@@ -1019,9 +1035,10 @@ check_data <- function (summary, state, made = list()) {
 #' without the metadata: it can when they are chosen by one column at most
 #' (the samples to keep, the controls left out), and rarefying keeps every
 #' sample (each has at least the depth: the summary's `depths`).
-#' @return `list(known, by, n_samples)`: `known`, whether the samples of
-#'         each level can be counted; `by`, the column the samples are
-#'         chosen by, if any; `n_samples`, how many are kept, where known.
+#' @return `list(known, by, n_samples, rarefied, depth)`: `known`, whether
+#'         the samples of each level can be counted; `by`, the columns the
+#'         samples are chosen by; `n_samples`, how many are kept, where
+#'         known; `rarefied`, whether the counts are rarefied, to `depth`.
 #' @noRd
 kept_by <- function (summary, state) {
 
@@ -1030,16 +1047,36 @@ kept_by <- function (summary, state) {
   control <- state[['roles']][['control']]
   if (length(control) > 0 && !identical(prep[['controls']], "keep")) by <- union(by, as.character(control[['column']]))
 
-  depth   <- prep[['depth']]
-  depths  <- as.numeric(unlist(summary[['depths']]))
-  all_in  <- !identical(depth[['route']], "rarefy") || (length(depths) > 0 && min(depths) >= as.numeric(depth[['depth']] %||% Inf))
+  depth    <- prep[['depth']]
+  rarefied <- identical(depth[['route']], "rarefy")
+  depths   <- as.numeric(unlist(summary[['depths']]))
+  all_in   <- !rarefied || (length(depths) > 0 && min(depths) >= as.numeric(depth[['depth']] %||% Inf))
+  base     <- list(by = by, rarefied = rarefied, depth = if (rarefied) as.numeric(depth[['depth']]))
 
-  if (length(by) > 1 || !all_in) return (list(known = FALSE))
-  if (length(by) == 0) return (list(known = TRUE, n_samples = summary[['n_samples']]))
+  if (length(by) > 1 || !all_in) return (c(list(known = FALSE), base))
+  if (length(by) == 0) return (c(list(known = TRUE, n_samples = summary[['n_samples']]), base))
 
   f <- summary_fields(summary)[[by]]
-  k <- kept_counts(by, f, state, list(known = TRUE, by = by))
-  list(known = TRUE, by = by, n_samples = if (!is.null(k)) sum(k[['n']]) + k[['n_missing']])
+  k <- kept_counts(by, f, state, c(list(known = TRUE), base))
+  c(list(known = TRUE, n_samples = if (!is.null(k)) sum(k[['n']]) + k[['n_missing']]), base)
+}
+
+
+#' A categorical column's levels among the samples a preparation keeps,
+#' where the main process knows them exactly: when the samples are chosen
+#' by this column alone or by none (`kept_levels()`), and, if rarefying
+#' leaves samples out, by the reads of each level's deepest sample. `NULL`
+#' otherwise.
+#' @param kept  From `kept_by()`.
+#' @noRd
+kept_levels_known <- function (name, field, state, kept) {
+  if (length(kept[['by']]) > 1 || (length(kept[['by']]) == 1 && !identical(kept[['by']], name))) return (NULL)
+  levels <- kept_levels(name, field, state)
+  if (isTRUE(kept[['known']]) || !isTRUE(kept[['rarefied']])) return (levels)
+  deepest <- as.numeric(unlist(field[['depth_max']]))
+  all     <- as.character(unlist(field[['levels']]))
+  if (length(deepest) != length(all) || anyNA(deepest)) return (NULL)
+  intersect(levels, all[deepest >= kept[['depth']]])
 }
 
 
@@ -1056,13 +1093,13 @@ kept_by <- function (summary, state) {
 kept_counts <- function (name, field, state, kept) {
 
   miss <- field[['n_missing']]
-  if (!isTRUE(kept[['known']]) || is.null(miss) || (!is.null(kept[['by']]) && !identical(kept[['by']], name)))
+  if (!isTRUE(kept[['known']]) || is.null(miss) || (length(kept[['by']]) == 1 && !identical(kept[['by']], name)))
     return (NULL)
   # A numeric column's distinct values are known only of all the samples.
   if (!identical(as.character(field[['class']]), "categorical"))
     return (c(
       list(n_missing = as.numeric(miss)),
-      if (is.null(kept[['by']]) && !is.null(field[['n_distinct']])) list(n_distinct = as.numeric(field[['n_distinct']])) ))
+      if (length(kept[['by']]) == 0 && !is.null(field[['n_distinct']])) list(n_distinct = as.numeric(field[['n_distinct']])) ))
 
   n <- as.numeric(unlist(field[['n']]))
   levels <- as.character(unlist(field[['levels']]))
@@ -1379,7 +1416,8 @@ args_over <- function (...) {
 #'
 #' @param given  The arguments the user gave.
 #' @return `list(fn, own, sel, id, choice, args, given, shown, fixed,
-#'         r_only, stand, derive, resolved, disabled, unavailable)`: the
+#'         r_only, stand, derive, resolved, disabled, withhold, wired_here,
+#'         unavailable)`: the
 #'         function that runs; the function of the method it runs (`NA` or
 #'         `NULL` where there is none); the selector, the method's id and
 #'         registry row; the arguments without the stand-ins (`stand`) that
@@ -1492,10 +1530,20 @@ step_call <- function (step, given, wired, data, ctx, state = list()) {
   inputs <- setdiff(intersect(names(step[['inputs']]), names(formals(getExportedValue("mieco", fn)))), r_only)
   stand  <- c(
     derived_stand_ins(derive, args, data),
-    lapply(stats::setNames(nm = inputs), function (arg) numeric(max(2L, data[['n_samples']], na.rm = TRUE))) )
-  judge  <- function (args) {
+    lapply(stats::setNames(nm = inputs), function (arg) numeric(max(2L, attr(data, "n_samples"), data[['n_samples']], na.rm = TRUE))) )
+  # And what the worker gives the function itself (`step_supplies()`),
+  # less what mieco says is not in force with the other arguments
+  # (`hill_extrapolation()`'s `data` without `incidence`): the worker does
+  # not give that (`withhold`).
+  supplies <- setdiff(step_supplies(step, fn, own, isTRUE(data[['tree']])), names(stand))
+  withhold <- character(0)
+  judge    <- function (args) {
     args <- c(args[setdiff(names(args), names(stand))], stand)
-    passed_on(mieco_resolve(fn, args, data), fn, own, args, data)
+    r    <- mieco_resolve(fn, args, data, supplies = supplies)
+    idle <- intersect(supplies, names(Filter(function (p) isTRUE(p[['r_only']]) && isFALSE(p[['active']]), r[['params']])))
+    withhold <<- idle
+    if (length(idle) > 0) r <- mieco_resolve(fn, args, data, supplies = setdiff(supplies, idle))
+    r
   }
 
   resolved <- judge(args)
@@ -1538,41 +1586,9 @@ step_call <- function (step, given, wired, data, ctx, state = list()) {
     derive   = derive,
     resolved = resolved,
     disabled = disabled,
+    withhold = withhold,
     wired_here = wired_here,
     unavailable = if (!is.null(method) && is.function(step[['unavailable']])) step[['unavailable']](method[['choice']]) )
-}
-
-
-#' mieco's answer for a wrapper's call, with the arguments that the
-#' wrapper passes on through its `...` and that mieco does not judge as the
-#' method's. mieco 107292c takes the design arguments (`groups`,
-#' `formula`) for the wrapper's own even where the wrapper has none and
-#' passes them on (`da_sensitivity()`), and refuses them: "has no argument
-#' `groups`". Such arguments are judged as the method's own call judges
-#' them, and their problems, state and values put with the wrapper's.
-#' @param r     `mieco::mieco_resolve()`'s answer for the wrapper's call.
-#' @param own   The method's function.
-#' @param args  The call's arguments.
-#' @return `r`, the arguments passed on judged.
-#' @noRd
-passed_on <- function (r, fn, own, args, data) {
-  if (is.null(own) || is.na(own) || !passes_dots(fn)) return (r)
-  mine  <- vapply(mieco_entry(fn)[['params']], `[[`, "", "name")
-  takes <- vapply(Filter(function (p) !isTRUE(p[['r_only']]), mieco_entry(own)[['params']]), `[[`, "", "name")
-  extra <- setdiff(intersect(names(args), takes), c(mine, names(r[['params']])))
-  if (length(extra) == 0) return (r)
-  # Each alone: the wrapper builds the method's call from them (a model's
-  # `groups` names its term of interest), which the method's own rules
-  # between them do not know.
-  ms <- lapply(stats::setNames(nm = extra), function (e) mieco_resolve(own, args[e], data))
-  r[['problems']] <- c(
-    Filter(function (p) !isTRUE(p[['arg']] %in% extra), r[['problems']]),
-    unlist(recursive = FALSE, lapply(extra, function (e) Filter(function (p) identical(p[['arg']], e), ms[[e]][['problems']]))) )
-  r[['params']][extra] <- lapply(extra, function (e) ms[[e]][['params']][[e]])
-  r[['ok']]   <- length(r[['problems']]) == 0
-  r[['args']] <- if (r[['ok']]) c(r[['args']] %||% mieco_resolve(fn, args[setdiff(names(args), extra)], data)[['args']],
-                                  lapply(stats::setNames(nm = extra), function (e) ms[[e]][['args']][[e]]))
-  r
 }
 
 
@@ -1590,7 +1606,7 @@ passed_on <- function (r, fn, own, args, data) {
 #'         none), the arguments as mieco reads them, the arguments whose
 #'         default the worker works out from another step's result
 #'         (`step(defaults_from)`), and the data arguments the worker does
-#'         not give (`withheld_args()`).
+#'         not give, which mieco says are not in force (`step_call()`).
 #' @noRd
 check_step <- function (step, given, wired, data, ctx, state = list()) {
 
@@ -1611,7 +1627,7 @@ check_step <- function (step, given, wired, data, ctx, state = list()) {
     own      = call[['own']],
     args     = c(checked, fixed[intersect(names(fixed), call[['r_only']])]),
     derive   = call[['derive']],
-    withhold = withheld_args(call[['fn']], r),
+    withhold = call[['withhold']],
     wired_here = call[['wired_here']] )
 }
 
@@ -1650,43 +1666,24 @@ step_needs <- function (step, call) {
     if (!any(vapply(out, function (n) identical(n[c("param", "message")], need[c("param", "message")]), logical(1))))
       out[[length(out) + 1L]] <- need
   }
-
-  # A rule that asks for `...` or other arguments (`mantel_regression()`'s
-  # distances or `formula`, `varpart()`'s sets) mieco leaves to the
-  # function, since an R caller may give `...`. A page never does: it asks
-  # for the first of the others it shows.
-  for (rule in mieco_entry(call[['fn']])[['rules']]) {
-    set <- as.character(unlist(c(rule[['any_of']], rule[['one_of']])))
-    if (length(rule[['when']]) > 0 || !"..." %in% set) next
-    can <- intersect(setdiff(set, "..."), call[['shown']])
-    if (length(can) > 0 && all(vapply(can, function (arg) is.null(call[['args']][[arg]]), logical(1))))
-      out[[length(out) + 1L]] <- list(param = can[[1]], message = NULL, fns = c(call[['fn']], own))
-  }
   out
 }
 
 
-#' The data arguments (the metadata, the tree) the worker does not give a
-#' step's function, because mieco's rules rule them out with the other
-#' arguments (`hill_extrapolation()` takes `data` only with `incidence`).
-#' `mieco::mieco_resolve()` says which of the arguments a web caller gives
-#' are in force, not those only R gives; such an argument's `when` (the
-#' rules that forbid it, turned round) is the same as that of an argument
-#' that the rule forbids with it, and it is in force when that one is.
-#' @param r  `mieco_resolve()`'s answer for the call.
+#' What the worker gives a step's function itself, which only R can give:
+#' the results of the steps it takes as inputs, the prepared table, the
+#' metadata and the tree, where the function (or the method it passes its
+#' `...` on to, `step_takes()`) takes them and the page does not leave them
+#' out (`step(omit)`). mieco judges the rules on them by this
+#' (`mieco_resolve(supplies = )`): `mantel_regression()` asks for its
+#' `formula` when no distances are given in its `...`.
+#' @param tree  Has the project a tree?
 #' @noRd
-withheld_args <- function (fn, r) {
-  params <- mieco_entry(fn)[['params']]
-  out    <- character(0)
-  for (p in params) {
-    if (!isTRUE(p[['r_only']]) || length(p[['when']]) == 0) next
-    for (q in params)
-      if (!isTRUE(q[['r_only']]) && identical(q[['when']], p[['when']]) && !is.null(r[['params']][[q[['name']]]])) {
-        if (isFALSE(r[['params']][[q[['name']]]][['active']])) out <- c(out, p[['name']])
-        break
-      }
-  }
-  out
+step_supplies <- function (step, fn, own, tree = TRUE) {
+  takes  <- names(formals(getExportedValue("mieco", fn)))
+  passed <- Filter(function (arg) step_takes(list(fn = fn, own = own), arg), c("data", "tree"))
+  gives  <- setdiff(c(takes, passed), step[['omit']])
+  unique(c(intersect(names(step[['inputs']]), takes), intersect(c("counts", "data", if (tree) "tree"), gives)))
 }
 
 

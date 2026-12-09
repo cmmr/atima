@@ -127,7 +127,8 @@ work_page_run <- function (ctx, file, out_dir, page, def, request, state, image,
     }
     # The prepared table, the metadata and the tree, where the step's
     # function (or the method it passes its `...` on to) takes them, unless
-    # the page omits them or mieco's rules rule them out (`withheld_args()`).
+    # the page omits them or mieco says they are not in force (`withhold`,
+    # `step_call()`).
     passed <- Filter(function (arg) step_takes(s, arg), c("data", "tree"))
     gives  <- setdiff(c(takes, passed), c(def[['chain']][[name]][['omit']], s[['withhold']]))
     if ("counts" %in% gives && !"counts" %in% names(from)) {
@@ -152,7 +153,7 @@ work_page_run <- function (ctx, file, out_dir, page, def, request, state, image,
     # The call judged again with the data it is given: what the settings
     # still need is a need, as the main process would have said, not a
     # failed run.
-    rejudge_step(def, name, s, call_args, names(from), known)
+    rejudge_step(def, name, s, call_args, names(from), known, setdiff(names(call_args), names(s[['args']])))
 
     # A drawing step is not run here: the figure is its call.
     if (draws_itself(s[['fn']])) {
@@ -284,13 +285,15 @@ unclass_counts <- function (counts) {
 #'                   another step's result among them.
 #' @param from       The names of the arguments that are other steps'
 #'                   results.
+#' @param supplies   The arguments the worker gives besides the step's own:
+#'                   the inputs, the table, the metadata, the tree.
 #' @noRd
-rejudge_step <- function (def, name, s, call_args, from, known) {
+rejudge_step <- function (def, name, s, call_args, from, known, supplies = character(0)) {
   params <- mieco_entry(s[['fn']])[['params']]
   r_only <- vapply(Filter(function (p) isTRUE(p[['r_only']]), params), `[[`, "", "name")
   args   <- c(s[['args']], call_args[intersect(names(call_args), s[['derive']])])
   args   <- args[setdiff(names(args), c(r_only, from))]
-  r      <- passed_on(mieco_resolve(s[['fn']], args, known), s[['fn']], s[['own']], args, known)
+  r      <- mieco_resolve(s[['fn']], args, known, supplies = setdiff(supplies, c(names(args), s[['derive']])))
   probs  <- Filter(function (p) !isTRUE(p[['arg']] %in% c(from, r_only)), r[['problems']])
   if (length(probs) == 0) return (invisible())
   shown <- step_shown(def[['chain']][[name]], s[['fn']], s[['own']])

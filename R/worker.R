@@ -278,11 +278,13 @@ biom_parts <- function (biom) {
 #'     `list(name, class = "categorical", levels, n, n_missing)` or
 #'     `list(name, class = "numeric", min, max, n_missing, n_distinct)`:
 #'     `n`, the samples of each level; `n_missing`, those without a value;
-#'     `n_distinct`, the values a numeric column has. A categorical field whose
+#'     `n_distinct`, the values a numeric column has; `depth_max`, the
+#'     reads of each level's deepest sample. A categorical field whose
 #'     groups have colours of their own also has `colors`, group name to
 #'     colour, for the groups among `levels` (`R/colors.R`).}
 #'   \item{`ranks`}{The taxonomic ranks.}
 #'   \item{`taxa`}{For each rank, its taxa, most abundant first.}
+#'   \item{`n_taxa`}{For each rank, how many of its taxa some sample has.}
 #'   \item{`detected`}{What the data say about themselves: the data type,
 #'     the columns' classes, guesses at the roles, a default depth
 #'     (`detect_project()`).}
@@ -301,6 +303,11 @@ biom_summary <- function (biom, colors = list()) {
 
   # Metadata fields, with their values or range.
   metadata <- biom$metadata
+  # Each sample's total, in the metadata's order, for the deepest sample
+  # of each level (`depth_max`).
+  totals   <- stats::setNames(as.numeric(sums), rownames(parts[['counts']]))
+  totals   <- if (".sample" %in% names(metadata)) unname(totals[as.character(metadata[['.sample']])]) else unname(totals)
+  if (anyNA(totals)) totals <- NULL
 
   D[['fields']] <- lapply(colnames(metadata), function (name) {
 
@@ -322,14 +329,17 @@ biom_summary <- function (biom, colors = list()) {
     levels <- if (is.factor(values)) levels(values) else sort(unique(as.character(values[!is.na(values)])))
 
     # The samples of each level and those without a value, which mieco's
-    # rules on a column read (`check_data()`).
+    # rules on a column read (`check_data()`), and the reads of each
+    # level's deepest sample: a level that rarefying to a depth keeps.
+    in_level <- factor(as.character(values), levels = levels)
     c(
       list(
         name      = unbox(name),
         class     = unbox("categorical"),
         levels    = levels,
-        n         = as.integer(table(factor(as.character(values[!is.na(values)]), levels = levels))),
-        n_missing = unbox(missing) ),
+        n         = as.integer(table(in_level[!is.na(in_level)])),
+        n_missing = unbox(missing),
+        depth_max = if (!is.null(totals) && length(totals) == length(values)) as.numeric(vapply(levels, function (l) max(c(-1, totals[which(in_level == l)])), 0)) ),
       if (!is.null(cols)) list(colors = lapply(as.list(cols), unbox)) )
   })
 
@@ -341,6 +351,9 @@ biom_summary <- function (biom, colors = list()) {
     groups <- if (rank == ".otu") names(rel) else as.character(parts[['taxonomy']][[rank]][match(names(rel), parts[['taxonomy']][['.otu']])])
     groups[is.na(groups) | !nzchar(groups)] <- feature_unclassified
     D[['taxa']][[rank]] <- names(sort(tapply(rel, groups, sum), decreasing = TRUE))
+    # How many of them some sample has: the features a preparation that
+    # keeps every sample, as they are, has at that rank.
+    D[['n_taxa']][[rank]] <- unbox(sum(tapply(rel, groups, sum) > 0))
   }
 
   detected <- detect_project(parts[['counts']], parts[['metadata']])
@@ -366,7 +379,7 @@ feature_unclassified <- "Unclassified"
 #' @param file  The stored file: its path or its name in the store.
 #' @noRd
 cached_summary <- function (ctx, file, biom = NULL, colors = NULL) {
-  key <- sprintf("data8_%s", sub("\\.biom$", "", basename(file)))
+  key <- sprintf("data10_%s", sub("\\.biom$", "", basename(file)))
   with_cache(worker_cache(ctx), key, biom_summary(
     biom   = biom %||% read_biom(ctx, stored_path(ctx, file)),
     colors = colors %||% read_colors(stored_path(ctx, file)) ))

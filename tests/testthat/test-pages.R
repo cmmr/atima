@@ -203,12 +203,11 @@ test_that("choices the data rule out are disabled with the reason, and depth-sen
   }
   find <- function (choices, id) Filter(function (ch) ch$id == id, choices)[[1]]
 
-  # Rarefied counts with a tree: everything can be chosen but a metric that
-  # needs more samples than features (50 and 490), and nothing warns.
+  # Rarefied counts with a tree: everything can be chosen, and nothing
+  # warns. How many features rarefying leaves is not known before it runs,
+  # so no choice is ruled out on them (the worker judges that).
   rarefied <- metric(hmp50_state(summary))
-  off      <- Filter(function (ch) !is.null(ch$disabled), rarefied)
-  expect_identical(vapply(off, `[[`, "", "id"), "mahalanobis_distance")
-  expect_match(off[[1]]$disabled, "more samples than features")
+  expect_false(any(vapply(rarefied, function (ch) !is.null(ch$disabled), logical(1))))
   expect_false(any(vapply(rarefied, function (ch) !is.null(ch$warn), logical(1))))
 
   # Without a tree, the phylogenetic metrics are shown, disabled.
@@ -223,6 +222,9 @@ test_that("choices the data rule out are disabled with the reason, and depth-sen
   expect_null(find(as_is, "jaccard")$disabled)
   expect_match(find(as_is, "bray")$warn, "Sensitive to sequencing depth")   # reads the counts as they are
   expect_null(find(as_is, "hellinger")$warn)                               # reads proportions
+  # As they are, the features are known: more of them (490) than samples
+  # (50) rules out a metric that needs fewer.
+  expect_match(find(as_is, "mahalanobis_distance")$disabled, "more samples than features")
 
   # Proportions: what needs counts is disabled.
   props <- metric(hmp50_state(summary, data_type = "proportions", preparation = list(depth = list(route = "as_is"))))
@@ -386,4 +388,39 @@ test_that("the columns atima chose for the user are said, to confirm: a guessed 
   expect_identical(n[[1]][c("label", "columns", "from", "role")], list(label = "Variable", columns = "Age", from = "fallback", role = "covariates"))
   covs <- state_effective(list(confirmed = TRUE, roles = list(covariates = "BMI")), summary$detected)
   expect_length(of(chosen("mantel", list(), covs), "test", "groups"), 0L)
+})
+
+
+test_that("mieco is told only what the main process knows exactly of the preparation in force", {
+
+  summary <- hmp50_summary()
+  as_is   <- check_data(summary, hmp50_state(summary, preparation = list(depth = list(route = "as_is"))))
+  site    <- as_is$columns[["Body Site"]]
+
+  # Every sample, as it is: the samples, each level's, the features.
+  expect_identical(as_is$n_samples, 50L)
+  expect_identical(sum(site$n) + site$n_missing, 50)
+  expect_identical(as_is$n_features, 490L)
+  expect_true(as_is$tree)
+  expect_identical(as_is$values, "counts")
+
+  # Rarefied to a depth some samples lack: not how many samples or features
+  # are left, nor how many in each level; the levels rarefying keeps.
+  depth    <- sort(unlist(summary$depths))[[3]]
+  rarefied <- check_data(summary, hmp50_state(summary, preparation = list(depth = list(route = "rarefy", depth = depth))))
+  expect_null(rarefied$n_samples)
+  expect_null(rarefied$features)
+  expect_null(rarefied$n_features)
+  expect_null(rarefied$columns[["Body Site"]]$n)
+  expect_identical(rarefied$columns[["Body Site"]]$levels, site$levels)
+  deep <- check_data(summary, hmp50_state(summary, preparation = list(depth = list(route = "rarefy", depth = 1e9))))
+  expect_length(deep$columns[["Body Site"]]$levels, 0L)
+
+  # Samples chosen by one column: that column's counts and the samples are
+  # known, not another column's, nor the features.
+  stool <- check_data(summary, hmp50_state(summary, preparation = list(samples = list(`Body Site` = list("Stool")), depth = list(route = "as_is"))))
+  expect_identical(stool$columns[["Body Site"]]$levels, "Stool")
+  expect_identical(stool$n_samples, as.integer(site$n[site$levels == "Stool"]))
+  expect_null(stool$columns$Sex$n)
+  expect_null(stool$n_features)
 })

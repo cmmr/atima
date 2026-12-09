@@ -1440,3 +1440,27 @@ most of the gaps atima had worked around (the list sent to mieco, items
   kept.
 - The preparation's rarefying passes its depth, so `rarefy()`'s new
   "auto" depth is not used by the pages.
+
+### mieco 8be9a99: the workarounds go; no choice ruled out on a guess (2026-12-08)
+
+- mieco closed the gaps atima bridged: `da_sensitivity()`'s `...` is
+  judged as `da_test()`'s (`passed_on()` is gone); `params` describes the
+  arguments only R gives, with `r_only` (`withheld_args()` is gone: the
+  data arguments not in force are read from it); `mieco_resolve(supplies
+  = )` takes what the worker gives a step itself (`step_supplies()`), so
+  `mantel_regression()`'s and `varpart()`'s "one of `...` or" rules are
+  mieco's needs (atima's own is gone).
+- `check_data()` sends a fact only when the main process knows it exactly
+  for the preparation in force, so that a valid choice is never disabled
+  on a guess; the worker judges again with what it prepared. Always: the
+  columns' classes, the ranks, the tree, what the table holds. Levels of a
+  categorical column: when no other column chooses the samples, with the
+  levels rarefying leaves out (each level's deepest sample, `depth_max`,
+  now in the summary, whose cache is `data10_`). Samples per level,
+  missing values, distinct values, and the number of samples: only when
+  no sample is left out but by that column (no rarefying that drops a
+  sample). The features and
+  their number: only when no sample is left out and the counts are not
+  rarefied, counted at the rank among those some sample has (`n_taxa`).
+- Notices: the same column of a role given to several controls (a step's
+  groups and the plot's) is one "chosen for you" line, confirmed for all.

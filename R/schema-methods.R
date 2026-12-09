@@ -192,7 +192,7 @@ derived_pending <- function (step, given) {
 #' @noRd
 derived_stand_ins <- function (pending, args, data) {
   if (length(pending) == 0) return (list())
-  free <- setdiff(data[['features']], unlist(args))
+  free <- setdiff(attr(data, "features") %||% data[['features']], unlist(args))
   if (length(free) < length(pending)) stop("The project has too few features for this step")
   stats::setNames(as.list(free[seq_along(pending)]), pending)
 }
