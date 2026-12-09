@@ -61,7 +61,8 @@ Imports:
     xml2,
     zip
 Remotes:
-    cmmr/mieco
+    cmmr/mieco,
+    cmmr/rbiom
 Suggests:
     bcrypt,
     Biostrings,
