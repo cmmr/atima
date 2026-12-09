@@ -104,11 +104,28 @@ step_selector <- function (step) {
 }
 
 
+#' mieco's help pages, parsed: the installed package's, or, for mieco
+#' loaded from a source checkout (pkgload), whose installed help cannot be
+#' read, those of the checkout's `man/` (as mieco's own `rd_pages()` reads
+#' them). None, if neither can be read.
+#' @param path  Where mieco is (`system.file()`: the checkout, under pkgload).
+#' @noRd
+mieco_rd_db <- function (path = system.file(package = "mieco")) {
+  db <- tryCatch(tools::Rd_db("mieco"), error = function (e) list())
+  if (length(db) > 0) return (db)
+  for (d in c(path, dirname(path)))
+    if (nzchar(d) && dir.exists(file.path(d, "man")))
+      return (tryCatch(tools::Rd_db(dir = d), error = function (e) list()))
+  list()
+}
+
+
 #' The title and the first sentence of the description of a mieco function's
-#' help page, from the installed package's help.
+#' help page. A function without one, or help that cannot be read, is no
+#' error: the function's name is its title.
 #' @noRd
 fn_help <- function (fn) {
-  db <- schema_once("mieco_rd", tools::Rd_db("mieco"))
+  db <- schema_once("mieco_rd", mieco_rd_db())
   text <- function (rd, tag) {
     hit <- Filter(function (x) identical(attr(x, "Rd_tag"), tag), rd)
     if (length(hit) == 0) return ("")

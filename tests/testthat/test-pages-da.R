@@ -477,6 +477,39 @@ test_that("Log ratios: the function is a choice, and the features come from a ra
 })
 
 
+test_that("Log ratios: the functions' names come from mieco's man/ when its installed help cannot be read", {
+
+  # mieco loaded from a source checkout with pkgload has no installed help
+  # that tools::Rd_db() can read.
+  real <- tools::Rd_db
+  local_mocked_bindings(.package = "tools", Rd_db = function (package, dir, ...) {
+    if (missing(dir)) stop("installed help of package 'mieco' is corrupt")
+    real(dir = dir, ...)
+  })
+  before <- schema_env[['mieco_rd']]
+  withr::defer(schema_env[['mieco_rd']] <- before)
+  schema_env[['mieco_rd']] <- NULL
+
+  # The page's schema all the same: without a man/ to read either (the
+  # installed package has none), each function's name is its title.
+  summary <- da_hmp50()
+  schema  <- page_schema("log-ratios", summary, da_state(summary, roles = list(group = "Sex")))
+  expect_identical(vapply(da_param(da_step(schema, "ratio"), "method")$choices, `[[`, "", "name"), c("log_ratio", "balance"))
+  expect_identical(fn_help("balance"), list(title = "balance", use_when = ""))
+  expect_length(mieco_rd_db(withr::local_tempdir()), 0L)
+
+  # The checkout's man/: its help pages.
+  checkout <- withr::local_tempdir()
+  dir.create(file.path(checkout, "man"))
+  writeLines(c("Package: mieco", "Version: 0.1.0"), file.path(checkout, "DESCRIPTION"))
+  writeLines(c("\\name{log_ratio}", "\\alias{log_ratio}", "\\title{Log Ratio of Summed Abundances}",
+               "\\description{The log of one sum over another. More.}"), file.path(checkout, "man", "log_ratio.Rd"))
+  expect_length(mieco_rd_db(checkout), 1L)
+  schema_env[['mieco_rd']] <- mieco_rd_db(checkout)
+  expect_identical(fn_help("log_ratio"), list(title = "Log Ratio of Summed Abundances", use_when = "The log of one sum over another."))
+})
+
+
 test_that("Log ratios run on the demo data: of a ranking's ends, of chosen features, and as a balance", {
 
   op <- local_open_project()
