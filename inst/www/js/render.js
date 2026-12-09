@@ -31,11 +31,6 @@ export function autoSentence(labels, sentences = []) {
 /** While a result is on its way the server is asked where it stands, this often. */
 export const ASK_SECONDS = 2;
 
-/** After this many seconds a result is slow, and the box says what the user can do meanwhile. */
-export const SLOW_SECONDS = 8;
-
-const LEAVE = 'The address of this page keeps these settings. You can leave, or bookmark it, and come back: the result is then worked out again.';
-
 /**
  * What the box over the figure says while a result is on its way.
  *
@@ -43,7 +38,8 @@ const LEAVE = 'The address of this page keeps these settings. You can leave, or 
  * @param {object|null} status   the server's word on the request (/api/page/status):
  *                               {state: 'queued', place, waiting}, {state: 'running'}
  *                               or {state: 'none'}; null before it was asked
- * @param {number} seconds       how long the result has been waited for
+ * @param {number} seconds       how long the result has been waited for (the message does
+ *                               not change with it: a slow result keeps its first message)
  * @return {{heading, hint}}
  */
 export function progress(label, status, seconds) {
@@ -52,7 +48,7 @@ export function progress(label, status, seconds) {
     const of = Math.max(status.place, Number.isInteger(status.waiting) ? status.waiting : 0);
     return {
       heading: `Waiting: place ${status.place} of ${of} in the queue`,
-      hint: `The server is working on other results first. ${LEAVE}` };
+      hint: 'The server is working on other results first.' };
   }
-  return { heading: `Calculating: ${label}`, hint: seconds >= SLOW_SECONDS ? LEAVE : '' };
+  return { heading: `Calculating: ${label}`, hint: '' };
 }

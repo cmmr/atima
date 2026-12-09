@@ -575,7 +575,7 @@ test_that("an address that someone cut short or wrote by hand does no harm", {
 })
 
 
-test_that("a result that waits is told its place in the queue, and a slow one what can be done", {
+test_that("a result that waits is told its place in the queue, and a slow one keeps its first message", {
 
   js <- local_js("render.js")
   js$eval("const P = (status, seconds) => progress('Ordination', status, seconds);")
@@ -585,12 +585,11 @@ test_that("a result that waits is told its place in the queue, and a slow one wh
 
   v <- js$get("P({ state: 'queued', place: 3, waiting: 5 }, 2)")
   expect_identical(v$heading, "Waiting: place 3 of 5 in the queue")
-  expect_match(v$hint, "address of this page keeps these settings")
+  expect_identical(v$hint, "The server is working on other results first.")
   expect_identical(js$get("P({ state: 'queued' }, 2)")$heading, "Calculating: Ordination")
   expect_identical(js$get("P({ state: 'queued', place: 4, waiting: 2 }, 2)")$heading, "Waiting: place 4 of 4 in the queue")
 
-  expect_identical(js$get("P({ state: 'running' }, SLOW_SECONDS - 1)")$hint, "")
-  expect_match(js$get("P({ state: 'running' }, SLOW_SECONDS)")$hint, "bookmark")
+  expect_identical(js$get("P({ state: 'running' }, 600)"), list(heading = "Calculating: Ordination", hint = ""))
 })
 
 
