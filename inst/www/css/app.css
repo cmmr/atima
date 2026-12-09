@@ -538,6 +538,9 @@ img.figure.stale, .figure-box.busy img.figure, .figure-box.old img.figure { opac
 .needs-list .link-button { padding: 0; }
 .pane .needs-box { margin: 16px auto; }
 .control.needed { outline: 2px solid var(--accent); outline-offset: 1px; border-radius: var(--radius); background: var(--accent-soft); }
+/* "Show me": the control pointed at is lit for a moment. */
+.control.shown { border-radius: var(--radius); animation: shown 1.8s ease-out; }
+@keyframes shown { 0%, 55% { background: var(--accent-soft); box-shadow: 0 0 0 2px var(--accent); } 100% { background: transparent; box-shadow: 0 0 0 2px transparent; } }
 .figure-caption { margin: 8px 2px 0; font-size: 12px; color: var(--text-soft); height: 18px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; flex: none; }
 
 .stats-title { font-weight: 650; margin-bottom: 4px; }

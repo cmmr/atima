@@ -485,6 +485,12 @@ export function show(container, id, settings = null, embed = null) {
           el.scrollIntoView({ block: 'center', behavior: 'smooth' });
           const input = el.querySelector('select, input, button');
           if (input) input.focus();
+          // The control is often in view already and a button focused by code
+          // shows no ring, so the row itself is lit for a moment.
+          el.classList.remove('shown');
+          void el.offsetWidth;
+          el.classList.add('shown');
+          setTimeout(() => el.classList.remove('shown'), 1800);
         } }, 'Show me')] : null))));
   }
 
