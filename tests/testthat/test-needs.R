@@ -118,6 +118,27 @@ test_that("mieco's rules that ask for one of several settings, or for so many gr
 })
 
 
+test_that("a plot setting mieco refuses is a need in mieco's words, not a problem in the plot", {
+
+  # The check's handler of mieco's input error raised the need inside the
+  # same tryCatch() as a handler of any error, which caught it again.
+  op   <- local_r5_project(roles = list(group = list("Body Site")))
+  body <- run_no_job(op, "ordination", list(plot = list(args = list(groups = "No such column"))))
+  expect_length(body$needs, 1L)
+  expect_identical(body$needs[[1]]$step, "plot")
+  expect_match(body$needs[[1]]$message, "No such column", fixed = TRUE)
+  expect_no_match(body$needs[[1]]$message, "problem in the plot", fixed = TRUE)
+})
+
+
+test_that("an error for the user from inside a step is raised, not kept as the step's failure", {
+
+  expect_error(run_captured(function () stop_user("Choose another depth.")), class = "atima_http_error")
+  out <- run_captured(function () stop("no luck"))
+  expect_identical(out$error, "no luck")
+})
+
+
 test_that("a setting mieco refuses only when it runs is a need too, from the worker", {
 
   # Log-ratio signature takes two groups; Body Site has five.

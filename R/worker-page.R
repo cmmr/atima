@@ -409,11 +409,15 @@ run_captured <- function (fn) {
         if (!inherits(m, "mieco_plot_note")) warnings <<- c(warnings, plain_message(m))
         invokeRestart("muffleMessage")
       }),
-    atima_http_error = function (e) stop(e),
-    error = function (e) structure(class = "captured_error", list(
-      message = step_failure(e),
-      input   = inherits(e, "mieco_input_error"),
-      arg     = if (is_scalar_character(e[['arg']])) e[['arg']] )) )
+    # An error for the user (atima's own) is raised again, not kept: in the
+    # one handler, since a handler after it would catch it again.
+    error = function (e) {
+      if (inherits(e, "atima_http_error")) stop(e)
+      structure(class = "captured_error", list(
+        message = step_failure(e),
+        input   = inherits(e, "mieco_input_error"),
+        arg     = if (is_scalar_character(e[['arg']])) e[['arg']] ))
+    })
 
   if (inherits(value, "captured_error"))
     return (list(value = NULL, warnings = warnings, error = value[['message']], input = value[['input']], arg = value[['arg']]))

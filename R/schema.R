@@ -1378,10 +1378,15 @@ check_plot <- function (def, steps, plot, wired, data, state = list()) {
   for (arg in intersect(names(wired), offered)) args[[arg]] <- wired[[arg]]
   for (arg in names(given)) args[[arg]] <- given[[arg]]
 
+  # One handler: a condition raised in a handler of `tryCatch()` is caught
+  # by the handlers after it, so a need raised by a handler of its own
+  # would come out as a problem in the plot.
   args <- tryCatch(
     expr  = mieco_check(plot_fn, args, data = data, kind = kind),
-    mieco_input_error = function (e) stop(needs_condition(list(need_from_input_error(e)))),
-    error = function (e) stop(call. = FALSE, "has a problem in the plot: ", plain_message(e)) )
+    error = function (e) {
+      if (inherits(e, "mieco_input_error")) stop(needs_condition(list(need_from_input_error(e))))
+      stop(call. = FALSE, "has a problem in the plot: ", plain_message(e))
+    })
 
   # Arguments the worker gives columns of the metadata: the data frame of
   # the columns a role stands for, for an argument only R can give (a map's
