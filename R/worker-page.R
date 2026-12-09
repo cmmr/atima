@@ -212,6 +212,9 @@ work_page_run <- function (ctx, file, out_dir, page, def, request, state, image,
     step_frames(def[['chain']][[name]], results[[name]], titles[[name]], drawing = name %in% names(drawing)) ))
 
   n       <- list(start = prepared[['n_start']], kept = prepared[['n_kept']] %||% nrow(prepared[['counts']]), rarefied = nrow(prepared[['counts']]))
+  # The prepared table the results came from, for the preparation box.
+  sizes   <- list(features = ncol(prepared[['counts']]), kept = nrow(prepared[['counts']]),
+                  selected = prepared[['n_kept']], start = prepared[['n_start']])
   methods <- page_methods(
     results     = methods_results(lapply(drawn, function (name) if (name %in% names(drawing)) drawing[[name]] else results[[name]])),
     preparation = prep_methods(prep, state, n, def = def, override = request[['preparation']],
@@ -247,7 +250,8 @@ work_page_run <- function (ctx, file, out_dir, page, def, request, state, image,
     auto        = autos[!duplicated(lapply(autos, function (a) a[c("step", "arg", "value")]))],
     prep_warnings = unique(as.character(prepared[['warnings']])),
     preparation = page_preparation_text(def, state, request[['preparation']]),
-    preparation_short = page_preparation_short(def, state, request[['preparation']], n = nrow(prepared[['counts']])),
+    preparation_short = page_preparation_short(def, state, request[['preparation']], sizes = sizes),
+    preparation_facts = page_preparation_facts(def, state, request[['preparation']], sizes = sizes),
     frames      = frames,
     request     = if (full) request,
     data        = data )
@@ -545,10 +549,26 @@ auto_reports <- function (def, name, fn, auto) {
       step    = name,
       arg     = arg,
       label   = def[['chain']][[name]][['labels']][[arg]] %||% param_label(arg, a[['fn']] %||% fn),
-      value   = paste(format(unlist(a[['value']]), trim = TRUE), collapse = ", "),
+      value   = auto_value(a[['value']]),
       reason  = sub("[.]$", "", reason),
       message = msg )
   })
+}
+
+
+#' A value mieco chose, in a few words for a control ("auto: 1–7"): a
+#' run of whole numbers as its ends, named values as "name: value", and a
+#' long list as its first two and its last.
+#' @noRd
+auto_value <- function (v) {
+  v <- unlist(v)
+  if (length(v) == 0) return ("")
+  if (is.numeric(v) && length(v) > 2 && all(v == round(v)) && all(diff(v) == 1))
+    return (sprintf("%s–%s", format(v[[1]]), format(v[[length(v)]])))
+  text <- vapply(v, function (x) format(x, trim = TRUE), "", USE.NAMES = FALSE)
+  if (!is.null(names(v)) && all(nzchar(names(v)))) text <- paste0(names(v), ": ", text)
+  if (length(text) > 4) text <- c(text[1:2], "…", text[[length(text)]])
+  paste(text, collapse = ", ")
 }
 
 

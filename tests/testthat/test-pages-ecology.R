@@ -57,7 +57,7 @@ test_that("Niche breadth and Nestedness, with their tests against null models", 
   body <- expect_page_works(op, "nestedness", list(steps = list(test = list(n_draws = 99))))
   expect_identical(body$plot$type, "heatmap")
   expect_identical(unlist(body$tables[[1]]$columns), c("nodf", "nodf_samples", "nodf_features"))
-  expect_match(body$code, "test     <- nodf_test(counts, n_draws = 99)", fixed = TRUE)
+  expect_match(body$code, "test     <- nodf_test(counts, n_draws = 99", fixed = TRUE)
 })
 
 

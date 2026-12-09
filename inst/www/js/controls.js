@@ -179,7 +179,7 @@ const editors = {
     // and say what they are for: a picker shows the short name, and in the
     // open list the long one and what it is for.
     if ((p.choices || []).some(c => c !== null && typeof c === 'object')) {
-      const opts = p.choices.map(c => c !== null && typeof c === 'object' ? choiceOption(c) : { value: c, label: String(c) });
+      const opts = p.choices.map(c => c !== null && typeof c === 'object' ? choiceOption(c) : { value: c, label: c === 'auto' && p.auto ? autoText(p, env) : String(c) });
       if (!opts.some(o => S.same(o.value, def)))
         opts.unshift({ value: def, label: describe(p, def, env), desc: p.auto ? noDot(p.auto) : p.null ? noDot(p.null) : null });
       if (p.null !== undefined && def !== null && !p.auto) opts.push({ value: null, label: describe(p, null), desc: noDot(p.null) });
@@ -187,7 +187,8 @@ const editors = {
         onchange: v => emit(S.same(v, def) ? UNSET : v) });
     }
     // A plain list of words, which may also take a yes/no (`spiders`).
-    const opts = (p.choices || []).map(c => ({ value: c, label: String(c) }));
+    // "auto" among the words (t-SNE's gradient) reads as the others do.
+    const opts = (p.choices || []).map(c => ({ value: c, label: c === 'auto' && p.auto ? autoText(p, env) : String(c) }));
     if (!opts.some(o => S.same(o.value, def)))
       opts.unshift({ value: def, label: describe(p, def, env), title: p.auto ? noDot(p.auto) : p.null ? noDot(p.null) : null });
     if (p.null !== undefined && def !== null && !p.auto) opts.push({ value: null, label: describe(p, null), title: noDot(p.null) });

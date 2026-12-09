@@ -48,7 +48,8 @@ test_that("Network draws the network of the associations, and tables its feature
   expect_identical(body$plot$type, "network")
   expect_identical(body$tables[[1]]$columns[[1]], "feature")
   expect_match(body$code, "assoc    <- sparcc(counts)", fixed = TRUE)
-  expect_match(body$code, "net      <- assoc_network(assoc)", fixed = TRUE)
+  # The threshold mieco chose is written, as it ran.
+  expect_match(body$code, "net      <- assoc_network(assoc", fixed = TRUE)
   expect_match(body$methods$text, "SparCC")
 
   # Another method, with an argument of its own.

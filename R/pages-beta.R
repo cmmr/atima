@@ -77,8 +77,11 @@ list(
     chain  = list(
       dist   = step("beta_div", defaults = list(metric = "bray"), hide = c("pairs", "clust")),
       ord    = step(c("dist_ord", "count_ord"), dm = "dist", defaults = ord_defaults),
+      # Without the counts, no pseudocount: given as NULL, because mieco
+      # 34f9bac takes its default "auto" for one given and then asks for the
+      # counts (a rule of envfit()'s).
       fit    = step("envfit", ord = "ord", title = "Fitted variables", omit = "counts",
-                    hide = c("norm", "pseudocount"), labels = list(axes = "Axes fitted")),
+                    hide = c("norm", "pseudocount"), fixed = list(pseudocount = NULL), labels = list(axes = "Axes fitted")),
       select = step("forward_select", x = "dist", title = "Forward selection", optional = TRUE, on = TRUE,
                     labels = list(formula = "Candidates")),
       subset = step("bioenv", dm = "dist", title = "Best subset (BIO-ENV)", optional = TRUE,

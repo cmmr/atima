@@ -243,7 +243,9 @@ test_that("Test runs on the demo data: figures, table, Methods and R code that g
 
   # The code names the method that ran, with the model from the roles.
   code <- body$code
-  expect_match(code, "linda(counts, formula = \"~Sex + Age\", term = \"Sex\"", fixed = TRUE)
+  # (What mieco chose for an argument left to it, the pseudocount, is
+  # written too, so the call may wrap.)
+  expect_match(code, "linda\\(counts,\\s+formula = \"~Sex \\+ Age\",\\s+term = \"Sex\"")
   expect_no_match(code, "rarefy(", fixed = TRUE)
   expect_no_match(code, "da_test(", fixed = TRUE)
   expect_match(code, "plot_volcano(test", fixed = TRUE)
@@ -280,7 +282,7 @@ test_that("Test runs other methods: a group method, ANCOM, ANCOM-BC2 and DESeq2,
   # A Wilcoxon test of two of the body sites, without the covariates.
   da_set_state(op, roles = list(group = list("Sex"), covariates = list("Age")))
   wil <- da_run(op, "da-test", list(steps = list(test = list(test = "da_wilcoxon"))))
-  expect_match(wil$code, "da_wilcoxon(counts, groups = \"Sex\"", fixed = TRUE)
+  expect_match(wil$code, "da_wilcoxon\\(counts,\\s+groups = \"Sex\"")
   expect_no_match(wil$code, "Age", fixed = TRUE)
   expect_match(wil$methods$text, "Wilcoxon")
   env <- da_eval_code(op, wil$code)
@@ -457,12 +459,12 @@ test_that("Log ratios: the function is a choice, and the features come from a ra
   expect_match(da_param(ratio, "numerator")$wired_note, "log_ratio_features")
 
   # The controls both functions describe alike are the step's; each one's
-  # own pseudocount is its own (log_ratio() adds 0, balance() none unless
-  # there are zeros).
+  # own pseudocount is its own (log_ratio() adds 0; balance() leaves it to
+  # mieco, "auto": none unless there are zeros).
   expect_false("pseudocount" %in% vapply(ratio$params, `[[`, "", "name"))
   pc <- lapply(ratio$methods, function (m) Filter(function (p) p$name == "pseudocount", m)[[1]])
   expect_identical(pc$log_ratio$default, 0)
-  expect_null(pc$balance$default)
+  expect_identical(pc$balance$default, "auto")
 
   # A ranking needs effects with a direction.
   sel <- da_param(da_step(schema, "ranking"), "test")$choices
