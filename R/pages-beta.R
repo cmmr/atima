@@ -119,7 +119,8 @@ list(
   # variable (a Mantel test, or a partial one that holds another variable
   # constant), and optionally a regression of the distances on several
   # (multiple regression on distance matrices). The variable is the first
-  # numeric covariate, else the first numeric column, until one is chosen.
+  # numeric covariate until one is chosen; without one, the page says what
+  # to choose (atima does not guess a column, `role()`).
   mantel = page(
     area   = "beta",
     label  = "Matrix correlation",
