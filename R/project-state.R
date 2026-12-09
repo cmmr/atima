@@ -645,7 +645,7 @@ preparation_text <- function (state, summary = NULL) {
 
 
 #' The preparation of a page's results in two lines, for the box above
-#' its controls: the table the results came from ("300 Genera × 58
+#' its controls: the table the results came from ("300 Genera x 58
 #' Samples": its features at the preparation's rank, by its samples), and
 #' what was done to it ("Rarefied to 1,300 (58/100)": the depth, and how
 #' many of the samples the preparation selects by their metadata have it).
@@ -668,7 +668,7 @@ preparation_short <- function (prep, state, sizes = list(), auto = FALSE) {
   what  <- rank_plural(prep[['rank']], nf)
   one   <- paste(c(
     if (!is.null(nf)) paste(big(nf), what) else what,
-    if (!is.null(nk)) sprintf("× %s Sample%s", big(nk), if (nk == 1) "" else "s") ), collapse = " ")
+    if (!is.null(nk)) sprintf("\u00d7 %s Sample%s", big(nk), if (nk == 1) "" else "s") ), collapse = " ")
   two   <- if (identical(depth[['route']], "rarefy"))
       paste0("Rarefied to ", big(depth[['depth']]), if (!is.null(nk) && !is.null(ns)) sprintf(" (%s/%s)", big(nk), big(ns)))
     else if (identical(state[['data_type']], "counts")) "Not rarefied"

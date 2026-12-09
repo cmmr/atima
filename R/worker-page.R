@@ -556,7 +556,7 @@ auto_reports <- function (def, name, fn, auto) {
 }
 
 
-#' A value mieco chose, in a few words for a control ("auto: 1–7"): a
+#' A value mieco chose, in a few words for a control ("auto: 1-7"): a
 #' run of whole numbers as its ends, named values as "name: value", and a
 #' long list as its first two and its last.
 #' @noRd
@@ -564,10 +564,10 @@ auto_value <- function (v) {
   v <- unlist(v)
   if (length(v) == 0) return ("")
   if (is.numeric(v) && length(v) > 2 && all(v == round(v)) && all(diff(v) == 1))
-    return (sprintf("%s–%s", format(v[[1]]), format(v[[length(v)]])))
+    return (sprintf("%s\u2013%s", format(v[[1]]), format(v[[length(v)]])))
   text <- vapply(v, function (x) format(x, trim = TRUE), "", USE.NAMES = FALSE)
   if (!is.null(names(v)) && all(nzchar(names(v)))) text <- paste0(names(v), ": ", text)
-  if (length(text) > 4) text <- c(text[1:2], "…", text[[length(text)]])
+  if (length(text) > 4) text <- c(text[1:2], "\u2026", text[[length(text)]])
   paste(text, collapse = ", ")
 }
 
