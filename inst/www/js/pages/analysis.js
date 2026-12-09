@@ -5,8 +5,12 @@
 //
 // Everything on it comes from the page schema (`/api/page/schema`, built
 // from the page registry and mieco's own descriptions); nothing here knows
-// a particular page. Settings are kept in the address (`address.js`), so
-// that a reload or a bookmark comes back to the same result.
+// a particular page. As the user changes a control, mieco says which
+// controls are in force and required and which choices the data rule out
+// (`/api/page/resolve`), and the controls follow; a run waits for that
+// answer, so that it sends what mieco said. Settings are kept in the
+// address (`address.js`), so that a reload or a bookmark comes back to the
+// same result.
 //
 // A guided workflow's stepper (`pages/guided.js`) shows the same page,
 // embedded: its settings start from the step's (the suggested ones, or the
@@ -191,6 +195,45 @@ export function show(container, id, settings = null, embed = null) {
   // result's own first plot can depend on the result.
   let shown = null;
 
+  //___________________________________________________________________________
+  // What mieco says of the settings (`/api/page/resolve`): the latest
+  // answer, with the settings it was for (`key`). It is `fresh` while the
+  // settings are those; until a new answer comes, the controls' own `when`
+  // says which are in force (`js/schema.js`).
+
+  let answer = null, inflight = null, resolveSeq = 0;
+
+  const settingsKey = () => JSON.stringify([st.values, st.on, askedPlot(), st.plotValues, st.preparation]);
+
+  /** The answer, marked fresh when it was for the settings on screen; or null. */
+  function said() {
+    return answer ? { ...answer, fresh: answer.key === settingsKey() } : null;
+  }
+
+  /** Ask mieco about the settings on screen, unless it has answered for them; the latest answer wins. */
+  function resolve() {
+    scheduleResolve.cancel();
+    if (gone || !schema || schema.unmet) return Promise.resolve();
+    const key = settingsKey();
+    if (answer && answer.key === key) return Promise.resolve();
+    if (inflight && inflight.key === key) return inflight.promise;
+    const mine = ++resolveSeq;
+    const promise = (async () => {
+      let resp = null;
+      // A failure is the run's to report: the controls keep their `when`.
+      try { resp = await call('/api/page/resolve', { page: id, request: S.request(schema, { ...st, plot: askedPlot() }) }); }
+      catch { /* see above */ }
+      if (inflight && inflight.key === key) inflight = null;
+      if (!resp || gone || mine !== resolveSeq) return;
+      answer = { ...resp, key };
+      if (key === settingsKey()) drawControls();
+    })();
+    inflight = { key, promise };
+    return promise;
+  }
+
+  const scheduleResolve = debounce(resolve, 150);
+
   /** The id of the method a step has chosen, or null. */
   function plotMethod(stepName) {
     const step = schema.steps.find(s => s.name === stepName);
@@ -289,9 +332,12 @@ export function show(container, id, settings = null, embed = null) {
     const biom = store.get('biom');
     const rank = (st.preparation || (biom.state || {}).preparation || {}).rank || '.otu';
     const env  = { biom, features: (biom.taxa || {})[rank] || [], ranks: S.coarserRanks(biom, rank) };
+    const ans  = said();
 
-    const steps = schema.steps.map(step => {
-      const values = st.values[step.name] || {};
+    const steps = schema.steps.map(plain => {
+      const values = st.values[plain.name] || {};
+      const told   = S.saidFor(ans, plain.name);
+      const step   = S.withSaid(plain, told);
       const on     = S.isOn(step, st.on);
       const used   = S.isUsed(schema, step, st.on);
       const sel    = step.selector ? step.params.find(p => p.name === step.selector) : null;
@@ -319,7 +365,7 @@ export function show(container, id, settings = null, embed = null) {
         } }), 'Run') : null;
       return h('div.step', { class: on ? '' : 'off', dataset: { step: step.name } },
         h('div.step-head', h('h3', stepTitle(step)), toggle),
-        on ? controlList(S.stepControls(step, values), values, (name, v) => setValue(step.name, name, v), env, {
+        on ? controlList(S.stepControls(step, values, told), values, (name, v) => setValue(step.name, name, v), { ...env, value: S.stepValue(step, values) }, {
           skip: step.selector, ...folded(step.name),
           lead: sel ? selector(sel, { value: values[sel.name], set: v => setValue(step.name, sel.name, v) }) : null }) : null);
     });
@@ -327,10 +373,12 @@ export function show(container, id, settings = null, embed = null) {
     const now = currentPlot();
     const pl  = now && S.plotFor(schema, now.step, now.type);
     const key = pl ? `${pl.step}/${pl.type}` : null;
+    const pv      = key ? st.plotValues[key] || {} : {};
     const plotBox = pl && pl.params.length
       ? h('div.step', { dataset: { step: '.plot' } }, h('div.step-head', h('h3', `Plot: ${plotName(pl.step, pl.type)}`)),
-          controlList(S.plotControls(pl, st.plotValues[key] || {}, plotMethod(pl.step)), st.plotValues[key] || {}, (name, v) => setPlotValue(key, name, v),
-            { ...env, choices: resultChoices[pl.step] || {} }, folded('.plot')))
+          controlList(S.plotControls(pl, pv, plotMethod(pl.step), S.saidOfPlot(ans, pl)), pv, (name, v) => setPlotValue(key, name, v),
+            { ...env, choices: resultChoices[pl.step] || {}, value: name => { const q = pl.params.find(x => x.name === name); return q ? S.valueOf(q, pv) : null; } },
+            folded('.plot')))
       : null;
 
     fill(aside,
@@ -399,9 +447,12 @@ export function show(container, id, settings = null, embed = null) {
     return aside.querySelector(`.step[data-step="${CSS.escape(n.step)}"] .control[data-param="${CSS.escape(n.param || '')}"]`);
   }
 
+  // The needs marked are mieco's for the settings on screen, once it has
+  // said; until then, those of the last run.
   function markNeeds() {
     for (const el of aside.querySelectorAll('.control.needed')) el.classList.remove('needed');
-    for (const n of needs) {
+    const ans = said();
+    for (const n of ans && ans.fresh ? ans.needs || [] : needs) {
       const el = n.param && needControl(n);
       if (!el) continue;
       el.classList.add('needed');
@@ -449,6 +500,9 @@ export function show(container, id, settings = null, embed = null) {
     showMessage(null);
     since = Date.now(); status = null;
     setBusy(true);
+    // What mieco says of these settings decides what the run sends.
+    await resolve();
+    if (mine !== seq) return;
 
     const watch = setInterval(async () => {
       let heard = null;
@@ -459,7 +513,7 @@ export function show(container, id, settings = null, embed = null) {
     }, R.ASK_SECONDS * 1000);
 
     try {
-      const resp = await call('/api/page/run', { page: id, request: S.request(schema, { ...st, plot: askedPlot() }), image, ...from },
+      const resp = await call('/api/page/run', { page: id, request: S.request(schema, { ...st, plot: askedPlot() }, said()), image, ...from },
         { signal: controller.signal });
       if (mine !== seq) return;
       if (resp.needs && resp.needs.length) { prepNotes = []; showNeeds(resp.needs); drawPrep(resp.preparation, resp.preparation_short); }
@@ -483,7 +537,7 @@ export function show(container, id, settings = null, embed = null) {
 
   const schedule = debounce(run, 350);
 
-  function changed() { keep(); schedule(); }
+  function changed() { keep(); scheduleResolve(); schedule(); }
 
   function stop() {
     seq++;
@@ -543,7 +597,7 @@ export function show(container, id, settings = null, embed = null) {
     const note = notify(`Preparing the ${fmt.toUpperCase()} file...`, 'info', { ms: 0 });
     note.classList.add('working');
     try {
-      const resp = await call('/api/page/run', { page: id, request: S.request(schema, { ...st, plot: askedPlot() }), image: downloadImage(fmt) });
+      const resp = await call('/api/page/run', { page: id, request: S.request(schema, { ...st, plot: askedPlot() }, said()), image: downloadImage(fmt) });
       const pl = resp.plot || {};
       download(resp.image_url, `${resp.filename || id}_${pl.type || 'figure'}.${fmt}`);
     }
@@ -597,7 +651,7 @@ export function show(container, id, settings = null, embed = null) {
   }
 
   /** The request for the settings on screen, with the size of the figure. */
-  const current = (fmt = 'png') => ({ page: id, request: S.request(schema, { ...st, plot: askedPlot() }), image: imageArgs(fmt) });
+  const current = (fmt = 'png') => ({ page: id, request: S.request(schema, { ...st, plot: askedPlot() }, said()), image: imageArgs(fmt) });
 
   async function downloadPart(what, table = null) {
     const names = { tables: 'tables', table: 'table', methods: 'Methods text', code: 'R script', zip: 'zip file' };
@@ -681,6 +735,7 @@ export function show(container, id, settings = null, embed = null) {
     }
     if (gone) return;
     schema = resp.page;
+    answer = null;
 
     if (schema.unmet) {
       fill(container, h('div.unmet-page',
@@ -730,7 +785,7 @@ export function show(container, id, settings = null, embed = null) {
     destroy() {
       gone = true;
       seq++;
-      schedule.cancel(); resized.cancel();
+      schedule.cancel(); scheduleResolve.cancel(); resized.cancel();
       watcher.disconnect();
       if (recent) recent.destroy();
       if (controller) { controller.abort(); abortJobs(); }

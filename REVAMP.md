@@ -1299,3 +1299,63 @@ most of the gaps atima had worked around (the list sent to mieco, items
   "Distance test", "Differential abundance" (the page heading there is
   "Differential abundance test", a page's `title`; its navigation label
   stays "Test").
+
+### mieco judges the controls: `mieco_resolve()` (2026-12-08)
+
+- **Why.** A probe of every page over 14 stress datasets found that every
+  run-time failure was a choice the schema had offered as valid, and that
+  mieco's conditions were read in three places that differed: mieco's own
+  evaluator, and an R copy and a JavaScript copy in atima. mieco now has
+  one evaluator, `mieco_resolve(fn, args, data, kind)` (mieco 107292c):
+  every problem of a call, each argument's `active`, `why`, `required`,
+  and why the data or the other arguments rule out each registry choice.
+  atima is now its consumer and keeps no copy of mieco's rules.
+- **Deleted**, replaced by `mieco_resolve()`: `choice_disabled()`'s counts
+  and tree branches (the page's own `unavailable` hook and
+  `choice_warning()` stay), `rules_as_when()` and `requires_when_given()`
+  (mieco's `when` now holds the rules that forbid an argument, turned
+  round), `rules_forbid()`, `cond_holds()`, `arg_value()`,
+  `missing_required()`, the schema's `requires`, `design` and
+  `covariates` and the browser's code that read them, the
+  "groups is required for design groups" branches of `check_step()`, and
+  `control_plot_methods` (mieco's plot arguments carry `methods`).
+  `finish_design()` stays: a model built from the roles is atima's; what
+  it builds is judged by mieco.
+- **The data summary** (`check_data()`) says everything mieco can use:
+  per column the samples of each level and those without a value
+  (`biom_summary()` counts them now; the summary cache is `data7_`), among
+  the samples the preparation keeps where the main process can know them
+  (`kept_by()`: chosen by one column at most, and rarefying keeps every
+  sample); `n_features`, `tree`, and `values` from the data type. What is
+  not known is left out, and mieco takes it to hold. The worker judges
+  each step and the plot again with `mieco_data()` of what it prepared,
+  before running (`rejudge_step()`), and answers with a need.
+- **A run's check** (`check_step()`, `check_plot()`) turns every problem
+  into a need, not only the first; a problem with an argument the page
+  does not show is still a malformed request (400), unless it is about
+  the data. A chosen method the data rule out is now a need on its
+  control (it was a 400); one the step's own function cannot run
+  (`unavailable`) is still a 400. A default (atima's or the roles') that
+  mieco says has no effect is left out. The data arguments a rule rules
+  out (`hill_extrapolation()`'s `data` without `incidence`) are withheld
+  by `withheld_args()`: `mieco_resolve()` does not describe the arguments
+  only R gives, so such an argument follows the one its rule forbids with
+  it (a gap reported to mieco).
+- **`/api/page/resolve`** takes a run's request and answers, in the main
+  process and from the summary, by step `method`, `params` (`active`,
+  `why`, `required`) and `choices` (the reason, or null), the plot's
+  `params`, and `needs` as a run gives them. A value given to a control
+  that is not in force is left out first, as the browser leaves it out.
+  The page schema carries each choice's reason for the page's defaults.
+- **The browser** asks for it 150 ms after a change (the latest answer
+  wins) and before every run, whose request then sends what mieco said.
+  Until the answer for the settings on screen comes, a control is shown
+  by its `when` (`holds()`, checked against mieco's
+  `inst/schema/conditions.json` in the tests); mieco's answer wins. A
+  chosen method that becomes ruled out stays chosen, marked, with the
+  reason; `prune()` no longer drops a disabled choice from the address.
+  A `levels` control (a contrast's two groups) is a multi-select of the
+  levels of the column its `of` names, at most `max_n`; a choice of a
+  plot that is an attribute of the result (`choices_attr`, the settings a
+  sensitivity analysis varied) is offered from the result, as
+  `choices_in` is.

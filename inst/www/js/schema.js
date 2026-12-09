@@ -6,10 +6,15 @@
 // (`params`); a step whose function is a wrapper (`dist_ord()`) has a
 // selector (`method`, `metric` or `test`) whose choices are mieco's
 // registry rows, and the chosen method's own controls (`methods[id]`).
-// A control has an effect only where its `when` conditions hold, and the
-// controls a step names in `design` only for a method with a model of
-// the samples. The user's values are kept per step, and only those that
-// have an effect are sent.
+// The user's values are kept per step, and only those that have an effect
+// are sent.
+//
+// Which controls have an effect, which are required and which choices the
+// data rule out, mieco says (`/api/page/resolve`, `page_resolve()` in
+// `R/schema.R`): what it said of the settings on screen wins. Until it
+// answers for new settings, a control has an effect where its `when`
+// conditions hold (`holds()`, which reads them as mieco does: the tests
+// run mieco's own cases through it).
 //
 // This file is pure (no page, no imports), so the tests can run it.
 
@@ -40,11 +45,12 @@ export function chosen(step, values) {
 }
 
 /**
- * Does one of mieco's conditions hold for a value? `is` (a value, or a
- * list of values any of which will do), `not` (none of these), `not_null`,
- * `is_null`, or `min` and `max` (a number within them). A condition of
- * another kind (on a column's levels) is left to the server's check. A
- * condition `any` (several, any one of which will do) is `holds()`'s.
+ * Does one of mieco's conditions hold for a value? `is` (one value, which
+ * is one of these), `not` (not one value that is one of these), `not_null`,
+ * `is_null`, or `min` and `max` (a number within them). A condition about
+ * the data (a column's levels, its class, missing values) is the server's
+ * to judge, and holds here. A condition `any` (several, any one of which
+ * will do) is `holds()`'s.
  */
 export function condHolds(c, v) {
   const none = v === null || v === undefined;
@@ -71,29 +77,64 @@ export function holds(p, value) {
 }
 
 /**
+ * What mieco said of one step's controls, or of the plot's, for the
+ * settings on screen: `{params, choices, fresh}`, `params` by control
+ * (`{active, why, required}`), `choices` by the selector's choice (why it
+ * cannot be used, or null); `fresh` when it was said of these very
+ * settings. Null when mieco has said nothing of it.
+ * @param {object|null} answer  `/api/page/resolve`'s answer, with `fresh`.
+ * @param {string} name  A step's name, or '.plot'.
+ */
+export function saidFor(answer, name) {
+  if (!answer) return null;
+  const part = name === '.plot' ? answer.plot : (answer.steps || {})[name];
+  return part ? { params: part.params || {}, choices: part.choices || null, fresh: !!answer.fresh } : null;
+}
+
+/**
+ * Controls in force: as mieco said, where it said so of these settings;
+ * else as their `when` says. A control mieco requires now (a method's own,
+ * the groups of a test of groups) is required.
+ */
+function inForce(params, value, said) {
+  return params.map(q => {
+    const s = said && said.params ? said.params[q.name] : null;
+    const p = s && s.required && !q.required ? { ...q, required: true } : q;
+    if (s && said.fresh) return s.active ? { p, active: true, why: null } : { p, active: false, why: s.why || whenText(p) };
+    if (!holds(p, value)) return { p, active: false, why: whenText(p) };
+    return { p, active: true, why: null };
+  });
+}
+
+/**
  * A step's controls in force for the values: the function's own and the
  * chosen method's, less those that have no effect.
+ * @param {object|null} said  What mieco said of the step (`saidFor()`).
  * @return {Array<{p, active, why}>}  `why` says why an inactive control has no effect.
  */
-export function stepControls(step, values) {
-
+export function stepControls(step, values, said = null) {
   const choice = chosen(step, values);
   const own    = choice && step.methods ? (step.methods[choice.id] || []) : [];
   const all    = [...step.params, ...own];
   const value  = name => { const p = all.find(q => q.name === name); return p ? valueOf(p, values) : null; };
-  // What the chosen method cannot do without is asked for, not optional.
-  const needs  = choice && step.requires ? (step.requires[choice.id] || []) : [];
+  return inForce(all, value, said);
+}
 
-  return all.map(q => {
-    const p = needs.includes(q.name) && !q.required ? { ...q, required: true } : q;
-    if (choice && (step.design || []).includes(p.name) && choice.design === 'none')
-      return { p, active: false, why: `${choice.name} has no model of the samples.` };
-    if (choice && (step.covariates || []).includes(p.name) && choice.design === 'groups')
-      return { p, active: false, why: `${choice.name} compares one grouping, with no covariates.` };
-    if (!holds(p, value))
-      return { p, active: false, why: whenText(p) };
-    return { p, active: true, why: null };
-  });
+/**
+ * A step whose selector's choices carry the reasons mieco gave why they
+ * cannot be used with the settings on screen (`said`), in place of those
+ * the page schema has for the page's default settings.
+ */
+export function withSaid(step, said) {
+  if (!step.selector || !said || !said.choices) return step;
+  const params = step.params.map(p => p.name !== step.selector ? p : {
+    ...p, choices: (p.choices || []).map(c => {
+      if (!c || typeof c !== 'object' || !Object.prototype.hasOwnProperty.call(said.choices, c.id)) return c;
+      const out = { ...c };
+      if (said.choices[c.id]) out.disabled = said.choices[c.id]; else delete out.disabled;
+      return out;
+    }) });
+  return { ...step, params };
 }
 
 /** Why a control's conditions leave it without effect, in words. */
@@ -116,9 +157,9 @@ export function whenText(p) {
  * value the user set that has an effect. What is left out takes atima's
  * or mieco's default on the server, including those from the roles.
  */
-export function stepArgs(step, values) {
+export function stepArgs(step, values, said = null) {
   const args = {};
-  for (const { p, active } of stepControls(step, values)) {
+  for (const { p, active } of stepControls(step, values, said)) {
     if (p.name === step.selector) { args[p.name] = valueOf(p, values); continue; }
     if (!active || !values || !Object.prototype.hasOwnProperty.call(values, p.name)) continue;
     args[p.name] = values[p.name];
@@ -131,14 +172,17 @@ export function stepArgs(step, values) {
  * results of some of the step's methods take (`methods`, by id) has no
  * effect for the others.
  * @param {string|null} method  The id of the method the step has chosen.
+ * @param {object|null} said    What mieco said of the plot (`saidFor()`).
  */
-export function plotControls(plot, values, method = null) {
+export function plotControls(plot, values, method = null, said = null) {
   const value = name => { const p = plot.params.find(q => q.name === name); return p ? valueOf(p, values) : null; };
-  return plot.params.map(p => {
-    if (method && p.methods && !p.methods.includes(method))
-      return { p, active: false, why: 'Not used for the result of this method.' };
-    return holds(p, value) ? { p, active: true, why: null } : { p, active: false, why: whenText(p) };
-  });
+  return inForce(plot.params, value, said).map(it => (method && it.p.methods && !it.p.methods.includes(method))
+    ? { p: it.p, active: false, why: 'Not used for the result of this method.' } : it);
+}
+
+/** What mieco said of a plot, if it said it of this one. */
+export function saidOfPlot(answer, pl) {
+  return answer && answer.plot && pl && answer.plot.step === pl.step && answer.plot.type === pl.type ? saidFor(answer, '.plot') : null;
 }
 
 /** The plot description in the schema for a step and type, or null. */
@@ -178,11 +222,13 @@ export function isUsed(schema, step, on) {
  *   by control), `on` (by optional step), `plot` ({step, type}),
  *   `plotValues` (by "step/type", then by control) and `preparation`
  *   (a preparation for this page only, or null).
+ * @param {object|null} answer  What mieco said of the settings
+ *   (`/api/page/resolve`, with `fresh`); null for the controls' `when`.
  */
-export function request(schema, st) {
+export function request(schema, st, answer = null) {
   const steps = {};
   for (const step of schema.steps)
-    steps[step.name] = isOn(step, st.on) ? stepArgs(step, (st.values || {})[step.name]) : false;
+    steps[step.name] = isOn(step, st.on) ? stepArgs(step, (st.values || {})[step.name], saidFor(answer, step.name)) : false;
 
   const out = { steps };
 
@@ -192,7 +238,7 @@ export function request(schema, st) {
     const args = {};
     const step = schema.steps.find(s => s.name === pl.step);
     const ch   = step ? chosen(step, (st.values || {})[step.name]) : null;
-    for (const { p, active } of plotControls(pl, values, ch ? ch.id : null))
+    for (const { p, active } of plotControls(pl, values, ch ? ch.id : null, saidOfPlot(answer, pl)))
       if (active && Object.prototype.hasOwnProperty.call(values, p.name)) args[p.name] = values[p.name];
     out.plot = { step: pl.step, type: pl.type, args };
   }
@@ -235,6 +281,25 @@ export function columns(biom, cls = 'any') {
 }
 
 /**
+ * The levels of the column another control of the step names (a `levels`
+ * control's `of`): those the project's summary lists for it, or none.
+ * @param {function} value  A control's value, by name.
+ */
+export function levelsOf(p, biom, value) {
+  const col = p.of ? value(p.of) : null;
+  if (typeof col !== 'string') return [];
+  const f = ((biom && biom.fields) || []).find(x => x.name === col);
+  return f && Array.isArray(f.levels) ? f.levels : [];
+}
+
+/** A function that gives a control's value by name, among a step's controls in force for the values. */
+export function stepValue(step, values) {
+  const choice = chosen(step, values);
+  const all    = [...step.params, ...(choice && step.methods ? (step.methods[choice.id] || []) : [])];
+  return name => { const p = all.find(q => q.name === name); return p ? valueOf(p, values) : null; };
+}
+
+/**
  * The ranks of the project's taxonomy that group the features of a rank
  * (`.otu` for the features as uploaded): those coarser than it, as the
  * server's check has them (`taxonomy_ranks()`).
@@ -249,7 +314,8 @@ export function coarserRanks(biom, rank = '.otu') {
 /**
  * Settings that no longer suit the page or the project are dropped: values
  * of controls the schema does not have, choices it does not offer, columns
- * the project does not have.
+ * the project does not have. A choice the data rule out is kept: it is
+ * shown, disabled, with mieco's reason, for the user to change.
  */
 export function prune(schema, st, biom) {
   const names = new Set(columns(biom).map(c => c.name));
@@ -259,8 +325,7 @@ export function prune(schema, st, biom) {
     if (p.type === 'column_sets' && v && typeof v === 'object')
       return Object.values(v).every(set => [].concat(set).every(x => names.has(x)));
     if (p.type === 'choice' && p.choices && p.choices.length && typeof v === 'string') {
-      const c = p.choices.find(x => choiceId(x) === v);
-      return !!c && !c.disabled;
+      return p.choices.some(x => choiceId(x) === v);
     }
     return true;
   };

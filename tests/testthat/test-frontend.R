@@ -379,6 +379,27 @@ test_that("settings that no longer suit the page or the project are dropped", {
 })
 
 
+test_that("the browser reads mieco's conditions as mieco does", {
+
+  # mieco's own cases of its conditions (`inst/schema/conditions.json`,
+  # from its evaluator), each of the kinds the browser reads (`holds()`);
+  # those about the data are the server's to judge (`/api/page/resolve`).
+  js <- local_js("schema.js")
+  js$eval(paste0("const cases = (", read_text(system.file("schema", "conditions.json", package = "mieco")), ").cases;"))
+  js$eval("
+    const kinds = ['param', 'is', 'not', 'not_null', 'is_null', 'min', 'max', 'exclusive_min', 'exclusive_max'];
+    const ours  = c => c.any ? c.any.every(ours) : Object.keys(c).every(k => kinds.includes(k));
+    const mine  = cases.filter(x => ours(x.condition));
+    const value = x => n => (x.values && Object.prototype.hasOwnProperty.call(x.values, n) ? x.values[n] : null);
+    const wrong = mine.filter(x => holds({ when: [x.condition] }, value(x)) !== x.holds).map(x => x.name);")
+
+  expect_gte(js$get("mine.length"), 30L)
+  expect_setequal(js$get("[...new Set(mine.flatMap(x => x.condition.any ? ['any'] : Object.keys(x.condition)))]"),
+                  c("param", "is", "not", "not_null", "is_null", "min", "max", "exclusive_min", "exclusive_max", "any"))
+  expect_identical(js$get("wrong"), list())
+})
+
+
 test_that("a page's settings go into the address and come back the same", {
 
   js <- local_js("address.js")

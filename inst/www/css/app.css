@@ -320,6 +320,7 @@ label.inline { display: flex; align-items: center; gap: 7px; font-weight: 400; f
 .has-tip { cursor: help; text-decoration: underline dotted transparent; text-underline-offset: 3px; transition: text-decoration-color .15s; }
 .has-tip:hover, .has-tip:focus-visible { text-decoration-color: currentColor; }
 .control-warn-mark { flex: none !important; color: var(--warn); font-size: 12px; padding: 0 1px; }
+.control-warn-mark.off { color: var(--danger); }
 .tooltip {
   position: fixed; z-index: 80; max-width: 300px; padding: 6px 9px; pointer-events: none;
   background: #1f2933; color: #fff; border-radius: 5px; font-size: 12px; line-height: 1.4; font-weight: 400;

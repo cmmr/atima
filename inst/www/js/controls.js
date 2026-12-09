@@ -54,15 +54,18 @@ export function controlRow({ id, label, help = null, reset = null }) {
 //_____________________________________________________________________________
 // Editors, by type. Each is called as `editor(p, env, value, emit, id)`,
 // where `value` is what the user set (or UNSET) and `env` has the open
-// project (`biom`) and the features the page's rank has (`features`). It
-// returns an element, or `{inline, below}`, or null for a control the
-// browser cannot set.
+// project (`biom`), the features the page's rank has (`features`) and the
+// value of each of the box's other controls (`value(name)`). It returns an
+// element, or `{inline, below}`, or null for a control the browser cannot
+// set.
 
-// Choices that are in the result drawn (mieco's `choices_in`), once a run
-// has said what they are (`env.choices`): one, or several where mieco takes
-// several. `null` until then, and the control is the plain one.
+// Choices that are in the result drawn, once a run has said what they are
+// (`env.choices`): the values of a column of its table (mieco's
+// `choices_in`) or the names of one of its attributes (`choices_attr`, the
+// settings a sensitivity analysis varied). One, or several where mieco
+// takes several. `null` until then, and the control is the plain one.
 function fromResult(p, env, value, emit, id) {
-  const listed = p.choices_in && env.choices ? env.choices[p.name] : null;
+  const listed = (p.choices_in || p.choices_attr) && env.choices ? env.choices[p.name] : null;
   if (!Array.isArray(listed) || !listed.length) return null;
   const def = S.defaultOf(p);
   if (p.max_n === 1) {
@@ -156,6 +159,8 @@ const editors = {
 
   choice(p, env, value, emit, id) {
     if (p.vary) return severalChoices(p, value, emit, id);
+    const listed = fromResult(p, env, value, emit, id);
+    if (listed) return listed;
     const def = S.defaultOf(p);
     // Choices from one of mieco's registries (a transform, say) have names
     // and say what they are for: a picker shows the short name, and in the
@@ -244,6 +249,24 @@ const editors = {
       options: (env.features || []).map(f => ({ value: f, label: f })),
       value: Array.isArray(value) ? value : [],
       onchange: v => emit(v.length ? v : UNSET) });
+    return { inline: el, below: el.chips };
+  },
+
+  // Levels of the column another control of the box names (`of`, such as
+  // the groups of a contrast), at most as many as mieco takes (`max_n`):
+  // choosing one more lets go of the first chosen.
+  levels(p, env, value, emit, id) {
+    const levels = S.levelsOf(p, env.biom, env.value || (() => null));
+    if (!levels.length) return h('span.hint', { id }, 'None: choose the column first.');
+    const max = p.max_n || Infinity;
+    const el = picker({
+      id, multiple: true, placeholder: p.null ? noDot(p.null) : 'None',
+      options: levels.map(l => ({ value: l, label: String(l) })),
+      value: [].concat(value === UNSET || value === null ? [] : value).filter(v => levels.includes(v)),
+      onchange: v => {
+        const kept = v.slice(-max);
+        emit(kept.length ? (max === 1 ? kept[0] : kept) : UNSET);
+      } });
     return { inline: el, below: el.chips };
   },
 
@@ -349,7 +372,9 @@ function choiceOption(c, group = null) {
  * first. The control shows the chosen one's short name ("PCoA"); the open
  * list shows each one's long name and what it is for, and those this
  * project cannot use, disabled, with the reason. A mark beside a choice
- * the preparation makes doubtful says why in its tooltip.
+ * the preparation makes doubtful says why in its tooltip; a choice that
+ * the data or the other settings rule out stays chosen, marked, with
+ * mieco's reason: the user changes it, not the page.
  */
 export function selector(p, { value, set }) {
   const id     = newId('sel');
@@ -367,7 +392,10 @@ export function selector(p, { value, set }) {
   const row    = controlRow({ id, label: p.label, help: p.tip || `${noDot(p.desc)}.`,
     reset: value === UNSET ? null : { title: 'Back to the default', onclick: () => set(UNSET) } });
   row.body.append(picker({ id, wide: true, options: opts, value: now, onchange: v => set(v === def ? UNSET : v) }));
-  if (choice && choice.warn)
+  if (choice && choice.disabled)
+    row.body.append(tip(h('span.control-warn-mark.off', { tabindex: 0, role: 'img', 'aria-label': `Not available: ${choice.disabled}` },
+      icon('ban')), `Not available: ${choice.disabled}`));
+  else if (choice && choice.warn)
     row.body.append(tip(h('span.control-warn-mark', { tabindex: 0, role: 'img', 'aria-label': choice.warn },
       icon('triangle-exclamation')), choice.warn));
   row.describe();
