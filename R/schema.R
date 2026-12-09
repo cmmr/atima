@@ -890,7 +890,8 @@ page_schema <- function (id, summary, state) {
     draw        = as.list(def[['draw']]),
     prep        = def[['prep']],
     preparation = page_preparation_text(def, state),
-    preparation_short = page_preparation_short(def, state),
+    preparation_short = page_preparation_short(def, state, sizes = prep_sizes(summary, prep_state)),
+    preparation_facts = as.list(page_preparation_facts(def, state, sizes = prep_sizes(summary, prep_state))),
     steps       = unname(lapply(names(def[['chain']]), function (name) c(
       step_schema(name, def[['chain']][[name]], ctx, wired, calls[[name]]),
       list(unmet = step_unmet(def[['chain']][[name]], state, ctx[['tree']])) ))),
@@ -934,12 +935,49 @@ page_preparation_text <- function (def, state, override = NULL) {
 }
 
 
-#' The same in a few words (`preparation_short()`), with the number of
-#' samples it keeps once a run has said (`n`), and "auto: <depth>" where
-#' atima chose the depth (`page_auto_depth()`).
+#' The same in two lines (`preparation_short()`), with the sizes a run
+#' says, or those the main process knows exactly (`prep_sizes()`); "auto: "
+#' where atima chose the depth (`page_auto_depth()`) or the page uses its
+#' own instead of the shared one (`prep_instead()`).
+#' @param sizes  `list(features, selected, kept)`, any of them `NULL`.
 #' @noRd
-page_preparation_short <- function (def, state, override = NULL, n = NULL) {
-  preparation_short(page_preparation(def, state, override), state, n, auto = page_auto_depth(def, state, override))
+page_preparation_short <- function (def, state, override = NULL, sizes = list()) {
+  auto <- page_auto_depth(def, state, override) || (is.null(override[['depth']]) && !is.null(def[['prep']][['depth']]))
+  preparation_short(page_preparation(def, state, override), state, sizes, auto = auto)
+}
+
+
+#' The same as a list of exact facts, for the box's tooltip
+#' (`preparation_facts()`).
+#' @noRd
+page_preparation_facts <- function (def, state, override = NULL, sizes = list()) {
+  own <- if (is.null(override[['depth']]) && !is.null(def[['prep']][['depth']])) def[['prep']]
+  preparation_facts(page_preparation(def, state, override), state, sizes, auto = page_auto_depth(def, state, override),
+                    own = own, shared = state[['preparation']], override = override)
+}
+
+
+#' The sizes of a page's prepared table that the main process knows exactly
+#' (`kept_by()`): the samples the preparation selects by their metadata,
+#' when it selects them by one column at most; the samples rarefying keeps
+#' and the features, when it keeps every sample and none is left out.
+#' @noRd
+prep_sizes <- function (summary, state) {
+  kept <- kept_by(summary, state)
+  by   <- kept[['by']]
+  sel  <- if (length(by) == 0) summary[['n_samples']]
+          else if (length(by) == 1) {
+            k <- kept_counts(by, summary_fields(summary)[[by]], state, list(known = TRUE, by = by))
+            if (!is.null(k)) sum(k[['n']]) + k[['n_missing']]
+          }
+  rank <- state[['preparation']][['rank']] %||% ".otu"
+  # Without rarefying, the samples are those selected; rarefying that
+  # keeps every one leaves them all.
+  list(
+    start    = as.numeric(summary[['n_samples']]),
+    selected = if (length(sel) == 1) as.numeric(sel),
+    kept     = if (length(sel) == 1 && (!isTRUE(kept[['rarefied']]) || isTRUE(kept[['known']]))) as.numeric(sel),
+    features = if (isTRUE(kept[['known']]) && length(by) == 0 && !isTRUE(kept[['rarefied']])) as.numeric(summary[['n_taxa']][[rank]]) )
 }
 
 

@@ -7,7 +7,7 @@
 
 import { h, icon, newId, debounce } from './dom.js';
 import { call } from './api.js';
-import { dialog, picker, showError } from './widgets.js';
+import { dialog, picker, showError, tip } from './widgets.js';
 import * as S from './schema.js';
 import * as store from './store.js';
 
@@ -19,16 +19,25 @@ import * as store from './store.js';
  * @param {function} onclick
  * @param {object} [opts]       `short`: the same in a few words; `own`: a
  *   preparation for this page only; `notes`: how many notes the preparation
- *   has (samples it left out), which the editor shows.
+ *   has (samples it left out), which the editor shows; `facts`: the same
+ *   as a list of exact facts, for the tooltip.
  */
-export function prepLine(text, onclick, { short = null, own = false, notes = 0 } = {}) {
-  const full = `The data every result on this page starts from: ${String(text || '').replace(/\.?$/, '.')} ${notes
-    ? 'It has notes: click to read them, or to change it.' : 'Click to change it.'}`;
-  return h('button.prep-line', { type: 'button', onclick, title: full, 'aria-label': full, class: own ? 'own' : '' },
-    h('span.prep-text', short || text),
+export function prepLine(text, onclick, { short = null, own = false, notes = 0, facts = null } = {}) {
+  const list = (facts || []).filter(Boolean);
+  const full = list.length
+    ? `The data every result on this page starts from: ${list.join('; ')}. Click to change it.`
+    : `The data every result on this page starts from: ${String(text || '').replace(/\.?$/, '.')} ${notes
+      ? 'It has notes: click to read them, or to change it.' : 'Click to change it.'}`;
+  // Two lines: the table, and what was done to it. Samples left out by
+  // rarefying are no warning: the second line counts them ("(58/100)").
+  const lines = String(short || text || '').split('\n');
+  // The tooltip lists the facts, one a line (the app's tooltip, which the
+  // keyboard's focus shows too); a screen reader reads them as the label.
+  const el = h('button.prep-line', { type: 'button', onclick, 'aria-label': full, class: own ? 'own' : '' },
+    h('span.prep-text', lines.map(l => h('span.prep-text-line', l))),
     own ? h('span.prep-own', 'this page') : null,
-    notes ? h('span.prep-note', icon('triangle-exclamation')) : null,
     icon('filter'));
+  return tip(el, list.length ? list.map(f => `\u2022 ${f}`).join('\n') : full);
 }
 
 /**
@@ -36,9 +45,12 @@ export function prepLine(text, onclick, { short = null, own = false, notes = 0 }
  * @param {object} prep   The preparation now in force.
  * @param {object} [opts] `allowPage`: offer "This page only"; `notes`: what
  *   the last run said of the preparation (samples left out by rarefying),
- *   which is said here rather than on every page.
+ *   which is said here rather than on every page; `autoDepth`: the depth
+ *   is atima's choice (the project's default, which follows the samples
+ *   and the roles), which the depth reads as "auto: <depth>" and which the
+ *   user can go back to.
  */
-export async function editPreparation(prep, { allowPage = true, notes = [] } = {}) {
+export async function editPreparation(prep, { allowPage = true, notes = [], autoDepth = false } = {}) {
 
   const biom   = store.get('biom');
   const state  = biom.state || {};
@@ -64,11 +76,15 @@ export async function editPreparation(prep, { allowPage = true, notes = [] } = {
   const depth  = prep.depth || { route: 'as_is' };
   const nId    = newId('depth');
   const most   = depths.length ? Math.max(...depths) : 0;
+  // The depth atima chooses: the one in force when it is atima's, else the
+  // detected default.
+  const autoN  = autoDepth && depth.route === 'rarefy' ? depth.depth : (biom.detected || {}).depth;
   const route  = h('select', { 'aria-label': 'Rarefy or not', disabled: !counts },
-    h('option', { value: 'rarefy', selected: depth.route === 'rarefy' }, 'Rarefy to'),
-    h('option', { value: 'as_is', selected: depth.route !== 'rarefy' }, counts ? 'Counts as they are' : 'Values as they are'));
+    autoN ? h('option', { value: 'auto', selected: autoDepth }, `Rarefy to auto: ${Number(autoN).toLocaleString()}`) : null,
+    h('option', { value: 'rarefy', selected: !autoDepth && depth.route === 'rarefy' }, 'Rarefy to'),
+    h('option', { value: 'as_is', selected: !autoDepth && depth.route !== 'rarefy' }, counts ? 'Counts as they are' : 'Values as they are'));
   const n      = h('input', { id: nId, type: 'number', min: 1, max: most, step: 1,
-    value: depth.route === 'rarefy' ? depth.depth : ((biom.detected || {}).depth || '') });
+    value: depth.route === 'rarefy' ? depth.depth : (autoN || '') });
   const seed   = h('input', { type: 'number', min: 0, step: 1, value: depth.seed ?? 0, 'aria-label': 'Seed' });
   const kept   = h('p.hint', { role: 'status' });
   // The samples the choices above keep, before rarefying (less the
@@ -89,20 +105,24 @@ export async function editPreparation(prep, { allowPage = true, notes = [] } = {
   const sayKept = () => {
     const d = Number(n.value), c = reaching(d);
     const all = Number(biom.n_samples), nKept = keptNow ? Number(keptNow.n_kept) : null;
-    kept.textContent = route.value !== 'rarefy' || !(d > 0) || c === null ? ''
+    kept.textContent = route.value === 'as_is' || !(d > 0) || c === null ? ''
       : nKept === all ? `${c.toLocaleString()} of ${all.toLocaleString()} samples have at least ${d.toLocaleString()} reads.`
       : `${c.toLocaleString()} of the ${nKept.toLocaleString()} samples kept (of ${all.toLocaleString()}) have at least ${d.toLocaleString()} reads.`;
     n.disabled = seed.disabled = route.value !== 'rarefy';
+    if (route.value === 'auto') n.value = autoN;
   };
   route.addEventListener('change', sayKept);
   n.addEventListener('input', sayKept);
   sayKept();
   askKept();
 
+  // "auto" leaves the depth out: atima's default, for the project or, for
+  // this page only, the project's.
   const read = () => ({
     samples,
     rank: rank.value || null,
-    depth: route.value === 'rarefy' ? { route: 'rarefy', depth: Math.round(Number(n.value)), seed: Math.round(Number(seed.value) || 0) } : { route: 'as_is' } });
+    ...(route.value === 'auto' ? {} : {
+      depth: route.value === 'rarefy' ? { route: 'rarefy', depth: Math.round(Number(n.value)), seed: Math.round(Number(seed.value) || 0) } : { route: 'as_is' } }) });
 
   const check = () => {
     if (route.value !== 'rarefy') return null;

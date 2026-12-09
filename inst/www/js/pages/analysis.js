@@ -292,10 +292,10 @@ export function show(container, id, settings = null, embed = null) {
   // with the number of samples it kept. Until a run says, the schema's.
   let prepSaid = null;
 
-  function drawPrep(text = null, short = null) {
-    if (text) prepSaid = { text, short };
-    else if (!prepSaid) prepSaid = { text: schema.preparation, short: schema.preparation_short };
-    fill(prepBox, prepLine(prepSaid.text, changePreparation, { short: prepSaid.short, own: !!st.preparation, notes: prepNotes.length }));
+  function drawPrep(text = null, short = null, facts = null) {
+    if (text) prepSaid = { text, short, facts };
+    else if (!prepSaid) prepSaid = { text: schema.preparation, short: schema.preparation_short, facts: schema.preparation_facts };
+    fill(prepBox, prepLine(prepSaid.text, changePreparation, { short: prepSaid.short, own: !!st.preparation, notes: prepNotes.length, facts: prepSaid.facts }));
   }
 
   /** The tabs: one for each plot the last result has, then Table, Methods and R code. */
@@ -591,7 +591,7 @@ export function show(container, id, settings = null, embed = null) {
     img.alt = `${plotName(resp.plot.step, resp.plot.type)} of ${(lastPlots.find(p => p.step === resp.plot.step) || {}).title || schema.label}.`;
     drawTabs(lastPlots);
     prepNotes = resp.prep_warnings || [];
-    drawPrep(resp.preparation, resp.preparation_short);
+    drawPrep(resp.preparation, resp.preparation_short, resp.preparation_facts);
 
     warnings.hidden = !(resp.warnings || []).length;
     fill(warnings, (resp.warnings || []).map(w => h('p', icon('triangle-exclamation'), ' ', w)));
@@ -756,8 +756,13 @@ export function show(container, id, settings = null, embed = null) {
 
   async function changePreparation() {
     const biom = store.get('biom');
-    const now  = st.preparation || (biom.state || {}).preparation || {};
-    const done = await editPreparation(now, { notes: prepNotes });
+    // This page's own parts over the project's (a page's preparation that
+    // leaves out the depth takes the project's).
+    const now  = { ...((biom.state || {}).preparation || {}), ...(st.preparation || {}) };
+    // The depth is atima's when neither this page nor the project sets one.
+    const autoDepth = !(st.preparation && st.preparation.depth) && !(((biom.stored || {}).preparation || {}).depth) &&
+      (now.depth || {}).route === 'rarefy';
+    const done = await editPreparation(now, { notes: prepNotes, autoDepth });
     if (!done || gone) return;
     if (done.scope === 'page') { st = { ...st, preparation: done.preparation }; prepSaid = null; drawPrep(null); changed(); return; }
     st = { ...st, preparation: null };

@@ -384,16 +384,40 @@ test_that("the default depth leaves the control samples out, and follows the con
 })
 
 
-test_that("the preparation in a few words: rank, samples kept once known, and whether rarefied", {
+test_that("the preparation box: the table the results came from, then what was done to it", {
 
   counts <- list(data_type = "counts")
-  expect_identical(preparation_short(list(rank = "Genus", depth = list(route = "rarefy", depth = 1000)), counts, n = 38L),
-                   "Genus | 38 samples | Rarefied")
-  # A depth atima chose says so, with its value.
-  expect_identical(preparation_short(list(rank = "Genus", depth = list(route = "rarefy", depth = 1000)), counts, auto = TRUE),
-                   "Genus | Rarefied (auto: 1,000)")
-  expect_identical(preparation_short(list(depth = list(route = "as_is")), counts), "OTUs | Not rarefied")
-  expect_identical(preparation_short(list(rank = "Phylum"), list(data_type = "proportions"), n = 1L),
-                   "Phylum | 1 sample | Proportions")
-  expect_identical(preparation_short(list(), counts, n = 12345L), "OTUs | 12,345 samples | Not rarefied")
+  rare   <- list(rank = "Genus", depth = list(route = "rarefy", depth = 1300))
+  sizes  <- list(features = 300L, kept = 58L, selected = 100L)
+
+  # Rarefied: its depth, and how many of the samples selected have it.
+  expect_identical(preparation_short(rare, counts, sizes), "300 Genera \u00d7 58 Samples\nRarefied to 1,300 (58/100)")
+  # The depth atima chose says so.
+  expect_identical(preparation_short(rare, counts, sizes, auto = TRUE), "300 Genera \u00d7 58 Samples\nauto: Rarefied to 1,300 (58/100)")
+  # Before a run, only what is known exactly.
+  expect_identical(preparation_short(rare, counts, list(selected = 100L)), "Genera\nRarefied to 1,300")
+  # Not rarefied; other data types; the features as uploaded; one of each.
+  expect_identical(preparation_short(list(depth = list(route = "as_is")), counts, list(features = 12345L, kept = 12345L, selected = 12345L)),
+                   "12,345 OTUs \u00d7 12,345 Samples\nNot rarefied")
+  expect_identical(preparation_short(list(rank = "Phylum"), list(data_type = "proportions"), list(features = 1L, kept = 1L)),
+                   "1 Phylum \u00d7 1 Sample\nProportions")
+  expect_identical(preparation_short(list(rank = "Order"), list(data_type = "abundances"), list(features = 3L)), "3 Orders\nAbundances")
+  expect_identical(rank_plural("Family"), "Families")
+  # Huge numbers in millions, so that the lines fit; the tooltip is exact.
+  expect_identical(preparation_short(list(depth = list(route = "rarefy", depth = 1300000)), counts,
+                                     list(features = 58200L, kept = 2340000, selected = 2500000)),
+                   "58,200 OTUs \u00d7 2.3 M Samples\nRarefied to 1.3 M (2.3 M/2.5 M)")
+  expect_identical(prep_number(1e6), "1 M")
+
+  # The tooltip: one exact fact a line, who chose it, and what a page uses
+  # instead of the project's preparation, and why.
+  facts <- preparation_facts(rare, counts, c(sizes, start = 120L), auto = TRUE)
+  expect_identical(facts, c("Rank: Genus, 300 features", "Samples used: 58", "Samples selected by the metadata: 100 of 120 (20 left out)",
+                            "Rarefied to 1,300 reads, which left out 42 samples",
+                            "Depth chosen automatically: the project's default, from the samples' reads"))
+  own <- prep_instead("This page models sequencing depth itself", depth = "as_is")
+  facts <- preparation_facts(list(depth = list(route = "as_is")), counts, list(kept = 50L), own = own, shared = rare)
+  expect_true(all(c("Not rarefied: the counts as they are", "Chosen for this page: This page models sequencing depth itself",
+                    "The project's preparation rarefies to 1,300 reads, which this page does not use") %in% facts))
+  expect_identical(rank_plural("Subspecies_level_unusually_long"), "Subspecies_level_unusually_longs")
 })

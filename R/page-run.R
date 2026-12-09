@@ -146,6 +146,7 @@ api_page_run <- function (REQ, page, request = list(), image = check_image(list(
         prep_warnings = as.character(result[['prep_warnings']]),
         preparation = unbox(result[['preparation']]),
         preparation_short = unbox(result[['preparation_short']]),
+        preparation_facts = as.character(result[['preparation_facts']]),
         filename    = unbox(safe_filename(page_def(page)[['label']], page)),
         visit_id    = if (!is.null(visit_id)) unbox(visit_id),
         kept        = if (!is.null(kept <- kept_item(REQ, page, (result[['visit']] %||% visit)[['key']]))) unbox(kept) )

@@ -644,22 +644,98 @@ preparation_text <- function (state, summary = NULL) {
 }
 
 
-#' The preparation in a few words, for the line above a page's controls
-#' ("Genus | 38 samples | Rarefied"); `preparation_text()` says it in full,
-#' as the line's tooltip.
-#' @param prep  The preparation in force (`page_preparation()`).
-#' @param n     How many samples it keeps, once a run has said; `NULL` leaves
-#'              them out.
+#' The preparation of a page's results in two lines, for the box above
+#' its controls: the table the results came from ("300 Genera × 58
+#' Samples": its features at the preparation's rank, by its samples), and
+#' what was done to it ("Rarefied to 1,300 (58/100)": the depth, and how
+#' many of the samples the preparation selects by their metadata have it).
+#' "auto: " says atima chose it: the project's default depth, or what a
+#' page uses instead of the shared preparation (`prep_instead()`). A
+#' number not known is left out. `preparation_text()` says it in full, as
+#' the box's tooltip.
+#' @param prep   The preparation in force for the page (`page_preparation()`).
+#' @param sizes  What is known of the table: `features` and `kept` (its
+#'               samples, those left after rarefying), and `selected` (the
+#'               samples the preparation selects); any may be `NULL`.
+#' @return The two lines, joined by a newline.
 #' @noRd
-preparation_short <- function (prep, state, n = NULL, auto = FALSE) {
+preparation_short <- function (prep, state, sizes = list(), auto = FALSE) {
   depth <- prep[['depth']]
-  paste(collapse = " | ", c(
-    prep[['rank']] %||% "OTUs",
-    if (!is.null(n)) sprintf("%s sample%s", format(n, big.mark = ",", scientific = FALSE), if (n == 1) "" else "s"),
-    if (identical(depth[['route']], "rarefy"))
-      paste0("Rarefied", if (auto) sprintf(" (auto: %s)", format(depth[['depth']], big.mark = ",", scientific = FALSE)))
+  big   <- prep_number
+  nf    <- sizes[['features']]
+  nk    <- sizes[['kept']]
+  ns    <- sizes[['selected']]
+  what  <- rank_plural(prep[['rank']], nf)
+  one   <- paste(c(
+    if (!is.null(nf)) paste(big(nf), what) else what,
+    if (!is.null(nk)) sprintf("× %s Sample%s", big(nk), if (nk == 1) "" else "s") ), collapse = " ")
+  two   <- if (identical(depth[['route']], "rarefy"))
+      paste0("Rarefied to ", big(depth[['depth']]), if (!is.null(nk) && !is.null(ns)) sprintf(" (%s/%s)", big(nk), big(ns)))
     else if (identical(state[['data_type']], "counts")) "Not rarefied"
-    else { type <- data_type_short(state[['data_type']]); paste0(toupper(substr(type, 1, 1)), substring(type, 2)) } ))
+    else { type <- data_type_short(state[['data_type']]); paste0(toupper(substr(type, 1, 1)), substring(type, 2)) }
+  paste0(one, "\n", if (auto) "auto: ", two)
+}
+
+
+#' A number for the preparation box: with a thousands separator ("1,300"),
+#' or, from a million, in millions to one decimal ("1.3 M"), so that the
+#' line fits; the tooltip has it exactly (`preparation_facts()`).
+#' @noRd
+prep_number <- function (n) {
+  n <- as.numeric(n)
+  if (abs(n) >= 1e6) return (paste0(sub("\\.0$", "", sprintf("%.1f", n / 1e6)), " M"))
+  format(n, big.mark = ",", scientific = FALSE, trim = TRUE)
+}
+
+
+#' The preparation of a page's results as a list of facts, exact, for the
+#' box's tooltip: the rank and the features, the samples used, the samples
+#' the metadata select and how many it left out, what was done to the
+#' counts (the depth, the samples it left out), who chose it, and, where
+#' the page uses its own instead of the shared one, what that is and why.
+#' Only what is known for the result on screen.
+#' @param sizes  As for `preparation_short()`, with `start`: the project's
+#'               samples.
+#' @param auto   Did atima choose the depth (`page_auto_depth()`)?
+#' @param own    The page's own instead of the shared one (`prep_instead()`),
+#'               if it is in force.
+#' @param shared The shared preparation, when the page uses its own.
+#' @noRd
+preparation_facts <- function (prep, state, sizes = list(), auto = FALSE, own = NULL, shared = NULL, override = NULL) {
+  exact <- function (n) format(as.numeric(n), big.mark = ",", scientific = FALSE, trim = TRUE)
+  depth <- prep[['depth']]
+  nf <- sizes[['features']]; nk <- sizes[['kept']]; ns <- sizes[['selected']]; n0 <- sizes[['start']]
+  rank <- if (is.null(prep[['rank']])) "features as uploaded (OTUs)" else prep[['rank']]
+  out  <- c(
+    sprintf("Rank: %s%s", rank, if (!is.null(nf)) sprintf(", %s features", exact(nf)) else ""),
+    if (!is.null(nk)) sprintf("Samples used: %s", exact(nk)),
+    if (!is.null(ns)) sprintf("Samples selected by the metadata: %s", if (!is.null(n0) && n0 == ns) sprintf("all %s", exact(ns))
+      else paste0(exact(ns), if (!is.null(n0)) sprintf(" of %s (%s left out)", exact(n0), exact(n0 - ns)))),
+    if (identical(depth[['route']], "rarefy"))
+      sprintf("Rarefied to %s reads%s", exact(depth[['depth']]),
+              if (!is.null(nk) && !is.null(ns)) sprintf(", which left out %s sample%s", exact(ns - nk), if (ns - nk == 1) "" else "s") else "")
+    else if (identical(state[['data_type']], "counts")) "Not rarefied: the counts as they are"
+    else sprintf("%s, used as they are", paste0(toupper(substr(data_type_short(state[['data_type']]), 1, 1)), substring(data_type_short(state[['data_type']]), 2))),
+    if (!is.null(own)) paste0("Chosen for this page: ", own[['why']])
+    else if (!is.null(override)) "Chosen by you, for this page only"
+    else if (auto) "Depth chosen automatically: the project's default, from the samples' reads"
+    else "Chosen by you, for the project" )
+  if (!is.null(own) && !is.null(shared) && identical(shared[['depth']][['route']], "rarefy") && !identical(depth[['route']], "rarefy"))
+    out <- c(out, sprintf("The project's preparation rarefies to %s reads, which this page does not use", exact(shared[['depth']][['depth']])))
+  out
+}
+
+
+#' What a rank's taxa are called, for the preparation box: "OTUs" for the
+#' features as uploaded, else the rank in the plural ("Genera"), or as it
+#' is for one.
+#' @noRd
+rank_plural <- function (rank, n = NULL) {
+  if (is.null(rank) || identical(rank, ".otu")) return (if (identical(n, 1L) || identical(n, 1)) "OTU" else "OTUs")
+  if (!is.null(n) && n == 1) return (rank)
+  known <- c(Kingdom = "Kingdoms", Domain = "Domains", Phylum = "Phyla", Class = "Classes", Order = "Orders",
+             Family = "Families", Genus = "Genera", Species = "Species", Strain = "Strains")
+  if (rank %in% names(known)) known[[rank]] else paste0(rank, "s")
 }
 
 

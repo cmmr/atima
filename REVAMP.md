@@ -1492,3 +1492,24 @@ most of the gaps atima had worked around (the list sent to mieco, items
   left out follows as its own sentence. Not in the Table, Methods or R
   code tabs, nor in the report: the R code writes the values mieco used,
   from its history.
+
+### The preparation box: the table, then what was done to it (2026-12-09)
+
+- **Decided (Daniel):** the box above a page's controls is two lines, the
+  table the results came from and what was done to it: "300 Genera × 58
+  Samples" over "Rarefied to 1,300 (58/100)", 58 the samples rarefying kept
+  of the 100 the preparation selects by their metadata; "auto: " where
+  atima chose it (the default depth, or what a page uses instead of the
+  shared preparation: "auto: Not rarefied"). No border, a hover and focus
+  state; no warning icon for samples rarefying leaves out, which the
+  numbers say.
+- The numbers are the worker's for the result on screen
+  (`page_preparation_short(sizes = )`); before a run, only what the main
+  process knows exactly (`prep_sizes()`), else left out.
+- Mieco 34f9bac: its defaults now "auto" show in the controls with no code
+  of atima's (criterion, max features, perplexity, sizes, thresholds, ...);
+  a run of numbers reads "1–7" (`auto_value()`); a word choice "auto"
+  among the others (t-SNE's gradient) reads "auto: exact". envfit() takes
+  no pseudocount on the page (`fixed = list(pseudocount = NULL)`): with
+  its default "auto", mieco 34f9bac asks for the counts the page leaves
+  out.

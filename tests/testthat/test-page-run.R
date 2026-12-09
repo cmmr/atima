@@ -425,11 +425,36 @@ test_that("a depth atima chose is the preparation's \"auto\", and named under th
 
   op   <- local_open_project()
   body <- run_page(op)
-  expect_match(body$preparation_short, "Rarefied (auto: ", fixed = TRUE)
+  # The table the result came from, and the samples rarefying kept of those
+  # selected (50, all of them).
+  expect_match(body$preparation_short, "^[0-9,]+ OTUs \u00d7 [0-9]+ Samples\nauto: Rarefied to [0-9,]+ \\([0-9]+/50\\)$")
   expect_identical(body$auto_prep$label, "Rarefaction depth")
 
   # A depth the user chose is theirs.
   body <- run_page(op, list(preparation = list(depth = list(route = "rarefy", depth = 1000))))
   expect_no_match(body$preparation_short, "auto", fixed = TRUE)
+  expect_match(body$preparation_short, "\nRarefied to 1,000 (", fixed = TRUE)
   expect_null(body$auto_prep)
+
+  # A page that uses the counts as they are says so, as atima's choice, and
+  # not the shared preparation.
+  body <- run_page(op, page = "richness")
+  expect_match(body$preparation_short, "\nauto: Not rarefied$")
+})
+
+
+test_that("a value mieco chose reads compactly in its control", {
+
+  expect_identical(auto_value(2L), "2")
+  expect_identical(auto_value(1:7), "1–7")
+  expect_identical(auto_value(c(10, 20, 40)), "10, 20, 40")
+  expect_identical(auto_value(seq(10, 100, by = 10)), "10, 20, …, 100")
+  expect_identical(auto_value(c(rna = 0.5, protein = 1)), "rna: 0.5, protein: 1")
+  expect_identical(auto_value("gaussian"), "gaussian")
+
+  # The preparation's depth atima chose can be chosen again in its dialog,
+  # which then leaves the depth out (the project's default).
+  prep <- paste(readLines(system.file("www", "js", "preparation.js", package = "atima"), warn = FALSE), collapse = "\n")
+  expect_match(prep, "`Rarefy to auto: ${Number(autoN).toLocaleString()}`", fixed = TRUE)
+  expect_match(prep, "...(route.value === 'auto' ? {} : {", fixed = TRUE)
 })
