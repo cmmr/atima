@@ -95,6 +95,12 @@ export function show(container, id, settings = null, embed = null) {
       h('div.render-status', { role: 'status' }, spin, heading), hint, h('div.render-actions', stopBtn)));
   const figureBox = h('div.figure-box', img, message);
   const warnings  = h('div.page-warnings', { hidden: true, role: 'status' });
+  // What mieco chose for the settings left to it ("auto"): a quiet line,
+  // not a warning.
+  const autoBox   = h('div.page-notes', { hidden: true, role: 'status' });
+  // By "step/argument", the value mieco chose in the last run, which the
+  // control shows beside its "Auto".
+  let autoChosen  = {};
   // What the preparation says (samples left out by rarefying): shown in the
   // Preparation dialog, not over the figure.
   let prepNotes   = [];
@@ -103,7 +109,7 @@ export function show(container, id, settings = null, embed = null) {
   const tableBody = h('div'), methodsBody = h('div'), codeBody = h('div');
 
   const panes = {
-    figure:  h('div.pane.figure-pane', warnings, figureBox),
+    figure:  h('div.pane.figure-pane', warnings, autoBox, figureBox),
     table:   h('div.pane', tableBody),
     methods: h('div.pane', methodsBody),
     code:    h('div.pane', codeBody) };
@@ -328,6 +334,13 @@ export function show(container, id, settings = null, embed = null) {
   const opened = new Set();
   const folded = key => ({ open: opened.has(key), onToggle: open => { if (open) opened.add(key); else opened.delete(key); } });
 
+  /** What mieco chose last for a box's arguments left to it, by argument. */
+  function chosenOf(box) {
+    const out = {};
+    for (const [key, v] of Object.entries(autoChosen)) if (key.startsWith(`${box}/`)) out[key.slice(box.length + 1)] = v;
+    return out;
+  }
+
   function drawControls() {
     const biom = store.get('biom');
     const rank = (st.preparation || (biom.state || {}).preparation || {}).rank || '.otu';
@@ -365,7 +378,7 @@ export function show(container, id, settings = null, embed = null) {
         } }), 'Run') : null;
       return h('div.step', { class: on ? '' : 'off', dataset: { step: step.name } },
         h('div.step-head', h('h3', stepTitle(step)), toggle),
-        on ? controlList(S.stepControls(step, values, told), values, (name, v) => setValue(step.name, name, v), { ...env, value: S.stepValue(step, values) }, {
+        on ? controlList(S.stepControls(step, values, told), values, (name, v) => setValue(step.name, name, v), { ...env, value: S.stepValue(step, values), chosen: chosenOf(step.name) }, {
           skip: step.selector, ...folded(step.name),
           lead: sel ? selector(sel, { value: values[sel.name], set: v => setValue(step.name, sel.name, v) }) : null }) : null);
     });
@@ -377,7 +390,7 @@ export function show(container, id, settings = null, embed = null) {
     const plotBox = pl && pl.params.length
       ? h('div.step', { dataset: { step: '.plot' } }, h('div.step-head', h('h3', `Plot: ${plotName(pl.step, pl.type)}`)),
           controlList(S.plotControls(pl, pv, plotMethod(pl.step), S.saidOfPlot(ans, pl)), pv, (name, v) => setPlotValue(key, name, v),
-            { ...env, choices: resultChoices[pl.step] || {}, value: name => { const q = pl.params.find(x => x.name === name); return q ? S.valueOf(q, pv) : null; } },
+            { ...env, choices: resultChoices[pl.step] || {}, chosen: chosenOf('plot'), value: name => { const q = pl.params.find(x => x.name === name); return q ? S.valueOf(q, pv) : null; } },
             folded('.plot')))
       : null;
 
@@ -581,6 +594,7 @@ export function show(container, id, settings = null, embed = null) {
 
     warnings.hidden = !(resp.warnings || []).length;
     fill(warnings, (resp.warnings || []).map(w => h('p', icon('triangle-exclamation'), ' ', w)));
+    drawAuto(resp.auto || []);
 
     fill(tableBody, (resp.tables || []).map((t, i) => h('div.result-table',
       h('div.result-table-head', h('h3', t.title),
@@ -590,6 +604,23 @@ export function show(container, id, settings = null, embed = null) {
     if (!(resp.tables || []).length) fill(tableBody, h('p.empty', 'This result has no table.'));
     fill(methodsBody, methodsBlock(resp.methods));
     fill(codeBody, codeBlock(resp.code));
+  }
+
+  /** What mieco chose for the settings left to it, in one line; more behind a toggle. */
+  function drawAuto(auto) {
+    const said = R.autoSummary(auto);
+    const was  = JSON.stringify(autoChosen);
+    autoChosen = Object.fromEntries(auto.map(a => [`${a.step}/${a.arg}`, a.value]));
+    autoBox.hidden = !said.shown.length;
+    const rest = said.more.length
+      ? h('span.notes-more', { hidden: true }, `; ${said.more.join('; ')}`) : null;
+    fill(autoBox, h('p',
+      h('span.notes-head', 'Chosen automatically: '), said.shown.join('; '), rest,
+      rest ? [' ', h('button.link-button', { type: 'button', onclick: e => {
+        rest.hidden = !rest.hidden;
+        e.currentTarget.textContent = rest.hidden ? `+${said.more.length} more` : 'less';
+      } }, `+${said.more.length} more`)] : null));
+    if (JSON.stringify(autoChosen) !== was) drawControls();
   }
 
   async function downloadFigure() {

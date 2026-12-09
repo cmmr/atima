@@ -1,7 +1,26 @@
 // What an analysis page says while its result is on its way: that it is
 // being worked out or, when every worker of the server is busy, its place
-// in the queue. It is pure (no page, no imports), so the tests can run it;
-// `pages/analysis.js` does the drawing.
+// in the queue; and, with the result, what mieco chose for the settings
+// left to it ("auto"). It is pure (no page, no imports), so the tests can
+// run it; `pages/analysis.js` does the drawing.
+
+/**
+ * What mieco chose for the settings left to it ("auto"), as one quiet
+ * line: each choice by the control's label, its value, and mieco's reason
+ * ("Folds = 2 (the smallest class has 2 samples)"); the first `max` on
+ * the line, the rest behind "+N more". Expected behaviour, not a warning.
+ * @param {Array<{label, arg, value, reason}>} auto  The run's `auto`.
+ * @return {{shown: string[], more: string[]}}
+ */
+export function autoSummary(auto, max = 3) {
+  const seen = new Set();
+  const all  = [];
+  for (const a of auto || []) {
+    const text = `${a.label || a.arg} = ${a.value}${a.reason ? ` (${a.reason})` : ''}`;
+    if (!seen.has(text)) { seen.add(text); all.push(text); }
+  }
+  return { shown: all.slice(0, max), more: all.slice(max) };
+}
 
 /** While a result is on its way the server is asked where it stands, this often. */
 export const ASK_SECONDS = 2;

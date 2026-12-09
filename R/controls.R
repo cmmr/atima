@@ -222,6 +222,8 @@ control_tip <- function (p) {
   text <- sub("^The name of (a|an) (.+)$", "Which \\2 to use", text)
   if (nzchar(text)) text <- paste0(toupper(substr(text, 1, 1)), substring(text, 2), ".")
   if (isTRUE(p[['wired']])) text <- trimws(paste(text, wired_tip(p[['wired_from']])))
+  # An argument mieco chooses from the data by default ("auto") says how.
+  if (!is.null(p[['auto']])) text <- trimws(paste(text, "Auto:", sub("[.]?$", ".", gsub("`", "", p[['auto']], fixed = TRUE))))
   if (!is.null(p[['wired_note']])) text <- trimws(paste(text, sub("[.]?$", ".", p[['wired_note']])))
   text
 }

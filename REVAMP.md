@@ -1370,3 +1370,26 @@ most of the gaps atima had worked around (the list sent to mieco, items
   control's tooltip says the default is the project's first numeric
   column when it is (`wired_from`, `wired_tip()`). It reverses f6d1ca9's
   "atima does not guess a column" for this page only.
+
+### What mieco chose "auto" is shown, quietly (2026-12-08)
+
+- **Decided (Daniel):** mieco's reports of what it chose for an argument
+  left at "auto" are shown "the way it currently displays warnings above
+  plots", but not taking much room nor looking scary: it is expected.
+- The worker (`run_captured()`) keeps each `mieco_auto` condition apart
+  from the warnings, muffled and once; it is stored with a step's cached
+  result, and with a plot's (`draw_page_plot()` now keeps every plot's
+  warnings and reports under its own key), so a cache hit shows it again.
+  A run's answer has `auto`: by report its step, argument, the control's
+  label, the value, mieco's reason and its sentence (`auto_reports()`);
+  MCP's `run_page` passes it on.
+- Above the figure, under any warnings: one small grey line, "Chosen
+  automatically: Folds = 2 (the smallest class has 2 samples); ...", the
+  first three, the rest behind "+N more" (`autoSummary()` in
+  `js/render.js`). No icon, no warning colours.
+- A control whose argument has `auto` shows "Auto" as its default (an
+  empty number box with that placeholder, an "Auto" choice), the `auto`
+  sentence in its tooltip, and after a run what was chosen ("Auto: 2").
+- Built against the contract before mieco has it: the installed mieco
+  (107292c) has no `auto` argument yet, so the tests signal a fake
+  report.

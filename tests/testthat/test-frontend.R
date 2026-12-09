@@ -400,6 +400,21 @@ test_that("the browser reads mieco's conditions as mieco does", {
 })
 
 
+test_that("the browser puts what mieco chose on one quiet line, the rest behind a toggle", {
+
+  js <- local_js("render.js")
+  js$eval("const auto = [1, 2, 3, 4, 5].map(i => ({ arg: 'a' + i, label: 'A' + i, value: String(i), reason: i === 1 ? 'one' : '' }));")
+  expect_identical(js$get("autoSummary(auto).shown"), c("A1 = 1 (one)", "A2 = 2", "A3 = 3"))
+  expect_identical(js$get("autoSummary(auto).more"), c("A4 = 4", "A5 = 5"))
+  expect_identical(js$get("autoSummary(auto.concat(auto)).more.length"), 2L)
+  expect_length(js$get("autoSummary([]).shown"), 0L)
+
+  # Shown as notes, not as warnings; a control left to mieco says "Auto".
+  analysis <- read_text(www("js", "pages", "analysis.js"))
+  expect_match(analysis, "h('span.notes-head', 'Chosen automatically: ')", fixed = TRUE)
+  expect_match(read_text(www("js", "controls.js")), "if (p.auto && v === 'auto') return 'Auto';", fixed = TRUE)
+})
+
 test_that("a page's settings go into the address and come back the same", {
 
   js <- local_js("address.js")

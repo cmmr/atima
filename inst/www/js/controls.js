@@ -102,6 +102,7 @@ function dropdown(options, value, onchange, id) {
  * when the help says nothing of what NULL does) reads as "Default".
  */
 function describe(p, v) {
+  if (p.auto && v === 'auto') return 'Auto';
   if (v === null || v === undefined) {
     if (!p.null) return 'None';
     const text = noDot(p.null);
@@ -120,7 +121,7 @@ function numberBox(p, value, emit, id, integer) {
   const el  = h('input', {
     id, type: 'number', min: p.min, max: p.max, step: integer ? 1 : 'any',
     value: typeof value === 'number' ? value : '',
-    placeholder: def === null ? '' : String(def),
+    placeholder: def === null ? '' : describe(p, def),
     oninput: () => {
       const text = el.value.trim(), n = Number(text);
       const bad = text !== '' && (!Number.isFinite(n) || (integer && !Number.isInteger(n)) ||
@@ -142,7 +143,7 @@ function numbersBox(p, value, emit, id, integer) {
   const many = Array.isArray(def) && def.length > 0;
   const el   = h('input', {
     id, type: 'text', value: Array.isArray(value) ? value.join(', ') : (value === UNSET && many ? def.join(', ') : ''),
-    placeholder: value === null || many ? 'None' : (def === null ? '' : String(def)),
+    placeholder: value === null || many ? 'None' : (def === null ? '' : describe(p, def)),
     oninput: () => {
       const text = el.value.trim();
       const ns   = text === '' ? [] : text.split(/[\s,]+/).map(Number);
@@ -206,7 +207,7 @@ const editors = {
     const listed = fromResult(p, env, value, emit, id);
     if (listed) return listed;
     return h('input', { id, type: 'text', value: typeof value === 'string' ? value : '',
-      placeholder: def === null ? (p.null ? 'auto' : '') : String(def), title: p.note ? noDot(p.note) : null,
+      placeholder: def === null ? (p.null ? 'auto' : '') : describe(p, def), title: p.note ? noDot(p.note) : null,
       oninput: e => { const v = e.target.value.trim(); emit(v === '' ? UNSET : v); } });
   },
 
@@ -335,6 +336,9 @@ export function control(p, { value, set, active = true, why = null, env }) {
   if (ed === null) return null;
   if (ed instanceof Node) row.body.append(ed);
   else { row.body.append(ed.inline); if (ed.below) row.more.append(ed.below); }
+  // Left to mieco ("auto"): what it chose in the last run.
+  const chosen = p.auto && value === UNSET && env.chosen ? env.chosen[p.name] : undefined;
+  if (chosen !== undefined) row.body.append(h('span.control-auto', { title: 'Chosen automatically in the last run' }, `Auto: ${chosen}`));
   row.describe();
   if (!active) row.el.classList.add('inactive');
   row.el.dataset.param = p.name;

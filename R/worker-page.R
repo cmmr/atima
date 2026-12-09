@@ -107,6 +107,7 @@ work_page_run <- function (ctx, file, out_dir, page, def, request, state, image,
   keys    <- list()
   inputs  <- list()
   drawing <- list()   # what each drawing step draws (`draws_itself()`)
+  autos   <- list()   # what mieco chose for arguments given "auto"
 
   for (name in request[['needed']]) {
 
@@ -166,6 +167,7 @@ work_page_run <- function (ctx, file, out_dir, page, def, request, state, image,
 
     results[[name]] <- out[["value"]]
     warnings        <- c(warnings, out[['warnings']])
+    autos           <- c(autos, auto_reports(def, name, s[['fn']], out[['auto']]))
   }
 
   # The plots each drawn result has; a drawing step has its own.
@@ -193,9 +195,10 @@ work_page_run <- function (ctx, file, out_dir, page, def, request, state, image,
   }
   fig   <- draw_page_plot(
     out_dir, keys[[step]], if (draws) drawing[[step]] else results[[step]], plot, metadata, image,
-    cache = if (draws) cache, cpus = if (draws) as.integer(ctx[['cpus']]),
+    cache = cache, keep = draws, cpus = if (draws) as.integer(ctx[['cpus']]),
     taxonomy = list(table = prepared[['taxonomy']], rank = prep[['rank']]) )
   warnings <- c(warnings, fig[['warnings']])
+  autos    <- c(autos, auto_reports(def, if (draws) step else "plot", plot[['fn']], fig[['auto']]))
   if (draws) results[[step]] <- fig[['value']]
 
   # Tables, Methods, code.
@@ -235,6 +238,7 @@ work_page_run <- function (ctx, file, out_dir, page, def, request, state, image,
     code        = as.character(code),
     sections    = attr(code, "sections"),
     warnings    = unique(warnings),
+    auto        = autos[!duplicated(lapply(autos, function (a) a[c("step", "arg", "value")]))],
     prep_warnings = unique(as.character(prepared[['warnings']])),
     preparation = page_preparation_text(def, state, request[['preparation']]),
     preparation_short = page_preparation_short(def, state, request[['preparation']], n = nrow(prepared[['counts']])),
@@ -465,14 +469,17 @@ add_role_columns <- function (metadata, made) {
 #______________________________________________________________________________
 #' Call a function, keeping its warnings and messages, and its error as a
 #' message rather than raising it, so that what happened can be cached and
-#' reported.
-#' @return `list(value, warnings, error)`; with an error, also `input`
-#'         (was it mieco's input error, a setting to change?) and `arg`
-#'         (the argument it is about, if mieco said).
+#' reported. What mieco chose for an argument given `"auto"` (a condition
+#' of class `mieco_auto`: `fn`, `arg`, `value`, `message`) is no warning:
+#' it is kept apart (`auto`), each report once.
+#' @return `list(value, warnings, auto, error)`; with an error, also
+#'         `input` (was it mieco's input error, a setting to change?) and
+#'         `arg` (the argument it is about, if mieco said).
 #' @noRd
 run_captured <- function (fn) {
 
   warnings <- character(0)
+  auto     <- list()
 
   value <- tryCatch(
     expr = withCallingHandlers(
@@ -482,7 +489,11 @@ run_captured <- function (fn) {
         invokeRestart("muffleWarning")
       },
       message = function (m) {
-        if (!inherits(m, "mieco_plot_note")) warnings <<- c(warnings, plain_message(m))
+        if (inherits(m, "mieco_auto")) {
+          said <- list(fn = m[['fn']], arg = m[['arg']], value = m[['value']], message = plain_message(m))
+          if (!any(vapply(auto, identical, logical(1), said))) auto[[length(auto) + 1L]] <<- said
+        }
+        else if (!inherits(m, "mieco_plot_note")) warnings <<- c(warnings, plain_message(m))
         invokeRestart("muffleMessage")
       }),
     # An error for the user (atima's own) is raised again, not kept: in the
@@ -496,9 +507,35 @@ run_captured <- function (fn) {
     })
 
   if (inherits(value, "captured_error"))
-    return (list(value = NULL, warnings = warnings, error = value[['message']], input = value[['input']], arg = value[['arg']]))
+    return (list(value = NULL, warnings = warnings, auto = auto, error = value[['message']], input = value[['input']], arg = value[['arg']]))
 
-  list(value = value, warnings = warnings, error = NULL)
+  list(value = value, warnings = warnings, auto = auto, error = NULL)
+}
+
+
+#' What mieco chose for a step's arguments given `"auto"`, for the page:
+#' each report with its step, the control's label (the step's, else
+#' atima's) and the value in words, and mieco's reason, the part of its
+#' sentence after the value ("n_folds = 2: the smallest class has 2
+#' samples." -> "the smallest class has 2 samples").
+#' @param name  The step's name, or `"plot"`.
+#' @param fn    The function that made the reports.
+#' @param auto  From `run_captured()`.
+#' @return A list of `list(step, arg, label, value, reason, message)`.
+#' @noRd
+auto_reports <- function (def, name, fn, auto) {
+  lapply(auto, function (a) {
+    arg    <- as.character(a[['arg']] %||% "")[1]
+    msg    <- as.character(a[['message']] %||% "")[1]
+    reason <- if (grepl(":", msg, fixed = TRUE)) sub("^[^:]*:\\s*", "", msg) else ""
+    list(
+      step    = name,
+      arg     = arg,
+      label   = def[['chain']][[name]][['labels']][[arg]] %||% param_label(arg, a[['fn']] %||% fn),
+      value   = paste(format(unlist(a[['value']]), trim = TRUE), collapse = ", "),
+      reason  = sub("[.]$", "", reason),
+      message = msg )
+  })
 }
 
 
@@ -603,18 +640,24 @@ plot_takes_data <- function (plot) {
 #' @param taxonomy  `list(table, rank)`: the project's taxonomy and the rank
 #'               the prepared features are at, for an argument given each
 #'               feature's group at a rank (`rank_args()`).
-#' @return `list(file, warnings, value)`: the file's name in `out_dir`, and,
-#'         with `cache`, what the plot function returned.
+#' @param keep   Keep what the plot function returns, with its warnings and
+#'               what it chose for arguments given "auto": for a drawing
+#'               step, whose result it is. Else only the warnings and those
+#'               choices are kept, under the plot's own key.
+#' @return `list(file, warnings, auto, value)`: the file's name in
+#'         `out_dir`, the plot's warnings and its reports of what mieco
+#'         chose (`run_captured()`), and, with `keep`, what the plot
+#'         function returned.
 #' @noRd
-draw_page_plot <- function (out_dir, key, result, plot, metadata, image, cache = NULL, cpus = NULL, taxonomy = NULL) {
+draw_page_plot <- function (out_dir, key, result, plot, metadata, image, cache = NULL, cpus = NULL, taxonomy = NULL, keep = TRUE) {
 
   name  <- paste0(hash_key("fig", list(key, plot, image, figure_font())), ".", image[['format']])
   path  <- file.path(out_dir, name)
-  vkey  <- hash_key("drawn", list(key))
+  vkey  <- hash_key("drawn", if (keep) list(key) else list(key, plot))
   if (file.exists(path) && file.size(path) > 0) {
     if (is.null(cache)) return (list(file = name, warnings = character(0)))
     kept <- cache_get(cache, vkey)
-    if (!is.null(kept)) return (list(file = name, warnings = kept[['warnings']], value = kept[['value']]))
+    if (!is.null(kept)) return (list(file = name, warnings = kept[['warnings']], auto = kept[['auto']], value = kept[['value']]))
   }
 
   dir.create(out_dir, showWarnings = FALSE, recursive = TRUE)
@@ -642,8 +685,8 @@ draw_page_plot <- function (out_dir, key, result, plot, metadata, image, cache =
     stop_user("The plot could not be drawn: ", out[['error']])
   }
 
-  if (!is.null(cache)) cache_put(cache, vkey, list(value = value, warnings = out[['warnings']]))
-  list(file = name, warnings = out[['warnings']], value = value)
+  if (!is.null(cache)) cache_put(cache, vkey, list(value = if (keep) value, warnings = out[['warnings']], auto = out[['auto']]))
+  list(file = name, warnings = out[['warnings']], auto = out[['auto']], value = value)
 }
 
 

@@ -132,6 +132,7 @@ api_page_run <- function (REQ, page, request = list(), image = check_image(list(
         methods     = list(text = unbox(result[['methods']][['text']]), references = as.character(result[['methods']][['references']])),
         code        = unbox(result[['code']]),
         warnings    = as.character(result[['warnings']]),
+        auto        = lapply(result[['auto']], function (a) lapply(a, unbox)),
         prep_warnings = as.character(result[['prep_warnings']]),
         preparation = unbox(result[['preparation']]),
         preparation_short = unbox(result[['preparation_short']]),

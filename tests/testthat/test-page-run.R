@@ -355,3 +355,62 @@ test_that("a plot's choices that are the names of an attribute of the result com
   x <- structure(list(), .mieco = list(kind = "da_sensitivity"), settings = list(pseudocount = c(0.5, 1), zeros = c("a", "b")))
   expect_identical(result_choices(x, "heatmap")$parameter, c("pseudocount", "zeros"))
 })
+
+
+# A report of what mieco chose for an argument given "auto", as mieco
+# signals it.
+auto_said <- function (arg, value, message) {
+  message(structure(class = c("mieco_auto", "message", "condition"),
+    list(message = paste0(message, "\n"), call = NULL, fn = "alpha_div", arg = arg, value = value)))
+}
+
+
+test_that("what mieco chose for a setting left to it is kept apart from the warnings, once", {
+
+  out <- run_captured(function () {
+    auto_said("n_folds", 2L, "n_folds = 2: the smallest class has 2 samples.")
+    auto_said("n_folds", 2L, "n_folds = 2: the smallest class has 2 samples.")
+    warning("Something to know.")
+    "done"
+  })
+  expect_identical(out$value, "done")
+  expect_identical(out$warnings, "Something to know")
+  expect_length(out$auto, 1L)
+  expect_identical(out$auto[[1]][c("arg", "value")], list(arg = "n_folds", value = 2L))
+
+  # A control left to mieco says what "auto" chooses.
+  expect_match(control_tip(list(desc = "The number of folds.", auto = "The size of the smallest class.")),
+               "Auto: The size of the smallest class.", fixed = TRUE)
+
+  said <- auto_reports(page_def("alpha"), "alpha", "alpha_div", out$auto)[[1]]
+  expect_identical(said[c("step", "arg", "label", "value", "reason")],
+                   list(step = "alpha", arg = "n_folds", label = "Folds", value = "2", reason = "the smallest class has 2 samples"))
+})
+
+
+test_that("a run shows what mieco chose, by the control's label, and shows it again from the cache", {
+
+  op   <- local_open_project()
+  # alpha_div() as it is, but for its report: with its own arguments, which
+  # its description is read from.
+  real <- mieco::alpha_div
+  fake <- function () {
+    auto_said("n_folds", 2L, "n_folds = 2: the smallest class has 2 samples.")
+    call <- match.call()
+    call[[1]] <- real
+    eval(call, parent.frame())
+  }
+  formals(fake) <- formals(real)
+  local_mocked_bindings(.package = "mieco", alpha_div = fake)
+
+  for (i in 1:2) {
+    body <- run_page(op, list(steps = list(alpha = list(metric = "mcintosh_evenness"))), page = "alpha")
+    expect_length(body$auto, 1L)
+    expect_identical(body$auto[[1]]$step, "alpha")
+    expect_identical(body$auto[[1]]$label, "Folds")
+    expect_identical(body$auto[[1]]$reason, "the smallest class has 2 samples")
+    # Not a warning.
+    expect_false(any(grepl("n_folds", unlist(body$warnings))))
+  }
+})
+
