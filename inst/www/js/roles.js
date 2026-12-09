@@ -92,6 +92,22 @@ function rolesWith(biom, link, cols) {
 
 const quoted = cols => cols.map(c => `"${c}"`).join(', ');
 
+/**
+ * Confirm a role that atima guessed (the sample groups of a project whose
+ * roles nobody confirmed), with the column the user confirmed on a page:
+ * that role only, as choosing a column for it on a page does
+ * (`followChoice()`), so that no other page asks again.
+ * @return {Promise<boolean>} whether it was saved.
+ */
+export async function confirmRole(roleId, cols) {
+  const biom = store.get('biom');
+  if (!biom || !ROLES.some(r => r.id === roleId)) return false;
+  const state = { ...(biom.state || {}), roles: rolesWith(biom, { role: roleId, all: false }, [].concat(cols)) };
+  try { await call('/api/project/state', { state }); }
+  catch (err) { showError(err); return false; }
+  return true;
+}
+
 
 //_____________________________________________________________________________
 // A choice on a page

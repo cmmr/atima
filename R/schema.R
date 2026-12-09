@@ -301,19 +301,45 @@ wired_defaults <- function (wired, state) {
 
 
 #' The defaults from the roles that atima chose itself, by argument:
-#' `list(role, from)`, where `from` is `"fallback"` for the project's first
+#' `list(role, from)`, where `from` is `"guessed"` for a role atima guessed
+#' that nobody confirmed (the sample groups of a project whose roles are not
+#' confirmed: `state_default()`), or `"fallback"` for the project's first
 #' column of a class, which a role with `fallback` takes when it has none of
-#' its own (`role_fallback()`).
+#' its own (`role_fallback()`). A role the user set is not one.
 #' @noRd
 wired_from <- function (wired, state) {
   out <- list()
   for (arg in names(wired)) {
     r <- wired[[arg]]
     if (!inherits(r, "page_role") || !is.null(r[['made']])) next
-    if (is.null(role_own_value(r, state)) && isTRUE(r[['fallback']]) && !is.null(role_fallback(r, state)))
+    if (!is.null(role_own_value(r, state))) {
+      guessed <- intersect(r[['role']], attr(state, "guessed"))
+      if (length(guessed) > 0) out[[arg]] <- list(role = guessed[[1]], from = "guessed")
+    }
+    else if (isTRUE(r[['fallback']]) && !is.null(role_fallback(r, state)))
       out[[arg]] <- list(role = r[['role']][[1]], from = "fallback", class = r[['class']])
   }
   out
+}
+
+
+#' The columns atima chose for the user in a call, as the page says them
+#' (above the figure, to confirm): of the arguments that took their value
+#' from the roles (`wired_here`), those whose role atima guessed or fell
+#' back on (`wired_from()`), and that the call still has.
+#' @param box  The step's name, or `"plot"`.
+#' @param step  The step, for its labels (`NULL` for the plot).
+#' @return A list of `list(step, param, label, columns, from, role)`.
+#' @noRd
+chosen_columns <- function (box, step, wired, wired_here, args) {
+  from <- attr(wired, "from")
+  lapply(intersect(intersect(wired_here, names(from)), names(args)), function (arg) list(
+    step    = box,
+    param   = arg,
+    label   = step[['labels']][[arg]] %||% param_label(arg),
+    columns = as.character(unlist(args[[arg]])),
+    from    = from[[arg]][['from']],
+    role    = from[[arg]][['role']] ))
 }
 
 
@@ -847,6 +873,17 @@ page_schema <- function (id, summary, state) {
   call_of    <- function (step) tryCatch(
     expr  = step_call(step, list(), wired, data, ctx, state),
     error = function (e) list(disabled = step_disabled(step, args_over(step[['defaults']], wired), data)) )
+  calls <- lapply(def[['chain']], call_of)
+  plots <- plot_schemas(def, wired)
+
+  # The columns atima chose for the user with the page's defaults: the
+  # steps', and those of the result's first plot.
+  first  <- Find(function (p) identical(p[['step']], def[['result']]), plots)
+  shown  <- vapply(first[['params']] %||% list(), `[[`, "", "name")
+  chosen <- c(
+    unlist(recursive = FALSE, lapply(names(calls), function (name)
+      chosen_columns(name, def[['chain']][[name]], wired, calls[[name]][['wired_here']], calls[[name]][['args']]))),
+    chosen_columns("plot", NULL, wired, intersect(names(wired), shown), wired) )
 
   c(base, list(
     result      = def[['result']],
@@ -855,9 +892,10 @@ page_schema <- function (id, summary, state) {
     preparation = page_preparation_text(def, state),
     preparation_short = page_preparation_short(def, state),
     steps       = unname(lapply(names(def[['chain']]), function (name) c(
-      step_schema(name, def[['chain']][[name]], ctx, wired, call_of(def[['chain']][[name]])),
+      step_schema(name, def[['chain']][[name]], ctx, wired, calls[[name]]),
       list(unmet = step_unmet(def[['chain']][[name]], state, ctx[['tree']])) ))),
-    plots       = plot_schemas(def, wired),
+    plots       = plots,
+    chosen      = chosen,
     role_args   = role_args(def[['wired']]) ))
 }
 
@@ -1094,13 +1132,13 @@ rank_groups <- function (taxonomy, features, rank, from = NULL) {
 #'                 result's default plot, and the shared preparation.
 #' @param summary  The project's summary.
 #' @param state    The project's state in force.
-#' @return `list(steps, needed, plot, preparation)`: for each step that is
-#'         on, `list(fn, args)` with the arguments as mieco reads them
-#'         (defaults from the registry and from the roles filled in); the
-#'         steps to run, in order; the plot `list(step, type, fn, kind,
-#'         args)`;
-#'         the user's override of the preparation, or `NULL`; and the
-#'         columns made from the roles (`role_columns()`). Or, when the
+#' @return `list(steps, needed, plot, preparation, made, chosen)`: for each
+#'         step that is on, `list(fn, args)` with the arguments as mieco
+#'         reads them (defaults from the registry and from the roles filled
+#'         in); the steps to run, in order; the plot `list(step, type, fn,
+#'         kind, args)`; the user's override of the preparation, or `NULL`;
+#'         the columns made from the roles (`role_columns()`); and the
+#'         columns atima chose for the user (`chosen_columns()`). Or, when the
 #'         controls are not yet enough to run the page, `list(needs,
 #'         preparation, made)`: what to set, as `need_entry()` has it.
 #' @noRd
@@ -1155,12 +1193,19 @@ check_page_request <- function (id, request, summary, state) {
   if (length(needs) > 0)
     return (list(needs = needs_no_metadata(needs, data), preparation = preparation, made = made))
 
+  # The columns atima chose for the user, which the page asks to confirm.
+  chosen <- c(
+    unlist(recursive = FALSE, lapply(needed, function (name)
+      chosen_columns(name, def[['chain']][[name]], wired, out[[name]][['wired_here']], out[[name]][['args']]))),
+    chosen_columns("plot", NULL, wired, plot[['wired_here']], plot[['args']]) )
+
   list(
     steps       = out[needed],
     needed      = needed,
     plot        = plot,
     preparation = preparation,
-    made        = made )
+    made        = made,
+    chosen      = chosen )
 }
 
 
@@ -1458,7 +1503,8 @@ step_call <- function (step, given, wired, data, ctx, state = list()) {
     resolved <- judge(args)
   }
 
-  have     <- stats::setNames(list(resolved), fn)
+  wired_here <- intersect(wired_here, names(args))
+  have       <- stats::setNames(list(resolved), fn)
   disabled <- step_disabled(step, c(args[setdiff(names(args), names(stand))], stand), data, have)
 
   # A default method the data rule out is no default: the first they allow.
@@ -1483,6 +1529,7 @@ step_call <- function (step, given, wired, data, ctx, state = list()) {
     derive   = derive,
     resolved = resolved,
     disabled = disabled,
+    wired_here = wired_here,
     unavailable = if (!is.null(method) && is.function(step[['unavailable']])) step[['unavailable']](method[['choice']]) )
 }
 
@@ -1529,7 +1576,7 @@ passed_on <- function (r, fn, own, args, data) {
 #' does not show is a malformed request, and is an error; so is a method
 #' that the step's own function cannot run (`step(unavailable)`).
 #'
-#' @return `list(fn, own, args, derive, withhold)`: the function that runs,
+#' @return `list(fn, own, args, derive, withhold, wired_here)`: the function that runs,
 #'         the function of the method it runs (`NA` or `NULL` where there is
 #'         none), the arguments as mieco reads them, the arguments whose
 #'         default the worker works out from another step's result
@@ -1555,7 +1602,8 @@ check_step <- function (step, given, wired, data, ctx, state = list()) {
     own      = call[['own']],
     args     = c(checked, fixed[intersect(names(fixed), call[['r_only']])]),
     derive   = call[['derive']],
-    withhold = withheld_args(call[['fn']], r) )
+    withhold = withheld_args(call[['fn']], r),
+    wired_here = call[['wired_here']] )
 }
 
 
@@ -1723,6 +1771,7 @@ check_plot <- function (def, steps, plot, wired, data, state = list(), judged = 
       if (!is.null(value <- role_value(own[[arg]], state))) frames[[arg]] <- value
   for (arg in intersect(names(wired), offered)) args[[arg]] <- wired[[arg]]
   defaulted <- setdiff(names(args), names(given))
+  wired_here <- setdiff(intersect(names(wired), offered), names(given))
   for (arg in names(given)) args[[arg]] <- given[[arg]]
 
   # A default that has no effect with the other arguments is left out, as
@@ -1761,7 +1810,8 @@ check_plot <- function (def, steps, plot, wired, data, state = list(), judged = 
         columns[[a[['name']]]] <- list(of = args[[a[['name']]]], frame = FALSE)
   columns <- c(columns, rank_args(kinds[[kind]][['args']], args))
 
-  list(step = step, type = type, fn = plot_fn, kind = kind, args = args, columns = columns, chosen = chosen, note = note)
+  list(step = step, type = type, fn = plot_fn, kind = kind, args = args, columns = columns, chosen = chosen, note = note,
+       wired_here = intersect(wired_here, names(args)))
 }
 
 

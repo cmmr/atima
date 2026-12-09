@@ -415,6 +415,37 @@ test_that("the browser puts what mieco chose on one quiet line, the rest behind 
   expect_match(read_text(www("js", "controls.js")), "if (p.auto && v === 'auto') return 'Auto';", fixed = TRUE)
 })
 
+test_that("a column atima chose is said until the user confirms it, which makes it the page's setting", {
+
+  js <- local_js("schema.js")
+  js$eval("
+    const picked = [
+      { step: 'test', param: 'groups', label: 'Groups', columns: 'Body Site', from: 'guessed', role: 'group' },
+      { step: 'test', param: 'given', label: 'Adjust for', columns: ['Age'], from: 'guessed', role: 'covariates' },
+      { step: 'plot', param: 'color_by', label: 'Colour', columns: 'Sex', from: 'fallback', role: 'group' } ];
+    let st = { values: { dist: { metric: 'bray' } }, plotValues: {} };")
+  expect_identical(js$get("chosenPending(picked, st, 'ord/scatter').length"), 3L)
+
+  # Confirmed: held as if picked in the control (one column, or a list
+  # where the control takes several), and no longer said.
+  js$eval("st = confirmChosen(st, picked[0], false, 'ord/scatter'); st = confirmChosen(st, picked[1], true, 'ord/scatter');")
+  expect_identical(js$get("JSON.stringify(st.values.test)"), "{\"groups\":\"Body Site\",\"given\":[\"Age\"]}")
+  expect_identical(js$get("st.values.dist.metric"), "bray")
+  expect_identical(js$get("chosenPending(picked, st, 'ord/scatter').map(n => n.param)"), "color_by")
+  js$eval("st = confirmChosen(st, picked[2], false, 'ord/scatter');")
+  expect_identical(js$get("st.plotValues['ord/scatter'].color_by"), "Sex")
+  expect_length(js$get("chosenPending(picked, st, 'ord/scatter')"), 0L)
+  # Another plot's settings are its own.
+  expect_identical(js$get("chosenPending(picked, st, 'ord/rank').length"), 1L)
+
+  # The page shows them in its quiet line, each with "Correct", and a
+  # guessed role is confirmed for the project too (`confirmRole()`).
+  analysis <- read_text(www("js", "pages", "analysis.js"))
+  expect_match(analysis, "was chosen for you.", fixed = TRUE)
+  expect_match(analysis, "'Confirm all'", fixed = TRUE)
+  expect_match(analysis, "x.from === 'guessed'", fixed = TRUE)
+})
+
 test_that("a page's settings go into the address and come back the same", {
 
   js <- local_js("address.js")

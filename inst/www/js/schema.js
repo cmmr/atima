@@ -369,5 +369,35 @@ export function plotLabel(type, kind = null) {
   return words[type] || String(type).charAt(0).toUpperCase() + String(type).slice(1).replace(/_/g, ' ');
 }
 
+/**
+ * The columns atima chose for the user (the server's `chosen`: a guessed
+ * role's, or a fallback column) that the user has not made their own on
+ * this page: those of a control the page's settings do not hold.
+ * @param {Array<{step, param}>} chosen  `step` is a step's name, or 'plot'.
+ * @param {string|null} plotKey  The plot drawn, "step/type".
+ */
+export function chosenPending(chosen, st, plotKey = null) {
+  return (chosen || []).filter(n => {
+    const mine = n.step === 'plot' ? ((st.plotValues || {})[plotKey] || null) : ((st.values || {})[n.step] || null);
+    return !(mine && Object.prototype.hasOwnProperty.call(mine, n.param));
+  });
+}
+
+/**
+ * The settings with a column atima chose made the user's own, exactly as if
+ * the user had picked it in the control: one column, or a list where the
+ * control takes several (`multiple`).
+ */
+export function confirmChosen(st, n, multiple, plotKey = null) {
+  const cols  = [].concat(n.columns || []);
+  const value = multiple ? cols : cols[0];
+  if (n.step === 'plot') {
+    const mine = { ...((st.plotValues || {})[plotKey] || {}), [n.param]: value };
+    return { ...st, plotValues: { ...(st.plotValues || {}), [plotKey]: mine } };
+  }
+  const mine = { ...((st.values || {})[n.step] || {}), [n.param]: value };
+  return { ...st, values: { ...(st.values || {}), [n.step]: mine } };
+}
+
 /** Text without the backticks of mieco's descriptions. */
 export function plain(text) { return String(text || '').replace(/`/g, ''); }

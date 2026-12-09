@@ -1393,3 +1393,35 @@ most of the gaps atima had worked around (the list sent to mieco, items
 - Built against the contract before mieco has it: the installed mieco
   (107292c) has no `auto` argument yet, so the tests signal a fake
   report.
+
+### Columns atima chose for the user, to confirm (2026-12-08)
+
+- **Decided (Daniel):** "show a message above the plot when atima
+  auto-selects metadata columns for the user", with a button to confirm,
+  after which the column counts as the user's own choice.
+- **What counts.** An argument whose value came from the roles
+  (`wired_here`) where atima chose the column: a role it guessed that
+  nobody confirmed (`state_default()` marks the guessed roles, the sample
+  groups, with an attribute `guessed`; a stored role is not one), or a
+  role's `fallback` (Matrix correlation's first numeric column). Not a
+  role the user set, a column picked in the control, nor a column made
+  from a role (`.control`, `.source`). A model built from the roles
+  (`finish_design()`) is built from the groups, which are said
+  themselves; its random intercept is the subject, a role that is never
+  guessed (only the groups are), so it needs no notice.
+- The server says them (`chosen_columns()`): in the page schema for the
+  defaults (`chosen`), in a checked request and in a run's answer, each
+  `step` (or "plot"), `param`, `label`, `columns`, `from` ("guessed" or
+  "fallback") and `role`.
+- Above the figure, in the quiet line style of "Chosen automatically":
+  "Groups: Body Site was chosen for you. Correct"; several are one line,
+  "2 columns were chosen for you. Show", with "Confirm all" past two.
+- **Confirming** puts the column in the page's settings exactly as a pick
+  in the control would (`confirmChosen()` in `js/schema.js`): it persists
+  with the page's settings and is sent explicitly. The run's arguments are
+  the same, so the page does not run again. A guessed role is also
+  confirmed for the project (`confirmRole()` in `js/roles.js`, as
+  choosing a column for a role on a page already does), that role only,
+  so no other page asks again; the project then reloads its pages, whose
+  results come from the cache. A fallback column is the page's only:
+  there is no role it stands for.

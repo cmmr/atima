@@ -359,3 +359,31 @@ test_that("image settings are checked and completed", {
   expect_error(check_image(list(width = "wide")), "not a number")
   expect_error(check_image(list(depth = 1)), "unknown image setting")
 })
+
+
+test_that("the columns atima chose for the user are said, to confirm: a guessed role's, a fallback", {
+
+  summary  <- hmp50_summary()
+  guessed  <- state_effective(list(), summary$detected)
+  group    <- as.character(unlist(summary$detected$roles$group))[[1]]
+  chosen   <- function (page, request, state) check_page_request(page, request, summary, state)$chosen
+  of       <- function (x, step, param) Filter(function (n) n$step == step && n$param == param, x)
+
+  # A role nobody confirmed (the guessed sample groups): said, as guessed.
+  n <- of(chosen("alpha", list(steps = list(test = list())), guessed), "test", "groups")
+  expect_length(n, 1L)
+  expect_identical(n[[1]][c("label", "columns", "from", "role")], list(label = "Groups", columns = group, from = "guessed", role = "group"))
+  # The page schema says so for the page's defaults too.
+  expect_true(any(vapply(page_schema("ordination", summary, guessed)$chosen, function (n) n$param == "groups" && n$from == "guessed", logical(1))))
+
+  # A role the user set, or a column the user chose: nothing to say.
+  set <- state_effective(list(confirmed = TRUE, roles = list(group = group)), summary$detected)
+  expect_length(of(chosen("alpha", list(steps = list(test = list())), set), "test", "groups"), 0L)
+  expect_length(of(chosen("alpha", list(steps = list(test = list(groups = "Sex"))), guessed), "test", "groups"), 0L)
+
+  # The project's first numeric column, where a role falls back on it.
+  n <- of(chosen("mantel", list(), set), "test", "groups")
+  expect_identical(n[[1]][c("label", "columns", "from", "role")], list(label = "Variable", columns = "Age", from = "fallback", role = "covariates"))
+  covs <- state_effective(list(confirmed = TRUE, roles = list(covariates = "BMI")), summary$detected)
+  expect_length(of(chosen("mantel", list(), covs), "test", "groups"), 0L)
+})

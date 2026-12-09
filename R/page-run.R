@@ -60,6 +60,14 @@ api_page_resolve <- function (REQ, page, request) {
 }
 
 
+#' The columns atima chose for the user (`chosen_columns()`), for JSON:
+#' `columns` stays a list.
+#' @noRd
+chosen_json <- function (chosen) {
+  lapply(chosen, function (n) c(lapply(n[setdiff(names(n), "columns")], unbox), list(columns = as.list(n[['columns']]))))
+}
+
+
 #' A page schema with single values unboxed, for `toJSON()`. A control's
 #' `choices` stay a list even when there is one (MaAsLin 2's
 #' `analysis_method` has only "lm").
@@ -133,6 +141,7 @@ api_page_run <- function (REQ, page, request = list(), image = check_image(list(
         code        = unbox(result[['code']]),
         warnings    = as.character(result[['warnings']]),
         auto        = lapply(result[['auto']], function (a) lapply(a, unbox)),
+        chosen      = chosen_json(result[['chosen']]),
         prep_warnings = as.character(result[['prep_warnings']]),
         preparation = unbox(result[['preparation']]),
         preparation_short = unbox(result[['preparation_short']]),

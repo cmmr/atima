@@ -25,7 +25,7 @@ import { controlList, selector, UNSET } from '../controls.js';
 import { localTable } from '../tables.js';
 import { codeBlock, methodsBlock, tableRows } from '../results.js';
 import { prepLine, editPreparation, savePreparation } from '../preparation.js';
-import { followChoice } from '../roles.js';
+import { followChoice, confirmRole } from '../roles.js';
 import { recentBar } from '../recent.js';
 import { openRoles } from './confirm.js';
 import * as S from '../schema.js';
@@ -101,6 +101,10 @@ export function show(container, id, settings = null, embed = null) {
   // By "step/argument", the value mieco chose in the last run, which the
   // control shows beside its "Auto".
   let autoChosen  = {};
+  // The columns atima chose for the user (a guessed role's, a fallback):
+  // a line each, to confirm; from the last run, else the page schema's.
+  const chosenBox = h('div.page-notes.chosen-notes', { hidden: true, role: 'status' });
+  let chosenSaid  = null;
   // What the preparation says (samples left out by rarefying): shown in the
   // Preparation dialog, not over the figure.
   let prepNotes   = [];
@@ -109,7 +113,7 @@ export function show(container, id, settings = null, embed = null) {
   const tableBody = h('div'), methodsBody = h('div'), codeBody = h('div');
 
   const panes = {
-    figure:  h('div.pane.figure-pane', warnings, autoBox, figureBox),
+    figure:  h('div.pane.figure-pane', warnings, autoBox, chosenBox, figureBox),
     table:   h('div.pane', tableBody),
     methods: h('div.pane', methodsBody),
     code:    h('div.pane', codeBody) };
@@ -405,6 +409,7 @@ export function show(container, id, settings = null, embed = null) {
             { icon: 'rotate-left', title: 'Put every control of this page back to its default' })),
       steps, plotBox);
     markNeeds();
+    drawChosen();
   }
 
   //___________________________________________________________________________
@@ -595,6 +600,8 @@ export function show(container, id, settings = null, embed = null) {
     warnings.hidden = !(resp.warnings || []).length;
     fill(warnings, (resp.warnings || []).map(w => h('p', icon('triangle-exclamation'), ' ', w)));
     drawAuto(resp.auto || []);
+    chosenSaid = resp.chosen || [];
+    drawChosen();
 
     fill(tableBody, (resp.tables || []).map((t, i) => h('div.result-table',
       h('div.result-table-head', h('h3', t.title),
@@ -604,6 +611,57 @@ export function show(container, id, settings = null, embed = null) {
     if (!(resp.tables || []).length) fill(tableBody, h('p.empty', 'This result has no table.'));
     fill(methodsBody, methodsBlock(resp.methods));
     fill(codeBody, codeBlock(resp.code));
+  }
+
+  /** The plot whose controls are shown, "step/type". */
+  function plotKey() {
+    const now = currentPlot();
+    return now ? `${now.step}/${now.type}` : null;
+  }
+
+  /**
+   * The columns atima chose for the user, each with "Correct", which makes
+   * it the user's own; several in one line with a count, open on a click,
+   * and "Confirm all" when there are more than two.
+   */
+  function drawChosen() {
+    const list = S.chosenPending(chosenSaid || schema.chosen || [], st, plotKey());
+    chosenBox.hidden = !list.length;
+    if (!list.length) { fill(chosenBox); return; }
+    const words = n => `${n.label}: ${[].concat(n.columns || []).join(', ')} was chosen for you.`;
+    const line  = n => h('p', words(n), ' ',
+      h('button.link-button', { type: 'button', title: 'Keep this column, as if you had chosen it', onclick: () => confirmChosen([n]) }, 'Correct'));
+    if (list.length === 1) { fill(chosenBox, line(list[0])); return; }
+    const rest = h('div', { hidden: true }, list.map(line));
+    fill(chosenBox,
+      h('p', `${list.length} columns were chosen for you.`, ' ',
+        h('button.link-button', { type: 'button', onclick: e => {
+          rest.hidden = !rest.hidden;
+          e.currentTarget.textContent = rest.hidden ? 'Show' : 'Hide';
+        } }, 'Show'),
+        list.length > 2 ? [' ', h('button.link-button', { type: 'button', onclick: () => confirmChosen(list) }, 'Confirm all')] : null),
+      rest);
+  }
+
+  /**
+   * Make columns atima chose the user's own: the page's settings hold them
+   * as if picked in the controls (the run's arguments are the same, so
+   * nothing runs again); a guessed role is confirmed for the project too.
+   */
+  async function confirmChosen(list) {
+    const key = plotKey();
+    for (const n of list) {
+      const pl = n.step === 'plot' ? S.plotFor(schema, ...String(key).split('/')) : null;
+      const step = schema.steps.find(s => s.name === n.step);
+      const all  = pl ? pl.params : step ? [...step.params, ...Object.values(step.methods || {}).flat()] : [];
+      const p    = all.find(q => q.name === n.param);
+      st = S.confirmChosen(st, n, !!p && p.type === 'columns', key);
+    }
+    keep();
+    drawControls();
+    for (const n of list.filter(x => x.from === 'guessed'))
+      if (await confirmRole(n.role, n.columns) && !gone)
+        notify(`${[].concat(n.columns).join(', ')} is now the project's ${n.role === 'group' ? 'sample groups' : n.role}: every page starts from it. Change it under Dataset, Roles.`, 'ok');
   }
 
   /** What mieco chose for the settings left to it, in one line; more behind a toggle. */
@@ -788,6 +846,7 @@ export function show(container, id, settings = null, embed = null) {
       aside));
 
     prepSaid = null;
+    chosenSaid = null;
     drawPrep(null);
     drawTabs([]);
     drawControls();

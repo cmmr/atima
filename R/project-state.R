@@ -77,12 +77,16 @@ state_role_labels <- c(
 #' @noRd
 state_default <- function (detected) {
   detected <- plain_detected(detected)
-  list(
+  out <- list(
     confirmed   = FALSE,
     data_type   = detected[['data_type']] %||% "counts",
     roles       = guessed_group(detected),
     columns     = detected[['columns']] %||% list(),
     preparation = preparation_default(detected[['data_type']] %||% "counts", detected[['depth']]) )
+  # The roles nobody chose, which a page that uses them says it chose for
+  # the user (`wired_from()`); not part of the state that is stored.
+  attr(out, "guessed") <- names(out[['roles']])
+  out
 }
 
 
@@ -143,6 +147,7 @@ state_effective <- function (stored, detected) {
 
   for (key in c("confirmed", "data_type", "roles"))
     if (!is.null(stored[[key]])) out[[key]] <- stored[[key]]
+  if (!is.null(stored[['roles']])) attr(out, "guessed") <- character(0)
 
   if (!is.null(stored[['columns']]))
     out[['columns']] <- utils::modifyList(out[['columns']], stored[['columns']])
