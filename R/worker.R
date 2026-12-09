@@ -275,8 +275,9 @@ biom_parts <- function (biom) {
 #'   \item{`depths`}{Each sample's total, sorted and without repeats: the
 #'     depths that would each keep a different set of samples.}
 #'   \item{`fields`}{The metadata fields in column order, each
-#'     `list(name, class = "categorical", levels)` or
-#'     `list(name, class = "numeric", min, max)`. A categorical field whose
+#'     `list(name, class = "categorical", levels, n, n_missing)` or
+#'     `list(name, class = "numeric", min, max, n_missing)`: `n`, the
+#'     samples of each level; `n_missing`, those without a value. A categorical field whose
 #'     groups have colours of their own also has `colors`, group name to
 #'     colour, for the groups among `levels` (`R/colors.R`).}
 #'   \item{`ranks`}{The taxonomic ranks.}
@@ -302,24 +303,31 @@ biom_summary <- function (biom, colors = list()) {
 
   D[['fields']] <- lapply(colnames(metadata), function (name) {
 
-    values <- metadata[[name]]
+    values  <- metadata[[name]]
+    missing <- sum(is.na(values))
 
     if (is.numeric(values)) {
       values <- values[is.finite(values)]
       return (list(
-        name  = unbox(name),
-        class = unbox("numeric"),
-        min   = unbox(if (length(values) > 0) min(values) else NA),
-        max   = unbox(if (length(values) > 0) max(values) else NA) ))
+        name      = unbox(name),
+        class     = unbox("numeric"),
+        min       = unbox(if (length(values) > 0) min(values) else NA),
+        max       = unbox(if (length(values) > 0) max(values) else NA),
+        n_missing = unbox(missing) ))
     }
 
-    cols <- field_colors(colors, name, values)
+    cols   <- field_colors(colors, name, values)
+    levels <- if (is.factor(values)) levels(values) else sort(unique(as.character(values[!is.na(values)])))
 
+    # The samples of each level and those without a value, which mieco's
+    # rules on a column read (`check_data()`).
     c(
       list(
-        name   = unbox(name),
-        class  = unbox("categorical"),
-        levels = if (is.factor(values)) levels(values) else sort(unique(as.character(values[!is.na(values)]))) ),
+        name      = unbox(name),
+        class     = unbox("categorical"),
+        levels    = levels,
+        n         = as.integer(table(factor(as.character(values[!is.na(values)]), levels = levels))),
+        n_missing = unbox(missing) ),
       if (!is.null(cols)) list(colors = lapply(as.list(cols), unbox)) )
   })
 
@@ -356,7 +364,7 @@ feature_unclassified <- "Unclassified"
 #' @param file  The stored file: its path or its name in the store.
 #' @noRd
 cached_summary <- function (ctx, file, biom = NULL, colors = NULL) {
-  key <- sprintf("data6_%s", sub("\\.biom$", "", basename(file)))
+  key <- sprintf("data7_%s", sub("\\.biom$", "", basename(file)))
   with_cache(worker_cache(ctx), key, biom_summary(
     biom   = biom %||% read_biom(ctx, stored_path(ctx, file)),
     colors = colors %||% read_colors(stored_path(ctx, file)) ))

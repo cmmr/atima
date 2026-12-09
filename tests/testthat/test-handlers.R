@@ -59,8 +59,12 @@ test_that("a project summary is computed once and then served from memory", {
   expect_identical(s$BIOM$detected$depth, 1183L)
   expect_true(s$BIOM$tree)
   expect_identical(field_names(s$BIOM), c(".sample", "Age", "BMI", "Body Site", "Sex"))
-  expect_identical(s$BIOM$fields[[5]], list(name = "Sex", class = "categorical", levels = list("Female", "Male")))
-  expect_identical(s$BIOM$fields[[2]], list(name = "Age", class = "numeric", min = 21L, max = 40L))
+  expect_identical(s$BIOM$fields[[5]][1:3], list(name = "Sex", class = "categorical", levels = list("Female", "Male")))
+  expect_identical(s$BIOM$fields[[2]][1:4], list(name = "Age", class = "numeric", min = 21L, max = 40L))
+  # The samples of each level, and those without a value, which mieco's
+  # rules on a column read (`check_data()`).
+  expect_identical(sum(unlist(s$BIOM$fields[[5]]$n)), s$BIOM$n_samples)
+  expect_identical(c(s$BIOM$fields[[5]]$n_missing, s$BIOM$fields[[2]]$n_missing), c(0L, 0L))
   expect_identical(unlist(s$BIOM$ranks), c(".otu", "Kingdom", "Phylum", "Class", "Order", "Family", "Genus"))
   expect_true("Firmicutes" %in% unlist(s$BIOM$taxa$Phylum))
 
