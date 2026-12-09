@@ -133,7 +133,9 @@ work_page_run <- function (ctx, file, out_dir, page, def, request, state, image,
 
     if (length(s[['derive']]) > 0) {
       d         <- def[['chain']][[name]][['defaults_from']]
-      call_args <- derive_args(d, s[['derive']], results[[d[['step']]]], call_args)
+      call_args <- tryCatch(
+        expr        = derive_args(d, s[['derive']], results[[d[['step']]]], call_args),
+        atima_needs = function (e) stop(needs_condition(lapply(e[['needs']], function (n) need_entry(def, name, n)))) )
       in_keys   <- c(in_keys, keys[[d[['step']]]], list(s[['derive']]))
     }
 

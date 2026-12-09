@@ -510,6 +510,34 @@ test_that("Log ratios: the functions' names come from mieco's man/ when its inst
 })
 
 
+test_that("Log ratios of a project of five features take two of each end; of a ranking of one, the page says what to choose", {
+
+  # log_ratio_features() takes five of each end unless asked for fewer, and
+  # five features ranked have two.
+  counts <- withr::with_seed(1, matrix(stats::rpois(60, 40), nrow = 12, dimnames = list(sprintf("S%02d", 1:12), sprintf("F%d", 1:5))))
+  biom   <- rbiom::as_rbiom(list(counts = t(counts), metadata = data.frame(.sample = rownames(counts), Arm = rep(c("a", "b"), 6))))
+  file   <- withr::local_tempfile(fileext = ".biom")
+  rbiom::write_biom(biom, file, format = "json")
+  op <- local_open_project()
+  expect_identical(op$upload(file, "five.biom")$status, 200L)
+  set_roles(op, list(group = "Arm"))
+
+  body <- page_run(op, "log-ratios")
+  expect_null(body$needs)
+  expect_match(body$code, "numerator = c\\(\"F[0-9]\", \"F[0-9]\"\\),")
+  expect_match(body$code, "denominator = c\\(\"F[0-9]\", \"F[0-9]\"\\)\\)")
+
+  # A ranking that has too few for even one of each end: what to choose,
+  # in mieco's words, not a failed run.
+  local_mocked_bindings(.package = "mieco", log_ratio_features = function (x, n = 5L, ...)
+    mieco:::stop_input(sprintf("`n` must be at most 0: 1 feature is ranked (n = %d)", n), arg = "n"))
+  body <- page_run(op, "log-ratios")
+  expect_length(body$needs, 1L)
+  expect_identical(c(body$needs[[1]]$step, body$needs[[1]]$param), c("ratio", "numerator"))
+  expect_match(body$needs[[1]]$message, "1 feature is ranked (n = 1). Choose them yourself", fixed = TRUE)
+})
+
+
 test_that("Log ratios run on the demo data: of a ranking's ends, of chosen features, and as a balance", {
 
   op <- local_open_project()
