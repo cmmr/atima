@@ -95,16 +95,13 @@ export function show(container, id, settings = null, embed = null) {
       h('div.render-status', { role: 'status' }, spin, heading), hint, h('div.render-actions', stopBtn)));
   const figureBox = h('div.figure-box', img, message);
   const warnings  = h('div.page-warnings', { hidden: true, role: 'status' });
-  // What mieco chose for the settings left to it ("auto"): a quiet line,
-  // not a warning.
-  const autoBox   = h('div.page-notes', { hidden: true, role: 'status' });
-  // By "step/argument", the value mieco chose in the last run, which the
-  // control shows beside its "Auto".
-  let autoChosen  = {};
-  // The columns atima chose for the user (a guessed role's, a fallback):
-  // a line each, to confirm; from the last run, else the page schema's.
-  const chosenBox = h('div.page-notes.chosen-notes', { hidden: true, role: 'status' });
-  let chosenSaid  = null;
+  // What was chosen automatically for the plot on screen, by atima or by
+  // mieco: one quiet line under the figure naming the controls; their
+  // values are in the controls ("auto: 5").
+  const autoNote  = h('p.auto-note', { hidden: true });
+  // By "step/argument", the value mieco chose in the last run, and the
+  // request that run was of: a value is shown only for those very settings.
+  let autoChosen  = {}, autoKey = null;
   // What the preparation says (samples left out by rarefying): shown in the
   // Preparation dialog, not over the figure.
   let prepNotes   = [];
@@ -113,7 +110,7 @@ export function show(container, id, settings = null, embed = null) {
   const tableBody = h('div'), methodsBody = h('div'), codeBody = h('div');
 
   const panes = {
-    figure:  h('div.pane.figure-pane', warnings, autoBox, chosenBox, figureBox),
+    figure:  h('div.pane.figure-pane', warnings, figureBox, autoNote),
     table:   h('div.pane', tableBody),
     methods: h('div.pane', methodsBody),
     code:    h('div.pane', codeBody) };
@@ -190,6 +187,12 @@ export function show(container, id, settings = null, embed = null) {
    */
   async function followRole(name, value) {
     if (!schema || value === UNSET || value === null) return;
+    // The column of a role atima guessed, picked: that role is the user's
+    // now, for every page (the page keeps the pick as its own setting).
+    const all = schema.steps.flatMap(s => [...s.params, ...Object.values(s.methods || {}).flat()])
+      .concat((schema.plots || []).flatMap(pl => pl.params));
+    const guess = all.find(p => p.name === name && p.wired_from && p.wired_from.from === 'guessed' && S.same(p.default, value));
+    if (guess) { await confirmRole(guess.wired_from.role, value); return; }
     if (!(await followChoice(schema, name, value)) || gone) return;
     const strip = byKey => Object.fromEntries(Object.entries(byKey).map(([key, mine]) => {
       if (!S.same(mine[name], value)) return [key, mine];
@@ -338,13 +341,6 @@ export function show(container, id, settings = null, embed = null) {
   const opened = new Set();
   const folded = key => ({ open: opened.has(key), onToggle: open => { if (open) opened.add(key); else opened.delete(key); } });
 
-  /** What mieco chose last for a box's arguments left to it, by argument. */
-  function chosenOf(box) {
-    const out = {};
-    for (const [key, v] of Object.entries(autoChosen)) if (key.startsWith(`${box}/`)) out[key.slice(box.length + 1)] = v;
-    return out;
-  }
-
   function drawControls() {
     const biom = store.get('biom');
     const rank = (st.preparation || (biom.state || {}).preparation || {}).rank || '.otu';
@@ -382,9 +378,9 @@ export function show(container, id, settings = null, embed = null) {
         } }), 'Run') : null;
       return h('div.step', { class: on ? '' : 'off', dataset: { step: step.name } },
         h('div.step-head', h('h3', stepTitle(step)), toggle),
-        on ? controlList(S.stepControls(step, values, told), values, (name, v) => setValue(step.name, name, v), { ...env, value: S.stepValue(step, values), chosen: chosenOf(step.name) }, {
+        on ? controlList(S.stepControls(step, values, told), values, (name, v) => setValue(step.name, name, v), { ...env, value: S.stepValue(step, values), autoValue: p => autoValueOf(step.name, p) }, {
           skip: step.selector, ...folded(step.name),
-          lead: sel ? selector(sel, { value: values[sel.name], set: v => setValue(step.name, sel.name, v) }) : null }) : null);
+          lead: sel ? selector(sel, { value: values[sel.name], set: v => setValue(step.name, sel.name, v), env: { autoValue: p => autoValueOf(step.name, p) } }) : null }) : null);
     });
 
     const now = currentPlot();
@@ -394,7 +390,7 @@ export function show(container, id, settings = null, embed = null) {
     const plotBox = pl && pl.params.length
       ? h('div.step', { dataset: { step: '.plot' } }, h('div.step-head', h('h3', `Plot: ${plotName(pl.step, pl.type)}`)),
           controlList(S.plotControls(pl, pv, plotMethod(pl.step), S.saidOfPlot(ans, pl)), pv, (name, v) => setPlotValue(key, name, v),
-            { ...env, choices: resultChoices[pl.step] || {}, chosen: chosenOf('plot'), value: name => { const q = pl.params.find(x => x.name === name); return q ? S.valueOf(q, pv) : null; } },
+            { ...env, choices: resultChoices[pl.step] || {}, autoValue: p => autoValueOf('plot', p), value: name => { const q = pl.params.find(x => x.name === name); return q ? S.valueOf(q, pv) : null; } },
             folded('.plot')))
       : null;
 
@@ -409,7 +405,6 @@ export function show(container, id, settings = null, embed = null) {
             { icon: 'rotate-left', title: 'Put every control of this page back to its default' })),
       steps, plotBox);
     markNeeds();
-    drawChosen();
   }
 
   //___________________________________________________________________________
@@ -531,11 +526,12 @@ export function show(container, id, settings = null, embed = null) {
     }, R.ASK_SECONDS * 1000);
 
     try {
-      const resp = await call('/api/page/run', { page: id, request: S.request(schema, { ...st, plot: askedPlot() }, said()), image, ...from },
+      const sent = S.request(schema, { ...st, plot: askedPlot() }, said());
+      const resp = await call('/api/page/run', { page: id, request: sent, image, ...from },
         { signal: controller.signal });
       if (mine !== seq) return;
       if (resp.needs && resp.needs.length) { prepNotes = []; showNeeds(resp.needs); drawPrep(resp.preparation, resp.preparation_short); }
-      else showResult(resp, image);
+      else showResult(resp, image, sent);
     }
     catch (err) {
       if (mine !== seq || err.superseded) return;
@@ -566,7 +562,7 @@ export function show(container, id, settings = null, embed = null) {
     showMessage('Stopped. Change a setting to run it again.', { retry: true });
   }
 
-  function showResult(resp, image) {
+  function showResult(resp, image, sent) {
 
     showNeeds([]);
     img.hidden = false;
@@ -599,9 +595,7 @@ export function show(container, id, settings = null, embed = null) {
 
     warnings.hidden = !(resp.warnings || []).length;
     fill(warnings, (resp.warnings || []).map(w => h('p', icon('triangle-exclamation'), ' ', w)));
-    drawAuto(resp.auto || []);
-    chosenSaid = resp.chosen || [];
-    drawChosen();
+    drawAuto(resp, sent);
 
     fill(tableBody, (resp.tables || []).map((t, i) => h('div.result-table',
       h('div.result-table-head', h('h3', t.title),
@@ -613,73 +607,34 @@ export function show(container, id, settings = null, embed = null) {
     fill(codeBody, codeBlock(resp.code));
   }
 
-  /** The plot whose controls are shown, "step/type". */
-  function plotKey() {
-    const now = currentPlot();
-    return now ? `${now.step}/${now.type}` : null;
+  /**
+   * After a run: what mieco chose, kept for the controls ("auto: 5") with
+   * the request it was chosen for, and the note under the figure naming
+   * every control chosen automatically (`autoSentence()`).
+   * @param {object} sent  The request of the run.
+   */
+  function drawAuto(resp, sent) {
+    const auto = resp.auto || [];
+    const was  = JSON.stringify([autoChosen, autoKey]);
+    autoChosen = Object.fromEntries(auto.filter(a => a.value !== '').map(a => [`${a.step}/${a.arg}`, a.value]));
+    autoKey    = JSON.stringify(sent);
+    const labels = [...(resp.chosen || []).map(n => n.label), ...auto.filter(a => a.value !== '').map(a => a.label),
+      ...(resp.auto_prep ? [resp.auto_prep.label] : [])];
+    const said = R.autoSentence(labels, auto.filter(a => a.value === '').map(a => a.reason));
+    autoNote.hidden = !said;
+    fill(autoNote, said ? [icon('circle-info'), ' ', said] : null);
+    if (JSON.stringify([autoChosen, autoKey]) !== was) drawControls();
   }
 
   /**
-   * The columns atima chose for the user, each with "Correct", which makes
-   * it the user's own; several in one line with a count, open on a click,
-   * and "Confirm all" when there are more than two.
+   * What a control left to atima or mieco shows after "auto: ": the column
+   * atima chose from a role it guessed or fell back on (known at once), or
+   * what mieco chose in the last run, if that run was of these settings.
    */
-  function drawChosen() {
-    const list  = S.chosenPending(chosenSaid || schema.chosen || [], st, plotKey());
-    const notes = S.chosenGroups(list);
-    chosenBox.hidden = !notes.length;
-    if (!notes.length) { fill(chosenBox); return; }
-    const words = g => `${g[0].label}: ${[].concat(g[0].columns || []).join(', ')} was chosen for you.`;
-    const line  = g => h('p', words(g), ' ',
-      h('button.link-button', { type: 'button', title: 'Keep this column, as if you had chosen it', onclick: () => confirmChosen(g) }, 'Correct'));
-    if (notes.length === 1) { fill(chosenBox, line(notes[0])); return; }
-    const rest = h('div', { hidden: true }, notes.map(line));
-    fill(chosenBox,
-      h('p', `${notes.length} columns were chosen for you.`, ' ',
-        h('button.link-button', { type: 'button', onclick: e => {
-          rest.hidden = !rest.hidden;
-          e.currentTarget.textContent = rest.hidden ? 'Show' : 'Hide';
-        } }, 'Show'),
-        notes.length > 2 ? [' ', h('button.link-button', { type: 'button', onclick: () => confirmChosen(list) }, 'Confirm all')] : null),
-      rest);
-  }
-
-  /**
-   * Make columns atima chose the user's own: the page's settings hold them
-   * as if picked in the controls (the run's arguments are the same, so
-   * nothing runs again); a guessed role is confirmed for the project too.
-   */
-  async function confirmChosen(list) {
-    const key = plotKey();
-    for (const n of list) {
-      const pl = n.step === 'plot' ? S.plotFor(schema, ...String(key).split('/')) : null;
-      const step = schema.steps.find(s => s.name === n.step);
-      const all  = pl ? pl.params : step ? [...step.params, ...Object.values(step.methods || {}).flat()] : [];
-      const p    = all.find(q => q.name === n.param);
-      st = S.confirmChosen(st, n, !!p && p.type === 'columns', key);
-    }
-    keep();
-    drawControls();
-    for (const n of S.chosenGroups(list.filter(x => x.from === 'guessed')).map(g => g[0]))
-      if (await confirmRole(n.role, n.columns) && !gone)
-        notify(`${[].concat(n.columns).join(', ')} is now the project's ${n.role === 'group' ? 'sample groups' : n.role}: every page starts from it. Change it under Dataset, Roles.`, 'ok');
-  }
-
-  /** What mieco chose for the settings left to it, in one line; more behind a toggle. */
-  function drawAuto(auto) {
-    const said = R.autoSummary(auto);
-    const was  = JSON.stringify(autoChosen);
-    autoChosen = Object.fromEntries(auto.map(a => [`${a.step}/${a.arg}`, a.value]));
-    autoBox.hidden = !said.shown.length;
-    const rest = said.more.length
-      ? h('span.notes-more', { hidden: true }, `; ${said.more.join('; ')}`) : null;
-    fill(autoBox, h('p',
-      h('span.notes-head', 'Chosen automatically: '), said.shown.join('; '), rest,
-      rest ? [' ', h('button.link-button', { type: 'button', onclick: e => {
-        rest.hidden = !rest.hidden;
-        e.currentTarget.textContent = rest.hidden ? `+${said.more.length} more` : 'less';
-      } }, `+${said.more.length} more`)] : null));
-    if (JSON.stringify(autoChosen) !== was) drawControls();
+  function autoValueOf(box, p) {
+    if (p.wired_from && ['guessed', 'fallback'].includes(p.wired_from.from)) return p.default;
+    if (!p.auto || autoKey !== JSON.stringify(S.request(schema, { ...st, plot: askedPlot() }, said()))) return null;
+    return autoChosen[`${box}/${p.name}`] ?? null;
   }
 
   async function downloadFigure() {
@@ -847,7 +802,7 @@ export function show(container, id, settings = null, embed = null) {
       aside));
 
     prepSaid = null;
-    chosenSaid = null;
+    autoChosen = {}; autoKey = null; autoNote.hidden = true;
     drawPrep(null);
     drawTabs([]);
     drawControls();

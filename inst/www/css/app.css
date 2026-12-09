@@ -439,12 +439,12 @@ label.inline { display: flex; align-items: center; gap: 7px; font-weight: 400; f
 /* Warnings from the run, above the figure. */
 .page-warnings { margin: 0 0 8px; padding: 6px 10px; background: var(--warn-soft); color: var(--warn); border-radius: var(--radius); font-size: 12.5px; }
 .page-warnings p { margin: 0; }
-/* What mieco or atima chose for the user: expected, so quiet, one line. */
-.page-notes { margin: 0 0 6px; padding: 3px 10px; color: var(--text-soft); font-size: 12px; line-height: 1.45; border-left: 2px solid var(--line); }
-.page-notes p { margin: 0; }
-.page-notes .notes-head { font-weight: 600; }
-.page-notes .link-button { font-size: 12px; }
-.control-auto { flex: none !important; color: var(--text-soft); font-size: 11.5px; padding: 0 2px; white-space: nowrap; }
+/* Under the figure, which controls were chosen automatically: expected,
+   so quiet, one line. */
+.auto-note { margin: 4px 2px 0; color: var(--text-soft); font-size: 11.5px; line-height: 1.4; }
+.auto-note .fa, .auto-note i { font-size: 11px; }
+/* A box left to atima or mieco: its "auto: <value>" reads as its value. */
+input.auto::placeholder { color: var(--text); opacity: .8; }
 .result-table + .result-table { margin-top: 18px; }
 .result-table h3 { margin: 0 0 6px; font-size: 14px; }
 .result-table-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }

@@ -389,6 +389,9 @@ test_that("the preparation in a few words: rank, samples kept once known, and wh
   counts <- list(data_type = "counts")
   expect_identical(preparation_short(list(rank = "Genus", depth = list(route = "rarefy", depth = 1000)), counts, n = 38L),
                    "Genus | 38 samples | Rarefied")
+  # A depth atima chose says so, with its value.
+  expect_identical(preparation_short(list(rank = "Genus", depth = list(route = "rarefy", depth = 1000)), counts, auto = TRUE),
+                   "Genus | Rarefied (auto: 1,000)")
   expect_identical(preparation_short(list(depth = list(route = "as_is")), counts), "OTUs | Not rarefied")
   expect_identical(preparation_short(list(rank = "Phylum"), list(data_type = "proportions"), n = 1L),
                    "Phylum | 1 sample | Proportions")

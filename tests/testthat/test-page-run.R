@@ -419,3 +419,17 @@ test_that("a run shows what mieco chose, by the control's label, and shows it ag
   }
 })
 
+
+
+test_that("a depth atima chose is the preparation's \"auto\", and named under the figure", {
+
+  op   <- local_open_project()
+  body <- run_page(op)
+  expect_match(body$preparation_short, "Rarefied (auto: ", fixed = TRUE)
+  expect_identical(body$auto_prep$label, "Rarefaction depth")
+
+  # A depth the user chose is theirs.
+  body <- run_page(op, list(preparation = list(depth = list(route = "rarefy", depth = 1000))))
+  expect_no_match(body$preparation_short, "auto", fixed = TRUE)
+  expect_null(body$auto_prep)
+})

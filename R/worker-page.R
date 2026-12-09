@@ -242,6 +242,8 @@ work_page_run <- function (ctx, file, out_dir, page, def, request, state, image,
     sections    = attr(code, "sections"),
     warnings    = unique(warnings),
     chosen      = request[['chosen']],
+    auto_prep   = if (page_auto_depth(def, state, request[['preparation']]))
+      list(label = "Rarefaction depth", value = format(prep[['depth']][['depth']], big.mark = ",", scientific = FALSE)),
     auto        = autos[!duplicated(lapply(autos, function (a) a[c("step", "arg", "value")]))],
     prep_warnings = unique(as.character(prepared[['warnings']])),
     preparation = page_preparation_text(def, state, request[['preparation']]),

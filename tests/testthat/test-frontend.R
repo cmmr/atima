@@ -400,59 +400,42 @@ test_that("the browser reads mieco's conditions as mieco does", {
 })
 
 
-test_that("the browser puts what mieco chose on one quiet line, the rest behind a toggle", {
+test_that("what was chosen automatically is in the controls, and named in one quiet line under the figure", {
 
+  # The line: the controls' labels in lower case, in a natural list, then
+  # mieco's own sentences about what it chose that are no control's value.
   js <- local_js("render.js")
-  js$eval("const auto = [1, 2, 3, 4, 5].map(i => ({ arg: 'a' + i, label: 'A' + i, value: String(i), reason: i === 1 ? 'one' : '' }));")
-  expect_identical(js$get("autoSummary(auto).shown"), c("A1 = 1 (one)", "A2 = 2", "A3 = 3"))
-  expect_identical(js$get("autoSummary(auto).more"), c("A4 = 4", "A5 = 5"))
-  expect_identical(js$get("autoSummary(auto.concat(auto)).more.length"), 2L)
-  expect_length(js$get("autoSummary([]).shown"), 0L)
-  # A report of columns left out is its own sentence.
-  expect_identical(js$get("autoSummary([{ arg: 'formula', label: '', value: '', reason: 'Left out 2 columns with one value or none: Kind, Site' }]).shown"),
-                   "Left out 2 columns with one value or none: Kind, Site")
+  expect_identical(js$get("autoSentence(['Groups', 'Rarefaction depth', 'Pseudocount', 'Folds'])"),
+                   "Groups, rarefaction depth, pseudocount and folds were selected automatically.")
+  expect_identical(js$get("autoSentence(['Folds', 'Folds'])"), "Folds was selected automatically.")
+  expect_identical(js$get("autoSentence([])"), "")
+  expect_identical(js$get("autoSentence([], ['Left out 2 columns with one value or none: Kind, Site'])"),
+                   "Left out 2 columns with one value or none: Kind, Site.")
 
-  # Shown as notes, not as warnings; a control left to mieco says "Auto".
-  analysis <- read_text(www("js", "pages", "analysis.js"))
-  expect_match(analysis, "h('span.notes-head', 'Chosen automatically: ')", fixed = TRUE)
-  expect_match(read_text(www("js", "controls.js")), "if (p.auto && v === 'auto') return 'Auto';", fixed = TRUE)
-})
-
-test_that("a column atima chose is said until the user confirms it, which makes it the page's setting", {
-
+  # Which controls are left to atima or mieco: an argument mieco chooses
+  # ("auto"), a column from a role atima guessed or fell back on; not one
+  # from a role the user set.
   js <- local_js("schema.js")
-  js$eval("
-    const picked = [
-      { step: 'test', param: 'groups', label: 'Groups', columns: 'Body Site', from: 'guessed', role: 'group' },
-      { step: 'test', param: 'given', label: 'Adjust for', columns: ['Age'], from: 'guessed', role: 'covariates' },
-      { step: 'plot', param: 'color_by', label: 'Colour', columns: 'Sex', from: 'fallback', role: 'group' } ];
-    let st = { values: { dist: { metric: 'bray' } }, plotValues: {} };")
-  expect_identical(js$get("chosenPending(picked, st, 'ord/scatter').length"), 3L)
+  expect_true(js$get("isAuto({ name: 'n_folds', auto: 'The smallest class.', default: 'auto' })"))
+  expect_true(js$get("isAuto({ name: 'groups', wired: true, wired_from: { from: 'guessed', role: 'group' } })"))
+  expect_true(js$get("isAuto({ name: 'groups', wired: true, wired_from: { from: 'fallback', role: 'covariates' } })"))
+  expect_false(js$get("isAuto({ name: 'groups', wired: true })"))
 
-  # Confirmed: held as if picked in the control (one column, or a list
-  # where the control takes several), and no longer said.
-  js$eval("st = confirmChosen(st, picked[0], false, 'ord/scatter'); st = confirmChosen(st, picked[1], true, 'ord/scatter');")
-  expect_identical(js$get("JSON.stringify(st.values.test)"), "{\"groups\":\"Body Site\",\"given\":[\"Age\"]}")
-  expect_identical(js$get("st.values.dist.metric"), "bray")
-  expect_identical(js$get("chosenPending(picked, st, 'ord/scatter').map(n => n.param)"), "color_by")
-  js$eval("st = confirmChosen(st, picked[2], false, 'ord/scatter');")
-  expect_identical(js$get("st.plotValues['ord/scatter'].color_by"), "Sex")
-  expect_length(js$get("chosenPending(picked, st, 'ord/scatter')"), 0L)
-  # Another plot's settings are its own.
-  expect_identical(js$get("chosenPending(picked, st, 'ord/rank').length"), 1L)
-
-  # The same column of a role given to a step and to the plot is one notice.
-  js$eval("const twice = [picked[0], { ...picked[0], step: 'plot' }, picked[2]];")
-  expect_identical(js$get("chosenGroups(twice).map(g => g.length)"), c(2L, 1L))
-
-  # The page shows them in its quiet line, each with "Correct", and a
-  # guessed role is confirmed for the project too (`confirmRole()`).
+  # The controls say "auto" or "auto: <value>", in a drop-down as its
+  # choice, in a box as what it holds; a pick is the user's, shown plainly,
+  # and a guessed role's column picked is that role's for the project. No
+  # notice above the figure, and no button to confirm.
+  controls <- read_text(www("js", "controls.js"))
+  expect_match(controls, "`auto: ${Array.isArray(v) ? v.join(', ') : v}`", fixed = TRUE)
+  expect_match(controls, "emit(v === AUTO ? UNSET", fixed = TRUE)
   analysis <- read_text(www("js", "pages", "analysis.js"))
-  expect_match(analysis, "was chosen for you.", fixed = TRUE)
-  expect_match(analysis, "'Confirm all'", fixed = TRUE)
-  expect_match(analysis, "x.from === 'guessed'", fixed = TRUE)
-  expect_match(analysis, "S.chosenGroups(list)", fixed = TRUE)
+  expect_match(analysis, "figureBox, autoNote", fixed = TRUE)
+  expect_match(analysis, "await confirmRole(guess.wired_from.role, value)", fixed = TRUE)
+  expect_match(analysis, "autoKey !== JSON.stringify(S.request(", fixed = TRUE)
+  expect_no_match(analysis, "Chosen automatically: ", fixed = TRUE)
+  expect_no_match(analysis, "Correct'", fixed = TRUE)
 })
+
 
 test_that("a page's settings go into the address and come back the same", {
 

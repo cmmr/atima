@@ -935,10 +935,21 @@ page_preparation_text <- function (def, state, override = NULL) {
 
 
 #' The same in a few words (`preparation_short()`), with the number of
-#' samples it keeps once a run has said (`n`).
+#' samples it keeps once a run has said (`n`), and "auto: <depth>" where
+#' atima chose the depth (`page_auto_depth()`).
 #' @noRd
 page_preparation_short <- function (def, state, override = NULL, n = NULL) {
-  preparation_short(page_preparation(def, state, override), state, n)
+  preparation_short(page_preparation(def, state, override), state, n, auto = page_auto_depth(def, state, override))
+}
+
+
+#' Is the rarefying depth a page uses atima's choice: the project's default
+#' (a depth that keeps most samples, `state_default_depth()`), which the
+#' user did not choose for the project or for the page?
+#' @noRd
+page_auto_depth <- function (def, state, override = NULL) {
+  is.null(override[['depth']]) && is.null(def[['prep']][['depth']]) && isTRUE(attr(state, "depth_auto")) &&
+    identical(page_preparation(def, state, override)[['depth']][['route']], "rarefy")
 }
 
 

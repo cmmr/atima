@@ -52,6 +52,18 @@ export function controlRow({ id, label, help = null, reset = null }) {
 
 
 //_____________________________________________________________________________
+// A control whose value atima or mieco chooses when the user does not
+// (`S.isAuto()`) reads "auto", or "auto: <value>" once the value is known
+// (`env.autoValue(p)`: a column from a role atima guessed or fell back on,
+// at once; what mieco chose, once a run of these very settings says so).
+// Picking a value, even the one chosen, makes it the user's, shown plainly;
+// the "auto" choice, or an emptied box, gives it back.
+const AUTO = '\u0000auto';
+function autoText(p, env) {
+  const v = env && env.autoValue ? env.autoValue(p) : null;
+  return v === null || v === undefined || v === '' ? 'auto' : `auto: ${Array.isArray(v) ? v.join(', ') : v}`;
+}
+
 // Editors, by type. Each is called as `editor(p, env, value, emit, id)`,
 // where `value` is what the user set (or UNSET) and `env` has the open
 // project (`biom`), the features the page's rank has (`features`) and the
@@ -69,7 +81,7 @@ function fromResult(p, env, value, emit, id) {
   if (!Array.isArray(listed) || !listed.length) return null;
   const def = S.defaultOf(p);
   if (p.max_n === 1) {
-    const opts = [{ value: def, label: describe(p, def), title: p.null ? noDot(p.null) : null }]
+    const opts = [{ value: def, label: describe(p, def, env), title: p.null ? noDot(p.null) : null }]
       .concat(listed.filter(c => !S.same(c, def)).map(c => ({ value: c, label: String(c) })));
     return dropdown(opts, value === UNSET ? def : value, v => emit(S.same(v, def) ? UNSET : v), id);
   }
@@ -101,8 +113,8 @@ function dropdown(options, value, onchange, id) {
  * What a default reads as, short. mieco's null text "Allowed." (its word
  * when the help says nothing of what NULL does) reads as "Default".
  */
-function describe(p, v) {
-  if (p.auto && v === 'auto') return 'Auto';
+function describe(p, v, env = null) {
+  if (p.auto && v === 'auto') return autoText(p, env);
   if (v === null || v === undefined) {
     if (!p.null) return 'None';
     const text = noDot(p.null);
@@ -116,12 +128,12 @@ function describe(p, v) {
 }
 
 /** A number box: empty is the default. */
-function numberBox(p, value, emit, id, integer) {
+function numberBox(p, value, emit, id, integer, env = null) {
   const def = S.defaultOf(p);
   const el  = h('input', {
-    id, type: 'number', min: p.min, max: p.max, step: integer ? 1 : 'any',
+    id, type: 'number', min: p.min, max: p.max, step: integer ? 1 : 'any', class: S.isAuto(p) ? 'auto' : '',
     value: typeof value === 'number' ? value : '',
-    placeholder: def === null ? '' : describe(p, def),
+    placeholder: def === null ? '' : describe(p, def, env),
     oninput: () => {
       const text = el.value.trim(), n = Number(text);
       const bad = text !== '' && (!Number.isFinite(n) || (integer && !Number.isInteger(n)) ||
@@ -138,12 +150,12 @@ function numberBox(p, value, emit, id, integer) {
  * A text box for several numbers, "1, 2". A default of several numbers is
  * shown as the text, so that an empty box means none (sent as null).
  */
-function numbersBox(p, value, emit, id, integer) {
+function numbersBox(p, value, emit, id, integer, env = null) {
   const def  = S.defaultOf(p);
   const many = Array.isArray(def) && def.length > 0;
   const el   = h('input', {
-    id, type: 'text', value: Array.isArray(value) ? value.join(', ') : (value === UNSET && many ? def.join(', ') : ''),
-    placeholder: value === null || many ? 'None' : (def === null ? '' : describe(p, def)),
+    id, type: 'text', class: S.isAuto(p) ? 'auto' : '', value: Array.isArray(value) ? value.join(', ') : (value === UNSET && many ? def.join(', ') : ''),
+    placeholder: value === null || many ? 'None' : (def === null ? '' : describe(p, def, env)),
     oninput: () => {
       const text = el.value.trim();
       const ns   = text === '' ? [] : text.split(/[\s,]+/).map(Number);
@@ -169,16 +181,16 @@ const editors = {
     if ((p.choices || []).some(c => c !== null && typeof c === 'object')) {
       const opts = p.choices.map(c => c !== null && typeof c === 'object' ? choiceOption(c) : { value: c, label: String(c) });
       if (!opts.some(o => S.same(o.value, def)))
-        opts.unshift({ value: def, label: describe(p, def), desc: p.null ? noDot(p.null) : null });
-      if (p.null !== undefined && def !== null) opts.push({ value: null, label: describe(p, null), desc: noDot(p.null) });
+        opts.unshift({ value: def, label: describe(p, def, env), desc: p.auto ? noDot(p.auto) : p.null ? noDot(p.null) : null });
+      if (p.null !== undefined && def !== null && !p.auto) opts.push({ value: null, label: describe(p, null), desc: noDot(p.null) });
       return picker({ id, wide: true, options: opts, value: value === UNSET ? def : value,
         onchange: v => emit(S.same(v, def) ? UNSET : v) });
     }
     // A plain list of words, which may also take a yes/no (`spiders`).
     const opts = (p.choices || []).map(c => ({ value: c, label: String(c) }));
     if (!opts.some(o => S.same(o.value, def)))
-      opts.unshift({ value: def, label: describe(p, def), title: p.null ? noDot(p.null) : null });
-    if (p.null !== undefined && def !== null) opts.push({ value: null, label: describe(p, null), title: noDot(p.null) });
+      opts.unshift({ value: def, label: describe(p, def, env), title: p.auto ? noDot(p.auto) : p.null ? noDot(p.null) : null });
+    if (p.null !== undefined && def !== null && !p.auto) opts.push({ value: null, label: describe(p, null), title: noDot(p.null) });
     return dropdown(opts, value === UNSET ? def : value, v => emit(S.same(v, def) ? UNSET : v), id);
   },
 
@@ -192,22 +204,22 @@ const editors = {
   number(p, env, value, emit, id) {
     const listed = fromResult(p, env, value, emit, id);
     if (listed) return listed;
-    if (p.max_n === 1) return numberBox(p, value, emit, id, false);
-    return numbersBox(p, value, emit, id, false);
+    if (p.max_n === 1) return numberBox(p, value, emit, id, false, env);
+    return numbersBox(p, value, emit, id, false, env);
   },
 
   // One number, or several where mieco takes several (no `max_n` of 1).
   integer(p, env, value, emit, id) {
-    if (p.max_n === 1) return numberBox(p, value, emit, id, true);
-    return numbersBox(p, value, emit, id, true);
+    if (p.max_n === 1) return numberBox(p, value, emit, id, true, env);
+    return numbersBox(p, value, emit, id, true, env);
   },
 
   string(p, env, value, emit, id) {
     const def = S.defaultOf(p);
     const listed = fromResult(p, env, value, emit, id);
     if (listed) return listed;
-    return h('input', { id, type: 'text', value: typeof value === 'string' ? value : '',
-      placeholder: def === null ? (p.null ? 'auto' : '') : describe(p, def), title: p.note ? noDot(p.note) : null,
+    return h('input', { id, type: 'text', value: typeof value === 'string' ? value : '', class: S.isAuto(p) ? 'auto' : '',
+      placeholder: def === null ? (p.null ? 'auto' : '') : describe(p, def, env), title: p.note ? noDot(p.note) : null,
       oninput: e => { const v = e.target.value.trim(); emit(v === '' ? UNSET : v); } });
   },
 
@@ -221,13 +233,17 @@ const editors = {
       ? { value: null, label: 'Choose a column…', title: 'Choose a column: this step needs one.' }
       : { value: null, label: 'None', title: p.null ? noDot(p.null) : null }]
       .concat(cols.map(c => ({ value: c.name, label: c.name, title: `${c.name} (${c.cls})` })));
-    const shown = value === UNSET ? def : value;
+    // A column atima chose (a guessed role's, a fallback) reads "auto:
+    // <column>"; the same column picked is the user's.
+    const auto  = S.isAuto(p);
+    if (auto) opts.unshift({ value: AUTO, label: autoText(p, env), title: 'Chosen automatically: pick a column to choose it yourself.' });
+    const shown = value === UNSET ? (auto ? AUTO : def) : value;
     // A column a role gives (time points as numbers, say) is shown even when
     // its class is not the one the control asks for.
-    const other = typeof shown === 'string' && !cols.some(c => c.name === shown)
+    const other = typeof shown === 'string' && shown !== AUTO && !cols.some(c => c.name === shown)
       ? S.columns(env.biom).find(c => c.name === shown) : null;
     if (other) opts.push({ value: other.name, label: other.name, title: `${other.name} (${other.cls})` });
-    return dropdown(opts, shown, v => emit(S.same(v, def) ? UNSET : v), id);
+    return dropdown(opts, shown, v => emit(v === AUTO ? UNSET : (!auto && S.same(v, def)) ? UNSET : v), id);
   },
 
   // Several metadata columns. A default (from the roles) is shown; clearing
@@ -235,6 +251,15 @@ const editors = {
   columns(p, env, value, emit, id) {
     const cols = S.columns(env.biom, p.class || 'any');
     const def  = [].concat(S.defaultOf(p) ?? []);
+    // Columns atima chose read "auto: <columns>" until some are picked.
+    if (S.isAuto(p)) {
+      const el = picker({
+        id, multiple: true, placeholder: autoText(p, env),
+        options: cols.map(c => ({ value: c.name, label: c.name, note: c.cls })),
+        value: Array.isArray(value) ? value : [],
+        onchange: v => emit(v.length ? v : UNSET) });
+      return { inline: el, below: el.chips };
+    }
     const el = picker({
       id, multiple: true, placeholder: 'None',
       options: cols.map(c => ({ value: c.name, label: c.name, note: c.cls })),
@@ -336,9 +361,6 @@ export function control(p, { value, set, active = true, why = null, env }) {
   if (ed === null) return null;
   if (ed instanceof Node) row.body.append(ed);
   else { row.body.append(ed.inline); if (ed.below) row.more.append(ed.below); }
-  // Left to mieco ("auto"): what it chose in the last run.
-  const chosen = p.auto && value === UNSET && env.chosen ? env.chosen[p.name] : undefined;
-  if (chosen !== undefined) row.body.append(h('span.control-auto', { title: 'Chosen automatically in the last run' }, `Auto: ${chosen}`));
   row.describe();
   if (!active) row.el.classList.add('inactive');
   row.el.dataset.param = p.name;
@@ -380,7 +402,7 @@ function choiceOption(c, group = null) {
  * the data or the other settings rule out stays chosen, marked, with
  * mieco's reason: the user changes it, not the page.
  */
-export function selector(p, { value, set }) {
+export function selector(p, { value, set, env = null }) {
   const id     = newId('sel');
   const groups = S.choiceGroups(p);
   const opts   = groups.flatMap(g => g.choices.map(c => choiceOption(c, groups.length > 1 ? g.label : null)));
@@ -389,7 +411,7 @@ export function selector(p, { value, set }) {
   const choice = groups.flatMap(g => g.choices).find(c => c.id === now);
   // A selector that also takes NULL (mieco's `null`) offers it as one more
   // choice, which mieco's note describes.
-  if (p.auto) opts.unshift({ value: 'auto', label: 'Auto', desc: noDot(p.auto) });
+  if (p.auto) opts.unshift({ value: 'auto', label: autoText(p, env), desc: noDot(p.auto) });
   else if (p.null !== undefined) {
     const text = noDot(p.null).replace(/^Default:?\s*(\(NULL\):?)?\s*/, '');
     opts.unshift({ value: null, label: text.length <= 18 ? text : 'Automatic', desc: noDot(p.null) });

@@ -1,28 +1,31 @@
 // What an analysis page says while its result is on its way: that it is
 // being worked out or, when every worker of the server is busy, its place
-// in the queue; and, with the result, what mieco chose for the settings
-// left to it ("auto"). It is pure (no page, no imports), so the tests can
+// in the queue; and, with the result, which settings were chosen
+// automatically. It is pure (no page, no imports), so the tests can
 // run it; `pages/analysis.js` does the drawing.
 
 /**
- * What mieco chose for the settings left to it ("auto"), as one quiet
- * line: each choice by the control's label, its value, and mieco's reason
- * ("Folds = 2 (the smallest class has 2 samples)"); the first `max` on
- * the line, the rest behind "+N more". Expected behaviour, not a warning.
- * @param {Array<{label, arg, value, reason}>} auto  The run's `auto`.
- * @return {{shown: string[], more: string[]}}
+ * The note under the figure: which controls were chosen automatically, by
+ * their labels in lower case in a natural list ("Groups, rarefaction depth
+ * and number of folds were selected automatically."); then mieco's own
+ * sentences about what it chose that are no control's value (the columns
+ * it left out). The values are in the controls. '' when there is none.
+ * @param {string[]} labels     The labels of the controls.
+ * @param {string[]} sentences  mieco's sentences.
  */
-export function autoSummary(auto, max = 3) {
-  const seen = new Set();
-  const all  = [];
-  for (const a of auto || []) {
-    const text = a.value === '' || a.value === undefined || a.value === null
-      ? a.reason || a.message || ''
-      : `${a.label || a.arg} = ${a.value}${a.reason ? ` (${a.reason})` : ''}`;
-    if (!text) continue;
-    if (!seen.has(text)) { seen.add(text); all.push(text); }
+export function autoSentence(labels, sentences = []) {
+  const seen = [];
+  for (const l of labels || []) {
+    const t = String(l || '').trim().toLowerCase();
+    if (t && !seen.includes(t)) seen.push(t);
   }
-  return { shown: all.slice(0, max), more: all.slice(max) };
+  let out = '';
+  if (seen.length) {
+    const list = seen.length === 1 ? seen[0] : `${seen.slice(0, -1).join(', ')} and ${seen[seen.length - 1]}`;
+    out = `${list.charAt(0).toUpperCase()}${list.slice(1)} ${seen.length === 1 ? 'was' : 'were'} selected automatically.`;
+  }
+  for (const x of sentences || []) if (x) out += `${out ? ' ' : ''}${String(x).replace(/\.?$/, '.')}`;
+  return out;
 }
 
 /** While a result is on its way the server is asked where it stands, this often. */

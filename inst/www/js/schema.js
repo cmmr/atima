@@ -31,6 +31,15 @@ export function valueOf(p, values) {
   return values && Object.prototype.hasOwnProperty.call(values, p.name) ? values[p.name] : defaultOf(p);
 }
 
+/**
+ * Is a control's value chosen for the user when the user does not choose
+ * it: one mieco chooses from the data (`auto`), or a column from a role
+ * atima guessed or fell back on (`wired_from`)?
+ */
+export function isAuto(p) {
+  return !!(p && (p.auto || (p.wired_from && ['guessed', 'fallback'].includes(p.wired_from.from))));
+}
+
 /** The id of a registry row, or a plain choice as it is. */
 export function choiceId(choice) {
   return choice !== null && typeof choice === 'object' ? choice.id : choice;
@@ -367,52 +376,6 @@ export function plotLabel(type, kind = null) {
     null: 'Null distribution', rank: kind === 'ord' ? 'Loadings' : 'Ranks', scatter: 'Scatter', ma: 'MA',
     prc: 'Response curves', roc: 'ROC', cv: 'Cross-validation' };
   return words[type] || String(type).charAt(0).toUpperCase() + String(type).slice(1).replace(/_/g, ' ');
-}
-
-/**
- * The columns atima chose for the user (the server's `chosen`: a guessed
- * role's, or a fallback column) that the user has not made their own on
- * this page: those of a control the page's settings do not hold.
- * @param {Array<{step, param}>} chosen  `step` is a step's name, or 'plot'.
- * @param {string|null} plotKey  The plot drawn, "step/type".
- */
-export function chosenPending(chosen, st, plotKey = null) {
-  return (chosen || []).filter(n => {
-    const mine = n.step === 'plot' ? ((st.plotValues || {})[plotKey] || null) : ((st.values || {})[n.step] || null);
-    return !(mine && Object.prototype.hasOwnProperty.call(mine, n.param));
-  });
-}
-
-/**
- * The columns atima chose, one notice for each choice: the same column of
- * the same role given to several controls (a step's groups and the plot's)
- * is one, said by the first control's label and confirmed for all of them.
- * @return {Array<Array<object>>}  The notices, each the entries it covers.
- */
-export function chosenGroups(list) {
-  const out = new Map();
-  for (const n of list || []) {
-    const key = JSON.stringify([n.from, n.role, [].concat(n.columns || [])]);
-    if (!out.has(key)) out.set(key, []);
-    out.get(key).push(n);
-  }
-  return [...out.values()];
-}
-
-/**
- * The settings with a column atima chose made the user's own, exactly as if
- * the user had picked it in the control: one column, or a list where the
- * control takes several (`multiple`).
- */
-export function confirmChosen(st, n, multiple, plotKey = null) {
-  const cols  = [].concat(n.columns || []);
-  const value = multiple ? cols : cols[0];
-  if (n.step === 'plot') {
-    const mine = { ...((st.plotValues || {})[plotKey] || {}), [n.param]: value };
-    return { ...st, plotValues: { ...(st.plotValues || {}), [plotKey]: mine } };
-  }
-  const mine = { ...((st.values || {})[n.step] || {}), [n.param]: value };
-  return { ...st, values: { ...(st.values || {}), [n.step]: mine } };
 }
 
 /** Text without the backticks of mieco's descriptions. */

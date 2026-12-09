@@ -84,8 +84,10 @@ state_default <- function (detected) {
     columns     = detected[['columns']] %||% list(),
     preparation = preparation_default(detected[['data_type']] %||% "counts", detected[['depth']]) )
   # The roles nobody chose, which a page that uses them says it chose for
-  # the user (`wired_from()`); not part of the state that is stored.
-  attr(out, "guessed") <- names(out[['roles']])
+  # the user (`wired_from()`), and whether the depth is atima's choice
+  # (`page_auto_depth()`); not part of the state that is stored.
+  attr(out, "guessed")    <- names(out[['roles']])
+  attr(out, "depth_auto") <- identical(out[['preparation']][['depth']][['route']], "rarefy")
   out
 }
 
@@ -173,6 +175,7 @@ state_effective <- function (stored, detected) {
   if (!identical(out[['data_type']], "counts"))
     out[['preparation']][['depth']] <- list(route = "as_is")
 
+  attr(out, "depth_auto") <- identical(out[['preparation']][['depth']][['route']], "rarefy") && depth_is_default(stored, detected)
   out
 }
 
@@ -648,12 +651,13 @@ preparation_text <- function (state, summary = NULL) {
 #' @param n     How many samples it keeps, once a run has said; `NULL` leaves
 #'              them out.
 #' @noRd
-preparation_short <- function (prep, state, n = NULL) {
+preparation_short <- function (prep, state, n = NULL, auto = FALSE) {
   depth <- prep[['depth']]
   paste(collapse = " | ", c(
     prep[['rank']] %||% "OTUs",
     if (!is.null(n)) sprintf("%s sample%s", format(n, big.mark = ",", scientific = FALSE), if (n == 1) "" else "s"),
-    if (identical(depth[['route']], "rarefy")) "Rarefied"
+    if (identical(depth[['route']], "rarefy"))
+      paste0("Rarefied", if (auto) sprintf(" (auto: %s)", format(depth[['depth']], big.mark = ",", scientific = FALSE)))
     else if (identical(state[['data_type']], "counts")) "Not rarefied"
     else { type <- data_type_short(state[['data_type']]); paste0(toupper(substr(type, 1, 1)), substring(type, 2)) } ))
 }

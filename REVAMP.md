@@ -1464,3 +1464,31 @@ most of the gaps atima had worked around (the list sent to mieco, items
   rarefied, counted at the rank among those some sample has (`n_taxa`).
 - Notices: the same column of a role given to several controls (a step's
   groups and the plot's) is one "chosen for you" line, confirmed for all.
+
+### Automatic choices are shown in the controls (2026-12-09)
+
+- **Decided (Daniel):** "only show that information using the "auto:
+  <value>" format in the relevant plot control", and under the plot, in
+  subtle text with an (i), which controls were selected automatically. No
+  notices above the plot and no "Correct" button; warnings stay above it.
+- **A control left to atima or mieco** (`isAuto()` in `js/schema.js`: an
+  argument with mieco's `auto`, or a column from a role atima guessed or
+  fell back on) reads "auto", or "auto: <value>" once the value is known:
+  a drop-down has it as its first choice ("auto: Body Site"), a box as
+  what it holds ("auto: 5", in the colour of a value). A guessed or
+  fallback column is known at once; what mieco chose is known from the
+  last run's `auto` reports, and shown only while the settings are those
+  of that run. Picking a value, even the one chosen, makes it the user's,
+  shown plainly; the "auto" choice, or an emptied box, gives it back.
+  Picking the column of a role atima guessed confirms that role for the
+  project (`confirmRole()`), as the "Correct" button did.
+- **The rarefying depth** atima chose (the project's default, which the
+  user did not set for the project or the page: `page_auto_depth()`) reads
+  "Rarefied (auto: 1,183)" in the preparation line, and a run's answer has
+  `auto_prep`.
+- **Under the figure:** "(i) Outcome, folds and rarefaction depth were
+  selected automatically." (`autoSentence()` in `js/render.js`), from the
+  run's `chosen`, `auto` and `auto_prep`; mieco's report of the columns it
+  left out follows as its own sentence. Not in the Table, Methods or R
+  code tabs, nor in the report: the R code writes the values mieco used,
+  from its history.
