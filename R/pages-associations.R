@@ -12,11 +12,24 @@
 #______________________________________________________________________________
 
 
+#' Why the steps after `feature_assoc()` cannot use a method: each of them
+#' (a network, the pairs that pass, cohesion) reads the associations on a
+#' correlation scale, and a method whose registry row says it gives a
+#' dissimilarity (`kind`; the variance of log ratios, phi_s) gives none.
+#' @noRd
+assoc_dissimilar <- function (choice) {
+  if (!identical(choice[['kind']], "dissimilarity")) return (NULL)
+  sprintf(
+    "%s gives a dissimilarity, not an association on a correlation scale, which the steps after it need.",
+    choice[['name']] %||% choice[['id']] )
+}
+
+
 #' @noRd
 pages_associations <- function () {
 
 # The associations every page of the area starts from.
-assoc <- function (...) step("feature_assoc", defaults = list(method = "sparcc"), title = "Associations", ...)
+assoc <- function (...) step("feature_assoc", defaults = list(method = "sparcc"), title = "Associations", unavailable = assoc_dissimilar, ...)
 
 list(
 

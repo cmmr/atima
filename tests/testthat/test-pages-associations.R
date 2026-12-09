@@ -16,6 +16,31 @@ test_that("the association method is the step's selector, recommended methods fi
 })
 
 
+test_that("a method that gives dissimilarities is shown, disabled, on every page of the area", {
+
+  # The network, the pairs and cohesion read the associations on a
+  # correlation scale; the variance of log ratios and phi_s give none.
+  op <- local_open_project()
+  for (page in c("network", "pairs", "network-properties")) {
+    schema  <- response_json(op$post("/api/page/schema", list(page = page)))$page
+    assoc   <- Filter(function (s) s$name == "assoc", schema$steps)[[1]]
+    choices <- Filter(function (p) p$name == "method", assoc$params)[[1]]$choices
+    names(choices) <- vapply(choices, `[[`, "", "id")
+    for (id in c("vlr", "phi_s")) {
+      expect_identical(choices[[id]]$kind, "dissimilarity")
+      expect_match(choices[[id]]$disabled, "not an association on a correlation scale", info = paste(page, id))
+    }
+    expect_null(choices[["rho_p"]]$disabled)
+    expect_null(choices[["sparcc"]]$disabled)
+  }
+
+  # Asked for, it is refused before a worker is used.
+  resp <- op$post("/api/page/run", list(page = "network", request = list(steps = list(assoc = list(method = "vlr")))))
+  expect_identical(resp$status, 400L)
+  expect_match(response_json(resp)$error$message, "cannot be used", fixed = TRUE)
+})
+
+
 test_that("Network draws the network of the associations, and tables its features", {
 
   op   <- local_open_project()
