@@ -200,7 +200,7 @@ page_request <- function (schema, tree = TRUE, depth = NULL) {
     st     <- picks[[sample.int(length(picks), 1)]]
     param  <- Filter(function (p) identical(p$name, st$selector), st$params)
     if (length(param) == 1) {
-      usable <- Filter(function (ch) !isTRUE(ch$blocked) && !isTRUE(ch$disabled) && identical(ch$tier, "recommended") &&
+      usable <- Filter(function (ch) !isTRUE(ch$blocked) && is.null(ch$disabled) && identical(ch$tier, "recommended") &&
                          (tree || !isTRUE(ch$tree)) && !is.null(ch$id), param[[1]]$choices)
       if (length(usable) > 0) {
         ch <- usable[[sample.int(length(usable), 1)]]
