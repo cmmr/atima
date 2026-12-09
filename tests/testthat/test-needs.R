@@ -60,7 +60,7 @@ test_that("Alpha's Compare without a group role asks for the groups, by label an
 })
 
 
-test_that("Random forest without an outcome, and Matrix correlation without a variable, say what to set", {
+test_that("Random forest without an outcome says what to set; Matrix correlation falls back to a numeric column", {
 
   op <- local_r5_project()
 
@@ -68,14 +68,12 @@ test_that("Random forest without an outcome, and Matrix correlation without a va
   expect_identical(c(n$step, n$label, n$box), c("rf", "Outcome", "Random forest"))
   expect_match(n$message, "Choose a column under 'Outcome' in the Random forest box.", fixed = TRUE)
 
-  n <- need_of(run_no_job(op, "mantel"), "groups")
-  expect_identical(c(n$step, n$label, n$box), c("test", "Variable", "Mantel test"))
-  expect_match(n$message, "Marking a numeric column as the project's covariates", fixed = TRUE)
-
-  # A covariate that is not a number gives no default: atima does not guess
-  # another column (there was a fallback to the first numeric one).
+  # Matrix correlation's variable is the first numeric covariate, else the
+  # project's first numeric column: nothing to set (the owner asked for
+  # this fallback back). A covariate that is not a number falls back too.
+  expect_null(r5_run(op, "mantel")$needs)
   r5_set_state(op, list(confirmed = TRUE, roles = list(covariates = list("Sex"))))
-  expect_identical(need_of(run_no_job(op, "mantel"), "groups")$label, "Variable")
+  expect_null(r5_run(op, "mantel")$needs)
   r5_set_state(op, list(confirmed = TRUE, roles = list(covariates = list("BMI"))))
   expect_null(r5_run(op, "mantel")$needs)
 })

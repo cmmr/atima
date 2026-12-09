@@ -221,9 +221,21 @@ control_tip <- function (p) {
   text <- sub("^The name of (a|an) ([^,]+), that (.+)$", "Which \\2 to use, one that \\3", text)
   text <- sub("^The name of (a|an) (.+)$", "Which \\2 to use", text)
   if (nzchar(text)) text <- paste0(toupper(substr(text, 1, 1)), substring(text, 2), ".")
-  if (isTRUE(p[['wired']])) text <- trimws(paste(text, "Its default comes from the project's roles."))
+  if (isTRUE(p[['wired']])) text <- trimws(paste(text, wired_tip(p[['wired_from']])))
   if (!is.null(p[['wired_note']])) text <- trimws(paste(text, sub("[.]?$", ".", p[['wired_note']])))
   text
+}
+
+
+#' Where a control's default from the roles came from, in a sentence: the
+#' project's roles, or, where atima chose the column itself, how.
+#' @param from  The control's `wired_from` (`wired_from()`), or `NULL`.
+#' @noRd
+wired_tip <- function (from) {
+  if (identical(from[['from']], "fallback"))
+    return (sprintf("Its default is the project's first %s column, as no column is set as the %s; choose another here, or set the role.",
+                    from[['class']], state_role_labels[[from[['role']]]]))
+  "Its default comes from the project's roles."
 }
 
 

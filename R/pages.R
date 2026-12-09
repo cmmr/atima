@@ -177,8 +177,14 @@ page_hidden <- c("margin")
 #' @param class  For an argument that takes only columns of one class
 #'               (`"numeric"`): the role's first column of that class (with
 #'               `all`: the role's columns of that class). Without one, the
-#'               argument has no default: atima does not guess a column.
+#'               argument has no default, unless `fallback`.
 #' @param all    For a role that holds several columns: all of them.
+#' @param fallback  With `class`: when the role has no column of that class,
+#'               the project's first column of it (not one to ignore), until
+#'               the user chooses one. Only where a page asks for it (the
+#'               Matrix correlation page's variable); the control's tooltip
+#'               says where the default came from, and the page shows a
+#'               notice to confirm it (`R/schema.R`, `wired_from()`).
 #' @param made   For a role that holds a column and some of its values: a
 #'               column atima adds to the metadata (`role_columns()`), named
 #'               `role_column_name()`. `"flag"`: a logical column, `TRUE`
@@ -188,12 +194,13 @@ page_hidden <- c("margin")
 #'               sample (`.source`, the source environments of
 #'               `sourcetracker()`).
 #' @noRd
-role <- function (name, class = NULL, all = FALSE, made = NULL) {
+role <- function (name, class = NULL, all = FALSE, made = NULL, fallback = FALSE) {
   stopifnot(is.character(name), length(name) >= 1, all(name %in% state_roles))
   stopifnot(is.null(class) || is_one_of(class, c("categorical", "numeric")), !(isTRUE(all) && length(name) > 1))
   stopifnot(is.null(made) || (is_one_of(made, c("flag", "values")) && length(name) == 1 &&
     name %in% state_roles_levels && is.null(class) && !isTRUE(all)))
-  structure(list(role = name, class = class, all = isTRUE(all), made = made), class = "page_role")
+  stopifnot(!isTRUE(fallback) || (!is.null(class) && length(name) == 1 && !isTRUE(all)))
+  structure(list(role = name, class = class, all = isTRUE(all), made = made, fallback = isTRUE(fallback)), class = "page_role")
 }
 
 

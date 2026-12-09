@@ -1359,3 +1359,14 @@ most of the gaps atima had worked around (the list sent to mieco, items
   plot that is an attribute of the result (`choices_attr`, the settings a
   sensitivity analysis varied) is offered from the result, as
   `choices_in` is.
+
+### Matrix correlation's variable falls back to a numeric column (2026-12-08)
+
+- **Decided (Daniel):** "Yes, I want the fallback back." The Mantel
+  page's variable is the first numeric covariate, else the project's first
+  numeric column (not one to ignore), until the user chooses one. It is
+  what the page's `role()` declares (`role("covariates", class =
+  "numeric", fallback = TRUE)`), used only where a page asks for it; the
+  control's tooltip says the default is the project's first numeric
+  column when it is (`wired_from`, `wired_tip()`). It reverses f6d1ca9's
+  "atima does not guess a column" for this page only.

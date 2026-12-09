@@ -287,23 +287,63 @@ annotate_choice <- function (choice, wrapper, ctx, disabled = NULL) {
 #' The defaults a page takes from the project's roles, by argument.
 #' @param wired  The page's `wired`.
 #' @param state  The project's state in force.
-#' @return A named list; roles that are not set are left out.
+#' @return A named list; roles that are not set are left out. Its attribute
+#'         `from` says where a default did not come from a role the user
+#'         set (`wired_from()`).
 #' @noRd
 wired_defaults <- function (wired, state) {
   out <- list()
   for (name in names(wired))
     if (!is.null(value <- role_value(wired[[name]], state))) out[[name]] <- value
+  attr(out, "from") <- wired_from(wired, state)
+  out
+}
+
+
+#' The defaults from the roles that atima chose itself, by argument:
+#' `list(role, from)`, where `from` is `"fallback"` for the project's first
+#' column of a class, which a role with `fallback` takes when it has none of
+#' its own (`role_fallback()`).
+#' @noRd
+wired_from <- function (wired, state) {
+  out <- list()
+  for (arg in names(wired)) {
+    r <- wired[[arg]]
+    if (!inherits(r, "page_role") || !is.null(r[['made']])) next
+    if (is.null(role_own_value(r, state)) && isTRUE(r[['fallback']]) && !is.null(role_fallback(r, state)))
+      out[[arg]] <- list(role = r[['role']][[1]], from = "fallback", class = r[['class']])
+  }
   out
 }
 
 
 #' The column(s) a `role()` stands for in a project, or `NULL` if one of its
 #' roles is not set: the role's column (the first of several, or all of
-#' them with `all`), of the class asked for (no other column: atima does not
-#' guess one); for several roles, each one's; for a role with `made`,
-#' the column atima makes from it (`role_columns()`).
+#' them with `all`), of the class asked for (no other column, unless the
+#' role asks for its `fallback`: the project's first column of that class);
+#' for several roles, each one's; for a role with `made`, the column atima
+#' makes from it (`role_columns()`).
 #' @noRd
 role_value <- function (r, state) {
+  value <- role_own_value(r, state)
+  if (is.null(value) && isTRUE(r[['fallback']])) value <- role_fallback(r, state)
+  value
+}
+
+
+#' The project's first column of a role's class, not one to ignore: a
+#' role's `fallback`, or `NULL` when there is none.
+#' @noRd
+role_fallback <- function (r, state) {
+  of <- names(Filter(function (k) identical(as.character(k), r[['class']]), state[['columns']] %||% list()))
+  of <- setdiff(of, ".sample")
+  if (length(of) > 0) of[[1]]
+}
+
+
+#' `role_value()` from the project's roles alone.
+#' @noRd
+role_own_value <- function (r, state) {
   if (!is.null(r[['made']]))
     return (if (length(state[['roles']][[r[['role']]]]) > 0) role_column_name(r[['role']]))
   out <- character(0)
@@ -602,6 +642,7 @@ with_defaults <- function (params, step, wired) {
   for (arg in intersect(names(params), names(wired))) {
     params[[arg]][['default']] <- wired[[arg]]
     params[[arg]][['wired']]   <- TRUE
+    params[[arg]][['wired_from']] <- attr(wired, "from")[[arg]]
   }
   if (!is.null(params[['formula']])) params[['formula']][['wired_note']] <- design_note(wired)
   params
@@ -733,6 +774,7 @@ plot_schemas <- function (def, wired) {
       for (arg in intersect(names(params), names(wired))) {
         params[[arg]][['default']] <- wired[[arg]]
         params[[arg]][['wired']]   <- TRUE
+        params[[arg]][['wired_from']] <- attr(wired, "from")[[arg]]
       }
       params <- present_params(params)
       key <- paste(step, type)

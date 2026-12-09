@@ -171,14 +171,29 @@ test_that("Matrix correlation: a Mantel test of a variable, a partial one, and r
   expect_identical(Filter(function (p) p$name == "groups", test$params)[[1]]$label, "Variable")
   expect_false("y" %in% vapply(unlist(test$methods, recursive = FALSE), function (p) p$name, ""))
 
-  # The variable defaults to the first numeric covariate; without one, there
-  # is no default, and the page says what to choose (it does not guess).
-  expect_null(Filter(function (p) p$name == "groups", test$params)[[1]]$default)
-  expect_match(page_run(op, "mantel")$needs[[1]]$message, "Choose a column under 'Variable' in the Mantel test box", fixed = TRUE)
+  # The variable defaults to the first numeric covariate; without one, to
+  # the project's first numeric column (`role(fallback = TRUE)`), which its
+  # tooltip says.
+  variable <- Filter(function (p) p$name == "groups", test$params)[[1]]
+  expect_identical(variable$default, "Age")
+  expect_identical(variable$wired_from$from, "fallback")
+  expect_match(variable$tip, "the project's first numeric column", fixed = TRUE)
+  expect_null(page_run(op, "mantel")$needs)
   set_roles(op, list(covariates = c("Body Site", "BMI")))
   test <- Filter(function (s) s$name == "test", page_schema_of(op, "mantel")$steps)[[1]]
-  expect_identical(Filter(function (p) p$name == "groups", test$params)[[1]]$default, "BMI")
+  variable <- Filter(function (p) p$name == "groups", test$params)[[1]]
+  expect_identical(variable$default, "BMI")
+  expect_null(variable$wired_from)
+  expect_match(variable$tip, "comes from the project's roles", fixed = TRUE)
   set_roles(op, list())
+
+  # Only a role that asks for it falls back, and only to a column of its
+  # class that is not ignored.
+  fall <- role("covariates", class = "numeric", fallback = TRUE)
+  expect_null(role_value(role("covariates", class = "numeric"), list(columns = list(Age = "numeric"))))
+  expect_identical(role_value(fall, list(columns = list(.sample = "numeric", Site = "categorical", Age = "numeric", BMI = "numeric"))), "Age")
+  expect_null(role_value(fall, list(columns = list(Site = "categorical", Age = "ignore"))))
+  expect_error(role("covariates", fallback = TRUE))
 
   body <- page_run(op, "mantel", list(steps = list(test = list(groups = "Age"))))
   expect_identical(body$plot, list(step = "test", type = "null"))
