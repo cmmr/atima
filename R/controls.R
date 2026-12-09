@@ -155,7 +155,8 @@ control_fn_hidden <- list(
 #' one of them), since it is shown only then and belongs to that choice;
 #' and a step's model (`formula`), when the step has no `given` to show
 #' instead. A method's own controls are under "More options", unless the
-#' method needs them (the browser shows those it `requires`).
+#' method needs them (the browser shows those mieco says are `required`,
+#' `page_resolve()`).
 #'
 #' @param params  Controls, named by argument (`offered_params()`).
 #' @param sel     The step's selector, if any.
@@ -179,20 +180,6 @@ present_params <- function (params, sel = NULL, method = FALSE) {
   }
   params
 }
-
-
-# The arguments of a kind of result's plots that only some methods' results
-# use, by kind of result: the ids of those methods. mieco describes one kind
-# of result for every ordination, whose plots take these arguments whatever
-# the method; for another method's result they do nothing, and the browser
-# does not show them (`plotControls()`, `js/schema.js`). `target` belongs to
-# an ordination fitted to another (Procrustes), which no page's methods make.
-control_plot_methods <- list(
-  ord = list(
-    biplot    = c("dbrda", "capscale", "rda", "cca"),
-    centroids = c("dbrda", "capscale", "rda", "cca", "plsda", "splsda", "oplsda"),
-    links     = c("pca", "rpca", "rpca_phylo"),
-    target    = character(0) ) )
 
 
 #' The arguments a control's conditions (`when`) name, also within a

@@ -146,13 +146,28 @@ test_that("a page's controls are mieco's, without what only R can give", {
   expect_true(all(names(ord$methods) %in% ids))
   for (m in names(ord$methods))
     expect_false(any(vapply(ord$methods[[m]], `[[`, "", "name") %in% vapply(ord$params, `[[`, "", "name")), info = m)
-  expect_setequal(unlist(ord$design), c("groups", "given", "formula"))
+
+  # Which controls a method uses is mieco's to say, for the settings: PCoA
+  # has no model of the samples, db-RDA does.
+  x <- page_resolve("ordination", list(steps = list(ord = list(method = "pcoa"))), summary, hmp50_state(summary))
+  expect_false(x$steps$ord$params$groups$active)
+  expect_match(x$steps$ord$params$groups$why, "no model of the samples")
+  x <- page_resolve("ordination", list(steps = list(ord = list(method = "dbrda"))), summary, hmp50_state(summary))
+  expect_true(x$steps$ord$params$groups$active)
 
   # Plots: each drawn step's, the result's first.
   plots <- vapply(schema$plots, function (p) paste(p$step, p$type), "")
   expect_identical(plots[[1]], "ord scatter")
   expect_true("test null" %in% plots)
   for (p in schema$plots) expect_identical(p$fn, paste0("plot_", p$type))
+
+  # A plot option that only some methods' results use names them, as
+  # mieco's description of it does: the constraints of a constrained
+  # ordination, the links of a PCA's features.
+  scatter <- Filter(function (p) p$step == "ord" && p$type == "scatter", schema$plots)[[1]]
+  option  <- function (name) Filter(function (p) p$name == name, scatter$params)[[1]]
+  expect_setequal(unlist(option("biplot")$methods), c("dbrda", "capscale", "rda", "cca"))
+  expect_setequal(unlist(option("links")$methods), c("pca", "rpca", "rpca_phylo"))
 })
 
 
@@ -188,9 +203,12 @@ test_that("choices the data rule out are disabled with the reason, and depth-sen
   }
   find <- function (choices, id) Filter(function (ch) ch$id == id, choices)[[1]]
 
-  # Rarefied counts with a tree: everything can be chosen, nothing warns.
+  # Rarefied counts with a tree: everything can be chosen but a metric that
+  # needs more samples than features (50 and 490), and nothing warns.
   rarefied <- metric(hmp50_state(summary))
-  expect_false(any(vapply(rarefied, function (ch) !is.null(ch$disabled), logical(1))))
+  off      <- Filter(function (ch) !is.null(ch$disabled), rarefied)
+  expect_identical(vapply(off, `[[`, "", "id"), "mahalanobis_distance")
+  expect_match(off[[1]]$disabled, "more samples than features")
   expect_false(any(vapply(rarefied, function (ch) !is.null(ch$warn), logical(1))))
 
   # Without a tree, the phylogenetic metrics are shown, disabled.

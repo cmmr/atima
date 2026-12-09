@@ -2,9 +2,11 @@
 # The analysis pages' routes (main process).
 #
 # `/api/schema` lists the pages; `/api/page/schema` gives one page's
-# controls for the open project; `/api/page/run` runs it (checked here when
-# the project's summary is in memory, by the worker otherwise) and
-# `/api/page/status` says where that run stands while the browser waits.
+# controls for the open project; `/api/page/resolve` says, as the user
+# changes them, which are in force and required and which choices mieco
+# rules out; `/api/page/run` runs it (checked here when the project's
+# summary is in memory, by the worker otherwise) and `/api/page/status`
+# says where that run stands while the browser waits.
 #______________________________________________________________________________
 
 
@@ -31,6 +33,30 @@ api_page_schema <- function (REQ, page) {
     state   <- state_effective(state_parse(REQ[['SESSION']][['state']]), summary[['detected']])
     list(page = page_schema_json(page_schema(page, summary, state)))
   })
+}
+
+
+#' What mieco says of a page's controls for the settings on screen
+#' (`page_resolve()`, judged when the arguments are: `arg_page_resolve()`):
+#' in the main process, from the project's summary, with no stored file
+#' read and no job.
+#' @param request  From `arg_page_resolve()`.
+#' @return `list(steps, plot, needs)`: `steps`, by step that is on, each
+#'         `list(method, params, choices)`, `params` by argument each
+#'         `list(active, why, required)`, `choices` by id the reason it
+#'         cannot be used or `null`; `plot`, `list(step, type, params)` or
+#'         `null`; `needs`, as `/api/page/run` gives them.
+#' @noRd
+api_page_resolve <- function (REQ, page, request) {
+  named <- function (x) if (length(x) == 0) structure(list(), names = character(0)) else x
+  list(
+    steps = named(lapply(request[['steps']], function (s) list(
+      method  = if (!is.null(s[['method']])) unbox(s[['method']]),
+      params  = named(page_schema_json(s[['params']])),
+      choices = named(lapply(s[['choices']], function (why) if (!is.null(why)) unbox(why))) ))),
+    plot  = if (!is.null(p <- request[['plot']])) list(
+      step = unbox(p[['step']]), type = unbox(p[['type']]), params = named(page_schema_json(p[['params']])) ),
+    needs = needs_json(request[['needs']]) )
 }
 
 

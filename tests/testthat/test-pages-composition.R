@@ -222,10 +222,10 @@ test_that("the Composition and Data check pages run on relative abundances", {
     expect_no_match(body$code, "rarefy(", fixed = TRUE)
   }
 
-  # What needs counts is refused before a worker is used, saying why.
+  # What needs counts is answered before a worker is used, saying why.
   resp <- op$post("/api/page/run", list(page = "community-types", request = list(steps = list(types = list(method = "dmm")))))
-  expect_identical(resp$status, 400L)
-  expect_match(response_json(resp)$error$message, "counts")
+  expect_identical(resp$status, 200L)
+  expect_match(response_json(resp)$needs[[1]]$message, "counts")
   expect_identical(op$post("/api/page/run", list(page = "reads"))$status, 400L)
 })
 

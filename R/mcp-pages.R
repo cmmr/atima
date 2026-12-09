@@ -180,8 +180,8 @@ mcp_page_tools <- function (project) {
       title       = "Describe an analysis page",
       description = paste(
         "Give one analysis page's settings for a project, exactly as the browser gets them: its steps, each with",
-        "its controls (type, choices, default, and which choices the project's data rule out, with the reason),",
-        "the notes on when to use each method (`tier`: recommended or not; `use_when`), the plots the result can",
+        "its controls (type, choices, default, and which choices the project's data rule out with the page's",
+        "default settings, with the reason), the notes on when to use each method (`tier`: recommended or not; `use_when`), the plots the result can",
         "draw, the preparation the page uses and why, and, if the project cannot use the page at all, why",
         "(`unmet`). Defaults already come from the project's roles. Read it before run_page: the controls' names",
         "and values are what run_page's `request` takes." ),

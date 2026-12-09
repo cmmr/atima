@@ -91,6 +91,14 @@ test_that("Richness estimates: curves from the counts before rarefying, and the 
   curve  <- schema$steps[[1]]
   groups <- Filter(function (p) p$name == "groups", curve$params)[[1]]
   expect_true(any(vapply(groups$when, identical, logical(1), list(param = "incidence", is = TRUE))))
+  # Nor is the metadata, which mieco's rules rule out with them.
+  x       <- workflow_context_of(op)
+  checked <- check_page_request("richness", list(), x$summary, x$state)
+  expect_null(checked$steps$curve$args$groups)
+  expect_identical(checked$steps$curve$withhold, "data")
+  checked <- check_page_request("richness", list(steps = list(curve = list(incidence = TRUE))), x$summary, x$state)
+  expect_identical(checked$steps$curve$args$groups, "Body Site")
+  expect_length(checked$steps$curve$withhold, 0L)
 
   # Defaults: rarefaction and extrapolation of each sample's Hill numbers.
   body <- page_run(op, "richness")

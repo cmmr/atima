@@ -2,20 +2,25 @@
 # What a page's controls still need before it can make its figure.
 #
 # A request whose settings are not yet enough is not an error: the answer
-# says what to set, and names each control by its label and box. Two kinds
-# of need are found when the request is checked (`check_page_request()`),
-# so that no worker is used:
+# says what to set, and names each control by its label and box. Every
+# problem `mieco::mieco_resolve()` finds with a step's call or the plot's
+# is one (`step_needs()` in `R/schema.R`), found when the request is
+# checked (`check_page_request()`), so that no worker is used:
 #
-#  * an argument mieco requires that has no value (the groups of a test of
-#    groups when the project has no group role, the outcome of a random
-#    forest), of the step's function or of the method it runs, or that one
-#    of mieco's rules requires given the other arguments;
-#  * a setting `mieco_check()` refuses (`mieco_input_error`), in mieco's
-#    words.
+#  * an argument that has no value and that mieco requires, of the step's
+#    function or of the method it runs, or that one of mieco's rules or the
+#    method's design requires given the other arguments (the groups of a
+#    test of groups when the project has no group role, the outcome of a
+#    random forest);
+#  * a setting mieco refuses, in mieco's words;
+#  * a need of the data that the settings run into (two groups for a
+#    two-group test, whole-number counts, a tree, no missing values).
 #
-# A worker can find a third kind: a step or a plot that mieco refuses with
-# an input error when it runs (a test of two groups given more, a ternary
-# plot of other than three groups). See `work_page()`.
+# The worker judges the call again with the data it has prepared
+# (`mieco::mieco_data()`), which the main process knows only in summary,
+# and answers with the same needs. It can still find one more: a step or a
+# plot that mieco refuses with an input error when it runs. See
+# `work_page()`.
 #
 # The answer is a 200 with `needs`, a list of `list(step, param, label,
 # box, message)` (REVAMP.md, "R6 notes").
@@ -31,80 +36,6 @@ needs_condition <- function (needs) {
   structure(
     class = c("atima_needs", "error", "condition"),
     list(message = "needs settings before it can run", call = NULL, needs = needs) )
-}
-
-
-#' A mieco input error as a need: mieco's message, and the argument it is
-#' about when that is one of the controls.
-#' @param shown  The arguments that are controls, or `NULL` when any may be.
-#' @noRd
-need_from_input_error <- function (e, shown = NULL) {
-  arg <- if (is_scalar_character(e[['arg']])) e[['arg']]
-  if (!is.null(shown) && !isTRUE(arg %in% shown)) arg <- NULL
-  list(param = arg, message = step_failure(e))
-}
-
-
-#' Does an argument have a value?
-#' @noRd
-has_value <- function (v) {
-  if (is.null(v) || length(v) == 0) return (FALSE)
-  if (is.character(v)) return (any(!is.na(v) & nzchar(v)))
-  if (is.list(v)) return (length(v) > 0)
-  !all(is.na(v))
-}
-
-
-#' The arguments a step requires that have no value: those mieco marks as
-#' required, of the step's function and of the method it runs, that the
-#' page shows; those one of mieco's rules requires given the others (a
-#' requirement that is a condition, such as three levels of `groups`, is
-#' `mieco_check()`'s); of a rule that wants one of `...` and other
-#' arguments, the first of the others the page shows, since a page never
-#' gives `...` (`mantel_regression()`'s `formula`, `varpart()`'s `sets`);
-#' and of a rule that wants one of some arguments, some of which the others
-#' rule out (`rules_forbid()`), the first of the rest.
-#'
-#' @param fns    The functions whose arguments these are: the step's, and
-#'               the method's own (`NA` and `NULL` are skipped).
-#' @param args   The arguments as checked so far (defaults from the step
-#'               and the roles in).
-#' @param shown  The arguments the page shows as controls.
-#' @param data   From `check_data()`, for conditions on a column's levels.
-#' @return A character vector of argument names.
-#' @noRd
-missing_required <- function (fns, args, shown, data = list()) {
-  out <- character(0)
-  for (f in fns) {
-    if (is.null(f) || is.na(f)) next
-    entry <- mieco_entry(f)
-    for (p in entry[['params']])
-      if (isTRUE(p[['required']]) && !isTRUE(p[['r_only']]) && is.null(p[['default']]) &&
-          p[['name']] %in% shown && !has_value(args[[p[['name']]]]))
-        out <- c(out, p[['name']])
-    for (rule in entry[['rules']]) {
-      value <- function (name) arg_value(entry, args, name)
-      if (!all(vapply(rule[['when']], function (cond) cond_holds(cond, value(cond[['param']]), data, value), logical(1))))
-        next
-      if (length(rule[['when']]) > 0)
-        for (arg in intersect(unlist(Filter(is.character, rule[['requires']])), shown))
-          if (!has_value(args[[arg]])) out <- c(out, arg)
-      for (key in c("any_of", "one_of")) {
-        set <- unlist(Filter(is.character, rule[[key]]))
-        if ("..." %in% set) {
-          can <- intersect(setdiff(set, "..."), shown)
-        } else {
-          # Otherwise only where the others leave some of the set in force:
-          # the first of those is what to set.
-          can <- intersect(setdiff(set, rules_forbid(f, args, data)), shown)
-          if (length(can) == length(intersect(set, shown))) next
-        }
-        if (length(can) > 0 && !any(vapply(can, function (arg) has_value(args[[arg]]), logical(1))))
-          out <- c(out, can[[1]])
-      }
-    }
-  }
-  unique(out)
 }
 
 

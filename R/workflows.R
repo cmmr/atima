@@ -40,7 +40,7 @@
 #  * a list for a step's selector (its `metric`, `method` or `test`) is an
 #    ordered list of candidates, each a method or `{value, when}`: the first
 #    whose conditions hold and that the project's data can use wins
-#    (`choice_disabled()`, as the pages disable choices); a list for the
+#    (`step_disabled()`, as the pages disable choices); a list for the
 #    preparation's `rank`, the first rank the project has (`.otu`: the
 #    features as uploaded);
 #  * `{"answer": id}` is the column a question was answered with, and is
@@ -757,6 +757,8 @@ workflow_preset <- function (preset, def, summary, state, facts) {
   }
   prep_state <- if (is.null(prep)) state else utils::modifyList(state, list(preparation = page_preparation(def, state, prep)), keep.null = TRUE)
   ctx        <- page_choice_context(def, summary, prep_state, prep)
+  wired      <- wired_defaults(def[['wired']], state)
+  data       <- check_data(summary, prep_state, role_columns(def, state))
 
   for (name in names(preset[['steps']])) {
     v    <- preset[['steps']][[name]]
@@ -764,22 +766,30 @@ workflow_preset <- function (preset, def, summary, state, facts) {
     if (is.logical(v)) { request[['steps']][[name]] <- v; next }
     sel  <- step_selector(step)
     args <- list()
-    for (arg in names(v)) {
-      if (identical(arg, sel)) {
-        got <- workflow_pick(step, v[[arg]], utils::modifyList(ctx, list(unavailable = step[['unavailable']])), facts)
-        args[[arg]] <- got[['value']]
-        notes <- c(notes, got[['note']])
-        next
-      }
+    for (arg in setdiff(names(v), sel)) {
       value <- workflow_value(v[[arg]], facts)
       if (!is.null(value)) args[[arg]] <- value
     }
-    # As the page sends it (`stepArgs()` in `js/schema.js`): a method with
-    # no model of the samples takes no design, and one that compares one
-    # grouping takes no covariates.
-    if (!is.null(sel) && !is.null(m <- step_method(step, args[[sel]]))) {
-      drop <- switch(m[['choice']][['design']] %||% "", none = design_params, groups = c("given", "formula"), character(0))
-      args <- args[setdiff(names(args), drop)]
+    if (!is.null(sel) && sel %in% names(v)) {
+      disabled <- function (value) {
+        step_disabled(step, args_over(step[['defaults']], wired, args, stats::setNames(list(value), sel)), data)
+      }
+      got <- workflow_pick(step, v[[sel]], disabled, facts)
+      args[[sel]] <- got[['value']]
+      notes <- c(notes, got[['note']])
+    }
+    # As the page sends it (`stepArgs()` in `js/schema.js`): only the
+    # values mieco says have an effect with the others (no design for a
+    # method with no model of the samples, no covariates for one that
+    # compares one grouping).
+    # A preset's model is for the methods that take one: a method of one
+    # variable takes the groups from the roles instead.
+    if (!is.null(sel) && identical(step_method(step, args[[sel]])[['choice']][['design']], "groups"))
+      args <- args[setdiff(names(args), c("given", "formula"))]
+    call <- tryCatch(step_call(step, args, wired, data, ctx, state), error = function (e) NULL)
+    if (!is.null(call)) {
+      idle <- names(Filter(function (p) isFALSE(p[['active']]), call[['resolved']][['params']]))
+      args <- args[setdiff(names(args), setdiff(idle, sel))]
     }
     request[['steps']][[name]] <- if (length(args)) args else structure(list(), names = character(0))
   }
@@ -801,9 +811,11 @@ workflow_preset <- function (preset, def, summary, state, facts) {
 #' The first of a selector's candidates whose conditions hold and that the
 #' project's data can use; else the page's own default, or the first
 #' choice the data allow (`usable_default()`), with a note.
+#' @param disabled  A function of a method's id: why each of the step's
+#'                  choices cannot be used with it chosen (`step_disabled()`).
 #' @return `list(value, note)`.
 #' @noRd
-workflow_pick <- function (step, v, ctx, facts) {
+workflow_pick <- function (step, v, disabled, facts) {
   cands <- if (is.list(v) && is.null(names(v))) v else list(v)
   tried <- character(0)
   for (c in cands) {
@@ -811,11 +823,12 @@ workflow_pick <- function (step, v, ctx, facts) {
     if (is.list(c) && !workflow_when(c[['when']], facts)) next
     m <- step_method(step, value)
     if (is.null(m)) next
-    if (is.null(choice_disabled(m[['choice']], ctx))) return (list(value = m[['id']], note = passed_over(tried, m, value)))
+    if (is.null(disabled(m[['id']])[[m[['id']]]])) return (list(value = m[['id']], note = passed_over(tried, m, value)))
     tried <- c(tried, m[['choice']][['name']] %||% value)
   }
   sel      <- step_selector(step)
-  fallback <- usable_default(step, step[['defaults']][[sel]] %||% step_choices(step)[[1]][['id']], ctx)
+  first    <- step[['defaults']][[sel]] %||% step_choices(step)[[1]][['id']]
+  fallback <- usable_default(step, first, disabled(first))
   list(value = fallback, note = passed_over(tried, step_method(step, fallback), fallback))
 }
 

@@ -169,10 +169,25 @@ test_that("the browser marks a control the chosen method cannot do without, and 
   js <- local_schema_js()
   js$eval(paste0("const schema = (", op$post("/api/page/schema", list(page = "alpha"))$body, ").page;"))
   js$eval("const test = schema.steps.find(s => s.name === 'test');")
+  said <- function (request) {
+    resp <- op$post("/api/page/resolve", list(page = "alpha", request = request))
+    expect_identical(resp$status, 200L, info = resp$body)
+    js$eval(paste0("var answer = Object.assign(", resp$body, ", { fresh: true });"))
+    jsonlite::fromJSON(resp$body, simplifyVector = FALSE)
+  }
 
-  # The groups are asked for under a test of groups, and not under a correlation.
-  expect_true(js$get("stepControls(test, { test: 'alpha_kruskal' }).find(c => c.p.name === 'groups').p.required"))
-  expect_true(js$get("'alpha_kruskal' in test.requires"))
+  # mieco says the groups are required under a test of groups, and the
+  # browser asks for them; with what mieco said for other settings, until
+  # it answers for these, the control is as its `when` says.
+  body <- said(list(steps = list(test = list(test = "alpha_kruskal"))))
+  expect_true(body$steps$test$params$groups$required)
+  expect_identical(body$needs[[1]]$param, "groups")
+  expect_true(js$get("stepControls(test, { test: 'alpha_kruskal' }, saidFor(answer, 'test')).find(c => c.p.name === 'groups').p.required"))
+  expect_false(js$get("!!stepControls(test, { test: 'alpha_kruskal' }).find(c => c.p.name === 'groups').p.required"))
+
+  # And not under a correlation, where `groups` is a numeric variable.
+  body <- said(list(steps = list(test = list(test = "alpha_cor", groups = "BMI"))))
+  expect_length(body$needs, 0L)
 
   src <- paste(readLines(system.file("www", "js", "pages", "analysis.js", package = "atima")), collapse = "\n")
   expect_match(src, "if (resp.needs && resp.needs.length) { showNeeds(resp.needs);", fixed = TRUE)

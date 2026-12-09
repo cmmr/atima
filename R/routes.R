@@ -251,6 +251,13 @@ route_table <- function () {
     route("POST /api/page/schema", "api_page_schema", "viewer", "compute", args = list(
       page = arg_choice(built_pages()) )),
 
+    # As the user changes the controls: which are in force and required,
+    # which choices mieco rules out, and what the settings still need, for
+    # the same request a run takes. In the main process, from the summary.
+    route("POST /api/page/resolve", "api_page_resolve", "viewer", "compute", args = list(
+      page    = arg_choice(built_pages()),
+      request = arg_page_resolve("page") )),
+
     route("POST /api/page/run", "api_page_run", "viewer", "compute", usage = "plot", usage_fn = "page", supersede = TRUE, args = list(
       page          = arg_choice(built_pages()),
       request       = arg_page_request("page"),

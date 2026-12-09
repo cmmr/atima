@@ -30,6 +30,7 @@ valid_args <- list(
   "POST /api/metadata/level_order"     = list(field = "Sex", levels = list("Male", "Female")),
   "POST /api/metadata/colors"          = list(field = "Sex", colors = list(Male = "#4682B4", Female = "tomato")),
   "POST /api/page/schema"              = list(page = "ordination"),
+  "POST /api/page/resolve"             = list(page = "ordination", request = list(steps = list(dist = list(metric = "jaccard")))),
   "POST /api/page/run"                 = list(page = "ordination", request = list(steps = list(dist = list(metric = "jaccard")))),
   "POST /api/page/download"            = list(page = "ordination", request = list(), what = "zip"),
   "POST /api/report/keep"              = list(page = "ordination", request = list()),
@@ -333,8 +334,8 @@ test_that("every route refuses arguments of the wrong type", {
     for (key in names(r$args)) {
       if (r$args[[key]]$type == "json") next
       # With no project open, a page request is passed on for the worker to
-      # check (test-page-schema.R).
-      if (r$args[[key]]$type == "page_request") next
+      # check (test-page-schema.R), and mieco says nothing of the settings.
+      if (r$args[[key]]$type %in% c("page_request", "page_resolve")) next
       for (value in wrong) {
         # Several strings are what a list of strings is; whether these two
         # are refused is up to its pattern (the values of a field may be

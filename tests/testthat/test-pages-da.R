@@ -94,15 +94,24 @@ test_that("Test: its controls are mieco's, recommended methods first, with the c
   expect_true(all(vapply(sel$choices, function (ch) is_scalar_character(ch$use_when) && nzchar(ch$use_when), logical(1))))
   expect_setequal(vapply(sel$choices, `[[`, "", "id"), mieco::list_da_tests("id"))
 
-  # Counts as they are, here on purpose: no method warns about depth.
+  # Counts as they are, here on purpose: no method warns about depth. The
+  # five body sites rule out the methods of two groups, in mieco's words.
   expect_false(any(vapply(sel$choices, function (ch) !is.null(ch$warn), logical(1))))
-  expect_false(any(vapply(sel$choices, function (ch) !is.null(ch$disabled), logical(1))))
+  off <- Filter(function (ch) !is.null(ch$disabled), sel$choices)
+  expect_setequal(vapply(off, `[[`, "", "id"), c("edger_exact", "metagenomeseq"))
+  for (ch in off) expect_match(ch$disabled, "exactly 2 levels", info = ch$id)
 
   # The roles: the groups, and the covariates as a model's adjustment.
   expect_identical(da_param(test, "groups")$default, "Body Site")
   expect_identical(da_param(test, "given")$default, c("Age", "Sex"))
   expect_false("term" %in% vapply(test$params, `[[`, "", "name"))
-  expect_setequal(unlist(test$covariates), c("given", "formula"))
+
+  # A method that compares one grouping takes no covariates, mieco says;
+  # a model takes them.
+  x <- page_resolve("da-test", list(steps = list(test = list(test = "da_wilcoxon"))), summary, state)
+  expect_false(x$steps$test$params$given$active)
+  expect_match(x$steps$test$params$given$why, "one variable")
+  expect_true(page_resolve("da-test", list(), summary, state)$steps$test$params$given$active)
 
   # Each method's own controls, without the wrapper's.
   expect_true(all(c("zero_handling", "pseudocount") %in% vapply(test$methods$linda, `[[`, "", "name")))
@@ -154,7 +163,7 @@ test_that("Test: methods that need counts are unavailable for relative abundance
 
   check <- function (t) check_page_request("da-test", list(steps = list(test = list(test = t))), summary,
     utils::modifyList(props, list(roles = list(group = "Sex"))))
-  expect_error(check("deseq2"), "whole-number counts")
+  expect_match(check("deseq2")$needs[[1]]$message, "whole-number counts")
   expect_identical(check("linda")$steps$test$args$test, "linda")
 })
 

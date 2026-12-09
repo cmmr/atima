@@ -4,18 +4,25 @@
 #
 # mieco describes its own functions (`mieco::mieco_schema()`: every
 # argument's type, choices, limits, default, and when it has any effect;
-# the registry rows of each method, metric and test) and checks a set of
-# arguments against that description without running anything
-# (`mieco::mieco_check()`). The page registry (`R/pages.R`) says which
-# functions a page chains. This file puts the two together:
+# the registry rows of each method, metric and test) and judges a set of
+# arguments against that description and a summary of the data without
+# running anything (`mieco::mieco_resolve()`: every problem, which
+# arguments are in force and required, and why the data rule out each
+# choice). It is the one judge of what is valid: atima keeps no copy of
+# mieco's rules. The page registry (`R/pages.R`) says which functions a
+# page chains. This file puts the two together:
 #
 #  * `page_schema()`: for one page and one project, each step's controls,
 #    the controls of each way of drawing the result, and the choices with
-#    their registry columns, disabled with a reason where the project's data
-#    rule them out and flagged where the preparation makes them doubtful;
-#  * `check_page_request()`: a request's arguments, checked step by step
-#    with `mieco_check()` against the project's columns, before a job is
-#    queued.
+#    their registry columns, disabled with mieco's reason where the
+#    project's data rule them out with the page's default settings, and
+#    flagged where the preparation makes them doubtful;
+#  * `page_resolve()`: for some settings, what mieco says of each control
+#    and choice, and what the settings still need, as the user changes
+#    them;
+#  * `check_page_request()`: a request's arguments, judged step by step
+#    against the project's data (`check_data()`), before a job is queued;
+#    mieco's problems are what the controls still need (`R/needs.R`).
 #
 # Everything here is a function of a page's id, the arguments, the
 # project's summary (`biom_summary()`) and its state (`R/project-state.R`).
@@ -53,10 +60,6 @@ mieco_schema_hash <- function () {
     list(as.character(utils::packageVersion("mieco")), mieco_schema()), NULL ))), 1, 16))
 }
 
-
-# The arguments of a wrapper that describe the samples' design, which only a
-# method with a model of the samples (`design` other than "none") reads.
-design_params <- c("groups", "given", "formula")
 
 # The arguments that choose a step's method. A step's function has at most
 # one of them with registry rows for choices.
@@ -126,20 +129,32 @@ mieco_rd_db <- function (path = system.file(package = "mieco")) {
 #' @noRd
 fn_help <- function (fn) {
   db <- schema_once("mieco_rd", mieco_rd_db())
+  # Which page has each alias, worked out once for the help pages read:
+  # a step's choices are asked for often (`step_choices()`), and a pass
+  # over every page each time took most of a second.
+  at <- attr(db, "aliases")
+  if (is.null(at)) {
+    at <- list()
+    for (i in seq_along(db))
+      for (x in Filter(function (x) identical(attr(x, "Rd_tag"), "\\alias"), db[[i]])) {
+        alias <- trimws(paste(unlist(x), collapse = ""))
+        if (nzchar(alias) && is.null(at[[alias]])) at[[alias]] <- i
+      }
+    attr(db, "aliases") <- at
+    schema_env[["mieco_rd"]] <- db
+  }
   text <- function (rd, tag) {
     hit <- Filter(function (x) identical(attr(x, "Rd_tag"), tag), rd)
     if (length(hit) == 0) return ("")
     trimws(gsub("[[:space:]]+", " ", paste(unlist(hit[[1]]), collapse = "")))
   }
-  for (rd in db) {
-    aliases <- vapply(Filter(function (x) identical(attr(x, "Rd_tag"), "\\alias"), rd), function (x) paste(unlist(x), collapse = ""), "")
-    if (!fn %in% trimws(aliases)) next
-    desc  <- text(rd, "\\description")
-    title <- text(rd, "\\title")
-    first <- if (nzchar(desc)) split_sentences(desc)[1] else ""
-    return (list(title = if (nzchar(title)) title else fn, use_when = if (is.na(first)) "" else first))
-  }
-  list(title = fn, use_when = "")
+  i <- at[[fn]]
+  if (is.null(i)) return (list(title = fn, use_when = ""))
+  rd    <- db[[i]]
+  desc  <- text(rd, "\\description")
+  title <- text(rd, "\\title")
+  first <- if (nzchar(desc)) split_sentences(desc)[1] else ""
+  list(title = if (nzchar(title)) title else fn, use_when = if (is.na(first)) "" else first)
 }
 
 
@@ -197,7 +212,11 @@ passes_dots <- function (fn) {
 
 
 #______________________________________________________________________________
-#' What a project's data say about the choices a page offers.
+#' What a project's data say about the choices a page offers, beyond what
+#' mieco judges of them (`step_disabled()`): the data type and whether the
+#' counts are rarefied, for the warnings a choice carries
+#' (`choice_warning()`), and whether there is a tree, for the steps that
+#' need one (`step_unmet()`).
 #'
 #' @param summary  The project's summary.
 #' @param state    The project's state in force.
@@ -222,24 +241,6 @@ page_choice_context <- function (def, summary, state, override = NULL) {
   ctx  <- choice_context(summary, utils::modifyList(state, list(preparation = prep), keep.null = TRUE))
   if (!is.null(def[['prep']][['depth']])) ctx[['as_is']] <- FALSE
   ctx
-}
-
-
-#' Why the project cannot use a registry row (a metric, method or test), or
-#' `NULL` if it can. Such a choice is shown, disabled, with the reason.
-#' @noRd
-choice_disabled <- function (choice, ctx) {
-
-  if (identical(choice[['input']], "counts") && !identical(ctx[['data_type']], "counts"))
-    return (sprintf("Needs whole-number counts; this project holds %s.", data_type_words[[ctx[['data_type']]]]))
-
-  if ((isTRUE(choice[['tree']]) || isTRUE(choice[['phylo']])) && !isTRUE(ctx[['tree']]))
-    return ("Needs a phylogenetic tree, which this project does not have.")
-
-  # What the step's own function cannot do with a method (`step(unavailable)`).
-  if (is.function(ctx[['unavailable']])) return (ctx[['unavailable']](choice))
-
-  NULL
 }
 
 
@@ -270,14 +271,15 @@ choice_warning <- function (choice, ctx) {
 
 
 #' A registry row as the browser gets it: its columns, the wrapper that
-#' runs it, and why it is disabled or doubtful.
+#' runs it, and why it is disabled (`disabled`, from `step_disabled()`) or
+#' doubtful.
 #' @noRd
-annotate_choice <- function (choice, wrapper, ctx) {
+annotate_choice <- function (choice, wrapper, ctx, disabled = NULL) {
   c(
     choice,
     list(wrapper = wrapper),
-    if (!is.null(why <- choice_disabled(choice, ctx))) list(disabled = why),
-    if (!is.null(why <- choice_warning(choice, ctx)))  list(warn = why) )
+    if (!is.null(disabled)) list(disabled = disabled),
+    if (!is.null(why <- choice_warning(choice, ctx))) list(warn = why) )
 }
 
 
@@ -367,13 +369,63 @@ choice_tiers <- c("recommended", "standard", "specialist")
 #' A step's default method, or, when the project's data rule it out, the
 #' first of the step's choices they allow (mieco's recommended ones come
 #' first): a default the user cannot run is no default.
+#' @param disabled  From `step_disabled()`.
 #' @noRd
-usable_default <- function (step, value, ctx) {
+usable_default <- function (step, value, disabled) {
   method <- step_method(step, value)
-  if (is.null(method[['choice']]) || is.null(choice_disabled(method[['choice']], ctx))) return (value)
+  if (is.null(method[['choice']]) || is.null(disabled[[method[['id']]]])) return (value)
   for (ch in step_choices(step))
-    if (is.null(choice_disabled(ch, ctx))) return (ch[['id']])
+    if (is.null(disabled[[ch[['id']]]])) return (ch[['id']])
   value
+}
+
+
+#' Why a step cannot use each of its choices, by id, or `NULL` for one it
+#' can: what `mieco::mieco_resolve()` says the data and the step's other
+#' arguments rule out (its `choices`: a method's needs, such as whole-number
+#' counts or a tree, and its rules on the data, such as two groups for a
+#' two-group test), and what the step's own function cannot do with it
+#' (`step(unavailable)`). With atima's choice of function, a function is
+#' ruled out by the first problem mieco has with the data for it.
+#'
+#' @param args  The step's arguments, the selector's among them.
+#' @param have  `mieco_resolve()`'s answers already made with `args`, by
+#'              function, so that they are not made again.
+#' @return A named list, by the ids of `step_choices()`.
+#' @noRd
+step_disabled <- function (step, args, data, have = list()) {
+
+  sel <- step_selector(step)
+  if (is.null(sel)) return (list())
+  out <- list()
+
+  if (fn_selected(step)) {
+    for (f in step[['fn']]) {
+      takes <- vapply(mieco_entry(f)[['params']], `[[`, "", "name")
+      r     <- have[[f]] %||% mieco_resolve(f, args[intersect(names(args), setdiff(takes, sel))], data)
+      about <- Filter(function (p) identical(p[['type']], "data"), r[['problems']])
+      out[f] <- list(if (length(about) > 0) about[[1]][['message']])
+    }
+  } else {
+    for (f in step[['fn']]) {
+      p   <- Filter(function (p) identical(p[['name']], sel), mieco_entry(f)[['params']])[[1]]
+      ids <- vapply(p[['choices']], `[[`, "", "id")
+      a   <- args
+      # Another wrapper's method is no choice of this one: its own default
+      # stands in.
+      if (!isTRUE(a[[sel]] %in% ids)) a[[sel]] <- NULL
+      r <- if (identical(a[[sel]], args[[sel]]) && !is.null(have[[f]])) have[[f]] else mieco_resolve(f, a, data)
+      for (id in ids) out[id] <- list(r[['choices']][[sel]][[id]])
+    }
+  }
+
+  ids <- vapply(step_choices(step), `[[`, "", "id")
+  out <- out[ids]
+  names(out) <- ids
+  if (is.function(step[['unavailable']]))
+    for (ch in step_choices(step))
+      if (is.null(out[[ch[['id']]]])) out[ch[['id']]] <- list(step[['unavailable']](ch))
+  out
 }
 
 
@@ -405,8 +457,12 @@ step_method <- function (step, value) {
 #' @param step   The step (`step()`).
 #' @param ctx    From `choice_context()`.
 #' @param wired  The page's defaults from roles (`wired_defaults()`).
+#' @param call   The step's call with the page's default settings
+#'               (`step_call()`), for the choices mieco rules out
+#'               (`disabled`) and the method that runs (`id`); `NULL`
+#'               where there is no project to judge them by.
 #' @return `list(name, fns, optional, on, inputs, selector, params,
-#'         methods, design, covariates, requires, title)`. `params` are the controls
+#'         methods, title)`. `params` are the controls
 #'         of the step's function (the first, when several wrappers share
 #'         them; with atima's choice of function, the selector and the
 #'         controls all the functions share); the selector's `choices` are
@@ -414,20 +470,16 @@ step_method <- function (step, value) {
 #'         (`annotate_choice()`); `methods` holds, for a wrapper that passes
 #'         its `...` on, each method's own controls (those the wrapper does
 #'         not have), and with atima's choice of function each function's
-#'         own, by the method's id; `design` names the controls that only
-#'         apply to a method with a model of the samples (`design` other
-#'         than `"none"`), and `covariates` those a method that compares
-#'         one grouping does not use; `requires`, by method id, the
-#'         controls that method cannot do without (`NULL` if none);
-#'         `title`, what the step is called.
-#'         Arguments the step fixes are not offered.
+#'         own, by the method's id; `title`, what the step is called.
+#'         Arguments the step fixes are not offered. Which controls are in
+#'         force and required for other settings, mieco says
+#'         (`page_resolve()`).
 #' @noRd
-step_schema <- function (name, step, ctx, wired) {
+step_schema <- function (name, step, ctx, wired, call = NULL) {
 
   sel  <- step_selector(step)
   fns  <- fn_selected(step)
   dots <- any(vapply(step[['fn']], passes_dots, logical(1)))
-  ctx[['unavailable']] <- step[['unavailable']]
 
   # The step's own controls: its function's (the first's, when several
   # wrappers share them); with atima's choice of function, the selector and
@@ -441,8 +493,9 @@ step_schema <- function (name, step, ctx, wired) {
   if (!is.null(sel)) {
 
     choices <- step_choices(step)
-    params[[sel]][['choices']] <- lapply(choices, function (ch) annotate_choice(ch[setdiff(names(ch), "wrapper")], ch[['wrapper']], ctx))
-    params[[sel]][['default']] <- usable_default(step, params[[sel]][['default']], ctx)
+    params[[sel]][['choices']] <- lapply(choices, function (ch)
+      annotate_choice(ch[setdiff(names(ch), "wrapper")], ch[['wrapper']], ctx, call[['disabled']][[ch[['id']]]]))
+    params[[sel]][['default']] <- call[['id']] %||% usable_default(step, params[[sel]][['default']], call[['disabled']])
 
     # Each method's own controls: those of the function a wrapper passes its
     # `...` on to, or, with atima's choice of function, those of each
@@ -459,36 +512,16 @@ step_schema <- function (name, step, ctx, wired) {
   }
   params <- present_params(params, sel)
 
-  # The controls each method cannot do without: a method that compares
-  # groups needs the groups, and a method's own required arguments. The
-  # browser asks for a value there rather than offering none.
-  requires <- NULL
-  if (!is.null(sel)) {
-    names_shown <- c(names(params), unlist(lapply(methods, function (m) vapply(m, `[[`, "", "name"))))
-    for (ch in step_choices(step)) {
-      own_fn <- ch[['fn']] %||% NA
-      req    <- c(
-        if (identical(ch[['design']], "groups")) "groups",
-        if (!is.na(own_fn)) vapply(Filter(function (p) isTRUE(p[['required']]) && !isTRUE(p[['r_only']]) && is.null(p[['default']]),
-                                          mieco_entry(own_fn)[['params']]), `[[`, "", "name") )
-      req <- intersect(req, names_shown)
-      if (length(req) > 0) requires[[ch[['id']]]] <- as.list(unique(req))
-    }
-  }
-
   out <- list(
-    name       = name,
-    fns        = as.list(step[['fn']]),
-    optional   = step[['optional']],
-    on         = step[['on']],
-    inputs     = step[['inputs']],
-    selector   = sel,
-    params     = unname(params),
-    methods    = methods,
-    design     = as.list(if (dots) intersect(design_params, names(params))),
-    covariates = as.list(intersect(c("given", "formula"), names(params))) )
-  out[['requires']] <- requires
-  out[['title']]    <- step[['title']]
+    name     = name,
+    fns      = as.list(step[['fn']]),
+    optional = step[['optional']],
+    on       = step[['on']],
+    inputs   = step[['inputs']],
+    selector = sel,
+    params   = unname(params),
+    methods  = methods )
+  out[['title']] <- step[['title']]
   out
 }
 
@@ -511,10 +544,11 @@ varies_dots <- function (fn) {
 #' condition on another setting (`pseudocount` only without `zeros`) is
 #' dropped: the two are varied in runs of their own.
 #' @param params  The method's controls (`present_params()`).
-#' @param choice  The method's row of the registry.
+#' @param choice  The method's row of the registry, whose `settings` and
+#'                `default_settings` are character vectors.
 #' @noRd
 vary_settings <- function (params, choice) {
-  listed <- function (x) if (is.null(x) || is.na(x)) character(0) else trimws(strsplit(x, ",", fixed = TRUE)[[1]])
+  listed <- function (x) setdiff(as.character(unlist(x)), NA_character_)
   sets   <- listed(choice[['settings']])
   dflt   <- listed(choice[['default_settings']])
   for (name in intersect(names(params), sets)) {
@@ -535,14 +569,14 @@ vary_settings <- function (params, choice) {
 
 
 #' The controls of one function of a step: the arguments it offers, with
-#' the labels the step gives them, mieco's rules as conditions (`when`) and
-#' where their default comes from another step's result.
+#' the labels the step gives them and where their default comes from
+#' another step's result. Each argument's `when` is mieco's, which holds
+#' the rules that forbid it, turned round.
 #' @param exclude  Arguments shown elsewhere (the wrapper's own).
 #' @noRd
 step_params <- function (step, fn, exclude = character(0)) {
   params <- offered_params(mieco_entry(fn)[['params']], c(step[['hide']], names(step[['fixed']]), exclude), fn)
   params <- relabel_params(params, step[['labels']])
-  params <- rules_as_when(mieco_entry(fn)[['rules']], params)
   derived_params(step, params)
 }
 
@@ -571,60 +605,6 @@ with_defaults <- function (params, step, wired) {
   }
   if (!is.null(params[['formula']])) params[['formula']][['wired_note']] <- design_note(wired)
   params
-}
-
-
-#' mieco's rules that forbid an argument when another has some value, as
-#' the conditions under which the argument has an effect (its `when`),
-#' which is what the browser reads (`holds()` in `js/schema.js`). Only a
-#' rule of one condition can be turned around, and only a condition the
-#' browser can read on a control of the same function: `is` becomes `not`
-#' and back (`is` of one logical value, the other), `not_null` becomes
-#' `is_null` and back.
-#' @param rules  mieco's rules: a function's (`mieco_entry(fn)$rules`), or a
-#'               kind of result's plot arguments' (`kinds[[k]]$rules`).
-#' @noRd
-rules_as_when <- function (rules, params) {
-  for (rule in rules) {
-    if (is.null(rule[['forbids']]) || length(rule[['when']]) != 1) next
-    cond <- rule[['when']][[1]]
-    if (is.null(params[[cond[['param']]]])) next
-    when <- if (is.logical(cond[['is']]) && length(cond[['is']]) == 1 && !is.na(cond[['is']]))
-                                                list(param = cond[['param']], is = !cond[['is']])
-      else if (!is.null(cond[['is']]))       list(param = cond[['param']], not = cond[['is']])
-      else if (!is.null(cond[['not']]))       list(param = cond[['param']], is = cond[['not']])
-      else if (isTRUE(cond[['not_null']]))    list(param = cond[['param']], is_null = TRUE)
-      else if (isTRUE(cond[['is_null']]))     list(param = cond[['param']], not_null = TRUE)
-    if (is.null(when)) next
-    for (arg in intersect(as.character(rule[['forbids']]), names(params)))
-      params[[arg]][['when']] <- c(params[[arg]][['when']], list(when))
-  }
-  # A rule that, when an argument is given, requires others to have some
-  # values says when that argument has an effect as it stands.
-  for (rule in rules) {
-    req <- requires_when_given(rule)
-    if (is.null(req) || is.null(params[[req$arg]])) next
-    for (cond in req$conds)
-      if (!is.null(params[[cond[['param']]]]) && any(c("is", "not", "not_null", "is_null", "min", "max") %in% names(cond)))
-        params[[req$arg]][['when']] <- c(params[[req$arg]][['when']], list(cond))
-  }
-  params
-}
-
-
-#' A rule of mieco's that, when one argument is given, requires others to
-#' have some values (an argument of one method only with that method's
-#' choice): the argument, and the conditions. `NULL` for
-#' a rule of another shape, as one that requires another argument to be
-#' given (`term` needs `formula`), which is a need, not a condition.
-#' @noRd
-requires_when_given <- function (rule) {
-  when <- rule[['when']]
-  req  <- rule[['requires']]
-  if (!is.null(rule[['forbids']]) || length(when) != 1 || !isTRUE(when[[1]][['not_null']]) ||
-      length(req) == 0 || !all(vapply(req, function (q) is.list(q) && !is.null(q[['param']]), logical(1))))
-    return (NULL)
-  list(arg = when[[1]][['param']], conds = req)
 }
 
 
@@ -748,7 +728,6 @@ plot_schemas <- function (def, wired) {
       kind    <- intersect(unlist(returns[['kind']]), names(kinds))
       if (length(kind) == 0) next
       params <- offered_params(kinds[[kind[[1]]]][['args']], fn = plot_fn)
-      params <- rules_as_when(c(mieco_entry(plot_fn)[['rules']], kinds[[kind[[1]]]][['rules']]), params)
       own    <- def[['plot_defaults']][[step]]
       for (arg in intersect(names(params), names(own))) params[[arg]][['default']] <- own[[arg]]
       for (arg in intersect(names(params), names(wired))) {
@@ -778,10 +757,11 @@ plot_schemas <- function (def, wired) {
     for (j in seq_along(plots[[i]][['params']])) {
       name <- plots[[i]][['params']][[j]][['name']]
       some <- unique(takers[[key]][[name]])
-      # Only the results of some methods use it, whatever mieco's
-      # description of their kind says (`control_plot_methods`).
-      only <- control_plot_methods[[plots[[i]][['kind']] %||% ""]][[name]]
-      if (!is.null(only)) some <- intersect(some, only)
+      # Only the results of the methods mieco names use it (its `methods`:
+      # an ordination's biplot draws the constraints of a constrained one).
+      only <- plots[[i]][['params']][[j]][['methods']]
+      if (!is.null(only)) some <- intersect(some, as.character(unlist(only)))
+      plots[[i]][['params']][[j]][['methods']] <- NULL
       if (!setequal(some, have)) plots[[i]][['params']][[j]][['methods']] <- as.list(some)
     }
   }
@@ -816,14 +796,24 @@ page_schema <- function (id, summary, state) {
   ctx   <- page_choice_context(def, summary, state)
   wired <- wired_defaults(def[['wired']], state)
 
+  # What mieco says of each step with the page's default settings: the
+  # choices the project's data rule out, and the method that runs. A step
+  # that cannot be called so (a role it fixes is not set) is judged by
+  # its choices alone.
+  prep_state <- utils::modifyList(state, list(preparation = page_preparation(def, state)), keep.null = TRUE)
+  data       <- check_data(summary, prep_state, role_columns(def, state))
+  call_of    <- function (step) tryCatch(
+    expr  = step_call(step, list(), wired, data, ctx, state),
+    error = function (e) list(disabled = step_disabled(step, args_over(step[['defaults']], wired), data)) )
+
   c(base, list(
     result      = def[['result']],
     draw        = as.list(def[['draw']]),
     prep        = def[['prep']],
     preparation = page_preparation_text(def, state),
     preparation_short = page_preparation_short(def, state),
-    steps       =unname(lapply(names(def[['chain']]), function (name) c(
-      step_schema(name, def[['chain']][[name]], ctx, wired),
+    steps       = unname(lapply(names(def[['chain']]), function (name) c(
+      step_schema(name, def[['chain']][[name]], ctx, wired, call_of(def[['chain']][[name]])),
       list(unmet = step_unmet(def[['chain']][[name]], state, ctx[['tree']])) ))),
     plots       = plot_schemas(def, wired),
     role_args   = role_args(def[['wired']]) ))
@@ -889,13 +879,20 @@ page_preparation <- function (def, state, override = NULL) {
 
 
 #______________________________________________________________________________
-#' What `mieco_check()` needs to know about a project: its columns (with
-#' the classes the user confirmed, and without those to ignore; a
-#' categorical column's levels among the samples the preparation keeps, so
-#' that mieco's rules on a number of levels, such as a ternary plot's three
-#' groups, count those), its features at the preparation's rank, the ranks
-#' of its taxonomy that can group those features (`taxonomy_ranks()`), and
-#' its number of samples.
+#' What `mieco::mieco_resolve()` needs to know about a project
+#' (`mieco::mieco_data()` has the fields): its columns, with the classes the
+#' user confirmed and without those to ignore, and of each categorical
+#' column its levels among the samples the preparation keeps (so that
+#' mieco's rules on a number of levels, such as a ternary plot's three
+#' groups, count those) and, where the main process can know them
+#' (`kept_counts()`), the samples of each level and those without a value;
+#' its features at the preparation's rank, and their number; the ranks of
+#' its taxonomy that can group those features (`taxonomy_ranks()`); its
+#' number of samples (all of them, where the preparation's are not known:
+#' a need of more samples is then taken to be met); whether it has a tree;
+#' and what its table holds, from its data type. What is not known is left
+#' out, and mieco takes a need or a condition about it to be met; the
+#' worker checks again with what it has (`work_page_run()`).
 #' @param made  The columns a page makes from the roles (`role_columns()`):
 #'              a flag is a column of `FALSE` and `TRUE`.
 #' @noRd
@@ -903,28 +900,92 @@ check_data <- function (summary, state, made = list()) {
 
   fields  <- summary_fields(summary)
   classes <- state[['columns']] %||% list()
+  kept    <- kept_by(summary, state)
   # Named even when empty: a project with no metadata, or none that is
-  # not ignored, has no columns, which mieco_check() reads from `{}`.
+  # not ignored, has no columns, which mieco reads from `{}`.
   columns <- structure(list(), names = character(0))
 
   for (name in setdiff(names(fields), ".sample")) {
     f     <- fields[[name]]
     class <- classes[[name]] %||% as.character(f[['class']])
     if (identical(class, "ignore")) next
+    # A numeric column taken as categorical has levels the summary does not
+    # list: they are not known.
+    lev <- identical(class, "categorical") && identical(f[['class']], "categorical")
     columns[[name]] <- c(
       list(class = class),
-      if (identical(class, "categorical")) list(levels = kept_levels(name, f, state)) )
+      if (lev) list(levels = kept_levels(name, f, state)),
+      if (identical(class, f[['class']])) kept_counts(name, f, state, kept) )
   }
   for (name in names(made))
     columns[[name]] <- list(class = "categorical", levels = if (identical(made[[name]][['made']], "flag")) c("FALSE", "TRUE") else made[[name]][['levels']])
 
-  rank <- state[['preparation']][['rank']] %||% ".otu"
+  rank    <- state[['preparation']][['rank']] %||% ".otu"
+  n       <- kept[['n_samples']] %||% summary[['n_samples']]
+  values  <- as.character(state[['data_type']] %||% NA)
 
-  list(
-    columns   = columns,
-    features  = as.character(unlist(summary[['taxa']][[rank]])),
-    ranks     = taxonomy_ranks(summary[['ranks']], rank),
-    n_samples = as.integer(summary[['n_samples']] %||% NA) )
+  c(
+    list(
+      columns  = columns,
+      features = as.character(unlist(summary[['taxa']][[rank]])),
+      ranks    = taxonomy_ranks(summary[['ranks']], rank),
+      tree     = isTRUE(as.logical(summary[['tree']])) ),
+    if (length(n) == 1 && !is.na(n)) list(n_samples = as.integer(n)),
+    if (values %in% c("counts", "proportions", "abundances")) list(values = values) )
+}
+
+
+#' Which samples a preparation keeps, as far as the main process can know
+#' without the metadata: it can when they are chosen by one column at most
+#' (the samples to keep, the controls left out), and rarefying keeps every
+#' sample (each has at least the depth: the summary's `depths`).
+#' @return `list(known, by, n_samples)`: `known`, whether the samples of
+#'         each level can be counted; `by`, the column the samples are
+#'         chosen by, if any; `n_samples`, how many are kept, where known.
+#' @noRd
+kept_by <- function (summary, state) {
+
+  prep    <- state[['preparation']]
+  by      <- names(Filter(function (v) length(v) > 0, prep[['samples']] %||% list()))
+  control <- state[['roles']][['control']]
+  if (length(control) > 0 && !identical(prep[['controls']], "keep")) by <- union(by, as.character(control[['column']]))
+
+  depth   <- prep[['depth']]
+  depths  <- as.numeric(unlist(summary[['depths']]))
+  all_in  <- !identical(depth[['route']], "rarefy") || (length(depths) > 0 && min(depths) >= as.numeric(depth[['depth']] %||% Inf))
+
+  if (length(by) > 1 || !all_in) return (list(known = FALSE))
+  if (length(by) == 0) return (list(known = TRUE, n_samples = summary[['n_samples']]))
+
+  f <- summary_fields(summary)[[by]]
+  k <- kept_counts(by, f, state, list(known = TRUE, by = by))
+  list(known = TRUE, by = by, n_samples = if (!is.null(k)) sum(k[['n']]) + k[['n_missing']])
+}
+
+
+#' The samples of each of a column's levels among those a preparation
+#' keeps (`n`, in the order of `kept_levels()`), and those without a value
+#' (`n_missing`), where the main process can know them (`kept_by()`): of
+#' the column the samples are chosen by, or of any column when none is.
+#' `NULL` otherwise, and for a summary made before they were counted.
+#' @param field  The column's field of the summary.
+#' @param kept   From `kept_by()`.
+#' @noRd
+kept_counts <- function (name, field, state, kept) {
+
+  miss <- field[['n_missing']]
+  if (!isTRUE(kept[['known']]) || is.null(miss) || (!is.null(kept[['by']]) && !identical(kept[['by']], name)))
+    return (NULL)
+  if (!identical(as.character(field[['class']]), "categorical")) return (list(n_missing = as.numeric(miss)))
+
+  n <- as.numeric(unlist(field[['n']]))
+  levels <- as.character(unlist(field[['levels']]))
+  if (length(n) != length(levels)) return (NULL)
+
+  keep <- kept_levels(name, field, state)
+  # Samples without a value are not among those kept by their value.
+  if (length(state[['preparation']][['samples']][[name]]) > 0) miss <- 0
+  list(n = n[match(keep, levels)], n_missing = as.numeric(miss))
 }
 
 
@@ -1003,40 +1064,20 @@ rank_groups <- function (taxonomy, features, rank, from = NULL) {
 #' @noRd
 check_page_request <- function (id, request, summary, state) {
 
-  def <- page_def(id)
-  if (is.null(def[['chain']])) stop("names a page that is not built yet")
-
-  if (!is.null(why <- page_unmet(def, state, isTRUE(as.logical(summary[['tree']])))))
-    stop("cannot be run for this project. ", why)
-
-  if (is.null(request)) request <- list()
-  if (!is.list(request) || is.data.frame(request) || (length(request) > 0 && is.null(names(request))))
-    stop("must be a set of named parts")
-  unknown <- setdiff(names(request), c("steps", "plot", "preparation"))
-  if (length(unknown) > 0) stop("has an unknown part '", log_truncate(unknown[[1]], 40L), "'")
-
-  steps <- request[['steps']] %||% list()
-  if (!is.list(steps) || (length(steps) > 0 && is.null(names(steps)))) stop("must name each step's arguments")
-  unknown <- setdiff(names(steps), names(def[['chain']]))
-  if (length(unknown) > 0) stop("names a step, '", log_truncate(unknown[[1]], 40L), "', that this page does not have")
-
-  preparation <- NULL
-  if (!is.null(request[['preparation']]))
-    preparation <- check_preparation(request[['preparation']], summary, state[['data_type']])
-
-  prep_state <- utils::modifyList(state, list(preparation = page_preparation(def, state, preparation)), keep.null = TRUE)
-  ctx        <- page_choice_context(def, summary, prep_state, preparation)
-  wired      <- wired_defaults(def[['wired']], state)
-  made       <- role_columns(def, state)
-  data       <- check_data(summary, prep_state, made)
-  tree       <- isTRUE(as.logical(summary[['tree']]))
+  x           <- page_request_setup(id, request, summary, state)
+  def         <- x[['def']]
+  preparation <- x[['preparation']]
+  ctx         <- x[['ctx']]
+  wired       <- x[['wired']]
+  made        <- x[['made']]
+  data        <- x[['data']]
 
   # What the controls still need, by step (`R/needs.R`): a step that needs
   # something is not checked further, nor is the plot.
   needs <- list()
 
   check_one <- function (name, given) {
-    if (!is.null(why <- step_unmet(def[['chain']][[name]], state, tree)))
+    if (!is.null(why <- step_unmet(def[['chain']][[name]], state, x[['tree']])))
       stop(call. = FALSE, sprintf("has a step, '%s', that cannot be run for this project. %s", name, why))
     tryCatch(
       expr  = check_step(def[['chain']][[name]], given, wired, data, ctx, state),
@@ -1050,16 +1091,8 @@ check_page_request <- function (id, request, summary, state) {
   out <- list()
 
   for (name in names(def[['chain']])) {
-
-    step  <- def[['chain']][[name]]
-    given <- steps[[name]]
-
-    if (step[['optional']] && ((is.null(given) && !step[['on']]) || isFALSE(given))) next
-    if (is.null(given) || isTRUE(given)) given <- list()
-    if (!is.list(given) || (length(given) > 0 && is.null(names(given))))
-      stop("must give step '", name, "' its arguments by name")
-
-    out[[name]] <- check_one(name, given)
+    given <- request_step_args(def[['chain']][[name]], name, x[['steps']][[name]])
+    if (!is.null(given)) out[[name]] <- check_one(name, given)
   }
 
   fns    <- lapply(out, function (s) s[['fn']])
@@ -1089,23 +1122,199 @@ check_page_request <- function (id, request, summary, state) {
 }
 
 
-#' One step's part of `check_page_request()`.
-#' @return `list(fn, own, args, derive)`: the function that runs, the
-#'         function of the method it runs (`NA` or `NULL` where there is
-#'         none), the arguments as mieco reads them, and the arguments whose
-#'         default the worker works out from another step's result
-#'         (`step(defaults_from)`).
+#' The parts of a page request that every check of it reads, the request's
+#' shape checked: the page, the steps' arguments, the preparation, and what
+#' the project's data say (`check_data()`).
+#' @return `list(def, steps, preparation, prep_state, ctx, wired, made, plot,
+#'         data, tree)`.
 #' @noRd
-check_step <- function (step, given, wired, data, ctx, state = list()) {
+page_request_setup <- function (id, request, summary, state) {
+
+  def <- page_def(id)
+  if (is.null(def[['chain']])) stop("names a page that is not built yet")
+
+  if (!is.null(why <- page_unmet(def, state, isTRUE(as.logical(summary[['tree']])))))
+    stop("cannot be run for this project. ", why)
+
+  if (is.null(request)) request <- list()
+  if (!is.list(request) || is.data.frame(request) || (length(request) > 0 && is.null(names(request))))
+    stop("must be a set of named parts")
+  unknown <- setdiff(names(request), c("steps", "plot", "preparation"))
+  if (length(unknown) > 0) stop("has an unknown part '", log_truncate(unknown[[1]], 40L), "'")
+
+  steps <- request[['steps']] %||% list()
+  if (!is.list(steps) || (length(steps) > 0 && is.null(names(steps)))) stop("must name each step's arguments")
+  unknown <- setdiff(names(steps), names(def[['chain']]))
+  if (length(unknown) > 0) stop("names a step, '", log_truncate(unknown[[1]], 40L), "', that this page does not have")
+
+  preparation <- NULL
+  if (!is.null(request[['preparation']]))
+    preparation <- check_preparation(request[['preparation']], summary, state[['data_type']])
+
+  prep_state <- utils::modifyList(state, list(preparation = page_preparation(def, state, preparation)), keep.null = TRUE)
+  made       <- role_columns(def, state)
+
+  list(
+    def         = def,
+    steps       = steps,
+    preparation = preparation,
+    prep_state  = prep_state,
+    ctx         = page_choice_context(def, summary, prep_state, preparation),
+    wired       = wired_defaults(def[['wired']], state),
+    made        = made,
+    plot        = request[['plot']],
+    data        = check_data(summary, prep_state, made),
+    tree        = isTRUE(as.logical(summary[['tree']])) )
+}
+
+
+#' A step's arguments as a request gives them: `NULL` for an optional step
+#' that is off, else a named list.
+#' @noRd
+request_step_args <- function (step, name, given) {
+  if (step[['optional']] && ((is.null(given) && !step[['on']]) || isFALSE(given))) return (NULL)
+  if (is.null(given) || isTRUE(given)) given <- list()
+  if (!is.list(given) || (length(given) > 0 && is.null(names(given))))
+    stop("must give step '", name, "' its arguments by name")
+  given
+}
+
+
+#______________________________________________________________________________
+#' What mieco says of a page's controls for some settings, without running
+#' anything: for each step that runs and for the plot, which controls are in
+#' force and which are required now, why a control has no effect, why each
+#' of a step's choices cannot be used, and what the settings still need.
+#' The browser asks for it as the user changes a control
+#' (`/api/page/resolve`), and shows it (`js/schema.js`); its own reading of
+#' the controls' `when` is only for the moment before the answer comes.
+#'
+#' A value given to a control that is not in force is left out, as the
+#' browser leaves it out of a run (`stepArgs()` in `js/schema.js`).
+#'
+#' @param id, request, summary, state  As for `check_page_request()`.
+#' @return `list(steps, plot, needs)`: `steps`, by name, for each step that
+#'         is on, `list(method, params, choices)`: the method that runs
+#'         (`NULL` without a selector), each control's `list(active, why,
+#'         required)` by argument, and by choice of the selector why it
+#'         cannot be used (`NULL` if it can); `plot`, `list(step, type,
+#'         params)` for the plot asked for (or the result's default), or
+#'         `NULL`; `needs`, what the settings still need, as a run answers
+#'         it (`need_entry()`), for the steps the page runs.
+#' @noRd
+page_resolve <- function (id, request, summary, state) {
+
+  x     <- page_request_setup(id, request, summary, state)
+  def   <- x[['def']]
+  out   <- list()
+  calls <- list()
+  needs <- list()
+  state_of <- function (params) lapply(params, function (p)
+    list(active = isTRUE(p[['active']]), why = p[['why']], required = isTRUE(p[['required']])))
+
+  for (name in names(def[['chain']])) {
+
+    step  <- def[['chain']][[name]]
+    given <- request_step_args(step, name, x[['steps']][[name]])
+    if (is.null(given) || !is.null(step_unmet(step, state, x[['tree']]))) next
+
+    call_with <- function (given) tryCatch(
+      expr  = step_call(step, given, x[['wired']], x[['data']], x[['ctx']], state),
+      error = function (e) stop(call. = FALSE, sprintf("has a problem in step '%s': %s", name, plain_message(e))) )
+    call <- call_with(given)
+
+    # A value given where it has no effect is left out, as the browser
+    # leaves it out of a run.
+    idle <- intersect(setdiff(names(given), call[['sel']]), names(Filter(function (p) isFALSE(p[['active']]), call[['resolved']][['params']])))
+    if (length(idle) > 0) call <- call_with(given[setdiff(names(given), idle)])
+    calls[[name]] <- call
+
+    out[[name]] <- list(
+      method  = call[['id']],
+      params  = state_of(call[['resolved']][['params']][intersect(names(call[['resolved']][['params']]), call[['shown']])]),
+      choices = call[['disabled']] )
+  }
+
+  # What the steps that run still need, then the plot's.
+  needed <- page_needed(def, on = intersect(names(calls), names(Filter(function (s) s[['optional']], def[['chain']]))),
+                        fns = lapply(calls, function (s) s[['fn']]))
+  for (name in intersect(needed, names(calls))) {
+    found <- tryCatch(step_needs(def[['chain']][[name]], calls[[name]]), error = function (e) list(list(message = plain_message(e))))
+    if (!is.null(why <- calls[[name]][['unavailable']])) found <- c(found, list(list(param = calls[[name]][['sel']], message = why)))
+    needs <- c(needs, lapply(found, function (n) need_entry(def, name, n)))
+  }
+
+  plot <- NULL
+  if (all(needed %in% names(calls))) {
+    judged <- tryCatch(
+      expr  = check_plot(def, calls[needed], x[['plot']], x[['wired']], x[['data']], state, judged = TRUE),
+      error = function (e) NULL )
+    if (!is.null(judged)) {
+      plot  <- list(step = judged[['step']], type = judged[['type']], params = state_of(judged[['resolved']][['params']]))
+      needs <- c(needs, lapply(judged[['needs']], function (n) need_entry(def, "plot", n)))
+    }
+  }
+
+  list(steps = out, plot = plot, needs = needs_no_metadata(needs, x[['data']]))
+}
+
+
+#' Sets of arguments put together, a later set's value of an argument in
+#' place of an earlier one's (a value that is itself a list too, unlike
+#' `utils::modifyList()`).
+#' @noRd
+args_over <- function (...) {
+  out <- list()
+  for (x in list(...)) for (name in names(x)) out[name] <- list(x[[name]])
+  out
+}
+
+
+#' A step's call as mieco judges it, for the controls' settings: the
+#' function that runs and the method it runs, the arguments as the page
+#' makes them (atima's defaults, the roles', the user's; the design
+#' finished for the method, `finish_design()`; the values the step fixes),
+#' and what `mieco::mieco_resolve()` says of them. Both the check of a run
+#' (`check_step()`) and the controls' state (`page_resolve()`) read it.
+#'
+#' A default (atima's or the roles') that mieco says has no effect with
+#' the other arguments is left out (the groups of a method with no model of
+#' the samples, `groups` of `hill_extrapolation()` without `incidence`): it
+#' is the user's to set with the roles, not a setting of this call. When
+#' the user did not choose the method and the default is one the data rule
+#' out, the first the data allow is the default (`usable_default()`).
+#'
+#' @param given  The arguments the user gave.
+#' @return `list(fn, own, sel, id, choice, args, given, shown, fixed,
+#'         r_only, stand, derive, resolved, disabled, unavailable)`: the
+#'         function that runs; the function of the method it runs (`NA` or
+#'         `NULL` where there is none); the selector, the method's id and
+#'         registry row; the arguments without the stand-ins (`stand`) that
+#'         mieco was given for what only the worker knows; the arguments
+#'         the page shows as controls; the step's fixed values and those
+#'         of them only R gives; the arguments worked out from another step
+#'         (`derive`); `mieco_resolve()`'s answer; why each of the step's
+#'         choices cannot be used (`step_disabled()`); and why the step's
+#'         own function cannot run the method chosen (`step(unavailable)`).
+#' @noRd
+step_call <- function (step, given, wired, data, ctx, state = list()) {
 
   fn  <- step[['fn']][[1]]
   sel <- step_selector(step)
   fns <- fn_selected(step)
-  ctx[['unavailable']] <- step[['unavailable']]
 
-  # With atima's choice of function, the arguments are the chosen one's.
+  hidden <- intersect(names(given), c(page_hidden, step[['hide']], names(step[['fixed']])))
+  if (length(hidden) > 0) stop("`", hidden[[1]], "` is not an argument this page offers")
+
+  # With atima's choice of function, the arguments are the chosen one's: the
+  # default, unless the data rule it out.
   if (fns) {
-    method <- step_method(step, given[[sel]] %||% usable_default(step, step[['defaults']][[sel]] %||% fn, ctx))
+    pick <- given[[sel]]
+    if (is.null(pick)) {
+      base <- args_over(step[['defaults']], wired, given)
+      pick <- usable_default(step, step[['defaults']][[sel]] %||% fn, step_disabled(step, base, data))
+    }
+    method <- step_method(step, pick)
     if (is.null(method)) stop(sprintf("`%s` is not one of the choices this page offers", sel))
     fn <- method[['fn']]
   }
@@ -1126,12 +1335,9 @@ check_step <- function (step, given, wired, data, ctx, state = list()) {
     wired_here  <- setdiff(wired_here, arg)
   }
 
-  hidden <- intersect(names(given), c(page_hidden, step[['hide']], names(fixed)))
-  if (length(hidden) > 0) stop("`", hidden[[1]], "` is not an argument this page offers")
-
   own    <- NULL
   shown  <- offered
-  design <- NULL
+  method <- NULL
 
   # A selector that also takes `NULL` (mieco's `null`), given as `NULL`:
   # the function chooses for itself (`alpha_power()`'s test, from the
@@ -1143,7 +1349,7 @@ check_step <- function (step, given, wired, data, ctx, state = list()) {
   if (!is.null(sel)) {
     if (!sel %in% names(given)) {
       mine <- if (!fns) Filter(function (p) identical(p[['name']], sel), params)
-      args[[sel]] <- usable_default(step, args[[sel]] %||% (if (fns) fn) %||% mine[[1]][['default']], ctx)
+      args[[sel]] <- if (fns) pick else args[[sel]] %||% mine[[1]][['default']]
     }
     method <- step_method(step, args[[sel]] %||% (if (fns) fn))
     if (is.null(method))
@@ -1151,13 +1357,10 @@ check_step <- function (step, given, wired, data, ctx, state = list()) {
     fn          <- method[['fn']]
     own         <- method[['choice']][['fn']]
     args[[sel]] <- method[['id']]
-    if (!is.null(why <- choice_disabled(method[['choice']], ctx)))
-      stop(sprintf("`%s = \"%s\"` cannot be used. %s", sel, method[['id']], why))
 
     # The method's own arguments, passed on by the wrapper, take their
     # defaults from the roles too.
-    shown  <- c(offered, method_own_params(step, method[['choice']], offered))
-    design <- method[['choice']][['design']]
+    shown <- c(offered, method_own_params(step, method[['choice']], offered))
     # atima's default for an argument only some methods take (`n_axes`)
     # is for those methods.
     args <- args[setdiff(names(args), setdiff(names(step[['defaults']]), c(shown, names(given))))]
@@ -1165,24 +1368,16 @@ check_step <- function (step, given, wired, data, ctx, state = list()) {
     for (arg in passed) args[[arg]] <- wired[[arg]]
     wired_here <- c(wired_here, passed)
 
-    # A method with no model of the samples takes no groups; a default
-    # from the roles does not apply to it. (Only where the wrapper hands its
-    # design to the method: a metric's `design` says nothing of a plot's
-    # groups.)
-    if (identical(method[['choice']][['design']], "none") && passes_dots(fn))
-      args <- args[setdiff(names(args), intersect(wired_here, design_params))]
-
     # The rest of the design follows the method (`finish_design()`).
-    args <- finish_design(args, method[['choice']], wired, wired_here, given,
-      c(offered, method_own_params(step, method[['choice']], offered)))
+    args <- finish_design(args, method[['choice']], wired, wired_here, given, shown)
 
     # atima's own selector of the function is no argument of it.
     if (fns) args[[sel]] <- NULL
   }
 
   # Values atima always passes; those from the roles are the project's
-  # columns. mieco_check() does not take the arguments only an R caller
-  # can give, so those are passed as they are.
+  # columns. mieco does not take the arguments only an R caller can give,
+  # so those are passed as they are.
   for (arg in names(fixed))
     if (inherits(fixed[[arg]], "page_role")) {
       value <- role_value(fixed[[arg]], state)
@@ -1192,13 +1387,7 @@ check_step <- function (step, given, wired, data, ctx, state = list()) {
   r_only <- vapply(Filter(function (p) isTRUE(p[['r_only']]), mieco_entry(fn)[['params']]), `[[`, "", "name")
   args   <- c(args[setdiff(names(args), names(fixed))], fixed[setdiff(names(fixed), r_only)])
 
-  # Nor does a default from the roles or atima's apply where the other
-  # arguments rule it out (`groups` of `hill_extrapolation()` without
-  # `incidence`).
-  defaulted <- c(wired_here, setdiff(names(step[['defaults']]), names(given)))
-  args <- args[setdiff(names(args), intersect(defaulted, rules_forbid(fn, args, data)))]
-
-  # What only the worker knows is checked with stand-ins, which are then
+  # What only the worker knows is judged with stand-ins, which are then
   # left out: arguments whose default is worked out from another step's
   # result (`step(defaults_from)`), and an input from another step that an
   # R caller is not the only one to give (`volatility()`'s `x`, which may
@@ -1208,104 +1397,197 @@ check_step <- function (step, given, wired, data, ctx, state = list()) {
   stand  <- c(
     derived_stand_ins(derive, args, data),
     lapply(stats::setNames(nm = inputs), function (arg) numeric(max(2L, data[['n_samples']], na.rm = TRUE))) )
-
-  # An argument the page shows that mieco requires and that has no value,
-  # and a setting mieco refuses, are what the controls still need: not an
-  # error (`R/needs.R`).
-  missing <- setdiff(missing_required(c(fn, own), args, shown, data), c(names(stand), names(derive)))
-
-  # A method that compares groups takes them as the wrapper's `groups`,
-  # whatever the method itself calls them (`mantel()`'s `y`).
-  if (identical(design, "groups") && "groups" %in% shown &&
-      !has_value(args[['groups']]) && !has_value(args[['formula']]))
-    missing <- union("groups", missing)
-
-  if (length(missing) > 0) {
-    of_own <- if (!is.null(own) && !is.na(own)) vapply(Filter(function (p) isTRUE(p[['required']]), mieco_entry(own)[['params']]), `[[`, "", "name")
-    stop(needs_condition(lapply(missing, function (arg) list(
-      param = arg, message = NULL, fns = c(fn, own),
-      why   = if (arg %in% of_own || (arg == "groups" && identical(design, "groups"))) need_why(step, own) ))))
+  judge  <- function (args) {
+    args <- c(args[setdiff(names(args), names(stand))], stand)
+    passed_on(mieco_resolve(fn, args, data), fn, own, args, data)
   }
-  checked <- tryCatch(
-    expr = mieco_check(fn, c(args[setdiff(names(args), names(stand))], stand), data = data),
-    mieco_input_error = function (e) {
-      # An argument the page does not show is a malformed request, not a
-      # setting to change.
-      if (is_scalar_character(e[['arg']]) && !e[['arg']] %in% c(shown, names(fixed))) stop(e)
-      stop(needs_condition(list(need_from_input_error(e, shown))))
-    })
-  checked <- checked[setdiff(names(checked), names(stand))]
 
-  list(fn = fn, own = own, args = c(checked, fixed[intersect(names(fixed), r_only)]), derive = derive)
-}
+  resolved <- judge(args)
 
-
-#' The arguments that mieco's rules between arguments forbid, given some
-#' arguments (and the defaults of the others): those a rule forbids, and
-#' those a rule allows only where others have some values that they do not
-#' have (`requires_when_given()`).
-#' @noRd
-rules_forbid <- function (fn, args, data = list()) {
-  entry <- mieco_entry(fn)
-  out   <- character(0)
-  value <- function (name) arg_value(entry, args, name)
-  holds <- function (cond) cond_holds(cond, value(cond[['param']]), data, value)
-  for (rule in entry[['rules']]) {
-    if (!is.null(rule[['forbids']]) && length(rule[['when']]) > 0 &&
-        all(vapply(rule[['when']], holds, logical(1))))
-      out <- c(out, as.character(rule[['forbids']][vapply(rule[['forbids']], is.character, logical(1))]))
-    req <- requires_when_given(rule)
-    if (!is.null(req) && !all(vapply(req$conds, holds, logical(1))))
-      out <- c(out, req$arg)
+  # A default that has no effect with the other arguments is left out; but
+  # not the groups of a model built from them (`finish_design()`), which
+  # name its term of interest.
+  defaulted <- c(wired_here, setdiff(names(step[['defaults']]), names(given)))
+  if (!"formula" %in% names(given) && is.list(args[['formula']])) defaulted <- setdiff(defaulted, "groups")
+  idle      <- names(Filter(function (p) isFALSE(p[['active']]), resolved[['params']]))
+  drop      <- intersect(intersect(defaulted, idle), names(args))
+  if (length(drop) > 0) {
+    args     <- args[setdiff(names(args), drop)]
+    resolved <- judge(args)
   }
-  unique(out)
+
+  have     <- stats::setNames(list(resolved), fn)
+  disabled <- step_disabled(step, c(args[setdiff(names(args), names(stand))], stand), data, have)
+
+  # A default method the data rule out is no default: the first they allow.
+  if (!is.null(method) && !fns && !sel %in% names(given) && !is.null(disabled[[method[['id']]]])) {
+    other <- usable_default(step, method[['id']], disabled)
+    if (!identical(other, method[['id']]))
+      return (step_call(step, c(given, stats::setNames(list(other), sel)), wired, data, ctx, state))
+  }
+
+  list(
+    fn       = fn,
+    own      = own,
+    sel      = sel,
+    id       = method[['id']],
+    choice   = method[['choice']],
+    args     = args,
+    given    = given,
+    shown    = unique(shown),
+    fixed    = fixed,
+    r_only   = r_only,
+    stand    = stand,
+    derive   = derive,
+    resolved = resolved,
+    disabled = disabled,
+    unavailable = if (!is.null(method) && is.function(step[['unavailable']])) step[['unavailable']](method[['choice']]) )
 }
 
 
-#' An argument's value: the one given, else mieco's default.
-#' @param entry  mieco's description of the function.
+#' mieco's answer for a wrapper's call, with the arguments that the
+#' wrapper passes on through its `...` and that mieco does not judge as the
+#' method's. mieco 107292c takes the design arguments (`groups`,
+#' `formula`) for the wrapper's own even where the wrapper has none and
+#' passes them on (`da_sensitivity()`), and refuses them: "has no argument
+#' `groups`". Such arguments are judged as the method's own call judges
+#' them, and their problems, state and values put with the wrapper's.
+#' @param r     `mieco::mieco_resolve()`'s answer for the wrapper's call.
+#' @param own   The method's function.
+#' @param args  The call's arguments.
+#' @return `r`, the arguments passed on judged.
 #' @noRd
-arg_value <- function (entry, args, name) {
-  if (name %in% names(args)) return (args[[name]])
-  for (p in entry[['params']]) if (identical(p[['name']], name)) return (p[['default']])
-  NULL
+passed_on <- function (r, fn, own, args, data) {
+  if (is.null(own) || is.na(own) || !passes_dots(fn)) return (r)
+  mine  <- vapply(mieco_entry(fn)[['params']], `[[`, "", "name")
+  takes <- vapply(Filter(function (p) !isTRUE(p[['r_only']]), mieco_entry(own)[['params']]), `[[`, "", "name")
+  extra <- setdiff(intersect(names(args), takes), c(mine, names(r[['params']])))
+  if (length(extra) == 0) return (r)
+  # Each alone: the wrapper builds the method's call from them (a model's
+  # `groups` names its term of interest), which the method's own rules
+  # between them do not know.
+  ms <- lapply(stats::setNames(nm = extra), function (e) mieco_resolve(own, args[e], data))
+  r[['problems']] <- c(
+    Filter(function (p) !isTRUE(p[['arg']] %in% extra), r[['problems']]),
+    unlist(recursive = FALSE, lapply(extra, function (e) Filter(function (p) identical(p[['arg']], e), ms[[e]][['problems']]))) )
+  r[['params']][extra] <- lapply(extra, function (e) ms[[e]][['params']][[e]])
+  r[['ok']]   <- length(r[['problems']]) == 0
+  r[['args']] <- if (r[['ok']]) c(r[['args']] %||% mieco_resolve(fn, args[setdiff(names(args), extra)], data)[['args']],
+                                  lapply(stats::setNames(nm = extra), function (e) ms[[e]][['args']][[e]]))
+  r
 }
 
 
-#' Does a condition of one of mieco's rules hold for a value? `is` (it is
-#' one of these), `not` (none of these), `not_null`, `is_null`, `n_levels`
-#' (a column, or values, with exactly that many levels), `max_levels`
-#' (numbers, or at most that many levels), or `min` and `max`. A column's
-#' levels are those `check_data()` gives; a column it does not describe as
-#' categorical is taken to hold, as `mieco_check()` takes it. A condition
-#' `any` holds when any of its conditions does, each of its own argument,
-#' so it needs `value`, a function of an argument's name.
+#' One step's part of `check_page_request()`.
+#'
+#' Every problem `mieco::mieco_resolve()` finds is what the controls still
+#' need (`R/needs.R`), not an error: an argument the page shows that has no
+#' value, a setting mieco refuses, a need of the data (two groups for a
+#' two-group test, whole-number counts). A problem with an argument the page
+#' does not show is a malformed request, and is an error; so is a method
+#' that the step's own function cannot run (`step(unavailable)`).
+#'
+#' @return `list(fn, own, args, derive, withhold)`: the function that runs,
+#'         the function of the method it runs (`NA` or `NULL` where there is
+#'         none), the arguments as mieco reads them, the arguments whose
+#'         default the worker works out from another step's result
+#'         (`step(defaults_from)`), and the data arguments the worker does
+#'         not give (`withheld_args()`).
 #' @noRd
-cond_holds <- function (cond, v, data = list(), value = NULL) {
-  if (!is.null(cond[['any']]))
-    return (!is.null(value) && any(vapply(cond[['any']], function (c) cond_holds(c, value(c[['param']]), data, value), logical(1))))
-  one    <- length(v) == 1 && !is.list(v)
-  n_lev  <- function () {
-    if (is_scalar_character(v)) {
-      col <- data[['columns']][[v]]
-      return (if (identical(col[['class']], "categorical")) length(col[['levels']]) else NA_integer_)
+check_step <- function (step, given, wired, data, ctx, state = list()) {
+
+  call <- step_call(step, given, wired, data, ctx, state)
+
+  if (!is.null(why <- call[['unavailable']]))
+    stop(sprintf("`%s = \"%s\"` cannot be used. %s", call[['sel']], call[['id']], why))
+
+  needs <- step_needs(step, call)
+  if (length(needs) > 0) stop(needs_condition(needs))
+
+  r       <- call[['resolved']]
+  checked <- r[['args']][setdiff(names(r[['args']]), names(call[['stand']]))]
+  fixed   <- call[['fixed']]
+
+  list(
+    fn       = call[['fn']],
+    own      = call[['own']],
+    args     = c(checked, fixed[intersect(names(fixed), call[['r_only']])]),
+    derive   = call[['derive']],
+    withhold = withheld_args(call[['fn']], r) )
+}
+
+
+#' `mieco::mieco_resolve()`'s problems with a step's call, as needs
+#' (`needs_condition()`): each names its control when the page shows it.
+#' A missing argument's need is written from the control's label
+#' (`need_entry()`), with the method that needs it; any other is mieco's
+#' sentence. A problem with an argument the page does not show stops: the
+#' request is malformed, unless it is about the data, which no setting of
+#' that argument can change.
+#' @param call  From `step_call()`.
+#' @return A list of needs, as `needs_condition()` takes them.
+#' @noRd
+step_needs <- function (step, call) {
+
+  own    <- call[['own']]
+  of_own <- if (!is.null(own) && !is.na(own)) vapply(Filter(function (p) isTRUE(p[['required']]), mieco_entry(own)[['params']]), `[[`, "", "name")
+  design <- call[['choice']][['design']] %||% "none"
+  out    <- list()
+
+  for (p in call[['resolved']][['problems']]) {
+
+    arg <- if (is_scalar_character(p[['arg']])) p[['arg']]
+    if (!is.null(arg) && !arg %in% c(call[['shown']], names(call[['fixed']]))) {
+      if (!identical(p[['type']], "data")) stop(p[['message']])
+      arg <- NULL
     }
-    length(unique(v[!is.na(v)]))
+
+    need <- if (identical(p[['type']], "missing") && !is.null(arg))
+      list(param = arg, message = NULL, fns = c(call[['fn']], own),
+           why = if (arg %in% of_own || (arg == "groups" && design %in% c("groups", "model"))) need_why(step, own))
+    else
+      list(param = arg, message = sub("[.]$", "", p[['message']]))
+
+    if (!any(vapply(out, function (n) identical(n[c("param", "message")], need[c("param", "message")]), logical(1))))
+      out[[length(out) + 1L]] <- need
   }
-  within <- function (set) one && any(vapply(as.list(set), function (x) identical(as.character(x), as.character(v)), logical(1)))
-  if (isTRUE(cond[['is_null']]))  return (is.null(v))
-  if (isTRUE(cond[['not_null']])) return (!is.null(v))
-  if (!is.null(cond[['n_levels']]))   return (!is.null(v) && (is.na(n <- n_lev()) || n == cond[['n_levels']]))
-  if (!is.null(cond[['max_levels']])) return (is.null(v) || is.numeric(v) || is.na(n <- n_lev()) || n <= cond[['max_levels']])
-  if (!is.null(cond[['is']]))  return (within(cond[['is']]))
-  if (!is.null(cond[['not']])) return (!within(cond[['not']]))
-  if (!is.null(cond[['min']]) || !is.null(cond[['max']])) {
-    if (!one || !is.numeric(v)) return (FALSE)
-    lo <- cond[['min']]; hi <- cond[['max']]
-    return ((is.null(lo) || (if (isTRUE(cond[['exclusive_min']])) v > lo else v >= lo)) &&
-            (is.null(hi) || (if (isTRUE(cond[['exclusive_max']])) v < hi else v <= hi)))
+
+  # A rule that asks for `...` or other arguments (`mantel_regression()`'s
+  # distances or `formula`, `varpart()`'s sets) mieco leaves to the
+  # function, since an R caller may give `...`. A page never does: it asks
+  # for the first of the others it shows.
+  for (rule in mieco_entry(call[['fn']])[['rules']]) {
+    set <- as.character(unlist(c(rule[['any_of']], rule[['one_of']])))
+    if (length(rule[['when']]) > 0 || !"..." %in% set) next
+    can <- intersect(setdiff(set, "..."), call[['shown']])
+    if (length(can) > 0 && all(vapply(can, function (arg) is.null(call[['args']][[arg]]), logical(1))))
+      out[[length(out) + 1L]] <- list(param = can[[1]], message = NULL, fns = c(call[['fn']], own))
   }
-  TRUE
+  out
+}
+
+
+#' The data arguments (the metadata, the tree) the worker does not give a
+#' step's function, because mieco's rules rule them out with the other
+#' arguments (`hill_extrapolation()` takes `data` only with `incidence`).
+#' `mieco::mieco_resolve()` says which of the arguments a web caller gives
+#' are in force, not those only R gives; such an argument's `when` (the
+#' rules that forbid it, turned round) is the same as that of an argument
+#' that the rule forbids with it, and it is in force when that one is.
+#' @param r  `mieco_resolve()`'s answer for the call.
+#' @noRd
+withheld_args <- function (fn, r) {
+  params <- mieco_entry(fn)[['params']]
+  out    <- character(0)
+  for (p in params) {
+    if (!isTRUE(p[['r_only']]) || length(p[['when']]) == 0) next
+    for (q in params)
+      if (!isTRUE(q[['r_only']]) && identical(q[['when']], p[['when']]) && !is.null(r[['params']][[q[['name']]]])) {
+        if (isFALSE(r[['params']][[q[['name']]]][['active']])) out <- c(out, p[['name']])
+        break
+      }
+  }
+  out
 }
 
 
@@ -1321,6 +1603,10 @@ cond_holds <- function (cond, v, data = list(), value = NULL) {
 #' @param steps  The checked steps that run, by name.
 #' @param plot   `list(step, type, args)`, any of them left out: the
 #'               result's default plot.
+#' @param judged  Return what mieco says of the plot's arguments instead
+#'               (`page_resolve()`): `list(step, type, fn, kind, resolved,
+#'               needs)`, `mieco::mieco_resolve()`'s answer and its
+#'               problems as needs, without stopping for them.
 #' @return `list(step, type, fn, kind, args, columns, chosen, note)`:
 #'         `columns`, by argument, what the worker gives it from the
 #'         project: metadata columns (`list(of, frame)`: a data frame of
@@ -1330,7 +1616,7 @@ cond_holds <- function (cond, v, data = list(), value = NULL) {
 #'         `result_plot()`); `note`, why another plot than the one named is
 #'         drawn.
 #' @noRd
-check_plot <- function (def, steps, plot, wired, data, state = list()) {
+check_plot <- function (def, steps, plot, wired, data, state = list(), judged = FALSE) {
 
   if (is.null(plot)) plot <- list()
   if (!is.list(plot) || (length(plot) > 0 && is.null(names(plot)))) stop("must give the plot as a step, a type and its arguments")
@@ -1348,6 +1634,7 @@ check_plot <- function (def, steps, plot, wired, data, state = list()) {
       stop("asks for a plot, '", log_truncate(as.character(plot[['type']]), 40L), "', that this result cannot have")
     if (length(plot[['args']]) > 0) stop("gives the plot arguments, which a drawing step takes as its own")
     args <- steps[[step]][['args']]
+    if (judged) return (list(step = step, type = type, fn = steps[[step]][['fn']], needs = list()))
     return (list(step = step, type = type, fn = steps[[step]][['fn']], kind = NULL, args = args,
                  columns = rank_args(mieco_entry(steps[[step]][['fn']])[['params']], args)))
   }
@@ -1393,17 +1680,32 @@ check_plot <- function (def, steps, plot, wired, data, state = list()) {
     if (inherits(own[[arg]], "page_role") && !arg %in% offered)
       if (!is.null(value <- role_value(own[[arg]], state))) frames[[arg]] <- value
   for (arg in intersect(names(wired), offered)) args[[arg]] <- wired[[arg]]
+  defaulted <- setdiff(names(args), names(given))
   for (arg in names(given)) args[[arg]] <- given[[arg]]
 
-  # One handler: a condition raised in a handler of `tryCatch()` is caught
-  # by the handlers after it, so a need raised by a handler of its own
-  # would come out as a problem in the plot.
-  args <- tryCatch(
-    expr  = mieco_check(plot_fn, args, data = data, kind = kind),
-    error = function (e) {
-      if (inherits(e, "mieco_input_error")) stop(needs_condition(list(need_from_input_error(e))))
-      stop(call. = FALSE, "has a problem in the plot: ", plain_message(e))
-    })
+  # A default that has no effect with the other arguments is left out, as
+  # for a step (`step_call()`).
+  resolved <- mieco_resolve(plot_fn, args, data, kind)
+  idle     <- intersect(defaulted, names(Filter(function (p) isFALSE(p[['active']]), resolved[['params']])))
+  if (length(idle) > 0) {
+    args     <- args[setdiff(names(args), idle)]
+    resolved <- mieco_resolve(plot_fn, args, data, kind)
+  }
+
+  # Each problem is a need; one with an argument the page does not offer
+  # makes the request malformed, unless it is about the data.
+  needs <- list()
+  for (p in resolved[['problems']]) {
+    arg <- if (is_scalar_character(p[['arg']])) p[['arg']]
+    if (!is.null(arg) && !arg %in% offered) {
+      if (!identical(p[['type']], "data")) stop(call. = FALSE, "has a problem in the plot: ", sub("[.]$", "", p[['message']]))
+      arg <- NULL
+    }
+    needs[[length(needs) + 1L]] <- list(param = arg, message = sub("[.]$", "", p[['message']]))
+  }
+  if (judged) return (list(step = step, type = type, fn = plot_fn, kind = kind, resolved = resolved, needs = needs))
+  if (length(needs) > 0) stop(needs_condition(needs))
+  args <- resolved[['args']]
 
   # Arguments the worker gives columns of the metadata: the data frame of
   # the columns a role stands for, for an argument only R can give (a map's

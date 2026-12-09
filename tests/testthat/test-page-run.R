@@ -132,10 +132,13 @@ test_that("a page runs on relative abundances, which are not rarefied", {
   expect_no_match(body$methods$text, "rarefied", ignore.case = TRUE)
   expect_match(body$preparation, "proportions as is", ignore.case = TRUE)
 
-  # Asking for a metric that needs counts is refused before a worker is used.
+  # Asking for a metric that needs counts is answered, before a worker is
+  # used, with what to change: mieco's reason, on the metric's control.
   resp <- op$post("/api/page/run", list(page = "ordination", request = list(steps = list(dist = list(metric = needs[[1]]$id)))))
-  expect_identical(resp$status, 400L)
-  expect_match(response_json(resp)$error$message, "counts")
+  expect_identical(resp$status, 200L)
+  said <- response_json(resp)$needs[[1]]
+  expect_identical(said$param, "metric")
+  expect_match(said$message, "whole-number counts")
 
   # And rarefying them.
   resp <- op$post("/api/page/run", list(page = "ordination", request = list(preparation = list(depth = list(route = "rarefy", depth = 100)))))
@@ -295,4 +298,60 @@ test_that("a wide table is sent in part, so that its JSON is quick to make", {
   # And always one row at least.
   expect_identical(table_rows_sent(as.data.frame(matrix(0, 2, table_max_cells * 2))), 1L)
   expect_identical(table_rows_sent(data.frame(a = 1:3)), table_max_rows)
+})
+
+
+test_that("mieco says, for the settings on screen, which choices the data rule out, and what is needed", {
+
+  op <- local_open_project()
+  set_roles(op, list(group = "Body Site"))
+  local_mocked_bindings(job = function (...) stop("a job was started"))
+  resolve <- function (request) {
+    resp <- op$post("/api/page/resolve", list(page = "alpha", request = request))
+    expect_identical(resp$status, 200L, info = resp$body)
+    response_json(resp)
+  }
+
+  # Five body sites rule out a test of two groups, in mieco's words: the
+  # page schema says so for the page's defaults, and so does the answer
+  # for the settings on screen, with the method kept as chosen.
+  schema <- response_json(op$post("/api/page/schema", list(page = "alpha")))$page
+  test   <- Filter(function (s) s$name == "test", schema$steps)[[1]]
+  sel    <- Filter(function (p) p$name == "test", test$params)[[1]]
+  wilcox <- Filter(function (ch) ch$id == "alpha_wilcoxon", sel$choices)[[1]]
+  expect_match(wilcox$disabled, "exactly 2 levels.*\"Body Site\" has 5 levels")
+
+  body <- resolve(list(steps = list(test = list(test = "alpha_wilcoxon"))))
+  expect_identical(body$steps$test$method, "alpha_wilcoxon")
+  expect_match(body$steps$test$choices$alpha_wilcoxon, "\"Body Site\" has 5 levels", fixed = TRUE)
+  expect_null(body$steps$test$choices$alpha_kruskal)
+  expect_match(body$steps$test$choices$alpha_cor, "numeric")
+  expect_identical(body$needs[[1]]$param, "groups")
+  expect_match(body$needs[[1]]$message, "5 levels")
+  # Its controls: the groups in force, no covariates for a test of one
+  # grouping, and why.
+  expect_true(body$steps$test$params$groups$active)
+  expect_false(body$steps$test$params$given$active)
+  expect_match(body$steps$test$params$given$why, "one variable")
+
+  # Two levels allow it; nothing is needed then.
+  body <- resolve(list(steps = list(test = list(test = "alpha_wilcoxon", groups = "Sex"))))
+  expect_null(body$steps$test$choices$alpha_wilcoxon)
+  expect_length(body$needs, 0L)
+  expect_identical(body$plot$step, "test")
+
+  # A value given where it has no effect is left out, as the browser
+  # leaves it out of a run: no need for it.
+  body <- resolve(list(steps = list(test = list(test = "alpha_kruskal", given = list("Age")))))
+  expect_length(body$needs, 0L)
+
+  # A malformed request is refused, as a run is.
+  expect_identical(op$post("/api/page/resolve", list(page = "alpha", request = list(steps = list(nope = list()))))$status, 400L)
+})
+
+
+test_that("a plot's choices that are the names of an attribute of the result come from it", {
+
+  x <- structure(list(), .mieco = list(kind = "da_sensitivity"), settings = list(pseudocount = c(0.5, 1), zeros = c("a", "b")))
+  expect_identical(result_choices(x, "heatmap")$parameter, c("pseudocount", "zeros"))
 })

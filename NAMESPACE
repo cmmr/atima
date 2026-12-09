@@ -39,7 +39,8 @@ importFrom(methods,
 importFrom(mieco,
   count_rollup,
   methods_text,
-  mieco_check,
+  mieco_data,
+  mieco_resolve,
   mieco_schema,
   rarefy
 )

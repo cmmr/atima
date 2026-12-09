@@ -358,6 +358,27 @@ arg_page_request <- function (page_arg = "page", ...) {
   })
 }
 
+#' The settings of a page as a run takes them (`arg_page_request()`),
+#' judged by `page_resolve()`: what mieco says of the controls, for
+#' `/api/page/resolve`. It needs the project's summary in memory, which the
+#' browser always has the server make first (the page schema); without it
+#' the answer says nothing.
+#' @param page_arg  The name of the argument that names the page. It must
+#'                  be declared before this one.
+#' @noRd
+arg_page_resolve <- function (page_arg = "page", ...) {
+  arg_spec("page_resolve", context = TRUE, ..., check = function (x, REQ = NULL, args = list()) {
+    page <- args[[page_arg]]
+    if (!is_one_of(page, built_pages())) stop("cannot be checked without a valid '", page_arg, "'")
+    # Without the summary in memory (just after a restart), mieco says
+    # nothing yet, and the browser goes by the controls' own conditions.
+    summary <- known_summary(REQ)
+    if (is.null(summary)) return (list(steps = list(), plot = NULL, needs = list()))
+    state <- state_effective(state_parse(REQ[['SESSION']][['state']]), summary[['detected']])
+    page_resolve(page, x, summary, state)
+  })
+}
+
 #' The image settings of a page request; see `check_image()`.
 #' @noRd
 arg_image <- function (...) {

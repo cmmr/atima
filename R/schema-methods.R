@@ -38,7 +38,8 @@ method_own_params <- function (step, choice, offered) {
 #' method can use of them depends on its registry row:
 #'
 #'  * a method that compares one grouping (`design` "groups") takes no
-#'    covariates and no model, so the covariates from the roles are dropped;
+#'    covariates and no model, so the covariates from the roles are dropped,
+#'    and so are the groups when the user gives a formula of one variable;
 #'  * a method with a model (`design` "model") takes the covariates as
 #'    `given`, or, when it takes random effects (`random` other than
 #'    "none") and the subjects are known, or when the step's function has no
@@ -62,8 +63,10 @@ finish_design <- function (args, choice, wired, wired_here, given, takes) {
 
   design <- choice[['design']] %||% "none"
 
+  # A method of one variable takes it as `groups` or, given by the user, as
+  # a formula of it, not both.
   if (identical(design, "groups"))
-    return (args[setdiff(names(args), intersect(wired_here, c("given", "formula")))])
+    return (args[setdiff(names(args), intersect(wired_here, c("given", "formula", if ("formula" %in% names(given)) "groups")))])
 
   # The user's own model replaces the covariates from the roles.
   if ("formula" %in% names(given))
@@ -215,7 +218,7 @@ derive_args <- function (d, pending, result, args) {
   # for the count asked of it (`from_result(fewer)`), one fewer each time.
   tries <- list(d[['args']])
   if (!is.null(f <- d[['fewer']])) {
-    most  <- as.integer(d[['args']][[f]] %||% arg_value(mieco_entry(d[['fn']]), list(), f))
+    most  <- as.integer(d[['args']][[f]] %||% mieco_resolve(d[['fn']])[['params']][[f]][['default']])
     tries <- c(tries, lapply(rev(seq_len(max(0L, most - 1L))), function (k) utils::modifyList(d[['args']], stats::setNames(list(k), f))))
   }
   for (a in tries) {

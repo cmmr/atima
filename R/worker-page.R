@@ -97,6 +97,11 @@ work_page_run <- function (ctx, file, out_dir, page, def, request, state, image,
   prepared <- prepare_table(ctx, file, state, prep)
   metadata <- add_role_columns(prepared[['metadata']], request[['made']])
 
+  # What the steps and the plot are given, as mieco judges data: the main
+  # process judged the request by the project's summary (`check_data()`),
+  # which does not know every sample the preparation keeps.
+  known <- prepared_data(prepared, metadata)
+
   # The steps.
   results <- list()
   keys    <- list()
@@ -121,9 +126,9 @@ work_page_run <- function (ctx, file, out_dir, page, def, request, state, image,
     }
     # The prepared table, the metadata and the tree, where the step's
     # function (or the method it passes its `...` on to) takes them, unless
-    # the page omits them or mieco's rules forbid them.
+    # the page omits them or mieco's rules rule them out (`withheld_args()`).
     passed <- Filter(function (arg) step_takes(s, arg), c("data", "tree"))
-    gives  <- setdiff(c(takes, passed), c(def[['chain']][[name]][['omit']], rules_forbid(s[['fn']], s[['args']])))
+    gives  <- setdiff(c(takes, passed), c(def[['chain']][[name]][['omit']], s[['withhold']]))
     if ("counts" %in% gives && !"counts" %in% names(from)) {
       call_args[['counts']]      <- prepared[['counts']]
       inputs[[name]][['counts']] <- "counts"
@@ -140,6 +145,11 @@ work_page_run <- function (ctx, file, out_dir, page, def, request, state, image,
     }
 
     keys[[name]] <- hash_key("step", list(mieco_schema_hash(), s[['fn']], s[['args']], in_keys))
+
+    # The call judged again with the data it is given: what the settings
+    # still need is a need, as the main process would have said, not a
+    # failed run.
+    rejudge_step(def, name, s, call_args, names(from), known)
 
     # A drawing step is not run here: the figure is its call.
     if (draws_itself(s[['fn']])) {
@@ -179,6 +189,7 @@ work_page_run <- function (ctx, file, out_dir, page, def, request, state, image,
   if (!draws) {
     plot     <- result_plot(plot, results[[step]], request[['steps']][[step]][['fn']])
     warnings <- c(warnings, attr(plot, "note"))
+    rejudge_plot(plot, known)
   }
   fig   <- draw_page_plot(
     out_dir, keys[[step]], if (draws) drawing[[step]] else results[[step]], plot, metadata, image,
@@ -230,6 +241,68 @@ work_page_run <- function (ctx, file, out_dir, page, def, request, state, image,
     frames      = frames,
     request     = if (full) request,
     data        = data )
+}
+
+
+#______________________________________________________________________________
+#' What the prepared table and the metadata hold, as `mieco::mieco_data()`
+#' summarizes them for `mieco::mieco_resolve()`: the samples of each level
+#' among those kept, the values missing, the features left, what the table
+#' holds; and whether there is a tree (the summary leaves out its tips: at
+#' a rank of the taxonomy, the features are not its tips).
+#' @noRd
+prepared_data <- function (prepared, metadata) {
+  out <- mieco_data(unclass_counts(prepared[['counts']]), metadata)
+  out[['tree']] <- !is.null(prepared[['tree']])
+  out
+}
+
+
+#' A prepared table as a plain matrix, for `mieco_data()`: without the
+#' record of what mieco did to it, which is no part of the values.
+#' @noRd
+unclass_counts <- function (counts) {
+  attr(counts, ".mieco") <- NULL
+  if (inherits(counts, "mieco")) class(counts) <- setdiff(class(counts), "mieco")
+  counts
+}
+
+
+#' Judge a step's call again with the data it is given (`prepared_data()`),
+#' before it runs: each of `mieco::mieco_resolve()`'s problems is a need,
+#' which names its control where the page shows it. The inputs from other
+#' steps are not judged: the main process judged their stand-ins.
+#' @param s          The checked step, `list(fn, own, args, derive)`.
+#' @param call_args  The arguments it is called with, those worked out from
+#'                   another step's result among them.
+#' @param from       The names of the arguments that are other steps'
+#'                   results.
+#' @noRd
+rejudge_step <- function (def, name, s, call_args, from, known) {
+  params <- mieco_entry(s[['fn']])[['params']]
+  r_only <- vapply(Filter(function (p) isTRUE(p[['r_only']]), params), `[[`, "", "name")
+  args   <- c(s[['args']], call_args[intersect(names(call_args), s[['derive']])])
+  args   <- args[setdiff(names(args), c(r_only, from))]
+  r      <- passed_on(mieco_resolve(s[['fn']], args, known), s[['fn']], s[['own']], args, known)
+  probs  <- Filter(function (p) !isTRUE(p[['arg']] %in% c(from, r_only)), r[['problems']])
+  if (length(probs) == 0) return (invisible())
+  shown <- step_shown(def[['chain']][[name]], s[['fn']], s[['own']])
+  stop(needs_condition(lapply(probs, function (p) need_entry(def, name, list(
+    param = if (isTRUE(p[['arg']] %in% shown)) p[['arg']], message = sub("[.]$", "", p[['message']]) )))))
+}
+
+
+#' Judge the plot's arguments again with the data it is drawn with, as a
+#' step's (`rejudge_step()`): needs that name no step, which `work_page()`
+#' makes the plot's.
+#' @param plot  From `result_plot()`.
+#' @noRd
+rejudge_plot <- function (plot, known) {
+  probs <- mieco_resolve(plot[['fn']], plot[['args']], known, plot[['kind']])[['problems']]
+  if (length(probs) == 0) return (invisible())
+  shown <- names(offered_params(mieco_entry(plot[['fn']])[['kinds']][[plot[['kind']]]][['args']]))
+  stop(needs_condition(lapply(probs, function (p) list(
+    param = if (isTRUE(p[['arg']] %in% shown)) p[['arg']], message = sub("[.]$", "", p[['message']]) ))))
 }
 
 
@@ -473,9 +546,11 @@ result_plot <- function (plot, result, fn) {
 }
 
 
-#' The choices of plot arguments that are in the result (mieco's
-#' `choices_in`: simper's pairs, a model's covariates, the metrics of
-#' `alpha_test()`), for the browser's controls of its plots, by argument.
+#' The choices of plot arguments that are in the result, for the browser's
+#' controls of its plots, by argument: the values of a column of the
+#' result's table (mieco's `choices_in`: simper's pairs, a model's
+#' covariates, the metrics of `alpha_test()`), or the names of one of its
+#' attributes (`choices_attr`: the settings `da_sensitivity()` varied).
 #' @param types  The result's plot types.
 #' @return A named list of vectors; empty where none of its plots has one.
 #' @noRd
@@ -488,8 +563,14 @@ result_choices <- function (x, types) {
     kind  <- intersect(kinds, names(entry))
     if (length(kind) == 0) next
     for (a in entry[[kind[[1]]]][['args']]) {
+      if (!is.null(out[[a[['name']]]])) next
+      if (!is.null(at <- a[['choices_attr']])) {
+        got <- names(attr(x, at, exact = TRUE))
+        if (length(got) > 0) out[[a[['name']]]] <- as.character(got)
+        next
+      }
       col <- a[['choices_in']]
-      if (is.null(col) || !is.null(out[[a[['name']]]])) next
+      if (is.null(col)) next
       if (is.null(df)) df <- tryCatch(as.data.frame(x), error = function (e) data.frame())
       if (col %in% names(df)) {
         values <- unique(df[[col]][!is.na(df[[col]])])

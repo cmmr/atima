@@ -237,10 +237,11 @@ test_that("presets resolve to recommended methods the data can use: counts or pr
   expect_match(steps[[which(pages == "reads")]]$message, "whole-number counts")
   da <- steps[[which(pages == "da-test")]]
   expect_identical(da$status, "ready")
-  def <- page_def("da-test")
-  ctx <- page_choice_context(def, x$summary, x$state)
-  m   <- step_method(def$chain$test, da$request$steps$test$test)
-  expect_null(choice_disabled(m$choice, ctx))
+  def  <- page_def("da-test")
+  data <- check_data(x$summary, x$state)
+  m    <- step_method(def$chain$test, da$request$steps$test$test)
+  expect_null(step_disabled(def$chain$test, list(test = m$id, groups = "Body Site"), data)[[m$id]])
+  expect_match(step_disabled(def$chain$test, list(test = "deseq2", groups = "Body Site"), data)[["deseq2"]], "whole-number counts")
   expect_identical(m$choice$tier, "recommended")
 
   # Every step of every workflow, resolved for a project, is what the page
