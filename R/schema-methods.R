@@ -128,16 +128,18 @@ methods_results <- function (results) {
 }
 
 
-#' Does a step's call take the metadata: its function, or the method its
-#' function passes its `...` on to (`da_sensitivity()`'s base run)?
-#' @param s  A checked step, `list(fn, own, args)`.
+#' Does a step's call take a data argument (the metadata, the tree): its
+#' function, or the method its function passes its `...` on to
+#' (`da_sensitivity()`'s base run, the tree of `count_ord()`'s DPCoA)?
+#' @param s    A checked step, `list(fn, own, args)`.
+#' @param arg  The argument's name.
 #' @noRd
-step_takes_data <- function (s) {
+step_takes <- function (s, arg) {
   takes <- names(formals(getExportedValue("mieco", s[['fn']])))
-  if ("data" %in% takes) return (TRUE)
+  if (arg %in% takes) return (TRUE)
   own <- s[['own']]
   "..." %in% takes && is_scalar_character(own) && !is.na(own) && own %in% getNamespaceExports("mieco") &&
-    "data" %in% names(formals(getExportedValue("mieco", own)))
+    arg %in% names(formals(getExportedValue("mieco", own)))
 }
 
 

@@ -122,7 +122,8 @@ work_page_run <- function (ctx, file, out_dir, page, def, request, state, image,
     # The prepared table, the metadata and the tree, where the step's
     # function (or the method it passes its `...` on to) takes them, unless
     # the page omits them or mieco's rules forbid them.
-    gives <- setdiff(c(takes, if (step_takes_data(s)) "data"), c(def[['chain']][[name]][['omit']], rules_forbid(s[['fn']], s[['args']])))
+    passed <- Filter(function (arg) step_takes(s, arg), c("data", "tree"))
+    gives  <- setdiff(c(takes, passed), c(def[['chain']][[name]][['omit']], rules_forbid(s[['fn']], s[['args']])))
     if ("counts" %in% gives && !"counts" %in% names(from)) {
       call_args[['counts']]      <- prepared[['counts']]
       inputs[[name]][['counts']] <- "counts"

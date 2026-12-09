@@ -235,3 +235,20 @@ test_that("Ordination starts on two axes, where the method takes them, and says 
   # A role made into a column of its own (the controls) is not offered so.
   expect_false("neg" %in% names(page_schema_of(op, "contaminants")$role_args))
 })
+
+
+test_that("Ordination gives the tree to a method that count_ord() passes it on to", {
+
+  # count_ord() has no `tree` of its own: it passes its `...` on to DPCoA
+  # and phylogenetic RPCA, which need one.
+  op <- local_open_project()
+  set_roles(op, list(group = "Body Site"))
+
+  body <- page_run(op, "ordination", list(steps = list(ord = list(method = "dpcoa"))))
+  expect_null(body$needs)
+  expect_page_result(op, "ordination", body, "ord", words = "Double Principal Coordinate", calls = "dpcoa(counts, n_axes = 2, tree = tree)")
+
+  body <- page_run(op, "ordination", list(steps = list(ord = list(method = "rpca_phylo"))))
+  expect_null(body$needs)
+  expect_match(body$code, "rpca_phylo(counts, n_axes = 2, tree = tree)", fixed = TRUE)
+})
