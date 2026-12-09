@@ -190,6 +190,45 @@ test_that("a state that does not fit the project is refused, saying why", {
 })
 
 
+test_that("a role cannot name an ignored column, and a role whose column is ignored is not set", {
+
+  # hmp50 with a column of one value, which is detected as one to ignore.
+  biom <- withCallingHandlers(rbiom::hmp50$clone(), warning = function (w) {
+    if (grepl("native encoding|translated to UTF-8", conditionMessage(w))) invokeRestart("muffleWarning") })
+  md <- as.data.frame(biom$metadata)
+  md$Cohort <- "Only"
+  biom$metadata <- md
+  summary <- biom_summary(biom)
+  expect_identical(as.character(summary$detected$columns$Cohort), "ignore")
+
+  # Refused when set: on a column ignored as detected, or by the classes
+  # the same state gives; a class of the user's that keeps it is enough.
+  refused <- function (state, pattern) expect_error(check_state(state, summary), pattern)
+  refused(list(roles = list(group = list("Cohort"))), "names a column, 'Cohort', for sample groups that is ignored")
+  refused(list(roles = list(group = list("Sex")), columns = list(Sex = "ignore")), "'Sex', for sample groups that is ignored")
+  refused(list(roles = list(subject = "Cohort")), "is ignored")
+  refused(list(roles = list(control = list(column = "Cohort", levels = list("Only")))), "is ignored")
+  expect_identical(check_state(list(roles = list(group = list("Cohort")), columns = list(Cohort = "categorical")), summary)$roles$group, "Cohort")
+
+  # A role stored on a column that is ignored now is not set; a role of
+  # several columns keeps the others.
+  stored <- list(confirmed = TRUE, roles = list(group = c("Cohort", "Sex"), subject = "Cohort", covariates = "Age"),
+                 columns = list(Age = "ignore"))
+  state  <- state_effective(stored, summary$detected)
+  expect_identical(state$roles, list(group = "Sex"))
+  expect_length(state_effective(list(confirmed = TRUE, roles = list(group = "Cohort")), summary$detected)$roles, 0L)
+  expect_match(page_unmet(page_def("group-tests"), state_effective(list(confirmed = TRUE, roles = list(group = "Cohort")), summary$detected)), "sample groups")
+
+  # Made to fit a file that makes a role's column one to ignore: cleared,
+  # and said so.
+  fitted <- state_fit(list(confirmed = TRUE, roles = list(group = list("Cohort", "Sex"), subject = "Cohort")), summary)
+  expect_identical(fitted$state$roles, list(group = "Sex"))
+  expect_true(any(grepl("'Cohort', is ignored now", fitted$notes, fixed = TRUE)))
+  kept <- state_fit(list(confirmed = TRUE, roles = list(subject = "Cohort"), columns = list(Cohort = "categorical")), summary)
+  expect_identical(kept$state$roles, list(subject = "Cohort"))
+})
+
+
 test_that("the state is saved with the project, and a copy keeps it", {
 
   REQ <- local_test_req(auth = "none")

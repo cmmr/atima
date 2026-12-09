@@ -147,6 +147,11 @@ state_effective <- function (stored, detected) {
   if (!is.null(stored[['columns']]))
     out[['columns']] <- utils::modifyList(out[['columns']], stored[['columns']])
 
+  # A role whose column is ignored is not set: the pages never see the
+  # column (`apply_columns()`), as the roles screen never offers it. A
+  # state stored before roles on ignored columns were refused may have one.
+  out[['roles']] <- roles_not_ignored(out[['roles']], out[['columns']])
+
   if (!is.null(stored[['preparation']]))
     for (key in c("samples", "rank", "depth"))
       if (key %in% names(stored[['preparation']]))
@@ -164,6 +169,27 @@ state_effective <- function (stored, detected) {
     out[['preparation']][['depth']] <- list(route = "as_is")
 
   out
+}
+
+
+#' Roles without the columns that are ignored: a role of several columns
+#' keeps the others; any other role whose column is ignored is left out.
+#' @param columns  The columns' classes in force, by column.
+#' @noRd
+roles_not_ignored <- function (roles, columns) {
+  ignored <- names(Filter(function (k) identical(as.character(unlist(k)), "ignore"), columns %||% list()))
+  if (length(ignored) == 0 || length(roles) == 0) return (roles)
+  for (role in names(roles)) {
+    value <- roles[[role]]
+    if (role %in% state_roles_many) {
+      value <- setdiff(as.character(unlist(value)), ignored)
+      roles[role] <- list(if (length(value) > 0) value)
+    } else {
+      col <- if (is.list(value)) value[['column']] else value
+      if (any(as.character(unlist(col)) %in% ignored)) roles[role] <- list(NULL)
+    }
+  }
+  Filter(Negate(is.null), roles)
 }
 
 
@@ -294,10 +320,10 @@ state_unboxed <- function (state) {
 #' Check a state sent by the browser against the project's summary.
 #'
 #' The state is given whole: what is left out is not set. A role that is
-#' set must name columns the project has; a control's levels must be values
-#' of its column; the preparation's samples, rank and depth must be ones
-#' the project can have; and proportions and other abundances cannot be
-#' rarefied.
+#' set must name columns the project has and does not ignore; a control's
+#' levels must be values of its column; the preparation's samples, rank and
+#' depth must be ones the project can have; and proportions and other
+#' abundances cannot be rarefied.
 #'
 #' @param state    The state, as parsed from the request's JSON.
 #' @param summary  The project's summary (`biom_summary()`).
@@ -340,6 +366,19 @@ check_state <- function (state, summary) {
   bad <- setdiff(names(roles), state_roles)
   if (length(bad) > 0) stop("has an unknown role '", shown(bad[[1]]), "'")
 
+  # A role cannot name a column that is ignored, by the classes this state
+  # gives or else as detected: the pages never see it.
+  ignored <- function (x) {
+    kind <- if (is.list(state[['columns']])) state[['columns']][[x]]
+    kind <- if (!is.null(kind)) as.character(unlist(kind)) else detected[['columns']][[x]]
+    identical(kind, "ignore")
+  }
+  role_column <- function (x, what, class = NULL) {
+    x <- column(x, what, class)
+    if (ignored(x)) stop("names a column, '", shown(x), "', for ", what, " that is ignored")
+    x
+  }
+
   out[['roles']] <- list()
   for (role in names(roles)) {
 
@@ -350,12 +389,12 @@ check_state <- function (state, summary) {
     if (role %in% state_roles_many) {
       value <- unlist(value)
       if (!is.character(value) || anyDuplicated(value)) stop("needs distinct columns for ", what)
-      for (v in value) column(v, what)
+      for (v in value) role_column(v, what)
       out[['roles']][[role]] <- unname(value)
 
     } else if (role %in% state_roles_levels) {
       if (!is.list(value)) stop("needs a column and its values for ", what)
-      col    <- column(value[['column']], what, "categorical")
+      col    <- role_column(value[['column']], what, "categorical")
       levels <- as.character(unlist(value[['levels']]))
       if (length(levels) == 0) stop("needs at least one value of '", shown(col), "' for ", what)
       unknown <- setdiff(levels, as.character(unlist(fields[[col]][['levels']])))
@@ -365,7 +404,7 @@ check_state <- function (state, summary) {
     } else {
       class <- if (role %in% c("time", "concentration", "load", "latitude", "longitude")) "numeric"
       if (role == "time") class <- NULL
-      out[['roles']][[role]] <- column(unlist(value), what, class)
+      out[['roles']][[role]] <- role_column(unlist(value), what, class)
     }
   }
 
@@ -474,28 +513,36 @@ state_fit <- function (stored, summary) {
     out[['data_type']] <- NULL
   type <- out[['data_type']] %||% plain_detected(summary[['detected']])[['data_type']]
 
-  # Roles.
-  for (role in names(out[['roles']])) {
-    value <- out[['roles']][[role]]
-    if (role %in% state_roles_many)
-      value <- intersect(as.character(unlist(value)), names(fields))
-    if (role %in% state_roles_levels && is.list(value))
-      value[['levels']] <- intersect(as.character(unlist(value[['levels']])), as.character(unlist(fields[[as.character(value[['column']])[1]]][['levels']])))
-    part <- stats::setNames(list(value), role)
-    if (length(unlist(value)) > 0 && fits(list(data_type = type, roles = part))) {
-      out[['roles']][[role]] <- value
-    } else {
-      out[['roles']][role] <- list(NULL)
-      notes <- c(notes, sprintf("The project no longer has the column the role '%s' named, so that role was cleared.", state_role_labels[[role]]))
-    }
-  }
-  if (!is.null(out[['roles']])) out[['roles']] <- Filter(Negate(is.null), out[['roles']])
-
   # Column classes, of columns the project still has, as they still can be.
   if (!is.null(out[['columns']]))
     out[['columns']] <- Filter(Negate(is.null), lapply(stats::setNames(nm = names(out[['columns']])), function (col) {
       part <- stats::setNames(list(out[['columns']][[col]]), col)
       if (fits(list(columns = part))) out[['columns']][[col]] }))
+
+  # Roles, checked with those classes: a column the new file makes one to
+  # ignore (the same value everywhere), with no class of the user's, can
+  # have no role either.
+  classes <- utils::modifyList(plain_detected(summary[['detected']])[['columns']] %||% list(), out[['columns']] %||% list())
+  ignored <- names(Filter(function (k) identical(as.character(unlist(k)), "ignore"), classes))
+  for (role in names(out[['roles']])) {
+    value <- out[['roles']][[role]]
+    if (role %in% state_roles_many)
+      value <- setdiff(intersect(as.character(unlist(value)), names(fields)), ignored)
+    if (role %in% state_roles_levels && is.list(value))
+      value[['levels']] <- intersect(as.character(unlist(value[['levels']])), as.character(unlist(fields[[as.character(value[['column']])[1]]][['levels']])))
+    part <- stats::setNames(list(value), role)
+    if (length(unlist(value)) > 0 && fits(list(data_type = type, roles = part, columns = out[['columns']]))) {
+      out[['roles']][[role]] <- value
+    } else {
+      col <- as.character(unlist(if (is.list(value)) value[['column']] else out[['roles']][[role]]))
+      out[['roles']][role] <- list(NULL)
+      notes <- c(notes, if (length(col) == 1 && col %in% ignored)
+        sprintf("The column the role '%s' named, '%s', is ignored now, so that role was cleared.", state_role_labels[[role]], col)
+      else
+        sprintf("The project no longer has the column the role '%s' named, so that role was cleared.", state_role_labels[[role]]))
+    }
+  }
+  if (!is.null(out[['roles']])) out[['roles']] <- Filter(Negate(is.null), out[['roles']])
 
   # The preparation.
   prep <- out[['preparation']]
