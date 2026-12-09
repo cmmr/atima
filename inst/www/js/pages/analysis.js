@@ -164,7 +164,9 @@ export function show(container, id, settings = null, embed = null) {
   function setValue(step, name, value) {
     const mine = { ...(st.values[step] || {}) };
     if (value === UNSET) delete mine[name]; else mine[name] = value;
-    st = { ...st, values: { ...st.values, [step]: mine } };
+    // A value the method now chosen does not offer (the last method's
+    // `norm`) is dropped: its control shows its default (`prune()`).
+    st = S.prune(schema, { ...st, values: { ...st.values, [step]: mine } }, store.get('biom'));
     drawControls();
     changed();
     followRole(name, value);
@@ -384,7 +386,9 @@ export function show(container, id, settings = null, embed = null) {
     });
 
     const now = currentPlot();
-    const pl  = now && S.plotFor(schema, now.step, now.type);
+    const def = now && S.plotFor(schema, now.step, now.type);
+    // The plot's choices a rule refuses with the other settings, marked.
+    const pl  = def && { ...def, params: S.withRuled(def.params, (S.saidOfPlot(ans, def) || {}).choices) };
     const key = pl ? `${pl.step}/${pl.type}` : null;
     const pv      = key ? st.plotValues[key] || {} : {};
     const plotBox = pl && pl.params.length
@@ -461,11 +465,14 @@ export function show(container, id, settings = null, embed = null) {
   }
 
   // The needs marked are mieco's for the settings on screen, once it has
-  // said; until then, those of the last run.
+  // said, and those of the last run while its message is on screen (what
+  // only the run finds, from the data as prepared, mieco cannot say of the
+  // settings alone); until mieco has said, those of the last run.
   function markNeeds() {
     for (const el of aside.querySelectorAll('.control.needed')) el.classList.remove('needed');
     const ans = said();
-    for (const n of ans && ans.fresh ? ans.needs || [] : needs) {
+    const ran = !message.hidden && message.classList.contains('needs');
+    for (const n of ans && ans.fresh ? [...(ans.needs || []), ...(ran ? needs : [])] : needs) {
       const el = n.param && needControl(n);
       if (!el) continue;
       el.classList.add('needed');

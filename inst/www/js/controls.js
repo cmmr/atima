@@ -177,9 +177,12 @@ const editors = {
     const def = S.defaultOf(p);
     // Choices from one of mieco's registries (a transform, say) have names
     // and say what they are for: a picker shows the short name, and in the
-    // open list the long one and what it is for.
+    // open list the long one and what it is for. A choice a rule refuses
+    // with the other settings (`ruled`) is disabled, with mieco's reason.
+    const ruled = c => (p.ruled && typeof S.choiceId(c) === 'string' && p.ruled[S.choiceId(c)]) || null;
     if ((p.choices || []).some(c => c !== null && typeof c === 'object')) {
-      const opts = p.choices.map(c => c !== null && typeof c === 'object' ? choiceOption(c) : { value: c, label: c === 'auto' && p.auto ? autoText(p, env) : String(c) });
+      const opts = p.choices.map(c => ({ ...(c !== null && typeof c === 'object' ? choiceOption(c) : { value: c, label: c === 'auto' && p.auto ? autoText(p, env) : String(c) }),
+        ...(ruled(c) ? { disabled: ruled(c) } : {}) }));
       if (!opts.some(o => S.same(o.value, def)))
         opts.unshift({ value: def, label: describe(p, def, env), desc: p.auto ? noDot(p.auto) : p.null ? noDot(p.null) : null });
       if (p.null !== undefined && def !== null && !p.auto) opts.push({ value: null, label: describe(p, null), desc: noDot(p.null) });
@@ -188,7 +191,8 @@ const editors = {
     }
     // A plain list of words, which may also take a yes/no (`spiders`).
     // "auto" among the words (t-SNE's gradient) reads as the others do.
-    const opts = (p.choices || []).map(c => ({ value: c, label: c === 'auto' && p.auto ? autoText(p, env) : String(c) }));
+    const opts = (p.choices || []).map(c => ({ value: c, label: c === 'auto' && p.auto ? autoText(p, env) : String(c),
+      disabled: !!ruled(c), title: ruled(c) ? `Not available: ${ruled(c)}` : null }));
     if (!opts.some(o => S.same(o.value, def)))
       opts.unshift({ value: def, label: describe(p, def, env), title: p.auto ? noDot(p.auto) : p.null ? noDot(p.null) : null });
     if (p.null !== undefined && def !== null && !p.auto) opts.push({ value: null, label: describe(p, null), title: noDot(p.null) });
@@ -362,6 +366,12 @@ export function control(p, { value, set, active = true, why = null, env }) {
   if (ed === null) return null;
   if (ed instanceof Node) row.body.append(ed);
   else { row.body.append(ed.inline); if (ed.below) row.more.append(ed.below); }
+  // A value that a rule refuses with the other settings stays chosen,
+  // marked, with mieco's reason: the user changes it, not the page (the
+  // page lists it among what to set).
+  const refused = S.ruledOut(p, value === UNSET ? S.defaultOf(p) : value);
+  if (refused) row.body.append(tip(h('span.control-warn-mark.off', { tabindex: 0, role: 'img', 'aria-label': `Not available: ${refused}` },
+    icon('ban')), `Not available: ${refused}`));
   row.describe();
   if (!active) row.el.classList.add('inactive');
   row.el.dataset.param = p.name;
@@ -383,7 +393,8 @@ function severalChoices(p, value, emit, id) {
   const base = def === null || def === undefined ? [] : [].concat(def);
   const el = picker({
     id, multiple: true, wide: true, placeholder: p.null ? noDot(p.null) : 'None',
-    options: (p.choices || []).map(c => c !== null && typeof c === 'object' ? choiceOption(c) : { value: c, label: String(c) }),
+    options: (p.choices || []).map(c => ({ ...(c !== null && typeof c === 'object' ? choiceOption(c) : { value: c, label: String(c) }),
+      ...(p.ruled && p.ruled[S.choiceId(c)] ? { disabled: p.ruled[S.choiceId(c)] } : {}) })),
     value: Array.isArray(value) ? value : (value === UNSET || value === null ? base : [value]),
     onchange: v => emit(v.length && !S.same(v, base) ? v : UNSET) });
   return { inline: el, below: el.chips };

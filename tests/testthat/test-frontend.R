@@ -379,6 +379,80 @@ test_that("settings that no longer suit the page or the project are dropped", {
 })
 
 
+test_that("a stored choice that mieco no longer offers is back at its default, judged by the method chosen", {
+
+  op <- local_open_project()
+  set_roles(op, list(group = "Body Site"))
+  js <- local_js("schema.js")
+  js$eval(paste0("const biom = ", toJSON(op$BIOM, auto_unbox = TRUE, null = "null", digits = NA), ";"))
+  js$eval(paste0("const core = (", op$post("/api/page/schema", list(page = "core"))$body, ").page;"))
+  js$eval(paste0("const da = (", op$post("/api/page/schema", list(page = "da-test"))$body, ").page;"))
+
+  # The owner's CLR on Core features, from before mieco offered percent or
+  # none only: the control shows its default. A choice it offers is kept.
+  expect_identical(js$get("JSON.stringify(prune(core, { values: { core: { norm: 'clr' } } }, biom).values.core)"), "{}")
+  expect_identical(js$get("prune(core, { values: { core: { norm: 'none' } } }, biom).values.core.norm"), "none")
+
+  # A method's own `norm` is judged by that method's choices: the Wilcoxon
+  # test offers CLR, DESeq2 does not. Kept from another method, it is
+  # dropped when the method changes (the page prunes as settings change).
+  expect_identical(js$get("prune(da, { values: { test: { test: 'da_wilcoxon', norm: 'clr' } } }, biom).values.test.norm"), "clr")
+  expect_false(js$get("'norm' in prune(da, { values: { test: { test: 'deseq2', norm: 'clr' } } }, biom).values.test"))
+  expect_identical(js$get("prune(da, { values: { test: { test: 'deseq2', norm: 'tmm' } } }, biom).values.test.norm"), "tmm")
+  analysis <- read_text(www("js", "pages", "analysis.js"))
+  expect_match(analysis, "st = S.prune(schema, { ...st, values: { ...st.values, [step]: mine } }", fixed = TRUE)
+
+  # The server does the same with a request that still has it: no need, no
+  # error, and the default runs.
+  for (req in list(list(page = "core", request = list(steps = list(core = list(norm = "clr")))),
+                   list(page = "da-test", request = list(steps = list(test = list(test = "deseq2", norm = "clr")))))) {
+    resp <- op$post("/api/page/resolve", req)
+    expect_identical(resp$status, 200L, info = resp$body)
+    expect_length(response_json(resp)$needs, 0L)
+  }
+})
+
+
+test_that("choices a rule refuses with the other settings are disabled with mieco's reason, and a value they rule out needs changing", {
+
+  op <- local_open_project()
+  set_roles(op, list(group = "Body Site"))
+  js <- local_js("schema.js")
+  js$eval(paste0("const da = (", op$post("/api/page/schema", list(page = "da-test"))$body, ").page;"))
+  sent <- list(page = "da-test", request = list(steps = list(test = list(test = "maaslin2", transform = "log", norm = "clr"))))
+  js$eval(paste0("const answer = { ...", op$post("/api/page/resolve", sent)$body, ", fresh: true };"))
+  js$eval("const step = withSaid(da.steps[0], saidFor(answer, 'test'));
+           const own  = name => step.methods.maaslin2.find(p => p.name === name);")
+
+  # MaAsLin 2's transform and norm: each of the two marks the other's
+  # choice, with mieco's reason; the selector's choices keep theirs.
+  expect_match(js$get("own('norm').ruled.clr"), "can't be \"clr\" when `transform` is \"log\"", fixed = TRUE)
+  expect_match(js$get("ruledOut(own('transform'), 'logit')"), "\"percent\" or \"none\"", fixed = TRUE)
+  expect_null(js$get("ruledOut(own('norm'), 'tmm')"))
+  expect_true(js$get("step.params.find(p => p.name === 'test').choices.some(c => c.id === 'maaslin2')"))
+  # With nothing said, no marks are left over.
+  expect_false(js$get("'ruled' in withSaid(step, { choices: {} }).methods.maaslin2.find(p => p.name === 'norm')"))
+
+  # The value ruled out stays chosen and is what the page asks to change,
+  # naming its control, for the run as for what mieco says.
+  expect_identical(js$get("answer.needs.map(n => n.param)"), "norm")
+  body <- response_json(op$post("/api/page/run", sent))
+  expect_identical(vapply(body$needs, `[[`, "", "param"), "norm")
+
+  # The controls show it: disabled choices in a drop-down and a picker
+  # alike, and the chosen value marked with the reason.
+  controls <- read_text(www("js", "controls.js"))
+  expect_match(controls, "disabled: !!ruled(c), title: ruled(c) ? `Not available: ${ruled(c)}` : null", fixed = TRUE)
+  expect_match(controls, "...(ruled(c) ? { disabled: ruled(c) } : {})", fixed = TRUE)
+  expect_match(controls, "const refused = S.ruledOut(p, value === UNSET ? S.defaultOf(p) : value);", fixed = TRUE)
+
+  # A need the last run found stays marked while its message is on screen,
+  # though mieco's fresh answer for the same settings has none.
+  analysis <- read_text(www("js", "pages", "analysis.js"))
+  expect_match(analysis, "ans && ans.fresh ? [...(ans.needs || []), ...(ran ? needs : [])] : needs", fixed = TRUE)
+})
+
+
 test_that("the browser reads mieco's conditions as mieco does", {
 
   # mieco's own cases of its conditions (`inst/schema/conditions.json`,

@@ -43,19 +43,23 @@ api_page_schema <- function (REQ, page) {
 #' @param request  From `arg_page_resolve()`.
 #' @return `list(steps, plot, needs)`: `steps`, by step that is on, each
 #'         `list(method, params, choices)`, `params` by argument each
-#'         `list(active, why, required)`, `choices` by id the reason it
-#'         cannot be used or `null`; `plot`, `list(step, type, params)` or
-#'         `null`; `needs`, as `/api/page/run` gives them.
+#'         `list(active, why, required)`, `choices` by argument, then by
+#'         choice, the reason it cannot be used or `null`; `plot`,
+#'         `list(step, type, params, choices)` or `null`; `needs`, as
+#'         `/api/page/run` gives them.
 #' @noRd
 api_page_resolve <- function (REQ, page, request) {
   named <- function (x) if (length(x) == 0) structure(list(), names = character(0)) else x
+  # By control, then by choice, why it cannot be used (`null` if it can).
+  choices <- function (x) named(lapply(x, function (by) named(lapply(by, function (why) if (!is.null(why)) unbox(why)))))
   list(
     steps = named(lapply(request[['steps']], function (s) list(
       method  = if (!is.null(s[['method']])) unbox(s[['method']]),
       params  = named(page_schema_json(s[['params']])),
-      choices = named(lapply(s[['choices']], function (why) if (!is.null(why)) unbox(why))) ))),
+      choices = choices(s[['choices']]) ))),
     plot  = if (!is.null(p <- request[['plot']])) list(
-      step = unbox(p[['step']]), type = unbox(p[['type']]), params = named(page_schema_json(p[['params']])) ),
+      step = unbox(p[['step']]), type = unbox(p[['type']]), params = named(page_schema_json(p[['params']])),
+      choices = choices(p[['choices']]) ),
     needs = needs_json(request[['needs']]) )
 }
 

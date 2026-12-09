@@ -88,9 +88,11 @@ export function holds(p, value) {
 /**
  * What mieco said of one step's controls, or of the plot's, for the
  * settings on screen: `{params, choices, fresh}`, `params` by control
- * (`{active, why, required}`), `choices` by the selector's choice (why it
- * cannot be used, or null); `fresh` when it was said of these very
- * settings. Null when mieco has said nothing of it.
+ * (`{active, why, required}`), `choices` by control, then by choice, why
+ * it cannot be used (every choice of the selector, null for one that can
+ * be; of the other controls, those a rule refuses with the other
+ * settings); `fresh` when it was said of these very settings. Null when
+ * mieco has said nothing of it.
  * @param {object|null} answer  `/api/page/resolve`'s answer, with `fresh`.
  * @param {string} name  A step's name, or '.plot'.
  */
@@ -130,20 +132,53 @@ export function stepControls(step, values, said = null) {
 }
 
 /**
- * A step whose selector's choices carry the reasons mieco gave why they
- * cannot be used with the settings on screen (`said`), in place of those
- * the page schema has for the page's default settings.
+ * A step whose controls' choices carry the reasons mieco gave why they
+ * cannot be used with the settings on screen (`said`): the selector's in
+ * place of those the page schema has for the page's default settings, and
+ * the other controls' as `ruled` (`withRuled()`), the method's own among
+ * them.
  */
 export function withSaid(step, said) {
-  if (!step.selector || !said || !said.choices) return step;
-  const params = step.params.map(p => p.name !== step.selector ? p : {
+  const by = said && said.choices && typeof said.choices === 'object' && !Array.isArray(said.choices) ? said.choices : null;
+  if (!by) return step;
+  const mine = (step.selector && by[step.selector]) || null;
+  const params = withRuled(step.params, by).map(p => p.name !== step.selector || !mine ? p : {
     ...p, choices: (p.choices || []).map(c => {
-      if (!c || typeof c !== 'object' || !Object.prototype.hasOwnProperty.call(said.choices, c.id)) return c;
+      if (!c || typeof c !== 'object' || !Object.prototype.hasOwnProperty.call(mine, c.id)) return c;
       const out = { ...c };
-      if (said.choices[c.id]) out.disabled = said.choices[c.id]; else delete out.disabled;
+      if (mine[c.id]) out.disabled = mine[c.id]; else delete out.disabled;
       return out;
     }) });
-  return { ...step, params };
+  const methods = step.methods ? Object.fromEntries(Object.entries(step.methods).map(([id, ps]) => [id, withRuled(ps, by)])) : step.methods;
+  return { ...step, params, methods };
+}
+
+/**
+ * Controls whose choices mieco rules out with the other settings carry
+ * them as `ruled`: by choice, the reason. A control of choices that mieco
+ * said nothing of has none. (A selector's are its choices' `disabled`.)
+ * @param {Array} params
+ * @param {object|null} by  What mieco said, by control (`saidFor()`'s `choices`).
+ */
+export function withRuled(params, by) {
+  return params.map(p => {
+    if (p.type !== 'choice' || !p.choices) return p;
+    const ruled = by && by[p.name] && typeof by[p.name] === 'object' && !Array.isArray(by[p.name]) ? by[p.name] : null;
+    if (!ruled && !p.ruled) return p;
+    const out = { ...p };
+    if (ruled) out.ruled = ruled; else delete out.ruled;
+    return out;
+  });
+}
+
+/** Why a control's value is ruled out (`withRuled()`), or null. A selector's chosen method is the selector's to show. */
+export function ruledOut(p, value) {
+  if (!p.ruled) return null;
+  for (const v of [].concat(value ?? [])) {
+    const why = typeof v === 'string' ? p.ruled[v] : null;
+    if (why) return why;
+  }
+  return null;
 }
 
 /** Why a control's conditions leave it without effect, in words. */
@@ -323,8 +358,13 @@ export function coarserRanks(biom, rank = '.otu') {
 /**
  * Settings that no longer suit the page or the project are dropped: values
  * of controls the schema does not have, choices it does not offer, columns
- * the project does not have. A choice the data rule out is kept: it is
- * shown, disabled, with mieco's reason, for the user to change.
+ * the project does not have. The control then shows its default. A
+ * choice is judged by the control of the method chosen: a method's `norm`
+ * that the next method chosen does not offer is dropped (the page prunes
+ * its settings as they change too). A value of a method's own control that
+ * the method chosen does not have is kept, for when it is chosen again, if
+ * a method offers it. A choice the data or the other settings rule out is
+ * kept: it is shown, disabled, with mieco's reason, for the user to change.
  */
 export function prune(schema, st, biom) {
   const names = new Set(columns(biom).map(c => c.name));
@@ -333,20 +373,26 @@ export function prune(schema, st, biom) {
     if (p.type === 'columns' && Array.isArray(v)) return v.every(x => names.has(x));
     if (p.type === 'column_sets' && v && typeof v === 'object')
       return Object.values(v).every(set => [].concat(set).every(x => names.has(x)));
-    if (p.type === 'choice' && p.choices && p.choices.length && typeof v === 'string') {
-      return p.choices.some(x => choiceId(x) === v);
-    }
+    if (p.type === 'choice' && p.choices && p.choices.length && (typeof v === 'string' || Array.isArray(v)))
+      return [].concat(v).every(x => typeof x !== 'string' || (x === 'auto' && !!p.auto) || p.choices.some(c => choiceId(c) === x));
     return true;
   };
 
   const values = {};
   for (const step of schema.steps) {
-    const mine = (st.values || {})[step.name] || {};
-    const all  = [...step.params, ...Object.values(step.methods || {}).flat()];
-    const out  = {};
+    const mine  = (st.values || {})[step.name] || {};
+    const out   = {};
     for (const [name, v] of Object.entries(mine)) {
-      const p = all.find(q => q.name === name);
+      const p = step.params.find(q => q.name === name);
       if (p && keep(p, v)) out[name] = v;
+    }
+    const choice = chosen(step, out);
+    const own    = choice && step.methods ? step.methods[choice.id] || [] : [];
+    const others = Object.values(step.methods || {}).flat();
+    for (const [name, v] of Object.entries(mine)) {
+      if (step.params.some(q => q.name === name)) continue;
+      const p = own.find(q => q.name === name);
+      if (p ? keep(p, v) : others.some(q => q.name === name && keep(q, v))) out[name] = v;
     }
     values[step.name] = out;
   }

@@ -1513,3 +1513,22 @@ most of the gaps atima had worked around (the list sent to mieco, items
   no pseudocount on the page (`fixed = list(pseudocount = NULL)`): with
   its default "auto", mieco 34f9bac asks for the counts the page leaves
   out.
+
+### mieco 257c56b: only the choices a function takes (2026-12-09)
+
+- **A setting mieco no longer offers** (a bookmark's CLR on Core features,
+  now percent or none; the `norm` of one DA method kept when another is
+  chosen) takes the control's default, shown as such, with no error: the
+  browser drops it when the schema arrives and as settings change
+  (`prune()`, judging a method's own control by that method's choices),
+  and the server's check leaves it out too (`unoffered()` in
+  `step_call()` and `check_plot()`).
+- **Choices a rule refuses with the other settings** (mieco's `choices`
+  for fixed-choice arguments: MaAsLin's transform and norm, ANCOM-BC's
+  zeros, ...) come with `/api/page/resolve`'s answer, by control
+  (`ruled_choices()`); drop-downs and pickers show them disabled with
+  mieco's reason (`ruled`, `withRuled()`), as the selector's methods. A
+  value such a rule refuses stays chosen, marked with the reason, and is a
+  need of its control (`ruled_needs()`), so "Show me" points at it.
+- A need the last run found stays marked while its message is on screen,
+  though mieco's fresh answer for the same settings has none.

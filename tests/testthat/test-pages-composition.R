@@ -81,6 +81,12 @@ test_that("a request to a Composition page is checked before a worker is used", 
   summary <- comp_summary()
   state   <- comp_state(summary, roles = list(group = "Body Site"))
 
+  # A stored CLR on Core features, from before mieco offered percent or
+  # none only: the default runs, and nothing is asked.
+  r <- check_page_request("core", list(steps = list(core = list(norm = "clr"))), summary, state)
+  expect_null(r$needs)
+  expect_null(r$steps$core$args$norm)
+
   r <- check_page_request("stacked-bars", list(steps = list(bars = list(n_features = 8))), summary, state)
   expect_identical(r$plot[c("step", "type", "fn")], list(step = "bars", type = "composition", fn = "plot_composition"))
   expect_identical(r$plot$args, r$steps$bars$args)

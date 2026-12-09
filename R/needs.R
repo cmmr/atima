@@ -77,7 +77,10 @@ need_entry <- function (def, name, need) {
 
   step  <- def[['chain']][[name]]
   param <- need[['param']]
-  label <- if (!is.null(param)) step[['labels']][[param]] %||% param_label(param)
+  # The control's label is the one of the function that has it: the
+  # method's own (MaAsLin 2's `norm` is its "Normalization").
+  fn    <- Find(function (f) is_scalar_character(f) && !is.na(f), rev(need[['fns']]))
+  label <- if (!is.null(param)) step[['labels']][[param]] %||% param_label(param, fn)
   box   <- if (identical(name, "plot")) "Figure" else step_box_title(name, step)
   msg   <- need[['message']]
 

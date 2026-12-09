@@ -516,6 +516,65 @@ step_method <- function (step, value) {
 }
 
 
+#' Is a value one that a control of choices offers, as mieco matches them:
+#' a choice's id or name in any case, or the start of just one id? "auto",
+#' where mieco describes it, is offered too; a value that is not words
+#' (`NULL`, a number, a yes or no) is mieco's to judge.
+#' @param p  mieco's description of the control.
+#' @noRd
+choice_offered <- function (p, value) {
+  if (!identical(p[['type']], "choice") || length(p[['choices']]) == 0 || !is.character(value)) return (TRUE)
+  if (identical(value, "auto") && !is.null(p[['auto']])) return (TRUE)
+  ids   <- tolower(vapply(p[['choices']], function (ch) if (is.list(ch)) ch[['id']] else as.character(ch), ""))
+  names <- tolower(vapply(p[['choices']], function (ch) if (is.list(ch)) ch[['name']] %||% "" else "", ""))
+  all(vapply(tolower(value), function (v) v %in% ids || v %in% names || sum(startsWith(ids, v)) == 1L, logical(1)))
+}
+
+
+#' The controls given a value that mieco does not offer them: one kept from
+#' before mieco narrowed a function's choices (a bookmark's `norm = "clr"`
+#' for `core_features()`), or from another method of a wrapper, which takes
+#' other choices. The control then takes its default, as the browser shows
+#' it (`prune()` in `js/schema.js`); the value is not an error.
+#' @param params  mieco's descriptions of the controls, the method's own
+#'                first: the first of a name is the one judged.
+#' @return The names of those controls.
+#' @noRd
+unoffered <- function (params, given) {
+  names(Filter(function (arg) {
+    p <- Filter(function (q) identical(q[['name']], arg), params)
+    length(p) > 0 && !choice_offered(p[[1]], given[[arg]])
+  }, stats::setNames(nm = names(given))))
+}
+
+
+#' A control's value that a rule of mieco's refuses with the other settings
+#' (`mieco_resolve()`'s `choices`) is a need of that control, with mieco's
+#' reason: the value another control's change ruled out is marked, and "Show
+#' me" points at it. A need that says it already names the control, if it
+#' named none.
+#' @param needs     The needs found so far (`step_needs()`).
+#' @param ruled     By control, then by choice, why it cannot be used.
+#' @param args      The controls' values.
+#' @param shown     The controls the page shows.
+#' @noRd
+ruled_needs <- function (needs, ruled, args, shown) {
+  for (arg in intersect(names(ruled), shown)) {
+    v <- args[[arg]]
+    if (!is.character(v)) next
+    for (x in v) {
+      why <- ruled[[arg]][[x]]
+      if (!is_scalar_character(why)) next
+      msg  <- sub("[.]$", "", why)
+      same <- which(vapply(needs, function (n) identical(n[['message']], msg), logical(1)))
+      if (length(same) == 0) needs[[length(needs) + 1L]] <- list(param = arg, message = msg)
+      else if (is.null(needs[[same[[1]]]][['param']])) needs[[same[[1]]]][['param']] <- arg
+    }
+  }
+  needs
+}
+
+
 #______________________________________________________________________________
 #' One step's controls, for the browser.
 #'
@@ -1375,10 +1434,12 @@ request_step_args <- function (step, name, given) {
 #' @return `list(steps, plot, needs)`: `steps`, by name, for each step that
 #'         is on, `list(method, params, choices)`: the method that runs
 #'         (`NULL` without a selector), each control's `list(active, why,
-#'         required)` by argument, and by choice of the selector why it
-#'         cannot be used (`NULL` if it can); `plot`, `list(step, type,
-#'         params)` for the plot asked for (or the result's default), or
-#'         `NULL`; `needs`, what the settings still need, as a run answers
+#'         required)` by argument, and by control, then by choice, why it
+#'         cannot be used: every choice of the selector (`NULL` if it can
+#'         be), and of the other controls those a rule refuses with the
+#'         other settings (`ruled_choices()`); `plot`, `list(step, type,
+#'         params, choices)` for the plot asked for (or the result's
+#'         default), or `NULL`; `needs`, what the settings still need, as a run answers
 #'         it (`need_entry()`), for the steps the page runs.
 #' @noRd
 page_resolve <- function (id, request, summary, state) {
@@ -1408,10 +1469,13 @@ page_resolve <- function (id, request, summary, state) {
     if (length(idle) > 0) call <- call_with(given[setdiff(names(given), idle)])
     calls[[name]] <- call
 
+    sel <- step_selector(step)
     out[[name]] <- list(
       method  = call[['id']],
       params  = state_of(call[['resolved']][['params']][intersect(names(call[['resolved']][['params']]), call[['shown']])]),
-      choices = call[['disabled']] )
+      choices = c(
+        if (!is.null(sel)) stats::setNames(list(call[['disabled']]), sel),
+        ruled_choices(call[['resolved']][['choices']], setdiff(call[['shown']], sel)) ) )
   }
 
   # What the steps that run still need, then the plot's.
@@ -1429,12 +1493,23 @@ page_resolve <- function (id, request, summary, state) {
       expr  = check_plot(def, calls[needed], x[['plot']], x[['wired']], x[['data']], state, judged = TRUE),
       error = function (e) NULL )
     if (!is.null(judged)) {
-      plot  <- list(step = judged[['step']], type = judged[['type']], params = state_of(judged[['resolved']][['params']]))
+      plot  <- list(step = judged[['step']], type = judged[['type']], params = state_of(judged[['resolved']][['params']]),
+                    choices = ruled_choices(judged[['resolved']][['choices']], names(judged[['resolved']][['params']])))
       needs <- c(needs, lapply(judged[['needs']], function (n) need_entry(def, "plot", n)))
     }
   }
 
   list(steps = out, plot = plot, needs = needs_no_metadata(needs, x[['data']]))
+}
+
+
+#' The choices of controls that mieco rules out with the other settings
+#' (`mieco_resolve()`'s `choices`), for the controls the page shows: by
+#' control, then by choice, the reason. The choices it allows are left out.
+#' @noRd
+ruled_choices <- function (choices, shown) {
+  out <- lapply(choices[intersect(names(choices), shown)], function (m) Filter(is_scalar_character, m))
+  Filter(function (m) length(m) > 0, out)
 }
 
 
@@ -1466,7 +1541,7 @@ args_over <- function (...) {
 #' @param given  The arguments the user gave.
 #' @return `list(fn, own, sel, id, choice, args, given, shown, fixed,
 #'         r_only, stand, derive, resolved, disabled, withhold, wired_here,
-#'         unavailable)`: the
+#'         unavailable, dropped)`: the
 #'         function that runs; the function of the method it runs (`NA` or
 #'         `NULL` where there is none); the selector, the method's id and
 #'         registry row; the arguments without the stand-ins (`stand`) that
@@ -1475,7 +1550,9 @@ args_over <- function (...) {
 #'         of them only R gives; the arguments worked out from another step
 #'         (`derive`); `mieco_resolve()`'s answer; why each of the step's
 #'         choices cannot be used (`step_disabled()`); and why the step's
-#'         own function cannot run the method chosen (`step(unavailable)`).
+#'         own function cannot run the method chosen (`step(unavailable)`);
+#'         and the controls whose value given was not one they offer, left
+#'         out (`unoffered()`).
 #' @noRd
 step_call <- function (step, given, wired, data, ctx, state = list()) {
 
@@ -1556,6 +1633,17 @@ step_call <- function (step, given, wired, data, ctx, state = list()) {
 
     # atima's own selector of the function is no argument of it.
     if (fns) args[[sel]] <- NULL
+  }
+
+  # A value that the control does not offer is left out, and the control
+  # takes its default (`unoffered()`): the method's own controls are judged
+  # by the method's choices.
+  pool  <- c(if (is_scalar_character(own) && !is.na(own)) mieco_entry(own)[['params']], mieco_entry(fn)[['params']])
+  stale <- unoffered(pool, given[setdiff(names(given), step_selector(step))])
+  if (length(stale) > 0) {
+    out <- step_call(step, given[setdiff(names(given), stale)], wired, data, ctx, state)
+    out[['dropped']] <- union(stale, out[['dropped']])
+    return (out)
   }
 
   # Values atima always passes; those from the roles are the project's
@@ -1715,7 +1803,19 @@ step_needs <- function (step, call) {
     if (!any(vapply(out, function (n) identical(n[c("param", "message")], need[c("param", "message")]), logical(1))))
       out[[length(out) + 1L]] <- need
   }
-  out
+
+  # A value a rule refuses with the other settings, and a method the data
+  # or the settings rule out, are needs of their controls.
+  r     <- call[['resolved']]
+  ruled <- r[['choices']][setdiff(names(r[['choices']]), call[['sel']])]
+  args  <- args_over(call[['args']], r[['args']])
+  if (!is.null(call[['sel']]) && !is.null(call[['id']]) && call[['sel']] %in% names(call[['given']])) {
+    ruled[[call[['sel']]]] <- call[['disabled']]
+    args[[call[['sel']]]]  <- call[['id']]
+  }
+  out <- ruled_needs(out, ruled, args, c(call[['shown']], call[['sel']]))
+  # Each names the functions, for its control's label (`need_entry()`).
+  lapply(out, function (n) { n[['fns']] <- n[['fns']] %||% c(call[['fn']], own); n })
 }
 
 
@@ -1812,6 +1912,8 @@ check_plot <- function (def, steps, plot, wired, data, state = list(), judged = 
   shown <- unlist(lapply(Filter(function (p) p[['step']] == step && p[['type']] == type, plot_schemas(def, wired)),
     function (p) vapply(p[['params']], function (q) q[['name']], character(1))))
   given <- given[!names(given) %in% setdiff(shown, offered)]
+  # A value the control does not offer takes its default (`unoffered()`).
+  given <- given[setdiff(names(given), unoffered(kinds[[kind]][['args']], given))]
 
   own  <- def[['plot_defaults']][[step]]
   args <- list()
@@ -1849,6 +1951,7 @@ check_plot <- function (def, steps, plot, wired, data, state = list(), judged = 
     }
     needs[[length(needs) + 1L]] <- list(param = arg, message = sub("[.]$", "", p[['message']]))
   }
+  needs <- ruled_needs(needs, resolved[['choices']], args_over(args, resolved[['args']]), offered)
   if (judged) return (list(step = step, type = type, fn = plot_fn, kind = kind, resolved = resolved, needs = needs))
   if (length(needs) > 0) stop(needs_condition(needs))
   args <- resolved[['args']]

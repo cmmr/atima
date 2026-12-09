@@ -216,6 +216,46 @@ test_that("Test: the design follows the method, from the roles", {
 })
 
 
+test_that("Test: a choice the method does not offer takes the default; one a rule refuses is a need of its control", {
+
+  summary <- da_hmp50()
+  state   <- da_state(summary, roles = list(group = "Body Site"))
+  check   <- function (given) check_page_request("da-test", list(steps = list(test = given)), summary, state)
+
+  # A `norm` kept from the Wilcoxon test, which offers CLR, when the method
+  # is DESeq2, which does not: left out, and DESeq2's default runs.
+  r <- check(list(test = "deseq2", norm = "clr"))
+  expect_null(r$needs)
+  expect_null(r$steps$test$args$norm)
+  call <- step_call(page_def("da-test")$chain$test, list(test = "deseq2", norm = "clr"), list(), check_data(summary, state), NULL, state)
+  expect_identical(call$dropped, "norm")
+  expect_identical(check(list(test = "da_wilcoxon", norm = "clr"))$steps$test$args$norm, "clr")
+  # As mieco matches them: by id or name, in any case, or the start of one id.
+  p <- list(type = "choice", choices = list(list(id = "percent", name = "Percent"), list(id = "none", name = "None")))
+  expect_true(choice_offered(p, "Percent"))
+  expect_true(choice_offered(p, "perc"))
+  expect_false(choice_offered(p, "clr"))
+  expect_true(choice_offered(p, NULL))
+  expect_identical(unoffered(list(c(list(name = "norm"), p)), list(norm = "clr", other = "x")), "norm")
+
+  # MaAsLin 2 with a log transform refuses CLR: the need names `norm`, with
+  # mieco's reason, once; mieco's answer marks both controls' choices.
+  r <- check(list(test = "maaslin2", transform = "log", norm = "clr"))
+  expect_identical(vapply(r$needs, `[[`, "", "param"), "norm")
+  expect_match(r$needs[[1]]$message, "can't be \"clr\" when `transform` is \"log\"", fixed = TRUE)
+  expect_identical(r$needs[[1]]$label, "Normalization")                    # MaAsLin 2's own name for it
+  said <- page_resolve("da-test", list(steps = list(test = list(test = "maaslin2", transform = "log", norm = "clr"))), summary, state)
+  expect_named(said$steps$test$choices$norm, "clr")
+  expect_true(all(c("log", "logit", "ast") %in% names(said$steps$test$choices$transform)))
+  expect_true("maaslin2" %in% names(said$steps$test$choices$test))
+  # A value a rule refuses that no problem names is a need of its control.
+  needs <- ruled_needs(list(), list(transform = list(log = "No log with CLR.")), list(transform = "log"), "transform")
+  expect_identical(needs, list(list(param = "transform", message = "No log with CLR")))
+  expect_identical(ruled_needs(list(list(param = NULL, message = "No log with CLR")), list(transform = list(log = "No log with CLR.")),
+                               list(transform = "log"), "transform")[[1]]$param, "transform")
+})
+
+
 test_that("Test runs on the demo data: figures, table, Methods and R code that gives the same result", {
 
   op <- local_open_project()

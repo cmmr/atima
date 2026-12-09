@@ -323,9 +323,9 @@ test_that("mieco says, for the settings on screen, which choices the data rule o
 
   body <- resolve(list(steps = list(test = list(test = "alpha_wilcoxon"))))
   expect_identical(body$steps$test$method, "alpha_wilcoxon")
-  expect_match(body$steps$test$choices$alpha_wilcoxon, "\"Body Site\" has 5 levels", fixed = TRUE)
-  expect_null(body$steps$test$choices$alpha_kruskal)
-  expect_match(body$steps$test$choices$alpha_cor, "numeric")
+  expect_match(body$steps$test$choices$test$alpha_wilcoxon, "\"Body Site\" has 5 levels", fixed = TRUE)
+  expect_null(body$steps$test$choices$test$alpha_kruskal)
+  expect_match(body$steps$test$choices$test$alpha_cor, "numeric")
   expect_identical(body$needs[[1]]$param, "groups")
   expect_match(body$needs[[1]]$message, "5 levels")
   # Its controls: the groups in force, no covariates for a test of one
@@ -336,7 +336,7 @@ test_that("mieco says, for the settings on screen, which choices the data rule o
 
   # Two levels allow it; nothing is needed then.
   body <- resolve(list(steps = list(test = list(test = "alpha_wilcoxon", groups = "Sex"))))
-  expect_null(body$steps$test$choices$alpha_wilcoxon)
+  expect_null(body$steps$test$choices$test$alpha_wilcoxon)
   expect_length(body$needs, 0L)
   expect_identical(body$plot$step, "test")
 
