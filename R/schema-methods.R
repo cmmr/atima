@@ -156,16 +156,14 @@ step_takes <- function (s, arg) {
 #' @param step   The step whose result is used.
 #' @param fn     The mieco function called on it.
 #' @param parts  The arguments taken from what it returns, by name.
-#' @param ...    Further arguments for `fn`.
-#' @param fewer  An argument of `fn` that says how many it takes from the
-#'               result (`log_ratio_features()`'s `n`, of each end of the
-#'               ranking): when the result has too few for it (a project
-#'               of five features), the most it has, down to one.
+#' @param ...    Further arguments for `fn`. How many it takes from the
+#'               result is mieco's to choose (`log_ratio_features()`'s `n`
+#'               is "auto": half a ranking of fewer than ten features),
+#'               and the page says what it chose.
 #' @noRd
-from_result <- function (step, fn, parts, ..., fewer = NULL) {
+from_result <- function (step, fn, parts, ...) {
   stopifnot(is_scalar_character(step), fn %in% getNamespaceExports("mieco"), is.character(parts))
-  stopifnot(is.null(fewer) || (is_scalar_character(fewer) && fewer %in% names(formals(getExportedValue("mieco", fn)))))
-  structure(list(step = step, fn = fn, parts = parts, args = list(...), fewer = fewer), class = "page_from_result")
+  structure(list(step = step, fn = fn, parts = parts, args = list(...)), class = "page_from_result")
 }
 
 #' The step's controls of such arguments say where their default comes from.
@@ -206,25 +204,19 @@ derived_stand_ins <- function (pending, args, data) {
 #' @param pending  The arguments to work out.
 #' @param result   The other step's result.
 #' @param args     The step's arguments.
-#' @return The step's arguments, completed. When mieco refuses to work
-#'         them out from this result (one feature ranked), what the user
-#'         must choose instead, as an `atima_needs` condition whose needs
-#'         name no step.
+#' @return The step's arguments, completed, with attribute `auto`: what
+#'         mieco chose for the arguments of `fn` left to it
+#'         (`run_captured()`). When mieco refuses to work them out from this
+#'         result (one feature ranked), what the user must choose instead,
+#'         as an `atima_needs` condition whose needs name no step.
 #' @noRd
 derive_args <- function (d, pending, result, args) {
   if (length(pending) == 0) return (args)
 
-  # The page's arguments; then, while mieco says the result has too few
-  # for the count asked of it (`from_result(fewer)`), one fewer each time.
-  tries <- list(d[['args']])
-  if (!is.null(f <- d[['fewer']])) {
-    most  <- as.integer(d[['args']][[f]] %||% mieco_resolve(d[['fn']])[['params']][[f]][['default']])
-    tries <- c(tries, lapply(rev(seq_len(max(0L, most - 1L))), function (k) utils::modifyList(d[['args']], stats::setNames(list(k), f))))
-  }
-  for (a in tries) {
-    got <- tryCatch(do.call(getExportedValue("mieco", d[['fn']]), c(list(result), a)), error = function (e) e)
-    if (!inherits(got, "error") || !inherits(got, "mieco_input_error") || !identical(got[['arg']], d[['fewer']])) break
-  }
+  ran <- run_captured(function () do.call(getExportedValue("mieco", d[['fn']]), c(list(result), d[['args']])))
+  got <- if (is.null(ran[['error']])) ran[['value']]
+         else structure(class = c(if (isTRUE(ran[['input']])) "mieco_input_error", "error", "condition"),
+                        list(message = ran[['error']], call = NULL))
 
   if (inherits(got, "error")) {
     msg <- sprintf(
@@ -235,5 +227,5 @@ derive_args <- function (d, pending, result, args) {
   }
 
   for (part in pending) args[[part]] <- setdiff(got[[part]], unlist(args[setdiff(d[['parts']], part)]))
-  args
+  structure(args, auto = ran[['auto']])
 }

@@ -65,6 +65,7 @@ test_that("a project summary is computed once and then served from memory", {
   # rules on a column read (`check_data()`).
   expect_identical(sum(unlist(s$BIOM$fields[[5]]$n)), s$BIOM$n_samples)
   expect_identical(c(s$BIOM$fields[[5]]$n_missing, s$BIOM$fields[[2]]$n_missing), c(0L, 0L))
+  expect_gt(s$BIOM$fields[[2]]$n_distinct, 1L)
   expect_identical(unlist(s$BIOM$ranks), c(".otu", "Kingdom", "Phylum", "Class", "Order", "Family", "Genus"))
   expect_true("Firmicutes" %in% unlist(s$BIOM$taxa$Phylum))
 

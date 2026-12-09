@@ -107,7 +107,7 @@ test_that("Contaminants runs with controls, with the DNA concentration, and with
   # The prevalence test, with the control samples kept.
   page_check_state(op, roles = list(control = fake_controls), preparation = list(rank = "Genus"))
   body <- page_check(op, "contaminants", text = c("decontam", "Control samples were those"),
-    code = c("metadata[[\".control\"]] <- metadata[[\"Body Site\"]] %in% \"Anterior nares\"", "decontam(counts, neg = \".control\", data = metadata)"))
+    code = c("metadata[[\".control\"]] <- metadata[[\"Body Site\"]] %in% \"Anterior nares\"", "decontam(counts,", "neg = \".control\""))
   expect_match(body$preparation, "controls kept")
   expect_no_match(body$code, "rarefy(", fixed = TRUE)
   expect_true(any(grepl("prev_neg", unlist(body$tables[[1]]$columns))))
@@ -124,7 +124,7 @@ test_that("Contaminants runs with controls, with the DNA concentration, and with
 
   # The frequency test alone, without controls.
   page_check_state(op, roles = list(concentration = "BMI"), preparation = list(rank = "Genus"))
-  body <- page_check(op, "contaminants", code = "decontam(counts, conc = \"BMI\", data = metadata)", formats = "png")
+  body <- page_check(op, "contaminants", code = c("decontam(counts,", "conc = \"BMI\""), formats = "png")
   expect_no_match(body$code, ".control", fixed = TRUE)
 })
 

@@ -237,6 +237,9 @@ wired_tip <- function (from) {
   if (identical(from[['from']], "fallback"))
     return (sprintf("Its default is the project's first %s column, as no column is set as the %s; choose another here, or set the role.",
                     from[['class']], state_role_labels[[from[['role']]]]))
+  if (identical(from[['from']], "guessed"))
+    return (sprintf("Its default is the column atima guessed for the project's %s, which nobody has confirmed yet.",
+                    state_role_labels[[from[['role']]]]))
   "Its default comes from the project's roles."
 }
 

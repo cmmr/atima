@@ -75,8 +75,8 @@ pages_da <- function () list(
   # The log ratio of some features to others in each sample, as Qurro
   # draws it: by default, of the features ranked highest over those ranked
   # lowest by a differential abundance method (`log_ratio_features()`: five
-  # of each end, or as many as a ranking of fewer than ten features has),
-  # unless the user chooses them. The figure is the ratio by group (nothing
+  # of each end, or, as mieco chooses, half a ranking of fewer than ten
+  # features), unless the user chooses them. The figure is the ratio by group (nothing
   # is tested: features chosen by how they differ between the groups would
   # differ by construction), and the ranking where they come from.
   `log-ratios` = page(
@@ -86,7 +86,7 @@ pages_da <- function () list(
     chain  = list(
       ranking = step("da_test", defaults = list(test = "linda"), hide = c("term"), unavailable = da_unsigned),
       ratio   = step(c("log_ratio", "balance"),
-        defaults_from = from_result("ranking", "log_ratio_features", c("numerator", "denominator"), fewer = "n")) ),
+        defaults_from = from_result("ranking", "log_ratio_features", c("numerator", "denominator"))) ),
     result = "ratio",
     draw   = c("ratio", "ranking"),
     wired  = da_wired(),

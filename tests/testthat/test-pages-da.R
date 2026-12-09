@@ -543,7 +543,9 @@ test_that("Log ratios of a project of five features take two of each end; of a r
   body <- page_run(op, "log-ratios")
   expect_length(body$needs, 1L)
   expect_identical(c(body$needs[[1]]$step, body$needs[[1]]$param), c("ratio", "numerator"))
-  expect_match(body$needs[[1]]$message, "1 feature is ranked (n = 1). Choose them yourself", fixed = TRUE)
+  # How many of each end is mieco's to choose ("auto"): atima no longer
+  # asks again with fewer.
+  expect_match(body$needs[[1]]$message, "1 feature is ranked (n = 5). Choose them yourself", fixed = TRUE)
 })
 
 

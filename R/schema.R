@@ -1046,7 +1046,9 @@ kept_by <- function (summary, state) {
 #' The samples of each of a column's levels among those a preparation
 #' keeps (`n`, in the order of `kept_levels()`), and those without a value
 #' (`n_missing`), where the main process can know them (`kept_by()`): of
-#' the column the samples are chosen by, or of any column when none is.
+#' the column the samples are chosen by, or of any column when none is; of
+#' a numeric column, those without a value and its distinct values
+#' (`n_distinct`), when every sample is kept.
 #' `NULL` otherwise, and for a summary made before they were counted.
 #' @param field  The column's field of the summary.
 #' @param kept   From `kept_by()`.
@@ -1056,7 +1058,11 @@ kept_counts <- function (name, field, state, kept) {
   miss <- field[['n_missing']]
   if (!isTRUE(kept[['known']]) || is.null(miss) || (!is.null(kept[['by']]) && !identical(kept[['by']], name)))
     return (NULL)
-  if (!identical(as.character(field[['class']]), "categorical")) return (list(n_missing = as.numeric(miss)))
+  # A numeric column's distinct values are known only of all the samples.
+  if (!identical(as.character(field[['class']]), "categorical"))
+    return (c(
+      list(n_missing = as.numeric(miss)),
+      if (is.null(kept[['by']]) && !is.null(field[['n_distinct']])) list(n_distinct = as.numeric(field[['n_distinct']])) ))
 
   n <- as.numeric(unlist(field[['n']]))
   levels <- as.character(unlist(field[['levels']]))
@@ -1429,8 +1435,11 @@ step_call <- function (step, given, wired, data, ctx, state = list()) {
   # A selector that also takes `NULL` (mieco's `null`), given as `NULL`:
   # the function chooses for itself (`alpha_power()`'s test, from the
   # groups), so no method of the registry is chosen here.
-  if (!is.null(sel) && !fns && sel %in% names(given) && is.null(given[[sel]]) &&
-      !is.null(Filter(function (p) identical(p[['name']], sel), params)[1][[1]][['null']]))
+  # So does one left to mieco ("auto", where mieco describes it).
+  mine_sel <- if (!is.null(sel) && !fns) Filter(function (p) identical(p[['name']], sel), params)[1][[1]]
+  if (!is.null(mine_sel) && sel %in% names(given) &&
+      ((is.null(given[[sel]]) && (!is.null(mine_sel[['null']]) || !is.null(mine_sel[['auto']]))) ||
+       (identical(given[[sel]], "auto") && !is.null(mine_sel[['auto']]))))
     sel <- NULL
 
   if (!is.null(sel)) {

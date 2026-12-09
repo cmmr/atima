@@ -389,7 +389,8 @@ export function selector(p, { value, set }) {
   const choice = groups.flatMap(g => g.choices).find(c => c.id === now);
   // A selector that also takes NULL (mieco's `null`) offers it as one more
   // choice, which mieco's note describes.
-  if (p.null !== undefined) {
+  if (p.auto) opts.unshift({ value: 'auto', label: 'Auto', desc: noDot(p.auto) });
+  else if (p.null !== undefined) {
     const text = noDot(p.null).replace(/^Default:?\s*(\(NULL\):?)?\s*/, '');
     opts.unshift({ value: null, label: text.length <= 18 ? text : 'Automatic', desc: noDot(p.null) });
   }

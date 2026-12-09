@@ -35,12 +35,14 @@ test_that("Power gives the power of each study size, for alpha diversity, PERMAN
   expect_match(body$code, "permanova <- permanova_power(dist,", fixed = TRUE)
   expect_match(body$code, "composition <- composition_power(counts,", fixed = TRUE)
 
-  # The test can be left to alpha_power() (mieco's `NULL`), which chooses it
-  # from the groups: no method of the registry is chosen for it.
-  expect_false(is.null(test$null))
+  # The test can be left to alpha_power() ("auto", or its synonym NULL),
+  # which chooses it from the groups: no method of the registry is chosen.
+  expect_false(is.null(test$auto) && is.null(test$null))
   summary <- biom_summary(suppressWarnings(rbiom::hmp50))
   state   <- utils::modifyList(state_effective(list(), summary$detected), list(roles = list(group = list("Sex"))))
-  r <- check_page_request("power", list(steps = list(power = list(test = NULL))), summary, state)
-  expect_identical(r$steps$power$fn, "alpha_power")
-  expect_null(r$steps$power$args$test)
+  for (left in list("auto", NULL)) {
+    r <- check_page_request("power", list(steps = list(power = list(test = left))), summary, state)
+    expect_identical(r$steps$power$fn, "alpha_power")
+    expect_true(is.null(r$steps$power$args$test) || identical(r$steps$power$args$test, "auto"))
+  }
 })

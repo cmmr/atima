@@ -1425,3 +1425,18 @@ most of the gaps atima had worked around (the list sent to mieco, items
   so no other page asks again; the project then reloads its pages, whose
   results come from the cache. A fallback column is the page's only:
   there is no role it stands for.
+
+### mieco fad7712: "auto" defaults (2026-12-08)
+
+- `log_ratio_features()` chooses its `n` itself ("auto": half a ranking
+  under ten features) and says so: `from_result(fewer = )`, atima's retry
+  with fewer, is gone, and the report reaches the page with the step's
+  others (`derive_args()` captures it).
+- A selector left at "auto" (`alpha_power()`'s `test`) chooses no method
+  of the registry, as one given `NULL` did; its control offers "Auto"
+  first, with mieco's `auto` sentence.
+- The summary has each numeric column's distinct values (`n_distinct`,
+  cache `data8_`), which `check_data()` gives mieco when every sample is
+  kept.
+- The preparation's rarefying passes its depth, so `rarefy()`'s new
+  "auto" depth is not used by the pages.
