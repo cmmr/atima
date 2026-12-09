@@ -493,7 +493,7 @@ run_captured <- function (fn) {
       },
       message = function (m) {
         if (inherits(m, "mieco_auto")) {
-          said <- list(fn = m[['fn']], arg = m[['arg']], value = m[['value']], message = plain_message(m))
+          said <- list(fn = m[['fn']], arg = m[['arg']], value = m[['value']], columns = m[['columns']], message = plain_message(m))
           if (!any(vapply(auto, identical, logical(1), said))) auto[[length(auto) + 1L]] <<- said
         }
         else if (!inherits(m, "mieco_plot_note")) warnings <<- c(warnings, plain_message(m))
@@ -520,7 +520,8 @@ run_captured <- function (fn) {
 #' each report with its step, the control's label (the step's, else
 #' atima's) and the value in words, and mieco's reason, the part of its
 #' sentence after the value ("n_folds = 2: the smallest class has 2
-#' samples." -> "the smallest class has 2 samples").
+#' samples." -> "the smallest class has 2 samples"); a report of the
+#' columns mieco left out is its sentence alone.
 #' @param name  The step's name, or `"plot"`.
 #' @param fn    The function that made the reports.
 #' @param auto  From `run_captured()`.
@@ -531,6 +532,10 @@ auto_reports <- function (def, name, fn, auto) {
     arg    <- as.character(a[['arg']] %||% "")[1]
     msg    <- as.character(a[['message']] %||% "")[1]
     reason <- if (grepl(":", msg, fixed = TRUE)) sub("^[^:]*:\\s*", "", msg) else ""
+    # A report of columns left out ("Left out 3 columns with one value or
+    # none: Kind, Site, e.") is its own sentence, not a value and a reason.
+    if (length(a[['columns']]) > 0)
+      return (list(step = name, arg = arg, label = "", value = "", reason = sub("[.]$", "", msg), message = msg))
     list(
       step    = name,
       arg     = arg,

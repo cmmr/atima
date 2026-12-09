@@ -382,6 +382,11 @@ test_that("what mieco chose for a setting left to it is kept apart from the warn
   expect_match(control_tip(list(desc = "The number of folds.", auto = "The size of the smallest class.")),
                "Auto: The size of the smallest class.", fixed = TRUE)
 
+  left <- list(list(fn = "bioenv", arg = "formula", value = c("Age", "BMI"), columns = c("Kind", "Site"),
+                    message = "Left out 2 columns with one value or none: Kind, Site"))
+  expect_identical(auto_reports(page_def("explains"), "select", "bioenv", left)[[1]]$reason,
+                   "Left out 2 columns with one value or none: Kind, Site")
+
   said <- auto_reports(page_def("alpha"), "alpha", "alpha_div", out$auto)[[1]]
   expect_identical(said[c("step", "arg", "label", "value", "reason")],
                    list(step = "alpha", arg = "n_folds", label = "Folds", value = "2", reason = "the smallest class has 2 samples"))

@@ -16,7 +16,10 @@ export function autoSummary(auto, max = 3) {
   const seen = new Set();
   const all  = [];
   for (const a of auto || []) {
-    const text = `${a.label || a.arg} = ${a.value}${a.reason ? ` (${a.reason})` : ''}`;
+    const text = a.value === '' || a.value === undefined || a.value === null
+      ? a.reason || a.message || ''
+      : `${a.label || a.arg} = ${a.value}${a.reason ? ` (${a.reason})` : ''}`;
+    if (!text) continue;
     if (!seen.has(text)) { seen.add(text); all.push(text); }
   }
   return { shown: all.slice(0, max), more: all.slice(max) };

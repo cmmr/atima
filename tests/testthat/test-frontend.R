@@ -408,6 +408,9 @@ test_that("the browser puts what mieco chose on one quiet line, the rest behind 
   expect_identical(js$get("autoSummary(auto).more"), c("A4 = 4", "A5 = 5"))
   expect_identical(js$get("autoSummary(auto.concat(auto)).more.length"), 2L)
   expect_length(js$get("autoSummary([]).shown"), 0L)
+  # A report of columns left out is its own sentence.
+  expect_identical(js$get("autoSummary([{ arg: 'formula', label: '', value: '', reason: 'Left out 2 columns with one value or none: Kind, Site' }]).shown"),
+                   "Left out 2 columns with one value or none: Kind, Site")
 
   # Shown as notes, not as warnings; a control left to mieco says "Auto".
   analysis <- read_text(www("js", "pages", "analysis.js"))
