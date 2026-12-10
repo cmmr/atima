@@ -72,7 +72,6 @@ export async function editPreparation(prep, { allowPage = true, notes = [], auto
   const state  = biom.state || {};
   const counts = state.data_type === 'counts';
   const ranks  = (biom.ranks || []).filter(r => r !== '.otu');
-  const depths = biom.depths || [];
 
   // The columns samples can be chosen by: categorical ones by their values,
   // numeric ones by a range.
@@ -93,71 +92,9 @@ export async function editPreparation(prep, { allowPage = true, notes = [], auto
     h('option', { value: '' }, 'Features as uploaded'),
     ranks.map(r => h('option', { value: r, selected: prep.rank === r }, r)));
 
-  const depth  = prep.depth || { route: 'as_is' };
-  const nId    = newId('depth');
-  const most   = depths.length ? Math.max(...depths) : 0;
-  // The depth atima chooses: the one in force when it is atima's, else the
-  // detected default.
-  const autoN  = autoDepth && depth.route === 'rarefy' ? depth.depth : (biom.detected || {}).depth;
-  const route  = h('select.prep-route', { 'aria-label': 'Rarefy or not', disabled: !counts },
-    autoN ? h('option', { value: 'auto', selected: autoDepth }, `Rarefy to auto: ${Number(autoN).toLocaleString()}`) : null,
-    h('option', { value: 'rarefy', selected: !autoDepth && depth.route === 'rarefy' }, 'Rarefy to'),
-    h('option', { value: 'as_is', selected: !autoDepth && depth.route !== 'rarefy' }, counts ? 'Counts as they are' : 'Values as they are'));
-  const n      = h('input.prep-depth', { id: nId, type: 'number', min: 1, max: most, step: 1, 'aria-label': 'Reads to rarefy to',
-    title: 'Up and down go to the next sample\u2019s reads; any number can be typed.',
-    value: depth.route === 'rarefy' ? depth.depth : (autoN || '') });
-  const seed   = h('input.prep-seed', { type: 'number', min: 0, step: 1, value: depth.seed ?? 0, 'aria-label': 'Seed' });
-  const dropped = h('p.prep-dropped', { role: 'status', 'aria-live': 'polite' });
-  const selectedLine = h('p.hint.prep-selected', { role: 'status', 'aria-live': 'polite' });
-
-  // The samples the conditions select (less the controls), each with its
-  // total: `biom.depths` has the totals without repeats, which cannot be
-  // counted as samples. Asked for again when the conditions change.
-  let keptNow = null, asked = 0;
-  const askKept = debounce(async () => {
-    const mine = ++asked;
-    try {
-      const got = await call('/api/project/depths', { samples: samples() });
-      if (mine === asked) { keptNow = got; sayKept(); }
-    } catch (err) { if (mine === asked) { keptNow = null; sayKept(); } }
-  }, 250);
-  /** How many of the samples selected have at least `d` reads, or null until known. */
-  const reaching = d => (keptNow ? [].concat(keptNow.depths).filter(x => x >= d).length : null);
-  const sayKept = () => {
-    const d = Number(n.value), c = reaching(d);
-    const all = Number(biom.n_samples), nKept = keptNow ? Number(keptNow.n_kept) : null;
-    selectedLine.textContent = nKept === null ? '' : nKept === all ? `All ${all.toLocaleString()} samples are selected.`
-      : `${nKept.toLocaleString()} of the ${all.toLocaleString()} samples are selected.`;
-    const left = route.value === 'as_is' || !(d > 0) || c === null || nKept === null ? 0 : nKept - c;
-    dropped.hidden = left <= 0 && !(c === null && notes.length && route.value !== 'as_is');
-    if (left > 0)
-      fill(dropped, icon('triangle-exclamation'), ' ', `Rarefying to ${d.toLocaleString()} reads leaves out ${left.toLocaleString()} of the ${nKept.toLocaleString()} samples selected, which have fewer reads.`);
-    else if (!dropped.hidden) fill(dropped, notes.map(w => h('span', icon('triangle-exclamation'), ' ', w)));
-    n.disabled = seed.disabled = route.value !== 'rarefy';
-    if (route.value === 'auto') n.value = autoN;
-  };
-  route.addEventListener('change', sayKept);
-
-  // Up and down step to the next sample's reads. A spin button's click (or
-  // the wheel) changes the value by one, with no typing: the change says
-  // which way to step. Typing is left as it is.
-  let last = Number(n.value);
-  const stepTo = dir => {
-    n.value = P.stepDepth(last, keptNow ? keptNow.depths : depths, dir);
-    last = Number(n.value);
-    sayKept();
-  };
-  n.addEventListener('keydown', e => {
-    if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
-    e.preventDefault();
-    stepTo(e.key === 'ArrowUp' ? 1 : -1);
-  });
-  n.addEventListener('input', e => {
-    const v = Number(n.value);
-    if (!e.inputType && Number.isFinite(v) && Math.abs(v - last) === 1) { n.value = last; stepTo(v > last ? 1 : -1); return; }
-    last = v;
-    sayKept();
-  });
+  // Rarefying: its own control, which the upload's steps use too.
+  const dc = depthControl({ biom, depth: prep.depth, autoDepth, counts, notes, samples });
+  const { nId, dropped, selectedLine, askKept } = dc;
 
   //___________________________________________________________________________
   // The conditions on the samples.
@@ -236,33 +173,23 @@ export async function editPreparation(prep, { allowPage = true, notes = [], auto
   };
 
   drawConds();
-  sayKept();
+  dc.sayKept();
   askKept();
 
   // "auto" leaves the depth out: atima's default, for the project or, for
   // this page only, the project's.
-  const read = () => ({
-    samples: samples(),
-    rank: rank.value || null,
-    ...(route.value === 'auto' ? {} : {
-      depth: route.value === 'rarefy' ? { route: 'rarefy', depth: Math.round(Number(n.value)), seed: Math.round(Number(seed.value) || 0) } : { route: 'as_is' } }) });
-
-  const check = () => {
-    if (route.value !== 'rarefy') return null;
-    const d = Number(n.value);
-    if (!Number.isInteger(d) || d < 1) return 'Enter a whole number of reads to rarefy to.';
-    if (d > most) return `No sample has ${d.toLocaleString()} reads; the most is ${most.toLocaleString()}.`;
-    if (reaching(d) !== null && reaching(d) < 2) return `Fewer than two of the samples selected have ${d.toLocaleString()} reads. Choose a lower depth.`;
-    return null;
+  const read = () => {
+    const d = dc.read();
+    return { samples: samples(), rank: rank.value || null, ...(d ? { depth: d } : {}) };
   };
+  const check = dc.check;
 
   const scope = await dialog({
     title: 'Preparation', wide: true,
     body: [
       h('p.hint', 'What every result starts from. Changing it here changes it for every page of this project, and is saved with the project; or for this page only.'),
       h('div.prep-row', h('label', { for: rankId }, 'Sum to rank'), rank),
-      counts ? h('div.prep-row', h('label', { for: nId }, 'Rarefying'),
-          h('div.prep-depth-line', route, n, h('span.unit', 'reads'), h('span.unit', 'seed'), seed))
+      counts ? h('div.prep-row', h('label', { for: nId }, 'Rarefying'), dc.line)
         : h('p.hint', `This project holds ${state.data_type === 'proportions' ? 'proportions' : 'abundances that are not counts'}, which are used as they are.`),
       dropped,
       h('h3', 'Samples'),
@@ -275,6 +202,115 @@ export async function editPreparation(prep, { allowPage = true, notes = [], auto
 
   return scope ? { scope, preparation: read() } : null;
 }
+
+/**
+ * Rarefying, as the Preparation dialog and the upload's steps show it: "Rarefy
+ * to auto: <depth>", "Rarefy to" or "Counts as they are", the depth and the
+ * seed on one line; under it, how many of the samples selected the depth
+ * leaves out, and how many are selected.
+ *
+ * The depth's up and down (its spin buttons, the arrow keys) step from one
+ * sample's reads to the next, among the samples selected (`samples()`, the
+ * conditions on them, as the server reads them); any number can still be
+ * typed, and "auto" chosen.
+ *
+ * @param {object} opts  `biom`: the project; `depth`: the depth in force
+ *   (`{route, depth, seed}`); `autoDepth`: it is atima's choice; `counts`:
+ *   the table holds counts (otherwise it is used as it is); `notes`: what
+ *   the last run said of the preparation; `samples()`: the conditions on
+ *   the samples.
+ * @return {{line, nId, dropped, selectedLine, askKept(), sayKept(), read(), check()}}
+ *   `read()`: the depth chosen, or undefined for "auto"; `check()`: what
+ *   is wrong with it, or null.
+ */
+export function depthControl({ biom, depth: given = null, autoDepth = false, counts = true, notes = [], samples = () => ({}) }) {
+
+  const depth  = given || { route: 'as_is' };
+  const depths = biom.depths || [];
+  const nId    = newId('depth');
+  const most   = depths.length ? Math.max(...depths) : 0;
+  // The depth atima chooses: the one in force when it is atima's, else the
+  // detected default.
+  const autoN  = autoDepth && depth.route === 'rarefy' ? depth.depth : (biom.detected || {}).depth;
+  const route  = h('select.prep-route', { 'aria-label': 'Rarefy or not', disabled: !counts },
+    autoN ? h('option', { value: 'auto', selected: autoDepth }, `Rarefy to auto: ${Number(autoN).toLocaleString()}`) : null,
+    h('option', { value: 'rarefy', selected: !autoDepth && depth.route === 'rarefy' }, 'Rarefy to'),
+    h('option', { value: 'as_is', selected: !autoDepth && depth.route !== 'rarefy' }, counts ? 'Counts as they are' : 'Values as they are'));
+  const n      = h('input.prep-depth', { id: nId, type: 'number', min: 1, max: most, step: 1, 'aria-label': 'Reads to rarefy to',
+    title: 'Up and down go to the next sample\u2019s reads; any number can be typed.',
+    value: depth.route === 'rarefy' ? depth.depth : (autoN || '') });
+  const seed   = h('input.prep-seed', { type: 'number', min: 0, step: 1, value: depth.seed ?? 0, 'aria-label': 'Seed' });
+  const dropped = h('p.prep-dropped', { role: 'status', 'aria-live': 'polite' });
+  const selectedLine = h('p.hint.prep-selected', { role: 'status', 'aria-live': 'polite' });
+
+  // The samples the conditions select (less the controls), each with its
+  // total: `biom.depths` has the totals without repeats, which cannot be
+  // counted as samples. Asked for again when the conditions change.
+  let keptNow = null, asked = 0;
+  const askKept = debounce(async () => {
+    const mine = ++asked;
+    try {
+      const got = await call('/api/project/depths', { samples: samples() });
+      if (mine === asked) { keptNow = got; sayKept(); }
+    } catch (err) { if (mine === asked) { keptNow = null; sayKept(); } }
+  }, 250);
+  /** How many of the samples selected have at least `d` reads, or null until known. */
+  const reaching = d => (keptNow ? [].concat(keptNow.depths).filter(x => x >= d).length : null);
+  const sayKept = () => {
+    const d = Number(n.value), c = reaching(d);
+    const all = Number(biom.n_samples), nKept = keptNow ? Number(keptNow.n_kept) : null;
+    selectedLine.textContent = nKept === null ? '' : nKept === all ? `All ${all.toLocaleString()} samples are selected.`
+      : `${nKept.toLocaleString()} of the ${all.toLocaleString()} samples are selected.`;
+    const left = route.value === 'as_is' || !(d > 0) || c === null || nKept === null ? 0 : nKept - c;
+    dropped.hidden = left <= 0 && !(c === null && notes.length && route.value !== 'as_is');
+    if (left > 0)
+      fill(dropped, icon('triangle-exclamation'), ' ', `Rarefying to ${d.toLocaleString()} reads leaves out ${left.toLocaleString()} of the ${nKept.toLocaleString()} samples selected, which have fewer reads.`);
+    else if (!dropped.hidden) fill(dropped, notes.map(w => h('span', icon('triangle-exclamation'), ' ', w)));
+    n.disabled = seed.disabled = route.value !== 'rarefy';
+    if (route.value === 'auto') n.value = autoN;
+  };
+  route.addEventListener('change', sayKept);
+
+  // Up and down step to the next sample's reads. A spin button's click (or
+  // the wheel) changes the value by one, with no typing: the change says
+  // which way to step. Typing is left as it is.
+  let last = Number(n.value);
+  const stepTo = dir => {
+    n.value = P.stepDepth(last, keptNow ? keptNow.depths : depths, dir);
+    last = Number(n.value);
+    sayKept();
+  };
+  n.addEventListener('keydown', e => {
+    if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
+    e.preventDefault();
+    stepTo(e.key === 'ArrowUp' ? 1 : -1);
+  });
+  n.addEventListener('input', e => {
+    const v = Number(n.value);
+    if (!e.inputType && Number.isFinite(v) && Math.abs(v - last) === 1) { n.value = last; stepTo(v > last ? 1 : -1); return; }
+    last = v;
+    sayKept();
+  });
+
+
+  const line = h('div.prep-depth-line', route, n, h('span.unit', 'reads'), h('span.unit', 'seed'), seed);
+
+  const read = () => (route.value === 'auto' ? undefined
+    : route.value === 'rarefy' ? { route: 'rarefy', depth: Math.round(Number(n.value)), seed: Math.round(Number(seed.value) || 0) }
+    : { route: 'as_is' });
+
+  const check = () => {
+    if (route.value !== 'rarefy') return null;
+    const d = Number(n.value);
+    if (!Number.isInteger(d) || d < 1) return 'Enter a whole number of reads to rarefy to.';
+    if (d > most) return `No sample has ${d.toLocaleString()} reads; the most is ${most.toLocaleString()}.`;
+    if (reaching(d) !== null && reaching(d) < 2) return `Fewer than two of the samples selected have ${d.toLocaleString()} reads. Choose a lower depth.`;
+    return null;
+  };
+
+  return { line, nId, dropped, selectedLine, askKept, sayKept, read, check };
+}
+
 
 /**
  * Store a preparation for every page: the project's state, with this
