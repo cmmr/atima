@@ -329,9 +329,7 @@ rejudge_plot <- function (plot, known) {
 #' @return Their names, in the metadata's order.
 #' @noRd
 kept_samples <- function (metadata, state, prep) {
-  keep <- rep(TRUE, nrow(metadata))
-  for (col in names(prep[['samples']]))
-    keep <- keep & as.character(metadata[[col]]) %in% prep[['samples']][[col]]
+  keep <- prep_keep(metadata, prep[['samples']])
   control <- state[['roles']][['control']]
   if (!is.null(control) && control[['column']] %in% names(metadata) && !identical(prep[['controls']], "keep"))
     keep <- keep & !as.character(metadata[[control[['column']]]]) %in% control[['levels']]

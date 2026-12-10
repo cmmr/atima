@@ -63,7 +63,7 @@ page_code <- function (file, prep, state, retyped, prepared, steps, plot, made =
   # Samples kept.
   keep <- character(0)
   for (col in names(prep[['samples']]))
-    keep <- c(keep, sprintf("metadata[[%s]] %%in%% %s", r_literal(col), r_literal(prep[['samples']][[col]])))
+    keep <- c(keep, prep_condition_r(col, prep[['samples']][[col]]))
   control <- state[['roles']][['control']]
   if (!is.null(control) && !identical(prep[['controls']], "keep"))
     keep <- c(keep, sprintf("!metadata[[%s]] %%in%% %s", r_literal(control[['column']]), r_literal(control[['levels']])))

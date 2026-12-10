@@ -426,6 +426,41 @@ label.inline { display: flex; align-items: center; gap: 7px; font-weight: 400; f
 .prep-row { display: grid; grid-template-columns: minmax(0, 180px) minmax(0, 1fr); align-items: center; gap: 4px 12px; margin: 6px 0; }
 .prep-row > label { font-weight: 500; font-size: 13px; }
 .prep-row .role-help { grid-column: 2; margin: 0 0 4px; font-size: 12px; }
+/* The Preparation dialog (js/preparation.js): each control sized to what it
+   holds, rarefying on one line; the samples' conditions one compact row
+   each. */
+.prep-row select.prep-rank { width: auto; max-width: 100%; justify-self: start; }
+.prep-row > .prep-depth-line { justify-self: start; }
+.prep-depth-line { display: flex; align-items: center; gap: 6px; flex-wrap: nowrap; min-width: 0; }
+.prep-depth-line select.prep-route { width: auto; flex: none; }
+.prep-depth-line input.prep-depth { width: 10ch; flex: none; }
+.prep-depth-line input.prep-seed { width: 6ch; flex: none; }
+.prep-dropped { margin: 0 0 4px; font-size: 12.5px; color: var(--warn); }
+.prep-dropped[hidden] { display: none; }
+.prep-dropped > span { display: block; }
+.prep-conds { display: flex; flex-direction: column; gap: 6px; }
+.prep-cond { display: grid; grid-template-columns: minmax(0, 170px) minmax(0, 1fr) auto; align-items: start; gap: 4px 10px; padding: 4px 0; border-bottom: 1px solid var(--line-soft); }
+.prep-cond-name { display: flex; align-items: center; gap: 2px; min-width: 0; min-height: 30px; }
+.prep-cond-name > label { margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; font-size: 13px; }
+.prep-x { font-size: 11px; }
+.prep-invert { margin: 0; min-height: 30px; font-size: 12.5px; }
+.prep-cond-control { min-width: 0; }
+.prep-cond-control > .chips { margin-top: 3px; }
+.prep-range { display: flex; align-items: center; gap: 8px; }
+.prep-range input.prep-bound { width: 9ch; flex: none; }
+.prep-track-box { flex: 1; min-width: 90px; display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 6px; }
+.prep-end { font-size: 11px; color: var(--text-soft); font-variant-numeric: tabular-nums; }
+/* Two handles on one track: the inputs lie over each other, and only
+   their handles take the pointer. */
+.prep-track { position: relative; height: 22px; --lo: 0%; --hi: 100%;
+  background: linear-gradient(to right, var(--line) var(--lo), var(--accent) var(--lo), var(--accent) var(--hi), var(--line) var(--hi)) center / 100% 4px no-repeat; border-radius: 2px; }
+.prep-track input[type="range"] { position: absolute; inset: 0; width: 100%; height: 22px; margin: 0; background: none; pointer-events: none; -webkit-appearance: none; appearance: none; }
+.prep-track input[type="range"]::-webkit-slider-runnable-track { background: none; }
+.prep-track input[type="range"]::-webkit-slider-thumb { pointer-events: auto; -webkit-appearance: none; appearance: none; width: 14px; height: 14px; border-radius: 50%; background: #fff; border: 2px solid var(--accent); cursor: pointer; }
+.prep-track input[type="range"]::-moz-range-thumb { pointer-events: auto; width: 12px; height: 12px; border-radius: 50%; background: #fff; border: 2px solid var(--accent); cursor: pointer; }
+.prep-track input[type="range"]:focus-visible::-webkit-slider-thumb { outline: 2px solid var(--accent); outline-offset: 2px; }
+.prep-add { margin-top: 6px; max-width: 320px; }
+.prep-selected { margin: 4px 0 0; }
 
 /* The steps on the right, each with its controls. */
 .step { border-top: 1px solid var(--line-soft); padding: 4px 0 6px; }

@@ -541,6 +541,51 @@ test_that("the Methods paragraph shows its calls as code and its citations quiet
 })
 
 
+test_that("the Preparation dialog reads and writes its conditions on the samples, and steps the depth from sample to sample", {
+
+  js <- local_js("prep-conditions.js")
+  js$eval("const fields = [
+    { name: 'Site', class: 'categorical', levels: ['gut', 'skin', 'oral'] },
+    { name: 'Age', class: 'numeric', min: 1, max: 80 } ];")
+
+  # A stored preparation or a bookmark: a list of values keeps them (the
+  # old shape); the others are inverted values and ranges. A column the
+  # project does not have is left out.
+  js$eval("const read = readConditions({ Site: ['gut'], Age: { min: 20, max: 40, invert: true }, Gone: ['x'] }, fields);")
+  expect_identical(js$get("JSON.stringify(read)"),
+    '[{"col":"Site","kind":"levels","values":["gut"],"invert":false},{"col":"Age","kind":"range","min":20,"max":40,"invert":true}]')
+  expect_identical(js$get("JSON.stringify(readConditions({ Site: { values: ['oral'], invert: true } }, fields))"),
+    '[{"col":"Site","kind":"levels","values":["oral"],"invert":true}]')
+  # Written back in the same shapes; a condition that chooses no sample out
+  # (no values, the whole range) is not kept.
+  expect_identical(js$get("JSON.stringify(writeConditions(read, fields))"), '{"Site":["gut"],"Age":{"min":20,"max":40,"invert":true}}')
+  expect_identical(js$get("JSON.stringify(writeConditions([newCondition(fields[0]), newCondition(fields[1])], fields))"), "{}")
+  expect_identical(js$get("JSON.stringify(writeConditions([{ ...newCondition(fields[1]), invert: false, min: 5 }], fields))"), '{"Age":{"min":5,"max":80}}')
+  expect_identical(js$get("JSON.stringify(writeConditions([{ col: 'Site', kind: 'levels', values: ['gut'], invert: true }], fields))"),
+    '{"Site":{"values":["gut"],"invert":true}}')
+
+  # Up and down go to the next sample's reads, among those selected.
+  expect_identical(js$get("stepDepth(1000, [483, 757, 2200, 757], 1)"), 2200L)
+  expect_identical(js$get("stepDepth(1000, [483, 757, 2200], -1)"), 757L)
+  expect_identical(js$get("stepDepth(2200, [483, 757, 2200], 1)"), 2200L)
+  expect_identical(js$get("stepDepth(483, [483, 757, 2200], -1)"), 483L)
+  expect_identical(js$get("stepDepth(757, [483, 757, 2200], -1)"), 483L)
+
+  # The dialog: rank, then rarefying, each on a line; what rarefying leaves
+  # out right under them; then the conditions, a column picked by search.
+  src <- read_text(www("js", "preparation.js"))
+  at  <- function (x) regexpr(x, src, fixed = TRUE)[[1]]
+  expect_true(at("'Sum to rank'), rank)") < at("h('label', { for: nId }, 'Rarefying')"))
+  expect_true(at("h('label', { for: nId }, 'Rarefying')") < at("      dropped,\n"))
+  expect_true(at("      dropped,\n") < at("condBox, adder, selectedLine"))
+  expect_match(src, "if (!e.inputType && Number.isFinite(v) && Math.abs(v - last) === 1)", fixed = TRUE)
+  expect_match(src, "placeholder: 'Choose samples by a column\\u2026'", fixed = TRUE)
+  expect_match(src, "removeButton(`Stop choosing samples by ${c.col}`", fixed = TRUE)
+  expect_match(src, "h('label.inline.prep-invert'", fixed = TRUE)
+  expect_no_match(src, "S.columns(biom, 'categorical').map(col =>", fixed = TRUE)
+})
+
+
 test_that("a page's settings go into the address and come back the same", {
 
   js <- local_js("address.js")

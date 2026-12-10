@@ -406,7 +406,7 @@ export function picker({ options = [], value = null, multiple = false, iconOnly 
   }
 
   function keys(e) {
-    if (e.key === 'Escape') { if (open) { e.stopPropagation(); close(); face.focus(); } return; }
+    if (e.key === 'Escape') { if (open) { e.preventDefault(); e.stopPropagation(); close(); face.focus(); } return; }
     if (!open) { if (['ArrowDown', 'Enter', ' '].includes(e.key)) { e.preventDefault(); show(); } return; }
     if (e.key === 'ArrowDown')    { e.preventDefault(); step(1); drawList(); }
     else if (e.key === 'ArrowUp') { e.preventDefault(); step(-1); drawList(); }
@@ -487,7 +487,7 @@ export function menu({ face, label, kind = '', header = null, items = [] }) {
 
   root.addEventListener('keydown', e => {
     const all = entries(), at = all.indexOf(document.activeElement);
-    if (e.key === 'Escape' && !popup.hidden) { e.stopPropagation(); close(true); }
+    if (e.key === 'Escape' && !popup.hidden) { e.preventDefault(); e.stopPropagation(); close(true); }
     else if (e.key === 'ArrowDown') { e.preventDefault(); if (popup.hidden) open(); const now = entries(); now[(at + 1) % now.length].focus(); }
     else if (e.key === 'ArrowUp' && !popup.hidden) { e.preventDefault(); all[(at - 1 + all.length) % all.length].focus(); }
     else if (e.key === 'Home' && !popup.hidden) { e.preventDefault(); all[0].focus(); }

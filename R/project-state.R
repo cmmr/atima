@@ -317,7 +317,7 @@ state_unboxed <- function (state) {
     if (!is.null(state[['columns']]))   list(columns = if (length(state[['columns']])) lapply(state[['columns']], one) else structure(list(), names = character(0))),
     if (!is.null(prep)) list(preparation = c(
       list(
-        samples = if (length(prep[['samples']])) lapply(prep[['samples']], as.character) else structure(list(), names = character(0)),
+        samples = if (length(prep[['samples']])) lapply(prep[['samples']], prep_condition_json) else structure(list(), names = character(0)),
         rank    = one(prep[['rank']]) ),
       # Left out, the depth is the default (`check_preparation()`).
       if (!is.null(prep[['depth']])) list(depth = lapply(prep[['depth']], one)) )) )
@@ -447,17 +447,14 @@ check_preparation <- function (prep, summary, type, fields = summary_fields(summ
   shown <- function (x) log_truncate(as.character(x), 60L)
   out   <- list(samples = list(), rank = NULL)
 
-  # Samples: for categorical columns, the values to keep.
+  # Samples: a condition on each column they are chosen by (values of a
+  # categorical column, a range of a numeric one; `R/prep-samples.R`).
   samples <- prep[['samples']] %||% list()
   if (!is.list(samples) || (length(samples) > 0 && is.null(names(samples)))) stop("keeps samples by values that are not named by column")
   for (col in names(samples)) {
-    if (!col %in% names(fields) || !identical(fields[[col]][['class']], "categorical"))
+    if (!col %in% names(fields) || !as.character(fields[[col]][['class']]) %in% c("categorical", "numeric"))
       stop("keeps samples by a column, '", shown(col), "', that is not a categorical column of this project")
-    keep <- as.character(unlist(samples[[col]]))
-    if (length(keep) == 0) stop("keeps no values of '", shown(col), "'")
-    unknown <- setdiff(keep, as.character(unlist(fields[[col]][['levels']])))
-    if (length(unknown) > 0) stop("keeps a value, '", shown(unknown[[1]]), "', that '", shown(col), "' does not have")
-    out[['samples']][[col]] <- unique(keep)
+    out[['samples']][col] <- list(check_prep_condition(col, samples[[col]], fields[[col]], shown))
   }
 
   # Rank: a taxonomic rank, or NULL for the features as uploaded.
@@ -557,10 +554,13 @@ state_fit <- function (stored, summary) {
   if (is.list(prep)) {
 
     for (col in names(prep[['samples']])) {
-      keep <- intersect(as.character(unlist(prep[['samples']][[col]])), as.character(unlist(fields[[col]][['levels']])))
+      cond <- prep_condition(prep[['samples']][[col]])
+      if (identical(cond[['kind']], "levels"))
+        cond[['values']] <- intersect(cond[['values']], as.character(unlist(fields[[col]][['levels']])))
+      keep <- prep_condition_stored(cond)
       part <- list(samples = stats::setNames(list(keep), col))
-      if (length(keep) > 0 && fits(list(preparation = part))) {
-        prep[['samples']][[col]] <- keep
+      if (length(unlist(keep)) > 0 && fits(list(preparation = part))) {
+        prep[['samples']][col] <- list(keep)
       } else {
         prep[['samples']][col] <- list(NULL)
         notes <- c(notes, sprintf("The project no longer has the values of '%s' the preparation kept samples by, so they are all kept.", col))
@@ -622,10 +622,7 @@ preparation_text <- function (state, summary = NULL) {
 
   parts <- c(parts, if (is.null(prep[['rank']])) "Features as uploaded" else prep[['rank']])
 
-  kept <- vapply(names(prep[['samples']]), FUN.VALUE = character(1), function (col) {
-    values <- prep[['samples']][[col]]
-    if (length(values) <= 2) paste(values, collapse = " and ") else sprintf("%i values of %s", length(values), col)
-  })
+  kept <- vapply(names(prep[['samples']]), FUN.VALUE = character(1), function (col) prep_condition_short(col, prep[['samples']][[col]]))
   parts <- c(parts, if (length(kept)) paste(paste(kept, collapse = ", "), "samples") else "all samples")
 
   control <- state[['roles']][['control']]
@@ -709,6 +706,8 @@ preparation_facts <- function (prep, state, sizes = list(), auto = FALSE, own = 
   out  <- c(
     sprintf("Rank: %s%s", rank, if (!is.null(nf)) sprintf(", %s features", exact(nf)) else ""),
     if (!is.null(nk)) sprintf("Samples used: %s", exact(nk)),
+    if (length(prep[['samples']]) > 0) sprintf("Samples kept where %s",
+      paste(vapply(names(prep[['samples']]), function (col) prep_condition_fact(col, prep[['samples']][[col]]), ""), collapse = "; ")),
     if (!is.null(ns)) sprintf("Samples selected by the metadata: %s", if (!is.null(n0) && n0 == ns) sprintf("all %s", exact(ns))
       else paste0(exact(ns), if (!is.null(n0)) sprintf(" of %s (%s left out)", exact(n0), exact(n0 - ns)))),
     if (identical(depth[['route']], "rarefy"))

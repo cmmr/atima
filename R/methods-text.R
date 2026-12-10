@@ -217,8 +217,7 @@ prep_methods <- function (prep, state, n, def = NULL, override = NULL, prepared 
   kept    <- n[['kept']] < n[['start']]
   count   <- sprintf("%i of the %i samples", n[['kept']], n[['start']])
   control <- state[['roles']][['control']]
-  filters <- vapply(names(prep[['samples']]), function (col)
-    sprintf("whose %s was %s", col, words_or(sprintf("'%s'", prep[['samples']][[col]]))), character(1))
+  filters <- vapply(names(prep[['samples']]), function (col) prep_condition_words(col, prep[['samples']][[col]]), character(1))
   only    <- if (length(filters) > 0) sprintf("Only samples %s were analysed", paste(filters, collapse = " and "))
   out_ctl <- if (!is.null(control) && !identical(prep[['controls']], "keep"))
     sprintf("control samples (%s %s) were left out", control[['column']], words_or(sprintf("'%s'", control[['levels']])))

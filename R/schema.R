@@ -1163,6 +1163,8 @@ kept_by <- function (summary, state) {
 
   if (length(by) > 1 || !all_in) return (c(list(known = FALSE), base))
   if (length(by) == 0) return (c(list(known = TRUE, n_samples = summary[['n_samples']]), base))
+  # A range of a numeric column: its samples are not counted by value.
+  if (identical(prep_condition(prep[['samples']][[by]] %||% list())[['kind']], "range")) return (c(list(known = FALSE), base))
 
   f <- summary_fields(summary)[[by]]
   k <- kept_counts(by, f, state, c(list(known = TRUE), base))
@@ -1214,8 +1216,10 @@ kept_counts <- function (name, field, state, kept) {
   if (length(n) != length(levels)) return (NULL)
 
   keep <- kept_levels(name, field, state)
-  # Samples without a value are not among those kept by their value.
-  if (length(state[['preparation']][['samples']][[name]]) > 0) miss <- 0
+  # Samples without a value are not among those kept by their value, but
+  # are among those an inverted list keeps (`prep_keep()`).
+  cond <- state[['preparation']][['samples']][[name]]
+  if (length(cond) > 0 && !prep_condition(cond)[['invert']]) miss <- 0
   list(n = n[match(keep, levels)], n_missing = as.numeric(miss))
 }
 
@@ -1229,7 +1233,11 @@ kept_counts <- function (name, field, state, kept) {
 kept_levels <- function (name, field, state) {
   levels <- as.character(unlist(field[['levels']] %||% list()))
   keep   <- state[['preparation']][['samples']][[name]]
-  if (length(keep) > 0) levels <- intersect(levels, as.character(unlist(keep)))
+  if (length(keep) > 0) {
+    cond   <- prep_condition(keep)
+    if (identical(cond[['kind']], "levels"))
+      levels <- if (cond[['invert']]) setdiff(levels, cond[['values']]) else intersect(levels, cond[['values']])
+  }
   control <- state[['roles']][['control']]
   if (length(control) > 0 && identical(as.character(control[['column']]), name) && !identical(state[['preparation']][['controls']], "keep"))
     levels <- setdiff(levels, as.character(unlist(control[['levels']])))

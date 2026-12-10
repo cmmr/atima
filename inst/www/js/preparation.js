@@ -5,10 +5,11 @@
 // part of the project's state, saved with the project), or to the open
 // page alone.
 
-import { h, icon, newId, debounce } from './dom.js';
+import { h, fill, icon, newId, debounce } from './dom.js';
 import { call } from './api.js';
 import { dialog, picker, showError, tip } from './widgets.js';
 import * as S from './schema.js';
+import * as P from './prep-conditions.js';
 import * as store from './store.js';
 
 /**
@@ -42,10 +43,25 @@ export function prepLine(text, onclick, { short = null, own = false, notes = 0, 
 
 /**
  * The editor. Resolves to `{scope: 'all'|'page', preparation}` or null.
+ *
+ * From the top: the rank the features are summed to, and rarefying, each
+ * on one line; right under them, how many of the samples selected
+ * rarefying leaves out, as the depth and the conditions change; then the
+ * conditions that select the samples by their metadata. A condition is
+ * added by picking its column (searched as typed: a project can have
+ * hundreds), and is a row with an "x" to drop it: a categorical column's
+ * values (each a chip with its own "x"), or a numeric column's range (two
+ * handles on one track, and the ends typed); "Invert" keeps the samples
+ * it does not select. All of them must hold.
+ *
+ * The depth's up and down (its spin buttons, the arrow keys) step from one
+ * sample's reads to the next, among the samples selected; any number can
+ * still be typed, and "auto" chosen.
+ *
  * @param {object} prep   The preparation now in force.
  * @param {object} [opts] `allowPage`: offer "This page only"; `notes`: what
  *   the last run said of the preparation (samples left out by rarefying),
- *   which is said here rather than on every page; `autoDepth`: the depth
+ *   shown when the dialog cannot work it out itself; `autoDepth`: the depth
  *   is atima's choice (the project's default, which follows the samples
  *   and the roles), which the depth reads as "auto: <depth>" and which the
  *   user can go back to.
@@ -58,18 +74,22 @@ export async function editPreparation(prep, { allowPage = true, notes = [], auto
   const ranks  = (biom.ranks || []).filter(r => r !== '.otu');
   const depths = biom.depths || [];
 
-  // Samples: for each categorical column, the values to keep (none: all).
-  const samples = { ...(prep.samples || {}) };
-  const keepRows = S.columns(biom, 'categorical').map(col => {
-    const id = newId('keep');
-    const el = picker({ id, multiple: true, placeholder: 'All', value: samples[col.name] || [],
-      options: col.levels.map(v => ({ value: v, label: v === '' ? '(empty)' : v })),
-      onchange: v => { if (v.length) samples[col.name] = v; else delete samples[col.name]; askKept(); } });
-    return h('div.prep-row', h('label', { for: id }, col.name), h('div', el, el.chips));
-  });
+  // The columns samples can be chosen by: categorical ones by their values,
+  // numeric ones by a range.
+  const raw    = biom.fields || [];
+  const fields = S.columns(biom).map(c => {
+    const f = raw.find(x => x.name === c.name) || {};
+    return { name: c.name, class: c.cls, levels: c.levels || [], min: f.min ?? null, max: f.max ?? null };
+  }).filter(f => (f.class === 'categorical' && f.levels.length) || (f.class === 'numeric' && f.min !== null && f.max !== null));
+  const fieldOf = col => fields.find(f => f.name === col);
+  let conds = P.readConditions(prep.samples, fields);
+  const samples = () => P.writeConditions(conds, fields);
+
+  //___________________________________________________________________________
+  // Features and depth.
 
   const rankId = newId('rank');
-  const rank   = h('select', { id: rankId },
+  const rank   = h('select.prep-rank', { id: rankId },
     h('option', { value: '' }, 'Features as uploaded'),
     ranks.map(r => h('option', { value: r, selected: prep.rank === r }, r)));
 
@@ -79,47 +99,150 @@ export async function editPreparation(prep, { allowPage = true, notes = [], auto
   // The depth atima chooses: the one in force when it is atima's, else the
   // detected default.
   const autoN  = autoDepth && depth.route === 'rarefy' ? depth.depth : (biom.detected || {}).depth;
-  const route  = h('select', { 'aria-label': 'Rarefy or not', disabled: !counts },
+  const route  = h('select.prep-route', { 'aria-label': 'Rarefy or not', disabled: !counts },
     autoN ? h('option', { value: 'auto', selected: autoDepth }, `Rarefy to auto: ${Number(autoN).toLocaleString()}`) : null,
     h('option', { value: 'rarefy', selected: !autoDepth && depth.route === 'rarefy' }, 'Rarefy to'),
     h('option', { value: 'as_is', selected: !autoDepth && depth.route !== 'rarefy' }, counts ? 'Counts as they are' : 'Values as they are'));
-  const n      = h('input', { id: nId, type: 'number', min: 1, max: most, step: 1,
+  const n      = h('input.prep-depth', { id: nId, type: 'number', min: 1, max: most, step: 1, 'aria-label': 'Reads to rarefy to',
+    title: 'Up and down go to the next sample\u2019s reads; any number can be typed.',
     value: depth.route === 'rarefy' ? depth.depth : (autoN || '') });
-  const seed   = h('input', { type: 'number', min: 0, step: 1, value: depth.seed ?? 0, 'aria-label': 'Seed' });
-  const kept   = h('p.hint', { role: 'status' });
-  // The samples the choices above keep, before rarefying (less the
-  // controls), each with its total: `biom.depths` has the totals without
-  // repeats, which cannot be counted as samples. Asked for again when the
-  // samples to keep change.
+  const seed   = h('input.prep-seed', { type: 'number', min: 0, step: 1, value: depth.seed ?? 0, 'aria-label': 'Seed' });
+  const dropped = h('p.prep-dropped', { role: 'status', 'aria-live': 'polite' });
+  const selectedLine = h('p.hint.prep-selected', { role: 'status', 'aria-live': 'polite' });
+
+  // The samples the conditions select (less the controls), each with its
+  // total: `biom.depths` has the totals without repeats, which cannot be
+  // counted as samples. Asked for again when the conditions change.
   let keptNow = null, asked = 0;
   const askKept = debounce(async () => {
-    if (!counts) return;
     const mine = ++asked;
     try {
-      const got = await call('/api/project/depths', { samples });
+      const got = await call('/api/project/depths', { samples: samples() });
       if (mine === asked) { keptNow = got; sayKept(); }
     } catch (err) { if (mine === asked) { keptNow = null; sayKept(); } }
   }, 250);
-  /** How many of the samples kept have at least `d` reads, or null until known. */
+  /** How many of the samples selected have at least `d` reads, or null until known. */
   const reaching = d => (keptNow ? [].concat(keptNow.depths).filter(x => x >= d).length : null);
   const sayKept = () => {
     const d = Number(n.value), c = reaching(d);
     const all = Number(biom.n_samples), nKept = keptNow ? Number(keptNow.n_kept) : null;
-    kept.textContent = route.value === 'as_is' || !(d > 0) || c === null ? ''
-      : nKept === all ? `${c.toLocaleString()} of ${all.toLocaleString()} samples have at least ${d.toLocaleString()} reads.`
-      : `${c.toLocaleString()} of the ${nKept.toLocaleString()} samples kept (of ${all.toLocaleString()}) have at least ${d.toLocaleString()} reads.`;
+    selectedLine.textContent = nKept === null ? '' : nKept === all ? `All ${all.toLocaleString()} samples are selected.`
+      : `${nKept.toLocaleString()} of the ${all.toLocaleString()} samples are selected.`;
+    const left = route.value === 'as_is' || !(d > 0) || c === null || nKept === null ? 0 : nKept - c;
+    dropped.hidden = left <= 0 && !(c === null && notes.length && route.value !== 'as_is');
+    if (left > 0)
+      fill(dropped, icon('triangle-exclamation'), ' ', `Rarefying to ${d.toLocaleString()} reads leaves out ${left.toLocaleString()} of the ${nKept.toLocaleString()} samples selected, which have fewer reads.`);
+    else if (!dropped.hidden) fill(dropped, notes.map(w => h('span', icon('triangle-exclamation'), ' ', w)));
     n.disabled = seed.disabled = route.value !== 'rarefy';
     if (route.value === 'auto') n.value = autoN;
   };
   route.addEventListener('change', sayKept);
-  n.addEventListener('input', sayKept);
+
+  // Up and down step to the next sample's reads. A spin button's click (or
+  // the wheel) changes the value by one, with no typing: the change says
+  // which way to step. Typing is left as it is.
+  let last = Number(n.value);
+  const stepTo = dir => {
+    n.value = P.stepDepth(last, keptNow ? keptNow.depths : depths, dir);
+    last = Number(n.value);
+    sayKept();
+  };
+  n.addEventListener('keydown', e => {
+    if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
+    e.preventDefault();
+    stepTo(e.key === 'ArrowUp' ? 1 : -1);
+  });
+  n.addEventListener('input', e => {
+    const v = Number(n.value);
+    if (!e.inputType && Number.isFinite(v) && Math.abs(v - last) === 1) { n.value = last; stepTo(v > last ? 1 : -1); return; }
+    last = v;
+    sayKept();
+  });
+
+  //___________________________________________________________________________
+  // The conditions on the samples.
+
+  const condBox = h('div.prep-conds');
+  const adder   = h('div.prep-add');
+  const changed = () => { askKept(); };
+
+  const removeButton = (label, onclick) => h('button.chip-x.prep-x', { type: 'button', title: label, 'aria-label': label, onclick }, icon('xmark'));
+
+  function levelsControl(c, f) {
+    const id = newId('keep');
+    const el = picker({ id, multiple: true, placeholder: 'Choose values\u2026', label: `Values of ${c.col}`, value: c.values,
+      options: f.levels.map(v => ({ value: v, label: v === '' ? '(empty)' : v })),
+      onchange: v => { c.values = v; changed(); } });
+    return { id, el: h('div.prep-cond-control', el, el.chips) };
+  }
+
+  function rangeControl(c, f) {
+    const lo = Number(f.min), hi = Number(f.max);
+    const step = Number.isInteger(lo) && Number.isInteger(hi) && hi - lo >= 20 ? 1 : 'any';
+    const id = newId('range');
+    const a = h('input.prep-range-lo', { type: 'range', min: lo, max: hi, step, value: c.min ?? lo, 'aria-label': `Lowest ${c.col} kept` });
+    const b = h('input.prep-range-hi', { type: 'range', min: lo, max: hi, step, value: c.max ?? hi, 'aria-label': `Highest ${c.col} kept` });
+    const ta = h('input.prep-bound', { id, type: 'number', step: 'any', value: c.min ?? lo, 'aria-label': `Lowest ${c.col} kept` });
+    const tb = h('input.prep-bound', { type: 'number', step: 'any', value: c.max ?? hi, 'aria-label': `Highest ${c.col} kept` });
+    const fillTrack = () => {
+      const span = hi - lo || 1;
+      track.style.setProperty('--lo', `${(100 * (Number(a.value) - lo)) / span}%`);
+      track.style.setProperty('--hi', `${(100 * (Number(b.value) - lo)) / span}%`);
+    };
+    // A handle moved, or an end typed: the two stay in order.
+    const set = (min, max) => {
+      if (min > max) [min, max] = [max, min];
+      c.min = min; c.max = max;
+      a.value = min; b.value = max; ta.value = min; tb.value = max;
+      fillTrack(); changed();
+    };
+    a.addEventListener('input', () => { if (Number(a.value) > Number(b.value)) a.value = b.value; c.min = Number(a.value); ta.value = a.value; fillTrack(); changed(); });
+    b.addEventListener('input', () => { if (Number(b.value) < Number(a.value)) b.value = a.value; c.max = Number(b.value); tb.value = b.value; fillTrack(); changed(); });
+    const typed = () => {
+      const x = ta.value === '' ? lo : Number(ta.value), y = tb.value === '' ? hi : Number(tb.value);
+      if (Number.isFinite(x) && Number.isFinite(y)) set(x, y);
+    };
+    ta.addEventListener('change', typed);
+    tb.addEventListener('change', typed);
+    const track = h('div.prep-track', a, b);
+    fillTrack();
+    return { id, el: h('div.prep-cond-control.prep-range',
+      ta, h('div.prep-track-box', h('span.prep-end', P.bound(lo)), track, h('span.prep-end', P.bound(hi))), tb) };
+  }
+
+  function drawConds() {
+    fill(condBox, conds.map(c => {
+      const f = fieldOf(c.col);
+      const ctl = c.kind === 'range' ? rangeControl(c, f) : levelsControl(c, f);
+      const inv = h('input', { type: 'checkbox', checked: c.invert, onchange: e => { c.invert = e.target.checked; changed(); } });
+      return h('div.prep-cond', { role: 'group', 'aria-label': `Samples by ${c.col}` },
+        h('div.prep-cond-name',
+          removeButton(`Stop choosing samples by ${c.col}`, () => { conds = conds.filter(x => x !== c); drawConds(); changed(); }),
+          h('label', { for: ctl.id, title: c.col }, c.col)),
+        ctl.el,
+        h('label.inline.prep-invert', { title: 'Keep the samples this does not select' }, inv, 'Invert'));
+    }));
+    // The columns not chosen yet, searched as typed.
+    const free = fields.filter(f => !conds.some(c => c.col === f.name));
+    fill(adder, free.length ? picker({ placeholder: 'Choose samples by a column\u2026', label: 'Choose samples by a column',
+      options: free.map(f => ({ value: f.name, label: f.name, note: f.class })),
+      onchange: v => { const f = fieldOf(v); if (f) { conds = [...conds, P.newCondition(f)]; drawConds(); focusLast(); } } })
+      : h('p.hint', fields.length ? 'Every column is in use.' : 'This project has no metadata columns to choose samples by.'));
+  }
+  const focusLast = () => {
+    const rows = condBox.querySelectorAll('.prep-cond');
+    const el = rows.length && rows[rows.length - 1].querySelector('.prep-cond-control button, .prep-cond-control input');
+    if (el) el.focus();
+  };
+
+  drawConds();
   sayKept();
   askKept();
 
   // "auto" leaves the depth out: atima's default, for the project or, for
   // this page only, the project's.
   const read = () => ({
-    samples,
+    samples: samples(),
     rank: rank.value || null,
     ...(route.value === 'auto' ? {} : {
       depth: route.value === 'rarefy' ? { route: 'rarefy', depth: Math.round(Number(n.value)), seed: Math.round(Number(seed.value) || 0) } : { route: 'as_is' } }) });
@@ -129,7 +252,7 @@ export async function editPreparation(prep, { allowPage = true, notes = [], auto
     const d = Number(n.value);
     if (!Number.isInteger(d) || d < 1) return 'Enter a whole number of reads to rarefy to.';
     if (d > most) return `No sample has ${d.toLocaleString()} reads; the most is ${most.toLocaleString()}.`;
-    if (reaching(d) !== null && reaching(d) < 2) return `Fewer than two of the samples kept have ${d.toLocaleString()} reads. Choose a lower depth.`;
+    if (reaching(d) !== null && reaching(d) < 2) return `Fewer than two of the samples selected have ${d.toLocaleString()} reads. Choose a lower depth.`;
     return null;
   };
 
@@ -137,16 +260,14 @@ export async function editPreparation(prep, { allowPage = true, notes = [], auto
     title: 'Preparation', wide: true,
     body: [
       h('p.hint', 'What every result starts from. Changing it here changes it for every page of this project, and is saved with the project; or for this page only.'),
-      notes.length ? h('div.page-warnings', { role: 'status' }, notes.map(w => h('p', icon('triangle-exclamation'), ' ', w))) : null,
-      h('h3', 'Samples to keep'),
-      keepRows.length ? keepRows : h('p.hint', 'This project has no categorical columns to choose samples by.'),
-      (state.roles || {}).control ? h('p.hint', 'Control samples are left out, as the project\'s roles say. Until you choose a depth, the depth is the default, chosen from the samples that are not controls.') : null,
-      h('h3', 'Features'),
       h('div.prep-row', h('label', { for: rankId }, 'Sum to rank'), rank),
-      h('h3', 'Depth'),
-      counts ? h('div.prep-row', h('label', { for: nId }, 'Rarefying'), h('div.control-pair', route, n, h('span.unit', 'reads'), seed, h('span.unit', 'seed')))
+      counts ? h('div.prep-row', h('label', { for: nId }, 'Rarefying'),
+          h('div.prep-depth-line', route, n, h('span.unit', 'reads'), h('span.unit', 'seed'), seed))
         : h('p.hint', `This project holds ${state.data_type === 'proportions' ? 'proportions' : 'abundances that are not counts'}, which are used as they are.`),
-      kept ],
+      dropped,
+      h('h3', 'Samples'),
+      (state.roles || {}).control ? h('p.hint', 'Control samples are left out, as the project\'s roles say. Until you choose a depth, the depth is the default, chosen from the samples that are not controls.') : null,
+      condBox, adder, selectedLine ],
     buttons: [
       { label: 'Cancel', value: null },
       allowPage ? { label: 'This page only', value: 'page', validate: check } : null,
