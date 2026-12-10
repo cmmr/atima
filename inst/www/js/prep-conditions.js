@@ -88,6 +88,19 @@ export function stepDepth(value, depths, dir) {
   return down.length ? down[down.length - 1] : v;
 }
 
+/**
+ * The depth atima suggests for these samples' totals: the lowest that keeps
+ * at least a tenth of all their reads, as `default_depth()` in
+ * R/project-state.R (and mieco's `rarefy(depth = "auto")`) choose it; null
+ * when no sample has a read.
+ */
+export function suggestedDepth(depths) {
+  const s = (depths || []).map(Number).filter(d => Number.isFinite(d) && d > 0).sort((a, b) => a - b);
+  const total = s.reduce((a, b) => a + b, 0);
+  for (let i = 0; i < s.length; i++) if (s[i] * (s.length - i) >= 0.1 * total) return Math.round(s[i]);
+  return null;
+}
+
 /** A number as the dialog writes it: as it is, short ("12.5", "1,183"). */
 export function bound(v) {
   if (v === null || v === undefined) return '';

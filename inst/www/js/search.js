@@ -52,12 +52,16 @@ export function startSearch(holder, { openNav = () => {}, onGo = () => {} } = {}
     input.removeAttribute('aria-activedescendant');
   }
 
-  /** The list goes over the page, under the box, wider than the navigation. */
+  /**
+   * The list goes over the page, under the box: as wide as its longest row
+   * (its badge included), at least as wide as the box, and at most 420
+   * pixels (or the window's width), beyond which a row is cut short.
+   */
   function place() {
     const r = input.getBoundingClientRect();
-    const width = Math.min(460, document.documentElement.clientWidth - r.left - 8);
-    Object.assign(list.style, { left: `${r.left}px`, top: `${r.bottom + 4}px`, width: `${Math.max(width, r.width)}px`,
-      maxHeight: `${Math.max(160, window.innerHeight - r.bottom - 16)}px` });
+    const most = Math.max(r.width, Math.min(420, document.documentElement.clientWidth - r.left - 8));
+    Object.assign(list.style, { left: `${r.left}px`, top: `${r.bottom + 4}px`, width: 'max-content',
+      minWidth: `${r.width}px`, maxWidth: `${most}px`, maxHeight: `${Math.max(160, window.innerHeight - r.bottom - 16)}px` });
   }
 
   function marked(label, query) {

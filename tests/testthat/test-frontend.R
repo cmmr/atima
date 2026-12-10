@@ -668,10 +668,10 @@ test_that("a result that waits is told its place in the queue, and a slow one ke
   expect_identical(js$get("P({ state: 'running' }, 600)")[c("heading", "hint")], list(heading = "Calculating: Ordination", hint = ""))
 
   # A quiet clock counts up from the request; a queued result shows it with
-  # its place, a running one with the cores it uses, once the server says.
+  # its place, a running one after the cores it uses, once the server says.
   expect_identical(js$get("P({ state: 'queued', place: 2, waiting: 2 }, 65.4).detail"), "1:05")
-  expect_identical(js$get("P({ state: 'running', cpus: 8 }, 7).detail"), "0:07 \u00b7 8 cores")
-  expect_identical(js$get("P({ state: 'running', cpus: 1 }, 600).detail"), "10:00 \u00b7 1 core")
+  expect_identical(js$get("P({ state: 'running', cpus: 8 }, 7).detail"), "8 cores \u00b7 0:07")
+  expect_identical(js$get("P({ state: 'running', cpus: 1 }, 600).detail"), "1 core \u00b7 10:00")
   expect_identical(js$get("P({ state: 'running' }, 3).detail"), "0:03")
   expect_identical(js$get("clock(3725)"), "1:02:05")
   src <- read_text(www("js", "pages", "analysis.js"))
@@ -938,9 +938,26 @@ test_that("the upload's steps reuse the app's controls and routes, show refusals
   expect_match(upload, "? 'Skip'", fixed = TRUE)
 
   # The data type says "auto: <detected>"; the depth is the Preparation
-  # dialog's control, the roles the Roles dialog's editor.
+  # dialog's control, the roles the Roles dialog's editor. The depth is
+  # suggested, filled in, without "auto" or a seed, under one heading; and
+  # continuing with it is the user's choice (`chosen`).
   expect_match(upload, "`auto: ${label(detected).toLowerCase()}`", fixed = TRUE)
-  expect_match(upload, "depthControl({ biom,", fixed = TRUE)
+  expect_match(upload, "depthControl({ biom, depth: auto ? { route: 'rarefy', depth: Number(auto), seed: 0 } : { route: 'as_is' }, counts: true, suggest: true, samples });", fixed = TRUE)
+  # The suggestion leaves out the controls named on the step, and follows
+  # them until the user types a depth of their own; it is the server's.
+  expect_match(upload, "return c && c.column && (c.levels || []).length ? { [c.column]: { values: c.levels, invert: true } } : {};", fixed = TRUE)
+  expect_match(read_text(www("js", "preparation.js")), "if (!suggest || own || !keptNow || route.value !== 'rarefy') return;", fixed = TRUE)
+  pc <- local_js("prep-conditions.js")
+  for (sums in list(c(5, 100, 2000, 2100, 2500, 40000), c(1183, 1200, 7, 9000), c(0, 0, 3)))
+    expect_equal(pc$get(sprintf("suggestedDepth([%s])", paste(sums, collapse = ","))), default_depth(sums), info = paste(sums, collapse = ","))
+  expect_null(pc$get("suggestedDepth([0, 0])"))
+  expect_identical(lengths(regmatches(upload, gregexpr("'Rarefying'", upload, fixed = TRUE))), 2L)   # the heading, and the Finish step's fact
+  expect_no_match(upload, "\"auto\" is the depth", fixed = TRUE)
+  expect_no_match(upload, "`auto: ${Number(auto)", fixed = TRUE)
+  prep_js <- read_text(www("js", "preparation.js"))
+  expect_match(prep_js, "autoN && !suggest ? h('option', { value: 'auto', selected: autoDepth }", fixed = TRUE)
+  expect_match(prep_js, "suggest ? null : [h('span.unit', 'seed'), seed]", fixed = TRUE)
+  expect_match(prep_js, "seed: suggest ? 0 : Math.round(Number(seed.value) || 0), chosen: true }", fixed = TRUE)
   expect_match(read_text(www("js", "preparation.js")), "const dc = depthControl({ biom, depth: prep.depth, autoDepth, counts, notes, samples });", fixed = TRUE)
   expect_match(upload, "roles.rolesSection", fixed = TRUE)
 
@@ -1125,6 +1142,11 @@ test_that("the search box is a combobox above the navigation, reached by / or Ct
                 "e.key === '/' && !typing", "(e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 'k'"))
     expect_match(search, key, fixed = TRUE, info = key)
   expect_match(search, "No matches for", fixed = TRUE)
+  # The list is as wide as its longest row, between the box's width and 420
+  # pixels; the box is in the top left corner, as tall as the top bar.
+  expect_match(search, "width: 'max-content',\n      minWidth: `${r.width}px`, maxWidth: `${most}px`,", fixed = TRUE)
+  expect_match(read_text(www("css", "app.css")), "#nav-search { flex: none; height: var(--bar-height); display: flex; align-items: center;", fixed = TRUE)
+  expect_no_match(index, "nav-logo", fixed = TRUE)
   expect_match(search, "call('/api/search/index')", fixed = TRUE)
   expect_false(is.null(match_route("POST", "/api/search/index")))
   # Through the page's address, as a bookmark; then the control is lit as
@@ -1164,12 +1186,17 @@ test_that("stars keep their rules in the browser, and a page opens on its starre
   expect_identical(js$get("JSON.stringify(openingPlot(t, 'shared', plots, null, p => p.type !== 'venn'))"), '{"step":"shared","type":"bar"}')
   expect_null(js$get("openingPlot(t, 'other', plots)"))
 
-  # The page: its plot's star beside the bookmark and the download, a star
-  # on a starred plot's tab, and the starred plot after the address's and
-  # the one on screen.
+  # The page: a plot tab's icon is its star, a button of its own beside the
+  # tab (stars the plot without choosing the tab), labelled and pressed;
+  # no star beside the bookmark and the download; and the starred plot
+  # after the address's and the one on screen.
   page <- read_text(www("js", "pages", "analysis.js"))
-  expect_match(page, "h('div.plot-tools', starBtn, embed ? null : keepBtn, downloadBtn)", fixed = TRUE)
-  expect_match(page, "plotStarred(id, `${pl.step}/${pl.type}`) ? 'star' : 'chart-simple'", fixed = TRUE)
+  expect_match(page, "h('div.plot-tools', embed ? null : keepBtn, downloadBtn)", fixed = TRUE)
+  expect_no_match(page, "starBtn", fixed = TRUE)
+  expect_match(page, "starButton(key, label, plotStarred(id, key)),\n        tabButton(key, label, null, () => choosePlot(pl), on, pl.title || null));", fixed = TRUE)
+  expect_match(page, "const said = `${on ? 'Unstar' : 'Star'} the ${label} plot`;", fixed = TRUE)
+  expect_match(page, "type: 'button', class: on ? 'on' : null, 'aria-pressed': String(on), 'aria-label': said,", fixed = TRUE)
+  expect_match(page, "onclick: e => { e.stopPropagation(); togglePlot(id, key); } },\n      icon('chart-simple'), icon('star'));", fixed = TRUE)
   expect_match(page, "if (available(st.plot)) return st.plot;\n    if (available(shown)) return shown;\n    return openingPlot(", fixed = TRUE)
 
   # The navigation: a star button beside each built page's link, one in each
@@ -1183,6 +1210,16 @@ test_that("stars keep their rules in the browser, and a page opens on its starre
   expect_match(main, "await loadStars();", fixed = TRUE)
   css <- read_text(www("css", "app.css"))
   expect_match(css, ".nav-row:hover > .nav-star, .nav-row:focus-within > .nav-star, .nav-row:has(> .nav-link.active) > .nav-star { visibility: visible; }", fixed = TRUE)
+  # The tab's icon: the chart, an outlined star while the pointer is on the
+  # tab or the keyboard on the icon, and on the open tab without a pointer;
+  # filled once starred.
+  expect_match(css, ".plot-tab:hover > .tab-star:not(.on) > .fa-star, .tab-star:focus-visible:not(.on) > .fa-star { display: inline; }", fixed = TRUE)
+  expect_match(css, ".tab-star.on > .fa-star { display: inline; color: #c98a00; -webkit-text-stroke: 0; }", fixed = TRUE)
+  expect_match(css, "@media (hover: none) {\n  .plot-tab.active > .tab-star:not(.on) > .fa-chart-simple { display: none; }", fixed = TRUE)
+  # The navigation never scrolls sideways; an area's label has its name as
+  # its tooltip.
+  expect_match(css, "#nav-links { flex: 1; overflow-y: auto; overflow-x: hidden;", fixed = TRUE)
+  expect_match(main, "h('summary', icon(area.icon || 'chart-simple'), h('span', { title: area.label }, area.label),", fixed = TRUE)
 
   # Shown at once, and put back if the server refuses.
   stars <- read_text(www("js", "stars.js"))

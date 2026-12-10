@@ -18,7 +18,7 @@
   --warn-soft:   #fff1d6;
   --ok:          #1a6b38;
   --radius:      6px;
-  --nav-width:      200px;
+  --nav-width:      224px;
   --controls-width: 292px;
   --bar-height:  52px;
   --tabs-h:      45px;   /* an analysis page's tab bar, and the preparation beside it */
@@ -59,9 +59,7 @@ code, pre { font-family: var(--mono); font-size: 12.5px; }
   grid-area: nav; background: var(--navy); color: #fff;
   display: flex; flex-direction: column; min-height: 0;
 }
-.nav-logo { display: block; text-align: center; padding: 16px 0 12px; border-bottom: 1px solid rgb(255 255 255 / 12%); }
-.nav-logo img { height: 64px; }
-#nav-links { flex: 1; overflow-y: auto; padding: 10px 8px; }
+#nav-links { flex: 1; overflow-y: auto; overflow-x: hidden; padding: 10px 6px 10px 8px; }
 .nav-foot {
   display: flex; justify-content: center; align-items: baseline; gap: 7px;
   margin: 0; padding: 9px 14px; border-top: 1px solid rgb(255 255 255 / 12%);
@@ -71,7 +69,7 @@ code, pre { font-family: var(--mono); font-size: 12.5px; }
 .nav-foot a:hover, .nav-foot a:focus-visible { color: rgb(255 255 255 / 85%); border-bottom-color: rgb(255 255 255 / 45%); }
 
 .nav-link, .nav-group > summary {
-  display: flex; align-items: center; gap: 10px;
+  display: flex; align-items: center; gap: 8px;
   padding: 7px 10px; border-radius: var(--radius);
   color: rgb(255 255 255 / 78%); text-decoration: none; cursor: pointer; font-size: 13.5px;
 }
@@ -97,16 +95,31 @@ code, pre { font-family: var(--mono); font-size: 12.5px; }
 .nav-star, .nav-area-star { border: 0; background: none; color: rgb(255 255 255 / 60%); cursor: pointer; font-size: 11px; width: 22px; height: 22px; border-radius: 4px; padding: 0; display: inline-flex; align-items: center; justify-content: center; }
 .nav-star { position: absolute; right: 3px; top: 50%; transform: translateY(-50%); visibility: hidden; }
 .nav-star { --star-edge: rgb(255 255 255 / 75%); }
-.star-button { --star-edge: var(--text-soft); }
-.nav-star > i, .star-button:not(.on) > i { color: transparent; -webkit-text-stroke: 1.3px var(--star-edge); }
+.nav-star > i { color: transparent; -webkit-text-stroke: 1.3px var(--star-edge); }
 .nav-row:hover > .nav-star, .nav-row:focus-within > .nav-star, .nav-row:has(> .nav-link.active) > .nav-star { visibility: visible; }
 .nav-star:hover, .nav-area-star:hover { background: rgb(255 255 255 / 14%); color: #fff; }
 .nav-star.on { visibility: visible; color: #f5c542; }
 .nav-star.on > i, .nav-area-star > i { color: #f5c542; -webkit-text-stroke: 0; }
 .nav-area-star { flex: none; margin-left: auto; }
 .nav-group > summary > .nav-area-star + .nav-arrow { margin-left: 0; }
-.star-button.on { color: #c98a00; }
-.tabs > button[role="tab"] > .fa-star { color: #c98a00; }
+/* A plot tab's icon is its star (js/pages/analysis.js, `starButton()`): the
+   chart, an outlined star while the pointer is on the tab or the keyboard on
+   the icon (and on the open tab, for screens without a pointer), a filled
+   star once starred. It is a button of its own, over the tab's left. */
+.plot-tab { position: relative; display: inline-flex; }
+.tabs .plot-tab > button[role="tab"] { padding-left: 35px; }
+.tab-star { position: absolute; left: 7px; top: 50%; transform: translateY(-50%); z-index: 1; width: 24px; height: 24px; padding: 0; border: 0; border-radius: 4px; background: none; cursor: pointer; color: var(--text-soft); --star-edge: var(--text-soft); display: inline-flex; align-items: center; justify-content: center; font-size: 12.5px; }
+.tab-star:hover { background: #eef2f8; }
+.plot-tab.active > .tab-star { color: var(--navy-2); --star-edge: var(--navy-2); }
+.tab-star > .fa-star { display: none; color: transparent; -webkit-text-stroke: 1.3px var(--star-edge); }
+.plot-tab:hover > .tab-star:not(.on) > .fa-chart-simple, .tab-star:focus-visible:not(.on) > .fa-chart-simple { display: none; }
+.plot-tab:hover > .tab-star:not(.on) > .fa-star, .tab-star:focus-visible:not(.on) > .fa-star { display: inline; }
+.tab-star.on > .fa-chart-simple { display: none; }
+.tab-star.on > .fa-star { display: inline; color: #c98a00; -webkit-text-stroke: 0; }
+@media (hover: none) {
+  .plot-tab.active > .tab-star:not(.on) > .fa-chart-simple { display: none; }
+  .plot-tab.active > .tab-star:not(.on) > .fa-star { display: inline; }
+}
 /* "Explore", over the analysis areas, with Guided Analysis beside it. */
 .nav-heading { margin: 12px 0 2px; padding-top: 8px; border-top: 1px solid rgb(255 255 255 / 12%); }
 .nav-heading > span { display: block; padding: 0 10px 4px; font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: rgb(255 255 255 / 55%); }
@@ -119,9 +132,11 @@ code, pre { font-family: var(--mono); font-size: 12.5px; }
 body.nav-closed { grid-template-columns: 0 minmax(0, 1fr); }
 body.nav-closed #nav { display: none; }
 #nav-backdrop { display: none; }
-/* The search box above the navigation (js/search.js), and its list of
-   matches, which opens over the page, wider than the navigation. */
-#nav-search { padding: 10px 8px 0; }
+/* The search box above the navigation (js/search.js), in the top left
+   corner: as tall as the top bar, centred on the same line, so that the two
+   read as one row; and its list of matches, which opens over the page. */
+#nav-search { flex: none; height: var(--bar-height); display: flex; align-items: center; padding: 0 8px; border-bottom: 1px solid rgb(255 255 255 / 12%); }
+#nav-search > .search { flex: 1; min-width: 0; }
 .search { position: relative; display: flex; align-items: center; }
 .search-icon { position: absolute; left: 9px; font-size: 12px; color: rgb(255 255 255 / 55%); pointer-events: none; }
 #nav-search input.search-input { width: 100%; padding: 6px 26px 6px 28px; border-radius: var(--radius); border: 1px solid rgb(255 255 255 / 22%); background: rgb(255 255 255 / 10%); color: #fff; font-size: 13px; }
@@ -611,9 +626,9 @@ dialog.wide:has(.roles-dialog) { width: min(760px, 94vw); }
 .tabs { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; min-width: 0; padding: 8px 14px 0; border-bottom: 1px solid var(--line); background: var(--card); }
 /* An analysis page's tabs are as high as the preparation beside them. */
 .analysis .tabs { box-sizing: border-box; min-height: var(--tabs-h); }
-.tabs > button[role="tab"] { font: inherit; font-size: 13px; font-weight: 600; display: inline-flex; gap: 7px; align-items: center; padding: 8px 14px; border: 0; background: none; cursor: pointer; color: var(--text-soft); border-bottom: 2px solid transparent; margin-bottom: -1px; }
-.tabs > button[aria-selected="true"] { color: var(--navy-2); border-bottom-color: var(--navy-2); }
-.tabs > button[role="tab"] { white-space: nowrap; }
+.tabs button[role="tab"] { font: inherit; font-size: 13px; font-weight: 600; display: inline-flex; gap: 7px; align-items: center; padding: 8px 14px; border: 0; background: none; cursor: pointer; color: var(--text-soft); border-bottom: 2px solid transparent; margin-bottom: -1px; }
+.tabs button[aria-selected="true"] { color: var(--navy-2); border-bottom-color: var(--navy-2); }
+.tabs button[role="tab"] { white-space: nowrap; }
 .plot-tools { margin-left: auto; display: flex; gap: 6px; padding-bottom: 6px; flex: none; }
 .plot-tools select { width: auto; }
 .pane { flex: 1; min-height: 0; overflow: auto; padding: 14px; }
@@ -933,7 +948,7 @@ body.dropping::after {
   .modal-body > .page { padding: 12px 12px 20px; }
   dialog.modal.large { width: 100vw; max-width: 100vw; height: 100dvh; max-height: 100dvh; border-radius: 0; }
   .page { padding: 16px 14px 48px; }
-  .tabs > button[role="tab"][aria-selected="false"] > span { display: none; }
+  .tabs button[role="tab"][aria-selected="false"] > span { display: none; }
 }
 
 @media (max-width: 759px) {
@@ -942,7 +957,7 @@ body.dropping::after {
   .plot-main { height: min(72vh, 560px); min-height: 320px; }
   .plot-controls { border-left: 0; border-top: 1px solid var(--line); overflow: visible; }
   .tabs { padding: 6px 8px 0; }
-  .tabs > button[role="tab"] { padding: 8px 9px; }
+  .tabs button[role="tab"] { padding: 8px 9px; }
   .plot-tools .btn > span { display: none; }
   .pane { padding: 8px; }
   .form-grid { grid-template-columns: minmax(0, 1fr); }
@@ -951,7 +966,7 @@ body.dropping::after {
 }
 
 @media (max-width: 520px) {
-  .tabs > button[role="tab"] > span { display: none; }
+  .tabs button[role="tab"] > span { display: none; }
 }
 
 /* The approval page for an AI app (served by R/oauth.R as plain HTML), and

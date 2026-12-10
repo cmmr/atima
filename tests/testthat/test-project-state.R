@@ -373,6 +373,27 @@ test_that("the default depth leaves the control samples out, and follows the con
   stored$preparation$depth$seed <- 4L
   expect_identical(state_effective(stored, detected)$preparation$depth$depth, everyone)
 
+  # A depth sent as chosen (the new project's steps, "Rarefy to" in the
+  # Preparation dialog) is the user's, even when it is the default: it is
+  # stored, is no longer atima's choice, and does not follow the roles.
+  stored$preparation$depth <- list(route = "rarefy", depth = everyone, seed = 0L, chosen = TRUE)
+  got <- state_effective(stored, detected)
+  expect_identical(got$preparation$depth$depth, everyone)
+  expect_false(attr(got, "depth_auto"))
+  expect_null(page_preparation(page_def("ordination"), got)$depth$chosen)
+  sent <- back(BIOM)
+  sent$roles <- json_empty()
+  sent$preparation$depth <- list(route = "rarefy", depth = everyone, seed = 0L, chosen = TRUE)
+  BIOM <- r5_set_state(op, sent)
+  expect_identical(BIOM$stored$preparation$depth, list(route = "rarefy", depth = everyone, seed = 0L, chosen = TRUE))
+  sent <- back(BIOM)
+  sent$roles <- list(control = control)
+  BIOM <- r5_set_state(op, sent)
+  expect_identical(BIOM$state$preparation$depth$depth, everyone)
+  expect_no_match(BIOM$preparation, "controls not counted")
+  ran <- r5_run(op, "ordination")
+  expect_null(ran$auto_prep)                                  # not "selected automatically"
+
   # The pages that need the controls still have them: Contaminants runs on
   # the counts before rarefying, with the blanks.
   sent <- back(BIOM)

@@ -20,7 +20,7 @@
 // open before, from where it was last saved, and gives up the new one
 // (`/api/tree/leave`): a project nobody has is erased (R/cleanup.R).
 
-import { h, fill, icon, button, newId } from './dom.js';
+import { h, fill, icon, button, newId, debounce } from './dom.js';
 import { call, startSession } from './api.js';
 import { modal, dialog, notify, showError, errorText } from './widgets.js';
 import { chooseFile, uploadHelp, sizeProblem, refusalLines, go, landing } from './actions.js';
@@ -279,18 +279,31 @@ function wizard(firstFile) {
     const counts = typeNow() === 'counts';
     const key = `${version}/${counts}`;
     if (counts && (!depth || depthFor !== key)) {
-      // "auto" when atima found a depth; else the counts as they are.
-      const auto = !!(biom.detected || {}).depth;
-      depth = depthControl({ biom, depth: auto ? null : { route: 'as_is' }, autoDepth: auto, counts: true });
+      // The depth atima suggests, when it found one, filled in: continuing
+      // with it, or with another, is the user's choice. Else the counts as
+      // they are.
+      const auto = (biom.detected || {}).depth;
+      // The samples the suggestion is made from: those that are not the
+      // controls named below, as the server's default leaves them out.
+      const control = () => (roles.stateFor(true).roles || {}).control;
+      const samples = () => {
+        const c = control();
+        return c && c.column && (c.levels || []).length ? { [c.column]: { values: c.levels, invert: true } } : {};
+      };
+      depth = depthControl({ biom, depth: auto ? { route: 'rarefy', depth: Number(auto), seed: 0 } : { route: 'as_is' }, counts: true, suggest: true, samples });
       depthFor = key;
       depth.askKept();
       depth.sayKept();
+      // Asked again when the controls change.
+      let said = JSON.stringify(samples());
+      const again = debounce(() => { const now = JSON.stringify(samples()); if (now !== said) { said = now; depth.askKept(); } }, 300);
+      for (const ev of ['change', 'click', 'input']) roles.rolesSection.addEventListener(ev, again);
     }
     return [
-      h('section', h('h2', 'Rarefying'),
+      h('section', h('h2', { id: 'wizard-rarefying' }, 'Rarefying'),
         counts
-          ? [h('div.prep-row', h('label', { for: depth.nId }, 'Rarefying'), depth.line), depth.dropped,
-             h('p.hint', '"auto" is the depth atima chose from the samples\' reads; it follows the controls, if you name them below. ',
+          ? [h('div.prep-row', { role: 'group', 'aria-labelledby': 'wizard-rarefying' }, depth.line), depth.dropped,
+             h('p.hint', 'The depth filled in is the one atima suggests, from the reads of the samples that are not controls (name them below). ',
                'Every analysis page starts from it, and it can be changed later, above any figure.')]
           : h('p.hint', 'The values are not counts, so they are used as they are, without rarefying.')),
       h('div.confirm', roles.rolesSection) ];
@@ -303,7 +316,6 @@ function wizard(firstFile) {
     const biom = store.get('biom');
     const kind = (TYPES.find(x => x.id === typeNow()) || TYPES[0]).label.toLowerCase();
     const d = typeNow() === 'counts' && depth ? depth.read() : { route: 'as_is' };
-    const auto = (biom.detected || {}).depth;
     const set = roles ? Object.entries(roles.stateFor(true).roles) : [];
     const roleName = r => (ROLES.find(x => x.id === r) || { label: r }).label;
     const files = [applied.counts, ...PARTS.map(p => applied[p.id])].filter(Boolean);
@@ -315,7 +327,7 @@ function wizard(firstFile) {
         h('dt', 'Data'), h('dd', `${Number(biom.n_samples).toLocaleString()} samples, ${Number(biom.n_features).toLocaleString()} features`,
           biom.tree ? ', with a tree' : ''),
         h('dt', 'Values'), h('dd', kind),
-        h('dt', 'Rarefying'), h('dd', !d ? `auto: ${Number(auto).toLocaleString()} reads` : d.route === 'rarefy' ? `${d.depth.toLocaleString()} reads` : 'none: the values as they are'),
+        h('dt', 'Rarefying'), h('dd', d && d.route === 'rarefy' ? `${d.depth.toLocaleString()} reads` : 'none: the values as they are'),
         h('dt', 'Roles'), h('dd', set.length ? set.map(([r, v]) => `${roleName(r)}: ${Array.isArray(v) ? v.join(', ') : v && typeof v === 'object' ? v.column : v}`).join('; ') : 'none')),
       h('p.hint', 'The project is saved among your projects and opens on its first analysis page.') ];
   }

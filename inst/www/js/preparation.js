@@ -204,10 +204,12 @@ export async function editPreparation(prep, { allowPage = true, notes = [], auto
 }
 
 /**
- * Rarefying, as the Preparation dialog and the upload's steps show it: "Rarefy
- * to auto: <depth>", "Rarefy to" or "Counts as they are", the depth and the
- * seed on one line; under it, how many of the samples selected the depth
- * leaves out, and how many are selected.
+ * Rarefying, as the Preparation dialog and the new project's steps show it:
+ * "Rarefy to auto: <depth>", "Rarefy to" or "Counts as they are", the depth
+ * and the seed on one line; under it, how many of the samples selected the
+ * depth leaves out, and how many are selected. The new project's steps
+ * (`suggest`) offer no "auto" and no seed: the suggested depth is filled in,
+ * and continuing with it, or with another, is the user's choice.
  *
  * The depth's up and down (its spin buttons, the arrow keys) step from one
  * sample's reads to the next, among the samples selected (`samples()`, the
@@ -218,12 +220,15 @@ export async function editPreparation(prep, { allowPage = true, notes = [], auto
  *   (`{route, depth, seed}`); `autoDepth`: it is atima's choice; `counts`:
  *   the table holds counts (otherwise it is used as it is); `notes`: what
  *   the last run said of the preparation; `samples()`: the conditions on
- *   the samples.
+ *   the samples; `suggest`: the new project's steps, without "auto" or a
+ *   seed, the depth filled in with atima's suggestion.
  * @return {{line, nId, dropped, selectedLine, askKept(), sayKept(), read(), check()}}
- *   `read()`: the depth chosen, or undefined for "auto"; `check()`: what
- *   is wrong with it, or null.
+ *   `read()`: the depth chosen, or undefined for "auto"; a depth to rarefy
+ *   to is `chosen`, which the project keeps as the user's even when it is
+ *   the suggested one (`depth_is_default()` in R/project-state.R);
+ *   `check()`: what is wrong with it, or null.
  */
-export function depthControl({ biom, depth: given = null, autoDepth = false, counts = true, notes = [], samples = () => ({}) }) {
+export function depthControl({ biom, depth: given = null, autoDepth = false, counts = true, notes = [], samples = () => ({}), suggest = false }) {
 
   const depth  = given || { route: 'as_is' };
   const depths = biom.depths || [];
@@ -232,8 +237,9 @@ export function depthControl({ biom, depth: given = null, autoDepth = false, cou
   // The depth atima chooses: the one in force when it is atima's, else the
   // detected default.
   const autoN  = autoDepth && depth.route === 'rarefy' ? depth.depth : (biom.detected || {}).depth;
+  if (suggest) autoDepth = false;
   const route  = h('select.prep-route', { 'aria-label': 'Rarefy or not', disabled: !counts },
-    autoN ? h('option', { value: 'auto', selected: autoDepth }, `Rarefy to auto: ${Number(autoN).toLocaleString()}`) : null,
+    autoN && !suggest ? h('option', { value: 'auto', selected: autoDepth }, `Rarefy to auto: ${Number(autoN).toLocaleString()}`) : null,
     h('option', { value: 'rarefy', selected: !autoDepth && depth.route === 'rarefy' }, 'Rarefy to'),
     h('option', { value: 'as_is', selected: !autoDepth && depth.route !== 'rarefy' }, counts ? 'Counts as they are' : 'Values as they are'));
   const n      = h('input.prep-depth', { id: nId, type: 'number', min: 1, max: most, step: 1, 'aria-label': 'Reads to rarefy to',
@@ -251,9 +257,18 @@ export function depthControl({ biom, depth: given = null, autoDepth = false, cou
     const mine = ++asked;
     try {
       const got = await call('/api/project/depths', { samples: samples() });
-      if (mine === asked) { keptNow = got; sayKept(); }
+      if (mine === asked) { keptNow = got; suggestNow(); sayKept(); }
     } catch (err) { if (mine === asked) { keptNow = null; sayKept(); } }
   }, 250);
+  // The new project's steps: until the user types or steps a depth of
+  // their own, it is atima's suggestion for the samples selected (the
+  // controls named on that step left out), as the server would choose it.
+  let own = false;
+  const suggestNow = () => {
+    if (!suggest || own || !keptNow || route.value !== 'rarefy') return;
+    const d = P.suggestedDepth(keptNow.depths);
+    if (d) { n.value = d; last = d; }
+  };
   /** How many of the samples selected have at least `d` reads, or null until known. */
   const reaching = d => (keptNow ? [].concat(keptNow.depths).filter(x => x >= d).length : null);
   const sayKept = () => {
@@ -276,6 +291,7 @@ export function depthControl({ biom, depth: given = null, autoDepth = false, cou
   // which way to step. Typing is left as it is.
   let last = Number(n.value);
   const stepTo = dir => {
+    own = true;
     n.value = P.stepDepth(last, keptNow ? keptNow.depths : depths, dir);
     last = Number(n.value);
     sayKept();
@@ -288,15 +304,16 @@ export function depthControl({ biom, depth: given = null, autoDepth = false, cou
   n.addEventListener('input', e => {
     const v = Number(n.value);
     if (!e.inputType && Number.isFinite(v) && Math.abs(v - last) === 1) { n.value = last; stepTo(v > last ? 1 : -1); return; }
+    own = true;
     last = v;
     sayKept();
   });
 
 
-  const line = h('div.prep-depth-line', route, n, h('span.unit', 'reads'), h('span.unit', 'seed'), seed);
+  const line = h('div.prep-depth-line', route, n, h('span.unit', 'reads'), suggest ? null : [h('span.unit', 'seed'), seed]);
 
   const read = () => (route.value === 'auto' ? undefined
-    : route.value === 'rarefy' ? { route: 'rarefy', depth: Math.round(Number(n.value)), seed: Math.round(Number(seed.value) || 0) }
+    : route.value === 'rarefy' ? { route: 'rarefy', depth: Math.round(Number(n.value)), seed: suggest ? 0 : Math.round(Number(seed.value) || 0), chosen: true }
     : { route: 'as_is' });
 
   const check = () => {

@@ -233,12 +233,15 @@ state_default_depth <- function (detected, roles = list()) {
 #' A state that leaves the depth out has the default. So does one whose
 #' depth is the default over all samples with seed 0: until the default
 #' left the controls out, the confirmation screen stored that number for
-#' every project it confirmed, though nobody had chosen it.
+#' every project it confirmed, though nobody had chosen it. A depth stored
+#' as `chosen` (the user confirmed it: the new project's steps, "Rarefy to"
+#' in the Preparation dialog) is not, whatever its number.
 #' @noRd
 depth_is_default <- function (stored, detected) {
   prep <- stored[['preparation']]
   if (!is.list(prep) || !("depth" %in% names(prep)) || is.null(prep[['depth']])) return (TRUE)
   depth <- prep[['depth']]
+  if (isTRUE(depth[['chosen']])) return (FALSE)
   !is.null(detected[['depth']]) && identical(depth[['route']], "rarefy") &&
     identical(as.integer(depth[['depth']]), as.integer(detected[['depth']])) &&
     identical(as.integer(depth[['seed']] %||% 0L), 0L)
@@ -248,8 +251,8 @@ depth_is_default <- function (stored, detected) {
 #' A state about to be stored, with its depth left out when it is only the
 #' default the user was shown, so that it goes on following the roles (the
 #' confirmation screen, the preparation editor and a tool all send the
-#' state whole, the default depth with it). A depth the user chose, or a
-#' seed other than 0, is kept.
+#' state whole, the default depth with it). A depth the user chose (other
+#' than the default, or sent as `chosen`), or a seed other than 0, is kept.
 #'
 #' @param state   The new state (`check_state()`).
 #' @param before  The stored state it replaces (`state_parse()`).
@@ -257,7 +260,7 @@ depth_is_default <- function (stored, detected) {
 state_keep_default_depth <- function (state, before, detected) {
 
   depth <- state[['preparation']][['depth']]
-  if (is.null(depth) || !identical(depth[['route']], "rarefy") || !identical(as.integer(depth[['seed']] %||% 0L), 0L))
+  if (is.null(depth) || !identical(depth[['route']], "rarefy") || !identical(as.integer(depth[['seed']] %||% 0L), 0L) || isTRUE(depth[['chosen']]))
     return (state)
 
   # The default the user was shown: under the roles stored before (if they
@@ -430,15 +433,18 @@ check_state <- function (state, summary) {
     out[['columns']][[col]] <- kind
   }
 
-  out[['preparation']] <- check_preparation(state[['preparation']] %||% list(), summary, type, fields)
+  out[['preparation']] <- check_preparation(state[['preparation']] %||% list(), summary, type, fields, chosen = TRUE)
 
   out
 }
 
 
 #' The preparation's part of `check_state()`.
+#' @param chosen  Keep that the user chose the depth (`chosen = TRUE` in a
+#'                depth to rarefy to, `depth_is_default()`): for the state
+#'                that is stored; a page's own preparation does not need it.
 #' @noRd
-check_preparation <- function (prep, summary, type, fields = summary_fields(summary)) {
+check_preparation <- function (prep, summary, type, fields = summary_fields(summary), chosen = FALSE) {
 
   if (!is.list(prep)) stop("has a preparation that is not a set of named parts")
   unknown <- setdiff(names(prep), c("samples", "rank", "depth"))
@@ -481,7 +487,10 @@ check_preparation <- function (prep, summary, type, fields = summary_fields(summ
     if (!is_scalar_integerish(seed) || seed < 0) stop("needs a seed that is a whole number, zero or more")
     most <- max(c(0, unlist(summary[['depths']])))
     if (n > most) stop("rarefies to ", as.integer(n), " reads, but no sample has that many")
-    out[['depth']] <- list(route = "rarefy", depth = as.integer(n), seed = as.integer(seed))
+    if (!is.null(depth[['chosen']]) && !(is.logical(depth[['chosen']]) && length(depth[['chosen']]) == 1 && !is.na(depth[['chosen']])))
+      stop("says whether the depth was chosen with something that is not true or false")
+    out[['depth']] <- c(list(route = "rarefy", depth = as.integer(n), seed = as.integer(seed)),
+                        if (chosen && isTRUE(depth[['chosen']])) list(chosen = TRUE))
   } else {
     out[['depth']] <- list(route = "as_is")
   }

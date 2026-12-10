@@ -98,7 +98,7 @@ function buildNav() {
   // says which are on); an area's, in its heading, only unstars its pages.
   const noToggle = fn => e => { e.preventDefault(); e.stopPropagation(); fn(); };
   const groups = (schema.areas || []).map(area => h('details.nav-group', { dataset: { area: area.id } },
-    h('summary', icon(area.icon || 'chart-simple'), h('span', area.label),
+    h('summary', icon(area.icon || 'chart-simple'), h('span', { title: area.label }, area.label),
       h('button.nav-area-star', { type: 'button', hidden: true, dataset: { area: area.id },
         onclick: noToggle(() => unstarArea(area.id, area.pages.map(p => p.id))) }, icon('star')),
       icon('chevron-down', 'nav-arrow')),

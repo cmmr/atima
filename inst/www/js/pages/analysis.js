@@ -156,22 +156,6 @@ export function show(container, id, settings = null, embed = null) {
   let keptId = null, visitId = null;
   const keepBtn = iconButton('bookmark', 'Keep this result, with its settings, for the project\'s Report', toggleKeep);
   keepBtn.disabled = true;
-  // Starring the plot on screen: this page opens on it, in every project.
-  const starBtn = iconButton('star', 'Star this plot', () => {
-    const now = currentPlot();
-    if (now) togglePlot(id, `${now.step}/${now.type}`);
-  });
-  starBtn.classList.add('star-button');
-  function drawStar() {
-    const now = currentPlot();
-    const on  = !!now && plotStarred(id, `${now.step}/${now.type}`);
-    starBtn.disabled = !now;
-    starBtn.classList.toggle('on', on);
-    starBtn.setAttribute('aria-pressed', String(on));
-    const said = on ? 'Starred: this page opens on this plot. Click to unstar it.' : 'Star this plot: this page will open on it, in every project';
-    starBtn.title = said;
-    starBtn.setAttribute('aria-label', said);
-  }
 
   //___________________________________________________________________________
   // Right: controls
@@ -342,7 +326,16 @@ export function show(container, id, settings = null, embed = null) {
     const now = currentPlot();
     const plotTabs = plots.length ? plots : (now ? [{ step: now.step, type: now.type, title: '' }] : []);
     const tabButton = (key, label, ico, onclick, on, title = null) => h('button', {
-      type: 'button', role: 'tab', 'aria-selected': String(on), title, onclick }, icon(ico), h('span', label));
+      type: 'button', role: 'tab', 'aria-selected': String(on), title, onclick }, ico ? icon(ico) : null, h('span', label));
+    // A plot's tab: its icon is the plot's star, a button of its own beside
+    // the tab (`plotTab()`).
+    const plotTab = pl => {
+      const key = `${pl.step}/${pl.type}`, label = tabLabel(pl);
+      const on  = tab === 'figure' && now && pl.step === now.step && pl.type === now.type;
+      return h('div.plot-tab', { role: 'presentation', class: on ? 'active' : null },
+        starButton(key, label, plotStarred(id, key)),
+        tabButton(key, label, null, () => choosePlot(pl), on, pl.title || null));
+    };
     // A plot of a step other than the result is named with the step too, so
     // that two steps' plots of one kind are told apart.
     const tabLabel = pl => {
@@ -350,15 +343,28 @@ export function show(container, id, settings = null, embed = null) {
       return step ? `${plotName(pl.step, pl.type)} · ${stepTitle(step)}` : plotName(pl.step, pl.type);
     };
     fill(tabBar,
-      // A starred plot has a star instead of the chart.
-      plotTabs.map(pl => tabButton(`${pl.step}/${pl.type}`, tabLabel(pl), plotStarred(id, `${pl.step}/${pl.type}`) ? 'star' : 'chart-simple',
-        () => choosePlot(pl), tab === 'figure' && now && pl.step === now.step && pl.type === now.type, pl.title || null)),
+      plotTabs.map(plotTab),
       tabButton('table', 'Table', 'table', () => showTab('table'), tab === 'table'),
       tabButton('methods', 'Methods', 'book-open', () => showTab('methods'), tab === 'methods'),
       tabButton('code', 'R code', 'code', () => showTab('code'), tab === 'code'),
-      h('div.plot-tools', starBtn, embed ? null : keepBtn, downloadBtn));
+      h('div.plot-tools', embed ? null : keepBtn, downloadBtn));
     for (const [key, pane] of Object.entries(panes)) pane.hidden = key !== tab;
-    drawStar();
+  }
+
+  /**
+   * A plot tab's icon, which stars the plot: this page opens on it, in every
+   * project. Not starred, it is the chart, and an outlined star while the
+   * pointer is on the tab or the keyboard on the icon (and on the open
+   * tab, for screens without a pointer); starred, a filled star. A click
+   * stars or unstars the plot without choosing its tab.
+   */
+  function starButton(key, label, on) {
+    const said = `${on ? 'Unstar' : 'Star'} the ${label} plot`;
+    return h('button.tab-star', {
+      type: 'button', class: on ? 'on' : null, 'aria-pressed': String(on), 'aria-label': said,
+      title: on ? `${said}: this page opens on it, in every project` : `${said}: this page will open on it, in every project`,
+      onclick: e => { e.stopPropagation(); togglePlot(id, key); } },
+      icon('chart-simple'), icon('star'));
   }
 
   let lastPlots = [];
