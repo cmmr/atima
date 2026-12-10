@@ -112,7 +112,7 @@ subset_biom <- function (biom, subset_args) {
       x <- biom$metadata
       x[[col_name]] <- factor(x[[col_name]], levels = col_values)
       x <- x[!is.na(x[[col_name]]),,drop=FALSE]
-      biom <- keep_samples(biom, x)
+      biom <- with_metadata_rows(biom, x)
     }
 
   if (is.list(num_args))
@@ -131,7 +131,7 @@ subset_biom <- function (biom, subset_args) {
       vals <- x[[col_name]]
       vals[which(vals < col_range[[1]] | vals > col_range[[2]])] <- NA
       x <- x[!is.na(vals),,drop=FALSE]
-      biom <- keep_samples(biom, x)
+      biom <- with_metadata_rows(biom, x)
     }
 
   return (biom)
@@ -142,7 +142,7 @@ subset_biom <- function (biom, subset_args) {
 #' samples that are no longer in it, and warns that it did; here that is the
 #' whole point.
 #' @noRd
-keep_samples <- function (biom, metadata) {
+with_metadata_rows <- function (biom, metadata) {
   suppressWarnings(biom$metadata <- metadata)
   biom
 }

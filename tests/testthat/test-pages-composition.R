@@ -92,7 +92,7 @@ test_that("a request to a Composition page is checked before a worker is used", 
   expect_identical(r$plot$args, r$steps$bars$args)
   expect_identical(r$plot$args$groups, "Body Site")
   expect_error(check_page_request("stacked-bars", list(plot = list(type = "scatter")), summary, state), "cannot have")
-  expect_match(check_page_request("stacked-bars", list(steps = list(bars = list(n_features = 0))), summary, state)$needs[[1]]$message, "n_features")
+  expect_match(check_page_request("stacked-bars", list(steps = list(bars = list(n_features = 0))), summary, state)$needs[[1]]$message, "Features must be at least 1")
 
   # The step's own selector chooses the function, and is not passed on.
   r <- check_page_request("community-types", list(steps = list(types = list(method = "dmm", n_types = 2:3))), summary, state)
@@ -104,7 +104,7 @@ test_that("a request to a Composition page is checked before a worker is used", 
   expect_identical(r$needed, c("dist", "types"))
   expect_error(check_page_request("community-types", list(steps = list(types = list(method = "kmeans"))), summary, state), "method")
   # An argument the chosen method does not take is a malformed request.
-  expect_error(check_page_request("community-types", list(steps = list(types = list(method = "dmm", ch = "medoids"))), summary, state), "ch")
+  expect_error(check_page_request("community-types", list(steps = list(types = list(method = "dmm", ch = "medoids"))), summary, state), "[Cc]h")
 })
 
 
@@ -263,10 +263,11 @@ test_that("a composition plot groups its features at a coarser rank of the taxon
   depth <- comp_param(curve, "depth")
   expect_true(any(vapply(depth$when, identical, NA, list(param = "by", not = "coverage"))))
 
-  # Each feature's group, with those of no name pooled.
-  tax <- data.frame(.otu = c("a", "b", "c"), Phylum = c("P1", "", NA), Genus = c("G1", "G2", "G2"))
-  expect_identical(rank_groups(tax, c("c", "a"), "Phylum"), c(feature_unclassified, "P1"))
-  expect_identical(rank_groups(tax, c("G2", "G1"), "Phylum", from = "Genus"), c(feature_unclassified, "P1"))
+  # Each feature's group, with those of no name pooled, as the worker and
+  # the R code ask mieco for it (`feature_rank()`).
+  tax <- data.frame(row.names = c("a", "b", "c"), Phylum = c("P1", "", NA), Genus = c("G1", "G2", "G2"))
+  expect_identical(unname(mieco::feature_rank(tax, "Phylum", c("c", "a"), missing = feature_unclassified)), c(feature_unclassified, "P1"))
+  expect_identical(unname(mieco::feature_rank(tax, "Phylum", c("G2", "G1"), by = "Genus", missing = feature_unclassified)), c(feature_unclassified, "P1"))
 })
 
 
@@ -276,7 +277,7 @@ test_that("Stacked bars by phylum, and Core features with the core's abundance t
   set_roles(op, list(group = "Body Site"))
 
   page_check(op, "stacked-bars", list(steps = list(bars = list(feature_groups = "Phylum", n_feature_groups = 3))), formats = "png", code = c(
-    "feature_groups <- as.character(biom$taxonomy[[\"Phylum\"]][match(colnames(counts), biom$taxonomy[[\".otu\"]])])",
+    "feature_groups <- feature_rank(parts$taxonomy, \"Phylum\", colnames(counts), missing = \"Unclassified\")",
     "feature_groups = feature_groups", "n_feature_groups = 3"))
 
   body <- page_run(op, "core", list(steps = list(test = TRUE), plot = list(step = "test", type = "box")))

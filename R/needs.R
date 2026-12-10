@@ -105,6 +105,10 @@ need_entry <- function (def, name, need) {
       col   <- if (identical(r[['class']], "numeric")) "a numeric column" else "a column"
       msg   <- paste0(msg, sprintf(" Marking %s as the project's %s fills this in on every page.", col, roles))
     }
+  } else if (!is.null(label) && grepl(label, msg, fixed = TRUE)) {
+    # mieco wrote it with the control's label: the box is said only where
+    # the page has several.
+    msg <- sprintf("%s%s.", sub("[.]$", "", msg), if (length(def[['chain']]) > 1 || identical(name, "plot")) sprintf(" (in the %s box)", box) else "")
   } else if (!is.null(label)) {
     msg <- sprintf("%s ('%s' in the %s box).", sub("[.]$", "", msg), label, box)
   } else if (!grepl("[.!?]$", msg)) {

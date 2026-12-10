@@ -167,12 +167,13 @@ write_text <- function (text, path) {
 }
 
 
-#' The Methods paragraph and its references as plain text.
+#' The Methods paragraph and its references as plain text, the calls it
+#' names in backticks (`methods_backticked()`).
 #' @noRd
 methods_plain <- function (methods) {
   refs <- as.character(methods[['references']])
   paste0(
-    "Methods\n\n", paste(strwrap(methods[['text']], 78), collapse = "\n"), "\n",
+    "Methods\n\n", paste(strwrap(methods_backticked(methods[['text']]), 78), collapse = "\n"), "\n",
     if (length(refs) > 0) paste0("\nReferences\n\n", paste(vapply(refs, function (r) paste(strwrap(r, 78, exdent = 4), collapse = "\n"), ""), collapse = "\n\n"), "\n") )
 }
 

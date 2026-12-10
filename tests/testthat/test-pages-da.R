@@ -242,7 +242,7 @@ test_that("Test: a choice the method does not offer takes the default; one a rul
   # mieco's reason, once; mieco's answer marks both controls' choices.
   r <- check(list(test = "maaslin2", transform = "log", norm = "clr"))
   expect_identical(vapply(r$needs, `[[`, "", "param"), "norm")
-  expect_match(r$needs[[1]]$message, "can't be \"clr\" when `transform` is \"log\"", fixed = TRUE)
+  expect_match(r$needs[[1]]$message, "Normalization can't be Centered Log Ratio when Transform is log", fixed = TRUE)
   expect_identical(r$needs[[1]]$label, "Normalization")                    # MaAsLin 2's own name for it
   said <- page_resolve("da-test", list(steps = list(test = list(test = "maaslin2", transform = "log", norm = "clr"))), summary, state)
   expect_named(said$steps$test$choices$norm, "clr")

@@ -27,6 +27,7 @@ import { codeBlock, methodsBlock, tableRows } from '../results.js';
 import { prepLine, editPreparation, savePreparation } from '../preparation.js';
 import { followChoice, confirmRole } from '../roles.js';
 import { recentBar } from '../recent.js';
+import { editGroupColors } from '../group-colors.js';
 import { openRoles } from './confirm.js';
 import * as S from '../schema.js';
 import * as A from '../address.js';
@@ -340,6 +341,9 @@ export function show(container, id, settings = null, embed = null) {
   // The choices of plot controls that are in the result drawn (mieco's
   // `choices_in`), by step, from the last run.
   let resultChoices = {};
+  // The plot's controls that have nothing to choose in the result drawn
+  // (the metric of a test of one metric), as mieco said of it: left out.
+  let resultIdle = { key: null, params: {} };
 
   function showTab(key) { tab = key; drawTabs(lastPlots); }
 
@@ -426,6 +430,23 @@ export function show(container, id, settings = null, embed = null) {
     aboutLess.setAttribute('aria-expanded', String(n === 2));
   }
 
+  /**
+   * The groups the plot is colored by, for its "Colors" control: the
+   * plot's groups, else its step's, when they are a categorical column;
+   * with the editor of the Sample metadata page (`js/group-colors.js`).
+   * Null for a plot whose colors are not the groups' (a stack of taxa).
+   */
+  function groupColorsFor(pl, pv) {
+    if (!pl.params.some(p => p.name === 'colors')) return null;
+    const own  = pl.params.find(p => p.name === 'groups');
+    const step = schema.steps.find(s => s.name === pl.step);
+    const of   = step && step.params.find(p => p.name === 'groups');
+    const col  = (own && S.valueOf(own, pv)) || (of && S.valueOf(of, st.values[step.name] || {}));
+    const f    = typeof col === 'string' && ((store.get('biom') || {}).fields || []).find(x => x.name === col && x.class === 'categorical');
+    if (!f || !(f.levels || []).length) return null;
+    return { field: f, edit: page => editGroupColors(f, { allowPage: true, page }) };
+  }
+
   function drawControls() {
     drawAbout();
     const biom = store.get('biom');
@@ -477,8 +498,11 @@ export function show(container, id, settings = null, embed = null) {
     const pv      = key ? st.plotValues[key] || {} : {};
     const plotBox = pl && pl.params.length
       ? h('div.step', { dataset: { step: '.plot' } }, h('div.step-head', h('h3', `Plot: ${plotName(pl.step, pl.type)}`)),
-          controlList(S.plotControls(pl, pv, plotMethod(pl.step), S.saidOfPlot(ans, pl)), pv, (name, v) => setPlotValue(key, name, v),
-            { ...env, choices: resultChoices[pl.step] || {}, autoValue: p => autoValueOf('plot', p), value: name => { const q = pl.params.find(x => x.name === name); return q ? S.valueOf(q, pv) : null; } },
+          controlList(S.plotControls(pl, pv, plotMethod(pl.step), S.saidOfPlot(ans, pl)).map(it =>
+            resultIdle.key === key && resultIdle.params[it.p.name] ? { ...it, active: false, why: resultIdle.params[it.p.name].why || 'Nothing to choose in this result.' } : it),
+            pv, (name, v) => setPlotValue(key, name, v),
+            { ...env, choices: resultChoices[pl.step] || {}, autoValue: p => autoValueOf('plot', p), value: name => { const q = pl.params.find(x => x.name === name); return q ? S.valueOf(q, pv) : null; },
+              groupColors: groupColorsFor(pl, pv) },
             folded('.plot')))
       : null;
 
@@ -686,8 +710,10 @@ export function show(container, id, settings = null, embed = null) {
     shown = { step: resp.plot.step, type: resp.plot.type };
     if (st.plot && (st.plot.step !== shown.step || st.plot.type !== shown.type)) { st = { ...st, plot: shown }; keep(); }
     const choices = Object.fromEntries((resp.plots || []).map(p => [p.step, p.choices || {}]));
-    const fresh   = !S.same(choices, resultChoices);
+    const idle    = { key: `${shown.step}/${shown.type}`, params: resp.plot_idle || {} };
+    const fresh   = !S.same(choices, resultChoices) || !S.same(idle, resultIdle);
     resultChoices = choices;
+    resultIdle    = idle;
     if (!was || was.step !== shown.step || was.type !== shown.type || fresh) drawControls();
 
     lastPlots = (resp.plots || []).flatMap(p => (p.types || []).map(type => ({ step: p.step, type, title: p.title })));

@@ -29,25 +29,35 @@
 #'                 is given from the project, by argument (`check_plot()`).
 #' @param made     The columns made from the project's roles
 #'                 (`role_columns()`).
+#' @param parts    Did `mieco::object_parts()` take the file apart (it
+#'                 refuses a taxonomy without ranks)?
 #' @return A string, with attribute `sections`: `list(head, prep, body)`,
 #'         the lines that read the file, those that prepare the table
 #'         from it, and those of the steps and the figure; a Report's
 #'         script (`report_code()`) reads the file once and prepares the
 #'         table again only when the next result's preparation differs.
 #' @noRd
-page_code <- function (file, prep, state, retyped, prepared, steps, plot, made = list()) {
+page_code <- function (file, prep, state, retyped, prepared, steps, plot, made = list(), parts = TRUE) {
 
   head <- c(
     "library(mieco)",
     "",
     sprintf("biom     <- rbiom::read_biom(%s)", r_literal(file)) )
 
-  lines <- c(
-    "counts   <- Matrix::t(biom$counts)  # samples in rows",
+  # The file's parts: the counts (samples in rows), the metadata (samples
+  # as row names), the tree and the taxonomy (`mieco::object_parts()`).
+  # A file with no ranks in its taxonomy, which `object_parts()` refuses, is
+  # taken apart by hand, the same way (`file_parts()`).
+  lines <- if (parts) c(
+    "parts    <- object_parts(biom)",
+    "metadata <- parts$data",
+    "tree     <- parts$tree" )
+  else c(
+    "parts    <- list(counts = Matrix::t(biom$counts), tree = biom$tree)",
     "metadata <- as.data.frame(biom$metadata)",
     "rownames(metadata) <- metadata$.sample",
     "metadata$.sample <- NULL",
-    "tree     <- biom$tree" )
+    "tree     <- parts$tree" )
 
   # Columns the user chose to ignore, which a step that reads every column
   # (`envfit()`) must not see either.
@@ -60,35 +70,30 @@ page_code <- function (file, prep, state, retyped, prepared, steps, plot, made =
       "metadata[[%s]] <- %s(metadata[[%s]])", r_literal(col),
       if (identical(retyped[[col]], "numeric")) "as.numeric" else "factor", r_literal(col) ))
 
-  # Samples kept.
-  keep <- character(0)
-  for (col in names(prep[['samples']]))
-    keep <- c(keep, prep_condition_r(col, prep[['samples']][[col]]))
-  control <- state[['roles']][['control']]
-  if (!is.null(control) && !identical(prep[['controls']], "keep"))
-    keep <- c(keep, sprintf("!metadata[[%s]] %%in%% %s", r_literal(control[['column']]), r_literal(control[['levels']])))
-  if (length(keep) > 0)
-    lines <- c(lines, "",
-      sprintf("keep     <- %s", paste(keep, collapse = " & ")),
-      "keep     <- rownames(metadata)[!is.na(keep) & keep]",
-      "counts   <- counts[keep, , drop = FALSE]",
-      "metadata <- droplevels(metadata[keep, , drop = FALSE])" )
-
-  # Features none of the samples kept has any of are left out, as atima
-  # does (`prepare_table()`); then the preparation mieco did (rolling up to
-  # a rank, rarefying).
-  lines <- c(lines, "", "counts   <- counts[, Matrix::colSums(counts) > 0, drop = FALSE]")
-  if (!is.null(prep[['rank']]))
-    lines <- c(lines,
-      sprintf("taxa     <- as.character(biom$taxonomy[[%s]][match(colnames(counts), biom$taxonomy$.otu)])", r_literal(prep[['rank']])),
-      sprintf("taxa[is.na(taxa) | taxa == ''] <- %s", r_literal(feature_unclassified)) )
-
-  # Each step of the preparation replaces `counts`; rarefying may leave
-  # samples out, and the metadata follows.
-  for (entry in prepared)
-    lines <- c(lines, history_lines(list(entry), "counts", "counts", taxa = !is.null(prep[['rank']])))
-  if (any(vapply(prepared, function (e) identical(e[['fn']], "rarefy"), logical(1))))
-    lines <- c(lines, "metadata <- droplevels(metadata[rownames(counts), , drop = FALSE])")
+  # Then the preparation as it ran (`prepare_table()`): the samples kept,
+  # and the features none of them has left out (`keep_samples()`); the
+  # features summed to a rank; rarefying. mieco's functions match the
+  # metadata to the samples by row name, so it is not subset.
+  lines <- c(lines, "")
+  input <- "parts$counts"
+  for (entry in prepared) {
+    call <- switch(entry[['fn']],
+      keep_samples = keep_samples_call(input, prep, state),
+      count_rollup = if (!is.null(prep[['rank']]))
+        sprintf("count_rollup(%s, feature_rank(parts$taxonomy, %s, missing = %s))", input, r_literal(prep[['rank']]), r_literal(feature_unclassified)),
+      NULL )
+    lines <- c(lines, if (!is.null(call)) paste("counts   <-", call) else history_lines(list(entry), input, "counts"))
+    input <- "counts"
+  }
+  if (identical(input, "parts$counts")) lines <- c(lines, "counts   <- parts$counts")
+  # mieco matches the metadata to the samples by row name, but not
+  # everywhere yet: a group that no sample kept is still a level of its
+  # column (`plot_ternary()` counts it), and a value per sample is matched
+  # to `data` by position (`moran_i()`'s `x`). Where samples were left out,
+  # the metadata is that of the samples kept, as the worker gives it.
+  left_out <- length(prep[['samples']]) > 0 || (!is.null(state[['roles']][['control']]) && !identical(prep[['controls']], "keep")) ||
+              any(vapply(prepared, function (e) identical(e[['fn']], "rarefy"), logical(1)))
+  if (left_out) lines <- c(lines, "metadata <- droplevels(metadata[rownames(counts), , drop = FALSE])")
 
   prep_part <- lines
   lines     <- character(0)
@@ -128,17 +133,19 @@ page_code <- function (file, prep, state, retyped, prepared, steps, plot, made =
   # The figure. An argument given columns of the metadata is given them as
   # the worker does: a data frame of them, or one column's values. One
   # given each feature's group at a rank of the taxonomy is given them as a
-  # vector, made first (`rank_groups()`).
+  # vector, made first (`mieco::feature_rank()`).
   args   <- plot[['args']]
+  # Colors by group keep their groups' names.
+  if (is.character(args[['colors']]) && !is.null(names(args[['colors']])))
+    args[['colors']] <- structure(r_named(args[['colors']]), class = "r_code")
   extra  <- character(0)
   groups <- character(0)
   for (arg in names(plot[['columns']])) {
     cl   <- plot[['columns']][[arg]]
     if (!is.null(cl[['rank']])) {
-      groups <- c(groups,
-        sprintf("%s <- as.character(biom$taxonomy[[%s]][match(colnames(%s), biom$taxonomy[[%s]])])",
-          arg, r_literal(cl[['rank']]), plot[['step']], r_literal(prep[['rank']] %||% ".otu")),
-        sprintf("%s[is.na(%s) | %s == ''] <- %s", arg, arg, arg, r_literal(feature_unclassified)) )
+      groups <- c(groups, sprintf("%s <- feature_rank(parts$taxonomy, %s, colnames(%s)%s, missing = %s)",
+        arg, r_literal(cl[['rank']]), plot[['step']],
+        if (!is.null(prep[['rank']])) paste0(", by = ", r_literal(prep[['rank']])) else "", r_literal(feature_unclassified)))
       code <- arg
     }
     else
@@ -157,6 +164,23 @@ page_code <- function (file, prep, state, retyped, prepared, steps, plot, made =
 
   sections <- list(head = head, prep = prep_part, body = body)
   structure(paste(c(head, prep_part, "", body), collapse = "\n"), sections = sections)
+}
+
+
+#' The call that keeps the samples a preparation keeps, as the worker made
+#' it (`prepare_table()`): `keep_samples(<input>, metadata, keep = , drop =
+#' )`, conditions on the metadata (`prep_keep_drop()`), the controls among
+#' those dropped; with none, it only leaves out the features no sample has.
+#' @noRd
+keep_samples_call <- function (input, prep, state) {
+  control <- state[['roles']][['control']]
+  kd      <- prep_keep_drop(prep[['samples']], if (!is.null(control) && !identical(prep[['controls']], "keep")) control)
+  args    <- c(input, if (!is.null(kd[['keep']]) || !is.null(kd[['drop']])) "metadata",
+    if (!is.null(kd[['keep']])) paste("keep =", r_literal(kd[['keep']])),
+    if (!is.null(kd[['drop']])) paste("drop =", r_literal(kd[['drop']])) )
+  one <- sprintf("keep_samples(%s)", paste(args, collapse = ", "))
+  if (nchar(one) + 12 <= 80) return (one)
+  sprintf("keep_samples(%s)", paste(args, collapse = paste0(",\n", strrep(" ", 12 + nchar("keep_samples(")))))
 }
 
 
@@ -245,6 +269,15 @@ call_text <- function (fn, input, args, extra = character(0), prefix = 0L) {
 
   indent <- strrep(" ", prefix + nchar(fn) + 1)
   sprintf("%s(%s)", fn, paste(parts, collapse = paste0(",\n", indent)))
+}
+
+
+#' A named vector as R code, with its names: `c(a = "x", `b c` = "y")`.
+#' @noRd
+r_named <- function (x) {
+  n <- names(x)
+  n <- ifelse(make.names(n) == n, n, paste0("`", gsub("([`\\\\])", "\\\\\\1", n), "`"))
+  sprintf("c(%s)", paste(paste(n, "=", vapply(unname(x), r_literal, "")), collapse = ", "))
 }
 
 

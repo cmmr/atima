@@ -25,7 +25,10 @@ export function codeBlock(text) {
 export function methodsBlock(methods) {
   if (!methods || !methods.text) return h('p.empty', 'No methods text is available for this result.');
   const refs  = methods.references || [];
-  const plain = [methods.text, ...(refs.length ? ['', 'References', ...refs] : [])].join('\n');
+  // The plain text writes the calls in backticks, as Markdown writes code.
+  const parts0 = methodsParts(methods.text, refs);
+  const text   = parts0.map(p => (p.kind === 'code' ? `\`${p.text}\`` : p.text)).join('');
+  const plain  = [text, ...(refs.length ? ['', 'References', ...refs] : [])].join('\n');
   const items = refs.map(ref => h('li', { tabindex: -1 }, ref));
   const show  = i => {
     const li = items[i];
@@ -35,7 +38,7 @@ export function methodsBlock(methods) {
     void li.offsetWidth;
     li.classList.add('shown');
   };
-  const parts = methodsParts(methods.text, refs).map(p =>
+  const parts = parts0.map(p =>
     p.kind === 'code' ? h('code.methods-call', p.text)
     : p.kind === 'cite' && p.ref >= 0 ? h('button.cite', { type: 'button', title: refs[p.ref], onclick: () => show(p.ref) }, p.text)
     : p.kind === 'cite' ? h('span.cite', p.text)

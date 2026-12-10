@@ -44,8 +44,11 @@ param_labels <- c(
   conf_level  = "Confidence",
   alpha       = "Significance",
   pch         = "Symbols",
-  col         = "Colours",
-  col_scale   = "Colour scale",
+  colors      = "Colors",
+  x_max       = "X axis up to",
+  x_scale     = "X axis scale",
+  p_max       = "Brackets for p up to",
+  col_scale   = "Color scale",
   y           = "Outcome",
   q           = "Order (q)",
   tol         = "Tolerance",
@@ -55,7 +58,7 @@ param_labels <- c(
   conc        = "DNA concentration",
   cell_values = "Values in cells",
   bias_corrected   = "Bias-corrected",
-  n_feature_groups = "Groups coloured",
+  n_feature_groups = "Groups colored",
   n_depths    = "No. of depths",
   folds       = "Fold column",
   lfc_threshold = "LFC threshold",
@@ -123,7 +126,7 @@ control_main <- c(
   "method", "metric", "index", "incidence", "detection", "prevalence", "coverage",
   "threshold", "sign", "removal", "effect_size", "sizes", "power",
   "covariate", "parameter", "feature", "group", "which", "importance", "pairs", "by",
-  "n_types", "q", "depth", "n_features", "ellipses", "layout", "mems" )
+  "n_types", "q", "depth", "n_features", "ellipses", "layout", "mems", "x_scale" )
 
 # The arguments that pick metadata columns or features but are seldom
 # changed: under "More options" although of a type that is on show.
@@ -197,8 +200,8 @@ when_params <- function (when) {
 
 #' A control's tooltip: the first sentence of mieco's description, without
 #' backticks, and without what an R caller needs to know: what follows a
-#' colon, which says how to give the value ("Colours the samples by group:
-#' the name of a column of `data`, or a vector ..." -> "Colours the samples
+#' colon, which says how to give the value ("Colors the samples by group:
+#' the name of a column of `data`, or a vector ..." -> "Colors the samples
 #' by group."); a closing clause of what kind of number it is ("..., a
 #' whole number of at least 2"); and remarks in brackets about defaults and
 #' matching. A default from the project's roles says so.

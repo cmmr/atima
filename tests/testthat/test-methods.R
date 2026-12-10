@@ -74,4 +74,10 @@ test_that("the Report's Methods shows the calls as code and the citations as lin
   expect_no_match(html, "cite\">R 4", fixed = TRUE)
   expect_match(html, "&lt;i&gt;", fixed = TRUE)
   expect_identical(gsub("<[^>]+>", "", html), html_escape(text))
+
+  # As plain text, the calls in backticks, with no space around them.
+  expect_identical(methods_backticked("Rarefied (rarefy(depth = 1183)), measured (shannon(); Shannon 1948)."),
+                   "Rarefied (`rarefy(depth = 1183)`), measured (`shannon()`; Shannon 1948).")
+  expect_match(methods_plain(list(text = "Measured (shannon(); Shannon 1948).", references = "Shannon (1948). X")),
+               "Measured (`shannon()`; Shannon 1948).", fixed = TRUE)
 })

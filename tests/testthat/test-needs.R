@@ -84,7 +84,7 @@ test_that("a setting mieco's rules refuse comes back in mieco's words, and sever
   op   <- local_r5_project(roles = list(group = list("Body Site")))
   body <- run_no_job(op, "alpha", list(steps = list(test = list(test = "alpha_lm", given = "BMI", formula = "~ Sex"))))
   expect_length(body$needs, 1L)
-  expect_match(body$needs[[1]]$message, "`formula` can't be given when `given` is given", fixed = TRUE)
+  expect_match(body$needs[[1]]$message, "Model can't be given when Adjust for is given", fixed = TRUE)
   expect_match(body$needs[[1]]$message, "in the Diversity test box", fixed = TRUE)
 
   # Two steps, each needing its own.
@@ -194,4 +194,34 @@ test_that("the browser marks a control the chosen method cannot do without, and 
   controls <- paste(readLines(system.file("www", "js", "controls.js", package = "atima")), collapse = "\n")
   expect_match(controls, "label: 'Choose a column…'", fixed = TRUE)
   expect_match(controls, "row.el.dataset.param = p.name;", fixed = TRUE)
+})
+
+
+test_that("what the page asks for and why a choice is ruled out are in the controls' words, never an R argument's", {
+
+  op <- local_open_project()
+  set_roles(op, list(group = "Body Site"))
+  resolve <- function (page, request) response_json(op$post("/api/page/resolve", list(page = page, request = request)))
+  said    <- list()
+
+  # A rule between two controls, a need of the data, a missing control, a
+  # need of a plot, and the reasons choices are ruled out.
+  body  <- resolve("da-test", list(steps = list(test = list(test = "maaslin2", transform = "log", norm = "clr"))))
+  said  <- c(said, lapply(body$needs, `[[`, "message"), unlist(body$steps$test$choices))
+  expect_match(body$needs[[1]]$message, "^Normalization can't be Centered Log Ratio when Transform is log\\.$")
+  body  <- resolve("alpha", list(steps = list(test = list(test = "alpha_wilcoxon"))))
+  said  <- c(said, lapply(body$needs, `[[`, "message"), unlist(body$steps$test$choices))
+  expect_match(body$needs[[1]]$message, "^Groups must have exactly 2 levels")
+  body  <- run_no_job(op, "stacked-bars", list(steps = list(bars = list(n_features = 0))))
+  said  <- c(said, lapply(body$needs, `[[`, "message"))
+  # The box is said where the page has several, not where it has one.
+  expect_no_match(unlist(lapply(resolve("da-test", list(steps = list(test = list(test = "maaslin2", transform = "log", norm = "clr"))))$needs, `[[`, "message")),
+                  "box", fixed = TRUE)
+  set_roles(op, list())
+  body  <- resolve("da-test", list(steps = list(test = list(test = "deseq2"))))
+  said  <- c(said, lapply(body$needs, `[[`, "message"))
+
+  said <- unlist(said)
+  expect_gte(length(said), 6L)
+  for (text in said) expect_no_match(text, "`", fixed = TRUE, info = text)
 })

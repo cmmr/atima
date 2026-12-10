@@ -426,8 +426,8 @@ test_that("choices a rule refuses with the other settings are disabled with miec
 
   # MaAsLin 2's transform and norm: each of the two marks the other's
   # choice, with mieco's reason; the selector's choices keep theirs.
-  expect_match(js$get("own('norm').ruled.clr"), "can't be \"clr\" when `transform` is \"log\"", fixed = TRUE)
-  expect_match(js$get("ruledOut(own('transform'), 'logit')"), "\"percent\" or \"none\"", fixed = TRUE)
+  expect_match(js$get("own('norm').ruled.clr"), "Normalization can't be Centered Log Ratio when Transform is log", fixed = TRUE)
+  expect_match(js$get("ruledOut(own('transform'), 'logit')"), "Relative Abundance or None", fixed = TRUE)
   expect_null(js$get("ruledOut(own('norm'), 'tmm')"))
   expect_true(js$get("step.params.find(p => p.name === 'test').choices.some(c => c.id === 'maaslin2')"))
   # With nothing said, no marks are left over.
@@ -535,7 +535,8 @@ test_that("the Methods paragraph shows its calls as code and its citations quiet
   # buttons (the page's address is its route, so no "#" links).
   results <- read_text(www("js", "results.js"))
   expect_no_match(results, "A paragraph for the methods section", fixed = TRUE)
-  expect_match(results, "const plain = [methods.text, ...(refs.length ? ['', 'References', ...refs] : [])].join('\\n');", fixed = TRUE)
+  expect_match(results, "const text   = parts0.map(p => (p.kind === 'code' ? `\\`${p.text}\\`` : p.text)).join('');", fixed = TRUE)
+  expect_match(results, "const plain  = [text, ...(refs.length ? ['', 'References', ...refs] : [])].join('\\n');", fixed = TRUE)
   expect_match(results, "h('button.cite', { type: 'button', title: refs[p.ref], onclick: () => show(p.ref) }, p.text)", fixed = TRUE)
   expect_match(results, "h('code.methods-call', p.text)", fixed = TRUE)
 })

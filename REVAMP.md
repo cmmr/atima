@@ -209,7 +209,7 @@ ordination = list(
   (written from `history`), and warnings.
 - **Caching** is by step: the prepared table, the distances and the
   fitted result are each stored under a hash of the project file, the
-  preparation and the step's arguments, so a change of colour redraws
+  preparation and the step's arguments, so a change of color redraws
   without recomputing, and pages share distances.
 
 ### Figures
@@ -217,7 +217,7 @@ ordination = list(
 - The worker opens the device and calls the `plot_*()` function:
   `ragg::agg_png()` for the screen, `svglite::svglite()` for SVG,
   `grDevices::cairo_pdf()` for PDF.
-- A base plot is not an object. A change of size, font or colour is a new
+- A base plot is not an object. A change of size, font or color is a new
   call on the cached result.
 - The browser sends the figure's size; each page has a default aspect.
 - One font, set the same way on all three devices, so a download matches
@@ -572,7 +572,7 @@ atima writes the R code from a result's `history` itself.
 - Arguments a step fixes are not offered; an input from another step that
   may also name a column is checked with a stand-in per sample (one
   place with R4's stand-ins for derived arguments).
-- `conf_level` is "Confidence level" and `col` "Colours" everywhere.
+- `conf_level` is "Confidence level" and `col` "Colors" everywhere.
 - Not built: comparing the networks of two groups of samples
   (`assoc_network_compare()`, `assoc_network_diff()`), which needs a
   network made from each group's samples alone; no step splits the
@@ -1386,7 +1386,7 @@ most of the gaps atima had worked around (the list sent to mieco, items
 - Above the figure, under any warnings: one small grey line, "Chosen
   automatically: Folds = 2 (the smallest class has 2 samples); ...", the
   first three, the rest behind "+N more" (`autoSummary()` in
-  `js/render.js`). No icon, no warning colours.
+  `js/render.js`). No icon, no warning colors.
 - A control whose argument has `auto` shows "Auto" as its default (an
   empty number box with that placeholder, an "Auto" choice), the `auto`
   sentence in its tooltip, and after a run what was chosen ("Auto: 2").
@@ -1475,7 +1475,7 @@ most of the gaps atima had worked around (the list sent to mieco, items
   argument with mieco's `auto`, or a column from a role atima guessed or
   fell back on) reads "auto", or "auto: <value>" once the value is known:
   a drop-down has it as its first choice ("auto: Body Site"), a box as
-  what it holds ("auto: 5", in the colour of a value). A guessed or
+  what it holds ("auto: 5", in the color of a value). A guessed or
   fallback column is known at once; what mieco chose is known from the
   last run's `auto` reports, and shown only while the settings are those
   of that run. Picking a value, even the one chosen, makes it the user's,
@@ -1558,3 +1558,31 @@ most of the gaps atima had worked around (the list sent to mieco, items
   user last chose on any page (the browser's storage, not the address).
   The Report leaves them out: its readers have the Methods, and a page's
   description is help for reading the app's figure as it is set.
+
+### mieco 381ead4: messages in the controls' words, `colors`, the script's wrangling (2026-12-09)
+
+- **Labels**: every call of `mieco_resolve()` (the page's check, what
+  mieco says of the settings on screen, the worker's second look) gives
+  the page's labels of the controls (`mieco_labels()`), so a need or a
+  reason reads "Normalization can't be Centered Log Ratio when Transform
+  is log"; the box is named only on a page of several boxes.
+- **Colors**: `col` is `colors`; a stored or bookmarked `col` is read as
+  `colors` (`renamed_args()`, `renamedArgs()`). The spelling is American
+  throughout. The default group colors are mieco's (Okabe-Ito, then
+  "Dark 3": `default_group_colors()`), on the Sample metadata page too. A
+  figure colored by a field with colors of its own is given them
+  (`with_group_colors()`), so the Sample metadata page's colors reach the
+  figures again; a plot's Colors control opens the same editor
+  (`js/group-colors.js`), saved for the project or for this page only.
+- **New plot controls**: the depth curves' x axis limit and scale, the
+  box plot's largest p-value with a bracket. A plot's control with nothing
+  to choose in the result drawn (the metric of a test of one) is left out,
+  as mieco says of the result (`rejudge_plot()`'s `idle`).
+- **R code**: `object_parts()`, `keep_samples()` (an inverted condition is
+  its `drop`, which keeps samples without a value: the dialog's invert
+  does too now), `count_rollup(counts, feature_rank(...))`, and
+  `feature_rank(..., by = )` for a plot's feature groups; the metadata is
+  not subset. The worker prepares the table with the same calls, so the
+  script is what ran.
+- Methods: calls in backticks in the plain text, no gap around the code
+  in the tab and the Report.

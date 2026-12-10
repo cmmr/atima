@@ -38,10 +38,12 @@ importFrom(methods,
 )
 importFrom(mieco,
   count_rollup,
+  feature_rank,
   methods_text,
   mieco_data,
   mieco_resolve,
   mieco_schema,
+  object_parts,
   rarefy
 )
 importFrom(openssl,

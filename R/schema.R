@@ -202,6 +202,69 @@ offered_params <- function (params, hide = character(0), fn = NULL) {
 }
 
 
+# Arguments mieco renamed, old name to new: a stored or bookmarked setting
+# of the old name is read as the new one (`renamed_args()`).
+args_renamed <- c(col = "colors")
+
+#' Settings given by an argument's old name, by its new one, where the
+#' function takes the new one and the new one is not given too.
+#' @param takes  The names of the arguments the function takes.
+#' @noRd
+renamed_args <- function (given, takes) {
+  for (old in intersect(names(args_renamed), names(given))) {
+    new <- args_renamed[[old]]
+    if (old %in% takes || !new %in% takes) next
+    if (!new %in% names(given)) given[new] <- list(given[[old]])
+    given[[old]] <- NULL
+  }
+  given
+}
+
+
+#' The page's labels of a function's controls, for mieco to write its
+#' messages in (`mieco_resolve(labels = )`): "Normalization can't be
+#' Centered Log Ratio when Transform is log", not "`norm` can't be ...".
+#' A control of plain words keeps its words as they are shown (no quotes);
+#' registry choices are named by mieco itself.
+#' @param fns     The functions, a method's own after the wrapper's: a
+#'                later one's label of an argument wins.
+#' @param labels  The step's own labels (`step(labels = )`).
+#' @param params  For a plot, the kind's arguments instead of a function's.
+#' @noRd
+mieco_labels <- function (fns, labels = list(), params = NULL) {
+  if (is.null(params)) {
+    # Each once, at its last place: a later function's label wins.
+    fns <- rev(unique(rev(Filter(function (fn) is_scalar_character(fn) && !is.na(fn), as.list(fns)))))
+    key <- paste0("labels_", rlang::hash(list(fns, labels)))
+    return (schema_once(key, mieco_labels_of(unlist(fns), labels)))
+  }
+  mieco_labels_of(fns, labels, params)
+}
+
+mieco_labels_of <- function (fns, labels = list(), params = NULL) {
+  label_of <- function (p, fn) {
+    name  <- p[['name']]
+    label <- labels[[name]] %||% param_label(name, fn)
+    words <- p[['choices']]
+    if (identical(p[['type']], "choice") && length(words) > 0 && all(vapply(words, function (w) is_scalar_character(w), logical(1)))) {
+      words <- as.character(unlist(words))
+      return (list(label = label, choices = stats::setNames(words, words)))
+    }
+    label
+  }
+  out <- list()
+  if (!is.null(params)) {
+    for (p in params) if (!identical(p[['name']], "...")) out[[p[['name']]]] <- label_of(p, fns[[1]])
+    return (out)
+  }
+  for (fn in fns) {
+    if (!is_scalar_character(fn) || is.na(fn) || !fn %in% schema_once("mieco_names", names(mieco_schema()))) next
+    for (p in mieco_entry(fn)[['params']]) if (!identical(p[['name']], "...")) out[[p[['name']]]] <- label_of(p, fn)
+  }
+  out
+}
+
+
 #' Does a wrapper pass its `...` on to the method its selector chose? Then
 #' the method's own arguments are controls of the step.
 #' @noRd
@@ -468,7 +531,7 @@ step_disabled <- function (step, args, data, have = list()) {
   if (fn_selected(step)) {
     for (f in step[['fn']]) {
       takes <- vapply(mieco_entry(f)[['params']], `[[`, "", "name")
-      r     <- have[[f]] %||% mieco_resolve(f, args[intersect(names(args), setdiff(takes, sel))], data)
+      r     <- have[[f]] %||% mieco_resolve(f, args[intersect(names(args), setdiff(takes, sel))], data, labels = mieco_labels(f, step[['labels']]))
       about <- Filter(function (p) identical(p[['type']], "data"), r[['problems']])
       out[f] <- list(if (length(about) > 0) about[[1]][['message']])
     }
@@ -476,11 +539,13 @@ step_disabled <- function (step, args, data, have = list()) {
     for (f in step[['fn']]) {
       p   <- Filter(function (p) identical(p[['name']], sel), mieco_entry(f)[['params']])[[1]]
       ids <- vapply(p[['choices']], `[[`, "", "id")
+      # A method's reason may name its own arguments: their labels too.
+      own <- unique(unlist(lapply(p[['choices']], function (ch) c(ch[['fn']], ch[['id']]))))
       a   <- args
       # Another wrapper's method is no choice of this one: its own default
       # stands in.
       if (!isTRUE(a[[sel]] %in% ids)) a[[sel]] <- NULL
-      r <- if (identical(a[[sel]], args[[sel]]) && !is.null(have[[f]])) have[[f]] else mieco_resolve(f, a, data)
+      r <- if (identical(a[[sel]], args[[sel]]) && !is.null(have[[f]])) have[[f]] else mieco_resolve(f, a, data, labels = mieco_labels(c(unlist(own), f), step[['labels']]))
       for (id in ids) out[id] <- list(r[['choices']][[sel]][[id]])
     }
   }
@@ -1263,23 +1328,6 @@ taxonomy_ranks <- function (ranks, rank = ".otu") {
 }
 
 
-#' Each feature's group at a coarser rank of the taxonomy (`taxonomy_ranks()`),
-#' for an argument of mieco's type `"rank"`: mieco takes a rank's name only
-#' with a phyloseq, rbiom or SummarizedExperiment object, and atima gives
-#' the counts as a matrix. Features with no name at that rank, or pooled
-#' as unclassified at the preparation's rank, are `feature_unclassified`.
-#' @param taxonomy  The project's taxonomy (`.otu` and a column per rank).
-#' @param features  The features of the table drawn.
-#' @param rank      The rank to group them by.
-#' @param from      The rank the features are at (`NULL` for the OTUs).
-#' @noRd
-rank_groups <- function (taxonomy, features, rank, from = NULL) {
-  groups <- as.character(taxonomy[[rank]][match(features, as.character(taxonomy[[from %||% ".otu"]]))])
-  groups[is.na(groups) | !nzchar(groups)] <- feature_unclassified
-  groups
-}
-
-
 #______________________________________________________________________________
 #' Check a page request against the registry, mieco's descriptions and the
 #' project, before any worker is used.
@@ -1571,6 +1619,7 @@ step_call <- function (step, given, wired, data, ctx, state = list()) {
   sel <- step_selector(step)
   fns <- fn_selected(step)
 
+  given  <- renamed_args(given, unique(unlist(lapply(step[['fn']], function (f) names(formals(getExportedValue("mieco", f)))))))
   hidden <- intersect(names(given), c(page_hidden, step[['hide']], names(step[['fixed']])))
   if (length(hidden) > 0) stop("`", hidden[[1]], "` is not an argument this page offers")
 
@@ -1684,13 +1733,15 @@ step_call <- function (step, given, wired, data, ctx, state = list()) {
   # (`hill_extrapolation()`'s `data` without `incidence`): the worker does
   # not give that (`withhold`).
   supplies <- setdiff(step_supplies(step, fn, own, isTRUE(data[['tree']])), names(stand))
+  # mieco writes its messages with the page's labels of the controls.
+  labels   <- mieco_labels(c(unlist(lapply(step_choices(step), function (ch) c(ch[['fn']], ch[['id']]))), fn, own, method[['id']]), step[['labels']])
   withhold <- character(0)
   judge    <- function (args) {
     args <- c(args[setdiff(names(args), names(stand))], stand)
-    r    <- mieco_resolve(fn, args, data, supplies = supplies)
+    r    <- mieco_resolve(fn, args, data, supplies = supplies, labels = labels)
     idle <- intersect(supplies, names(Filter(function (p) isTRUE(p[['r_only']]) && isFALSE(p[['active']]), r[['params']])))
     withhold <<- idle
-    if (length(idle) > 0) r <- mieco_resolve(fn, args, data, supplies = setdiff(supplies, idle))
+    if (length(idle) > 0) r <- mieco_resolve(fn, args, data, supplies = setdiff(supplies, idle), labels = labels)
     r
   }
 
@@ -1922,6 +1973,11 @@ check_plot <- function (def, steps, plot, wired, data, state = list(), judged = 
   # Arguments the plots of other methods' results take, but not this one.
   shown <- unlist(lapply(Filter(function (p) p[['step']] == step && p[['type']] == type, plot_schemas(def, wired)),
     function (p) vapply(p[['params']], function (q) q[['name']], character(1))))
+  given <- renamed_args(given, offered)
+  # The page's own colors, a color by group ("this page only"), as mieco
+  # takes them: a named vector.
+  if (is.list(given[['colors']]) && length(given[['colors']]) > 0 && !is.null(names(given[['colors']])))
+    given[['colors']] <- vapply(given[['colors']], function (v) as.character(unlist(v))[[1]], "")
   given <- given[!names(given) %in% setdiff(shown, offered)]
   # A value the control does not offer takes its default (`unoffered()`).
   given <- given[setdiff(names(given), unoffered(kinds[[kind]][['args']], given))]
@@ -1944,11 +2000,12 @@ check_plot <- function (def, steps, plot, wired, data, state = list(), judged = 
 
   # A default that has no effect with the other arguments is left out, as
   # for a step (`step_call()`).
-  resolved <- mieco_resolve(plot_fn, args, data, kind)
+  labels   <- mieco_labels(plot_fn, params = kinds[[kind]][['args']])
+  resolved <- mieco_resolve(plot_fn, args, data, kind, labels = labels)
   idle     <- intersect(defaulted, names(Filter(function (p) isFALSE(p[['active']]), resolved[['params']])))
   if (length(idle) > 0) {
     args     <- args[setdiff(names(args), idle)]
-    resolved <- mieco_resolve(plot_fn, args, data, kind)
+    resolved <- mieco_resolve(plot_fn, args, data, kind, labels = labels)
   }
 
   # Each problem is a need; one with an argument the page does not offer
@@ -1986,7 +2043,7 @@ check_plot <- function (def, steps, plot, wired, data, state = list(), judged = 
 
 #' The arguments of mieco's type `"rank"` that name one (`feature_groups`
 #' of a composition plot), as `columns` of a checked plot: the worker gives
-#' each feature's group at that rank (`rank_groups()`), and the R code says
+#' each feature's group at that rank (`mieco::feature_rank()`), and the R code says
 #' how.
 #' @param params  mieco's descriptions of the plot's arguments.
 #' @noRd
@@ -1999,7 +2056,7 @@ rank_args <- function (params, args) {
 }
 
 
-#' An error's message on one line, without terminal colour codes, list
+#' An error's message on one line, without terminal color codes, list
 #' bullets or a final full stop.
 #' @noRd
 plain_message <- function (e) {

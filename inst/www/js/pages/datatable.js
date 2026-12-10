@@ -6,6 +6,7 @@ import { serverTable } from '../tables.js';
 import { dialog, notify } from '../widgets.js';
 import { uploadComponent, busy } from '../actions.js';
 import * as store from '../store.js';
+import { editGroupColors } from '../group-colors.js';
 
 // A field with more groups than this gets no "Colors" button: a color for
 // each of hundreds of groups is not something to pick by hand.
@@ -138,52 +139,11 @@ async function orderLevels(f) {
 }
 
 
-// The colors a group starts at when it has none of its own: the
-// Okabe-Ito palette, which stays distinct for most kinds of colour
-// blindness, repeated as needed.
-const PALETTE = ['#e69f00', '#56b4e9', '#009e73', '#f0e442', '#0072b2', '#d55e00', '#cc79a7', '#999999'];
-const defaultColors = n => Array.from({ length: n }, (_, i) => PALETTE[i % PALETTE.length]);
-
 /**
  * Let the user pick a color for each group of a categorical field, kept
- * with the project (in its stored file), and send them. A group starts at
- * the color it has, or else at the palette's.
+ * with the project (in its stored file): the editor every page shares
+ * (`js/group-colors.js`), which saves them.
  */
-async function groupColors(f) {
-
-  const own    = f.colors || {};
-  const dflt   = defaultColors(f.levels.length);
-  const start  = f.levels.map((level, i) => (own[level] || dflt[i]).slice(0, 7).toLowerCase());
-  const picked = [...start];
-
-  const list = h('ul.group-colors', f.levels.map((level, i) => {
-    const name  = level === '' ? '(empty)' : level;
-    const input = h('input', { type: 'color', value: picked[i], 'aria-label': `Color for "${name}"`,
-      oninput: e => { picked[i] = e.target.value; } });
-    return h('li', h('label', input, h('span.level-name', name)));
-  }));
-
-  const hasOwn = Object.keys(own).length > 0;
-
-  const choice = await dialog({
-    title: `Colors of "${f.name}"`,
-    body: [
-      h('p.hint', 'Every figure colored by this field uses these colors, unless its own "Colors" control is set. ' +
-        'Saving keeps the color shown for each group, so that the same group has the same color in every figure.'),
-      list ],
-    buttons: [
-      ...(hasOwn ? [{ label: 'Back to the defaults', value: 'reset' }] : []),
-      { label: 'Cancel', value: false },
-      { label: 'Save', value: 'save', kind: 'primary' } ],
-  });
-
-  if (choice === 'reset')
-    return busy('Changing the colors...', () => call('/api/metadata/colors', { field: f.name, reset: true }));
-
-  // A group with no name cannot be given a color.
-  const colors = Object.fromEntries(f.levels.map((level, i) => [level, picked[i]]).filter(([level]) => level !== ''));
-  const same   = f.levels.every((level, i) => level === '' || (own[level] || '').slice(0, 7).toLowerCase() === picked[i]);
-  if (choice !== 'save' || !Object.keys(colors).length || same) return;
-
-  await busy('Changing the colors...', () => call('/api/metadata/colors', { field: f.name, colors }));
+function groupColors(f) {
+  return editGroupColors(f);
 }

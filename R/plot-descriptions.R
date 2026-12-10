@@ -11,7 +11,7 @@
 #    column's name, a value chosen automatically. `{.rank}` is the rank the
 #    preparation sums the features to.
 #  * `[ ... ]` is a part that is left out, whole, when a value it names has
-#    none: "[, coloured by {groups}]".
+#    none: "[, colored by {groups}]".
 #
 # Texts are ASCII (R code is, `R/`), so quotes are straight.
 #______________________________________________________________________________
@@ -86,11 +86,11 @@ describe_da <- list(
     "the left often means too many rare features were kept."),
   bar = paste(
     "One bar per feature found by the test[ ({test})], its length the strength of the evidence (LEfSe's LDA score, or the",
-    "indicator value), coloured by the group[ of {groups}] it is enriched in or indicates. Longer bars are more",
+    "indicator value), colored by the group[ of {groups}] it is enriched in or indicates. Longer bars are more",
     "characteristic of their group. Only features that passed the test are shown."),
   tree = paste(
     "LEfSe's cladogram: the taxonomy as a tree, from the root at the centre out to the features, with the clades enriched in",
-    "each group[ of {groups}] shaded in that group's colour. It shows at which level of the taxonomy the differences lie:",
+    "each group[ of {groups}] shaded in that group's color. It shows at which level of the taxonomy the differences lie:",
     "a whole family shaded means the family as a whole differs."),
   heatmap = paste(
     "The indicator features (rows) by the groups[ of {groups}] (columns), each cell shaded by the feature's mean abundance",
@@ -102,7 +102,7 @@ plot_descriptions <- list(
 
   reads = list(
     `rarefaction/curve` = paste(
-      "Each line is a sample[, coloured by {groups}]: how its diversity[ ({metric})] grows as more of its reads are counted",
+      "Each line is a sample[, colored by {groups}]: how its diversity[ ({metric})] grows as more of its reads are counted",
       "(across). A line that levels off means more sequencing would find few new features, so that sample was sequenced",
       "deeply enough; a line still rising at its end is not. A good rarefying depth is one where most lines have levelled",
       "off and few samples fall short of it.") ),
@@ -134,9 +134,9 @@ plot_descriptions <- list(
 
   batch = list(
     `correction/shrinkage` = paste(
-      "Each point is a feature in one batch, coloured by batch: across, how much the batch shifted it; up, the shift after",
+      "Each point is a feature in one batch, colored by batch: across, how much the batch shifted it; up, the shift after",
       "the correction[ ({method})] pooled what all features say about that batch. Points off the diagonal were pulled toward",
-      "the batch's typical shift. The real check of a correction is an ordination coloured by batch, before and after."),
+      "the batch's typical shift. The real check of a correction is an ordination colored by batch, before and after."),
     `correction/means` = paste(
       "For each feature (a column of points), its mean in each batch (up) against its mean over all samples (across), before",
       "the correction (black) and after it[ by {method}] (red). A batch effect spreads a feature's batch means away from",
@@ -145,22 +145,22 @@ plot_descriptions <- list(
   `stacked-bars` = list(
     `bars/composition` = paste(
       "Each bar is a sample[ or a group of {groups}], split into the shares of its reads from the most abundant taxa[ at",
-      "the {.rank} level]; the rest are pooled as Other. Compare the colours from bar to bar to see how the communities",
+      "the {.rank} level]; the rest are pooled as Other. Compare the colors from bar to bar to see how the communities",
       "differ. Shares are relative: when one taxon grows, the others look smaller even if they did not change.") ),
 
   `heat-map` = list(
     `heatmap/abundance` = paste(
-      "Each row is a taxon[ at the {.rank} level] and each column a sample[, grouped by {groups}]; a cell's colour is how",
-      "abundant the taxon is in that sample[ ({metric})]. Look for blocks of colour that line up with the groups: those",
+      "Each row is a taxon[ at the {.rank} level] and each column a sample[, grouped by {groups}]; a cell's color is how",
+      "abundant the taxon is in that sample[ ({metric})]. Look for blocks of color that line up with the groups: those",
       "taxa differ between them. Rows and columns are ordered so that similar ones sit together.") ),
 
   core = list(
     `core/detection` = paste(
       "Each row is one of the most common features[ in {group}], and each column an abundance a feature must reach to count",
-      "as present; a cell's colour is the share of samples in which the feature reaches it. The outlined column is the",
+      "as present; a cell's color is the share of samples in which the feature reaches it. The outlined column is the",
       "detection limit used, and the core features, named in bold, are present in enough samples there."),
     `core/groups` = paste(
-      "The features that are core in any group (rows) by the groups[ of {groups}] (columns), each cell coloured by how many",
+      "The features that are core in any group (rows) by the groups[ of {groups}] (columns), each cell colored by how many",
       "of the group's samples have the feature; a dot marks a feature that is core in that group. Features with dots in",
       "every column are shared by all groups; a dot in one column only marks a core feature particular to that group."),
     `core/curve` = paste(
@@ -187,7 +187,7 @@ plot_descriptions <- list(
   `community-types` = list(
     `types/bar` = paste(
       "Each bar is a community type[ found by {method}], split into the shares of its most abundant features; its label",
-      "gives how many samples belong to it. Types that differ in their dominant colours are distinct kinds of community."),
+      "gives how many samples belong to it. Types that differ in their dominant colors are distinct kinds of community."),
     `types/curve` = paste(
       "How well each number of community types fits the samples (up) against the number of types (across); the circled",
       "point is the number chosen[ by {method}]. A clear peak or elbow supports that number; a flat curve means the samples",
@@ -199,7 +199,7 @@ plot_descriptions <- list(
   ternary = list(
     `ternary/ternary` = paste(
       "Each point is a sample placed inside a triangle by its shares of three taxa[ at the {.rank} level]: the closer to a",
-      "corner, the more that taxon dominates the sample[; colours show {groups}]. Points in the middle hold the three in",
+      "corner, the more that taxon dominates the sample[; colors show {groups}]. Points in the middle hold the three in",
       "about equal parts. Samples of one group clustering near a corner share a dominant taxon.") ),
 
   alpha = list(
@@ -222,7 +222,7 @@ plot_descriptions <- list(
 
   ordination = list(
     `ord/scatter` = paste(
-      "A map of the samples[ by {method}] in which samples close together have similar communities[ ({metric})][, coloured by",
+      "A map of the samples[ by {method}] in which samples close together have similar communities[ ({metric})][, colored by",
       "{groups}]. Each axis is a direction along which the samples differ, with the share of the variation it shows in its",
       "label. Groups that sit apart differ in composition; groups that overlap may not. Distances on the map are",
       "approximations, and only a test (such as PERMANOVA) says whether a separation is real."),
@@ -269,7 +269,7 @@ plot_descriptions <- list(
   turnover = list(
     `part/scatter` = paste(
       "Each point is a pair of samples, placed by the two parts of their dissimilarity: turnover (species replaced by others)",
-      "and nestedness (one sample holding a subset of the other's species)[, coloured by {groups}]. The dashed lines mark",
+      "and nestedness (one sample holding a subset of the other's species)[, colored by {groups}]. The dashed lines mark",
       "equal total dissimilarity. Points high on turnover mean communities that swap members; high on nestedness, communities",
       "that lose them.") ),
 
@@ -358,7 +358,7 @@ plot_descriptions <- list(
   network = list(
     `net/network` = paste(
       "Each node is a feature, and each line an association between two of them[ by {method}]: red for positive, blue for",
-      "negative, thicker for stronger. Nodes are coloured by cluster and sized by importance, with hubs in bold. Associations",
+      "negative, thicker for stronger. Nodes are colored by cluster and sized by importance, with hubs in bold. Associations",
       "are correlations in abundance, not proof that the features interact."),
     `net/scatter` = paste(
       "Each feature is placed by how it connects within its own cluster (up) and across clusters (across); the dashed lines",
@@ -459,11 +459,11 @@ plot_descriptions <- list(
       "Each point is a feature: how broad its niche is[ ({index})] (up), against its mean abundance (across). High values are",
       "generalists found across many conditions; low values are specialists of a few."),
     `test/occurrence` = paste(
-      "Each point is a feature: the share of samples it occurs in (up) against its mean abundance (across), coloured by",
+      "Each point is a feature: the share of samples it occurs in (up) against its mean abundance (across), colored by",
       "whether it is a generalist, a specialist or neither, by a comparison with chance. Generalists are widespread, often",
       "abundant features; specialists are confined to few samples."),
     `test/breadth` = paste(
-      "Each point is a feature's niche breadth (up) against its mean abundance (across), coloured by the test's call:",
+      "Each point is a feature's niche breadth (up) against its mean abundance (across), colored by the test's call:",
       "generalist, specialist or neither. Generalists are broader than chance gives, specialists narrower.") ),
 
   nestedness = list(
@@ -489,7 +489,7 @@ plot_descriptions <- list(
       "the largest-scale patterns."),
     `mem/map` = paste(
       "The spatial patterns mapped over the samples' coordinates, one panel each, with each sample's value shown by its size",
-      "and colour. They show the shapes, from broad gradients to fine patches, that spatial models can use.") ),
+      "and color. They show the shapes, from broad gradients to fine patches, that spatial models can use.") ),
 
   `source-tracking` = list(
     `st/bar` = paste(

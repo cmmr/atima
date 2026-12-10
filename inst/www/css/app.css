@@ -496,6 +496,11 @@ label.inline { display: flex; align-items: center; gap: 7px; font-weight: 400; f
 .plot-about-btn { width: 22px; height: 20px; padding: 0; border: 1px solid transparent; border-radius: var(--radius); background: none; color: var(--text-soft); font-size: 11px; cursor: pointer; }
 .plot-about-btn:hover { background: rgb(0 30 64 / 6%); color: var(--navy-2); }
 .plot-about-btn[hidden] { display: none; }
+/* A plot's "Colors": the groups' colors, and the editor a click away. */
+.colors-button { display: inline-flex; align-items: center; gap: 7px; min-height: 30px; padding: 3px 8px; border: 1px solid var(--line); border-radius: var(--radius); background: #fff; font: inherit; font-size: 13px; cursor: pointer; max-width: 100%; }
+.colors-button:hover { background: #eef2f8; }
+.colors-button .swatch { display: inline-flex; width: auto; }
+.colors-button .swatch i { width: 12px; height: 14px; }
 .auto-note .fa, .auto-note i { font-size: 11px; }
 /* A box left to atima or mieco: its "auto: <value>" reads as its value. */
 input.auto::placeholder { color: var(--text); opacity: .8; }
@@ -606,7 +611,8 @@ img.figure.stale, .figure-box.busy img.figure, .figure-box.old img.figure { opac
 .methods-text { line-height: 1.6; overflow-wrap: anywhere; }
 /* The calls the paragraph names, as code; its citations, quiet, each a
    button that shows its reference. */
-.methods-text code.methods-call { font-family: var(--mono); font-size: 0.86em; background: var(--bg); border: 1px solid var(--line-soft); border-radius: 4px; padding: 0 4px; overflow-wrap: anywhere; }
+/* No border or side padding: "(`shannon()`; Shannon 1948)" reads with no gap around the code. */
+.methods-text code.methods-call { font-family: var(--mono); font-size: 0.86em; background: var(--bg); border-radius: 3px; padding: 1px 0; overflow-wrap: anywhere; }
 .methods-text .cite { color: var(--text-soft); }
 .methods-text button.cite { border: 0; background: none; padding: 0; font: inherit; cursor: pointer; text-decoration: underline dotted; text-decoration-color: var(--line); text-underline-offset: 2px; }
 .methods-text button.cite:hover, .methods-text button.cite:focus-visible { color: var(--accent); text-decoration-color: currentColor; }

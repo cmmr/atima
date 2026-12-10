@@ -1,24 +1,28 @@
 #______________________________________________________________________________
-# A colour for each group of a categorical metadata field, kept with the
-# project, so that every figure colours the same group the same way.
+# A color for each group of a categorical metadata field, kept with the
+# project, so that every figure colors the same group the same way.
 #
 # Where they are kept: in the project's stored BIOM files themselves, as one
 # attribute of the HDF5 file's root, `atima-colors`, holding JSON:
 # `{"<field>": {"<group>": "#RRGGBB", ...}, ...}`. rbiom and other BIOM
-# readers ignore an attribute they do not know. So the colours go wherever
+# readers ignore an attribute they do not know. So the colors go wherever
 # the files go: into a saved project and every copy of it, through a reload
 # and through rarefying, and into a downloaded HDF5 BIOM file, from which a
 # new project uploaded to atima takes them again. A project that cannot be
-# stored as HDF5 (`hdf5_problem()`) cannot keep colours, as it cannot keep
+# stored as HDF5 (`hdf5_problem()`) cannot keep colors, as it cannot keep
 # an order of levels.
 #
-# The colours are keyed by the group's name, never by its position, so that
+# The colors are keyed by the group's name, never by its position, so that
 # putting a field's levels in another order (`work_level_order()`) leaves
-# each group its colour. A field keeps its colours when it is made numeric
-# and categorical again, and when the metadata is replaced; colours for
+# each group its color. A field keeps its colors when it is made numeric
+# and categorical again, and when the metadata is replaced; colors for
 # groups a field no longer has are kept but never used.
 #
-# How a figure uses them is in `project_colors()` (`R/worker-plot.R`).
+# A figure colored by a field that has colors of its own is given them,
+# each group the field has its own color or else the default palette's
+# (`plot_group_colors()`), unless the page's own "Colors" are set. The
+# default palette is mieco's (`default_group_colors()`), which the Sample
+# metadata page and the Colors dialog start from too.
 # Validation (`check_group_colors()`) runs in the main process; the rest
 # runs in a worker.
 #______________________________________________________________________________
@@ -27,20 +31,51 @@
 # The name of the HDF5 attribute.
 colors_attr <- "atima-colors"
 
-# The most groups that one call may give a colour, and that one field keeps.
+# The most groups that one call may give a color, and that one field keeps.
 colors_max_n <- 1000L
 
 
 #______________________________________________________________________________
-#' A colour as atima stores it: `"#RRGGBB"` in capitals, or `"#RRGGBBAA"`
+#' The colors of `k` groups that have none of their own, as mieco's plots
+#' give them: the Okabe-Ito palette, which stays distinct for most kinds of
+#' color blindness, yellow and black last, for up to 8 groups; for 9 or
+#' more (no palette of so many is distinct to everyone), `hcl.colors()`'s
+#' "Dark 3", even hues at one lightness.
+#' @noRd
+default_group_colors <- function (k) {
+  okabe_ito <- c("#E69F00", "#56B4E9", "#009E73", "#0072B2", "#D55E00", "#CC79A7", "#F0E442", "#000000")
+  if (k <= length(okabe_ito)) return (okabe_ito[seq_len(k)])
+  grDevices::hcl.colors(k, "Dark 3")
+}
+
+
+#' The colors to give a figure colored by a field's groups: each group its
+#' own color, or else the default palette's color at its place among the
+#' field's groups, so that a group keeps its color whichever others have
+#' one. `NULL` when none of the groups has a color of its own.
+#' @param colors  The project's colors (`read_colors()`).
+#' @param values  The field's values, as the figure has them.
+#' @noRd
+plot_group_colors <- function (colors, field, values) {
+  own <- field_colors(colors, field, values)
+  if (is.null(own)) return (NULL)
+  levels <- if (is.factor(values)) levels(values)[levels(values) %in% values] else sort(unique(as.character(values[!is.na(values)])))
+  out    <- stats::setNames(default_group_colors(length(levels)), levels)
+  out[names(own)] <- own
+  out
+}
+
+
+#______________________________________________________________________________
+#' A color as atima stores it: `"#RRGGBB"` in capitals, or `"#RRGGBBAA"`
 #' when it is not opaque. Accepted are hex codes of 3, 6 or 8 digits and
-#' R's colour names (`grDevices::colors()`), in any case and with or
+#' R's color names (`grDevices::colors()`), in any case and with or
 #' without spaces, as R reads them (`"Dark Red"` is `"darkred"`). Numbers,
 #' which R would read as positions in its palette, and `"transparent"` are
 #' not.
 #' @param x  A character vector.
 #' @return A character vector as long as `x`: `NA` where a value is not a
-#'         colour.
+#'         color.
 #' @noRd
 as_hex_color <- function (x) {
   vapply(x, FUN.VALUE = character(1), USE.NAMES = FALSE, function (col) {
@@ -60,11 +95,11 @@ as_hex_color <- function (x) {
 
 
 #______________________________________________________________________________
-#' Check the colours a request gives the groups of a field.
+#' Check the colors a request gives the groups of a field.
 #'
-#' @param x  A JSON object of group name to colour: a named list of strings
+#' @param x  A JSON object of group name to color: a named list of strings
 #'           or a named character vector. Empty is allowed.
-#' @return A named character vector of colours as `as_hex_color()` writes
+#' @return A named character vector of colors as `as_hex_color()` writes
 #'         them, in the order given.
 #' @noRd
 check_group_colors <- function (x) {
@@ -114,15 +149,15 @@ is_hdf5_file <- function (path) {
 
 
 #______________________________________________________________________________
-#' The group colours kept in a BIOM file.
+#' The group colors kept in a BIOM file.
 #'
 #' The file may have come from anywhere (an upload), so what is read is
-#' checked as a request would be, and whatever is not a field's colours by
+#' checked as a request would be, and whatever is not a field's colors by
 #' that check is left out.
 #'
 #' @param path  A BIOM file. A JSON or text file has none.
 #' @return A named list, one entry per field, each a named character vector
-#'         of colours (group name to `"#RRGGBB"`). Empty if there are none.
+#'         of colors (group name to `"#RRGGBB"`). Empty if there are none.
 #' @noRd
 read_colors <- function (path) {
 
@@ -143,9 +178,9 @@ read_colors <- function (path) {
 
 
 #______________________________________________________________________________
-#' Write group colours into an HDF5 BIOM file, as `read_colors()` reads
+#' Write group colors into an HDF5 BIOM file, as `read_colors()` reads
 #' them. Nothing is written into a file that is not HDF5, or when there are
-#' no colours.
+#' no colors.
 #' @param colors  As from `read_colors()`.
 #' @return `TRUE` if they were written.
 #' @noRd
@@ -162,7 +197,7 @@ write_colors <- function (path, colors) {
 
 
 #______________________________________________________________________________
-#' The colours of a field's groups that are among its values.
+#' The colors of a field's groups that are among its values.
 #'
 #' @param colors  As from `read_colors()`.
 #' @param field   The field's name.
@@ -170,7 +205,7 @@ write_colors <- function (path, colors) {
 #'                order) or a character vector (its values, sorted).
 #' @return A named character vector in the order of the field's levels, or
 #'         `NULL` when the field is not categorical or none of its groups
-#'         has a colour.
+#'         has a color.
 #' @noRd
 field_colors <- function (colors, field, values) {
 

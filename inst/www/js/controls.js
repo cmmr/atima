@@ -14,6 +14,7 @@
 import { h, icon, newId } from './dom.js';
 import { picker, tip } from './widgets.js';
 import * as S from './schema.js';
+import { groupColorsOf } from './group-colors.js';
 
 export const UNSET = undefined;
 const noDot = text => S.plain(text).replace(/\.$/, '');
@@ -220,6 +221,9 @@ const editors = {
   },
 
   string(p, env, value, emit, id) {
+    // A plot's colors, when it is colored by a categorical column: the
+    // groups' colors, in the editor of the Sample metadata page.
+    if (p.name === 'colors' && env.groupColors) return colorsButton(env.groupColors, value, emit, id);
     const def = S.defaultOf(p);
     const listed = fromResult(p, env, value, emit, id);
     if (listed) return listed;
@@ -398,6 +402,28 @@ function severalChoices(p, value, emit, id) {
     value: Array.isArray(value) ? value : (value === UNSET || value === null ? base : [value]),
     onchange: v => emit(v.length && !S.same(v, base) ? v : UNSET) });
   return { inline: el, below: el.chips };
+}
+
+/**
+ * The "Colors" of a plot colored by a column's groups: a swatch of each
+ * group's color, and a button that opens the groups' color editor
+ * (`js/group-colors.js`). Saved for all pages, the project keeps them and
+ * the control is back at its default; for this page only, they are its
+ * value (a color by group).
+ * @param {object} g  `{field, edit(page)}`: the column, and the editor.
+ */
+function colorsButton(g, value, emit, id) {
+  const page   = value && typeof value === 'object' && !Array.isArray(value) ? value : null;
+  const colors = groupColorsOf(g.field, page);
+  const what   = page ? 'This page\u2019s colors' : Object.keys(g.field.colors || {}).length ? 'The project\u2019s colors' : 'Default colors';
+  return h('button.colors-button', { id, type: 'button', title: `Colors of the groups of "${g.field.name}": click to change them`,
+    onclick: async () => {
+      const got = await g.edit(page);
+      if (!got) return;
+      emit(got.scope === 'page' ? got.colors : UNSET);
+    } },
+    h('span.swatch', Object.values(colors).slice(0, 8).map(c => h('i', { style: { background: c } }))),
+    h('span.colors-what', what));
 }
 
 function choiceOption(c, group = null) {

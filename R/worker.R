@@ -118,7 +118,7 @@ read_stored_biom <- function (file) {
 #' `{"<field>": ["<level>", ...], ...}`. rbiom 3.1.0 writes a factor's
 #' values but not its levels, and reads every categorical field back in
 #' alphabetical order; `work_level_order()` needs the order kept. Like the
-#' group colours (`R/colors.R`), it goes wherever the file goes.
+#' group colors (`R/colors.R`), it goes wherever the file goes.
 #' @noRd
 levels_attr <- "atima-levels"
 
@@ -174,7 +174,7 @@ read_levels <- function (biom, path) {
 #' Write an rbiom object into the file store.
 #'
 #' Stored files are BIOM 2.1 (HDF5), which has a place for the group
-#' colours (`R/colors.R`) and for the order of a categorical field's levels
+#' colors (`R/colors.R`) and for the order of a categorical field's levels
 #' (`write_levels()`). A project whose
 #' metadata has a
 #' field name HDF5 cannot hold (see `hdf5_problem()`) is stored as
@@ -185,10 +185,10 @@ read_levels <- function (biom, path) {
 #' HDF5 files carry the time each part was written, so the same object
 #' stored twice gives two files with different hashes.
 #'
-#' @param colors  The project's group colours, as from `read_colors()`,
+#' @param colors  The project's group colors, as from `read_colors()`,
 #'                which go into the file with the data (`R/colors.R`). Every
 #'                job that writes a new file from an old one passes on the
-#'                old file's colours.
+#'                old file's colors.
 #' @return `list(file, hash)`, as from `store_file()`.
 #' @noRd
 store_biom <- function (ctx, biom, colors) {
@@ -280,8 +280,8 @@ biom_parts <- function (biom) {
 #'     `n`, the samples of each level; `n_missing`, those without a value;
 #'     `n_distinct`, the values a numeric column has; `depth_max`, the
 #'     reads of each level's deepest sample. A categorical field whose
-#'     groups have colours of their own also has `colors`, group name to
-#'     colour, for the groups among `levels` (`R/colors.R`).}
+#'     groups have colors of their own also has `colors`, group name to
+#'     color, for the groups among `levels` (`R/colors.R`).}
 #'   \item{`ranks`}{The taxonomic ranks.}
 #'   \item{`taxa`}{For each rank, its taxa, most abundant first.}
 #'   \item{`n_taxa`}{For each rank, how many of its taxa some sample has.}
@@ -340,6 +340,8 @@ biom_summary <- function (biom, colors = list()) {
         n         = as.integer(table(in_level[!is.na(in_level)])),
         n_missing = unbox(missing),
         depth_max = if (!is.null(totals) && length(totals) == length(values)) as.numeric(vapply(levels, function (l) max(c(-1, totals[which(in_level == l)])), 0)) ),
+      # The colors a group without its own is drawn in (`default_group_colors()`).
+      list(palette = default_group_colors(length(levels))),
       if (!is.null(cols)) list(colors = lapply(as.list(cols), unbox)) )
   })
 
@@ -379,7 +381,7 @@ feature_unclassified <- "Unclassified"
 #' @param file  The stored file: its path or its name in the store.
 #' @noRd
 cached_summary <- function (ctx, file, biom = NULL, colors = NULL) {
-  key <- sprintf("data10_%s", sub("\\.biom$", "", basename(file)))
+  key <- sprintf("data11_%s", sub("\\.biom$", "", basename(file)))
   with_cache(worker_cache(ctx), key, biom_summary(
     biom   = biom %||% read_biom(ctx, stored_path(ctx, file)),
     colors = colors %||% read_colors(stored_path(ctx, file)) ))
@@ -395,7 +397,7 @@ stored_path <- function (ctx, file) {
 
 #' Store a changed project and summarise it: the common ending of every job
 #' that changes a project's data.
-#' @param colors  The group colours the file keeps; see `store_biom()`.
+#' @param colors  The group colors the file keeps; see `store_biom()`.
 #' @return list(file, data)
 #' @noRd
 store_project <- function (ctx, biom, colors) {
@@ -465,7 +467,7 @@ work_import <- function (ctx, infile, title = NULL, filename = NULL) {
 #' it for a project rebuilt from an older atima's database.
 #'
 #' @param biom   The dataset, an rbiom object.
-#' @param orig   The file it came from, for the group colours an HDF5 file
+#' @param orig   The file it came from, for the group colors an HDF5 file
 #'               that atima wrote keeps.
 #' @param depth  A rarefaction depth the project was kept at before, for
 #'               its preparation. A depth no sample reaches is dropped.
@@ -798,7 +800,7 @@ work_download <- function (ctx, src, dir, file, title, description) {
 }
 
 
-#' Write a BIOM file for the user, with the project's group colours if it
+#' Write a BIOM file for the user, with the project's group colors if it
 #' is HDF5 and not compressed: atima reads them again when the file is
 #' uploaded as a new project (`import_biom()`).
 #' @param colors  As from `read_colors()`.
@@ -931,17 +933,17 @@ work_level_order <- function (ctx, file, field, levels) {
 
 
 #______________________________________________________________________________
-#' Give the groups of a categorical metadata field colours of their own,
-#' which figures coloured by that field then use. They are keyed by the
+#' Give the groups of a categorical metadata field colors of their own,
+#' which figures colored by that field then use. They are keyed by the
 #' group's name, so the order of the levels does not matter; see
 #' `R/colors.R` for where they are kept.
 #'
-#' Only the colours change: the file is written again with the same data.
+#' Only the colors change: the file is written again with the same data.
 #'
 #' @param field   The field's name.
-#' @param colors  Group name to colour, as from `check_group_colors()`.
-#'                Groups left out keep the colour they had, if any.
-#' @param reset   Remove the field's colours first.
+#' @param colors  Group name to color, as from `check_group_colors()`.
+#'                Groups left out keep the color they had, if any.
+#' @param reset   Remove the field's colors first.
 #' @return list(file, data, colors): `colors` is what the field's groups
 #'         now have, in the order of its levels.
 #' @noRd

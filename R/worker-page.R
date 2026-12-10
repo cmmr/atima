@@ -191,10 +191,12 @@ work_page_run <- function (ctx, file, out_dir, page, def, request, state, image,
   step     <- plot[['step']] %||% def[['result']]
   draws    <- step %in% names(drawing)
   warnings <- c(warnings, plot[['note']])
+  idle <- list()
   if (!draws) {
     plot     <- result_plot(plot, results[[step]], request[['steps']][[step]][['fn']])
     warnings <- c(warnings, attr(plot, "note"))
-    rejudge_plot(plot, known)
+    idle     <- rejudge_plot(plot, known, results[[step]])
+    plot     <- with_group_colors(plot, metadata, request[['steps']][[step]][['args']], read_colors(stored_path(ctx, file)))
   }
   fig   <- draw_page_plot(
     out_dir, keys[[step]], if (draws) drawing[[step]] else results[[step]], plot, metadata, image,
@@ -228,6 +230,7 @@ work_page_run <- function (ctx, file, out_dir, page, def, request, state, image,
     state    = state,
     retyped  = prepared[['retyped']],
     prepared = attr(prepared[['counts']], ".mieco")[['history']],
+    parts    = !isFALSE(prepared[['parts']]),
     made     = request[['made']],
     steps    = lapply(stats::setNames(nm = ran), function (name) list(result = results[[name]], inputs = inputs[[name]], args = request[['steps']][[name]][['args']])),
     plot     = list(
@@ -238,6 +241,7 @@ work_page_run <- function (ctx, file, out_dir, page, def, request, state, image,
     file        = fig[['file']],
     image       = image,
     plot        = list(step = step, type = plot[['type']]),
+    plot_idle   = idle,
     plots       = plots,
     tables      = tables,
     methods     = methods,
@@ -299,7 +303,8 @@ rejudge_step <- function (def, name, s, call_args, from, known, supplies = chara
   r_only <- vapply(Filter(function (p) isTRUE(p[['r_only']]), params), `[[`, "", "name")
   args   <- c(s[['args']], call_args[intersect(names(call_args), s[['derive']])])
   args   <- args[setdiff(names(args), c(r_only, from))]
-  r      <- mieco_resolve(s[['fn']], args, known, supplies = setdiff(supplies, c(names(args), s[['derive']])))
+  r      <- mieco_resolve(s[['fn']], args, known, supplies = setdiff(supplies, c(names(args), s[['derive']])),
+                          labels = mieco_labels(c(s[['fn']], s[['own']]), def[['chain']][[name]][['labels']]))
   probs  <- Filter(function (p) !isTRUE(p[['arg']] %in% c(from, r_only)), r[['problems']])
   if (length(probs) == 0) return (invisible())
   shown <- step_shown(def[['chain']][[name]], s[['fn']], s[['own']])
@@ -311,12 +316,22 @@ rejudge_step <- function (def, name, s, call_args, from, known, supplies = chara
 #' Judge the plot's arguments again with the data it is drawn with, as a
 #' step's (`rejudge_step()`): needs that name no step, which `work_page()`
 #' makes the plot's.
-#' @param plot  From `result_plot()`.
+#' @param plot    From `result_plot()`.
+#' @param result  The result drawn, for mieco to say which controls have
+#'                nothing to choose in it.
+#' @return The controls that have no effect on this result, by name,
+#'         `list(active = FALSE, why)`, for the browser to leave out.
 #' @noRd
-rejudge_plot <- function (plot, known) {
-  probs <- mieco_resolve(plot[['fn']], plot[['args']], known, plot[['kind']])[['problems']]
-  if (length(probs) == 0) return (invisible())
-  shown <- names(offered_params(mieco_entry(plot[['fn']])[['kinds']][[plot[['kind']]]][['args']]))
+rejudge_plot <- function (plot, known, result = NULL) {
+  kind  <- mieco_entry(plot[['fn']])[['kinds']][[plot[['kind']]]]
+  # Given the result itself, mieco also says which controls have nothing to
+  # choose in it (the metric of a test of one metric).
+  r     <- mieco_resolve(plot[['fn']], plot[['args']], known, if (is.null(result)) plot[['kind']] else result,
+                         labels = mieco_labels(plot[['fn']], params = kind[['args']]))
+  probs <- r[['problems']]
+  if (length(probs) == 0)
+    return (lapply(Filter(function (p) isFALSE(p[['active']]), r[['params']]), function (p) list(active = FALSE, why = p[['why']])))
+  shown <- names(offered_params(kind[['args']]))
   stop(needs_condition(lapply(probs, function (p) list(
     param = if (isTRUE(p[['arg']] %in% shown)) p[['arg']], message = sub("[.]$", "", p[['message']]) ))))
 }
@@ -377,37 +392,34 @@ prepare_table <- function (ctx, file, state, prep) {
 
   with_cache(worker_cache(ctx), key, {
 
-    parts    <- biom_parts(read_biom(ctx, stored_path(ctx, file)))
-    counts   <- as.matrix(parts[['counts']])
-    metadata <- apply_columns(parts[['metadata']], state[['columns']])
+    # The file's parts, as the R code takes them (`mieco::object_parts()`):
+    # the counts with the samples in rows, the metadata with the samples as
+    # row names, the tree, the taxonomy with the features as row names.
+    parts    <- file_parts(read_biom(ctx, stored_path(ctx, file)))
+    metadata <- apply_columns(parts[['data']], state[['columns']])
     retyped  <- Filter(Negate(is.null), lapply(stats::setNames(nm = names(metadata)), function (col) {
-      before <- parts[['metadata']][[col]]
+      before <- parts[['data']][[col]]
       if (is.numeric(before) && is.factor(metadata[[col]])) return ("categorical")
       if (!is.numeric(before) && is.numeric(metadata[[col]])) return ("numeric")
       NULL
     }))
-    n_start  <- nrow(counts)
+    n_start  <- nrow(parts[['counts']])
     warnings <- character(0)
 
-    # Samples kept, and controls left out unless the page keeps them.
-    samples <- kept_samples(metadata, state, prep)
-    n_kept  <- length(samples)
-    if (length(samples) < 2)
+    # Samples kept, and controls left out unless the page keeps them; and
+    # the features none of the samples kept has (`mieco::keep_samples()`,
+    # which mieco's history records, so the R code says it as it ran).
+    control <- state[['roles']][['control']]
+    kd      <- prep_keep_drop(prep[['samples']], if (!is.null(control) && control[['column']] %in% names(metadata) && !identical(prep[['controls']], "keep")) control)
+    counts  <- mieco::keep_samples(parts[['counts']], metadata, keep = kd[['keep']], drop = kd[['drop']])
+    n_kept  <- nrow(counts)
+    if (n_kept < 2)
       stop_user("The preparation keeps fewer than two samples. Choose other samples to keep.")
-    counts <- counts[samples, , drop = FALSE]
-
-    # Features none of the samples kept has any of are left out (before
-    # mieco's first step: subsetting a matrix drops the history mieco keeps
-    # on it, which the R code is written from).
-    counts <- counts[, colSums(counts) > 0, drop = FALSE]
 
     # Features summed to a rank.
-    if (!is.null(prep[['rank']])) {
-      tax    <- parts[['taxonomy']]
-      groups <- as.character(tax[[prep[['rank']]]][match(colnames(counts), tax[['.otu']])])
-      groups[is.na(groups) | !nzchar(groups)] <- feature_unclassified
-      counts <- count_rollup(counts, feature_groups = groups, cpus = as.integer(ctx[['cpus']]))
-    }
+    if (!is.null(prep[['rank']]))
+      counts <- count_rollup(counts, feature_rank(parts[['taxonomy']], prep[['rank']], missing = feature_unclassified),
+                             cpus = as.integer(ctx[['cpus']]))
 
     # Rarefied, or as is.
     depth <- prep[['depth']]
@@ -429,11 +441,27 @@ prepare_table <- function (ctx, file, state, prep) {
       metadata = droplevels(metadata[rownames(counts), , drop = FALSE]),
       tree     = parts[['tree']],
       taxonomy = parts[['taxonomy']],
+      parts    = isTRUE(attr(parts, "object_parts")),
       n_start  = n_start,
       n_kept   = n_kept,
       retyped  = retyped,
       warnings = warnings )
   })
+}
+
+
+#' A file's parts as `mieco::object_parts()` gives them, which the R code
+#' calls too; a project with no ranks in its taxonomy, which
+#' `object_parts()` refuses, has them taken apart here, the same way, and
+#' the R code does it as here (attribute `object_parts` `FALSE`).
+#' @noRd
+file_parts <- function (biom) {
+  parts <- tryCatch(object_parts(biom), error = function (e) NULL)
+  if (!is.null(parts)) return (structure(parts, object_parts = TRUE))
+  p    <- biom_parts(biom)
+  data <- p[['metadata']]
+  data[['.sample']] <- NULL
+  structure(list(counts = p[['counts']], data = data, tree = p[['tree']], taxonomy = NULL), object_parts = FALSE)
 }
 
 
@@ -614,6 +642,30 @@ result_plot <- function (plot, result, fn) {
 }
 
 
+#' The plot's colors: given by the page (a color for each group, by name,
+#' "this page only"), or, where the plot takes `colors` and is colored by
+#' a categorical column with colors of its own, the project's
+#' (`plot_group_colors()`), as the Sample metadata page sets them.
+#' @param step_args  The drawn step's arguments, whose `groups` color its
+#'                   result's plots when the plot names none.
+#' @noRd
+with_group_colors <- function (plot, metadata, step_args, colors) {
+  kind <- mieco_entry(plot[['fn']])[['kinds']][[plot[['kind']]]]
+  if (!"colors" %in% vapply(kind[['args']], `[[`, "", "name")) return (plot)
+  given <- plot[['args']][['colors']]
+  if (is.list(given)) {
+    plot[['args']][['colors']] <- vapply(given, function (v) as.character(v)[[1]], "")
+    return (plot)
+  }
+  if (!is.null(given)) return (plot)
+  col <- plot[['args']][['groups']] %||% step_args[['groups']]
+  if (!is_scalar_character(col) || !col %in% names(metadata) || is.numeric(metadata[[col]])) return (plot)
+  own <- plot_group_colors(colors, col, metadata[[col]])
+  if (!is.null(own)) plot[['args']][['colors']] <- own
+  plot
+}
+
+
 #' The choices of plot arguments that are in the result, for the browser's
 #' controls of its plots, by argument: the values of a column of the
 #' result's table (mieco's `choices_in`: simper's pairs, a model's
@@ -698,7 +750,7 @@ draw_page_plot <- function (out_dir, key, result, plot, metadata, image, cache =
   if (plot_takes_data(plot)) args[['data']] <- metadata
   for (arg in names(plot[['columns']])) {
     cl          <- plot[['columns']][[arg]]
-    args[[arg]] <- if (!is.null(cl[['rank']])) rank_groups(taxonomy[['table']], colnames(result), cl[['rank']], taxonomy[['rank']])
+    args[[arg]] <- if (!is.null(cl[['rank']])) feature_rank(taxonomy[['table']], cl[['rank']], colnames(result), by = taxonomy[['rank']], missing = feature_unclassified)
                    else if (isTRUE(cl[['frame']])) metadata[, cl[['of']], drop = FALSE] else metadata[[cl[['of']]]]
   }
   if (!is.null(cpus) && "cpus" %in% names(formals(fn))) args[['cpus']] <- cpus

@@ -12,11 +12,12 @@
 #  * `list(min, max, invert)`: a numeric column's range, its ends included
 #    (either end may be left out); inverted, the samples outside it.
 #
-# A sample without a value in the column is left out by a range, inverted
-# or not, and by a list of values to keep; an inverted list keeps it, as
-# the R code's `!x %in% values` does. The worker (`kept_samples()`), the
-# R code (`prep_condition_r()`) and the words (`prep_condition_words()`)
-# read the same conditions.
+# A sample without a value in the column is left out by a list of values
+# or a range to keep, and kept by an inverted one, which leaves out only
+# the samples it selects, as `mieco::keep_samples()`'s `drop` does. The
+# worker and the R code call `keep_samples()` with the same conditions
+# (`prep_keep_drop()`); the dialog's count (`kept_samples()`) and the
+# words (`prep_condition_words()`) read them too.
 #______________________________________________________________________________
 
 
@@ -112,26 +113,35 @@ prep_keep <- function (metadata, samples) {
     } else {
       as.character(x) %in% cond[['values']]
     }
-    if (cond[['invert']]) k <- !k
-    keep <- keep & !is.na(k) & k
+    # Inverted, the samples it selects are left out, and those without a
+    # value kept.
+    keep <- keep & if (cond[['invert']]) (is.na(k) | !k) else (!is.na(k) & k)
   }
   keep
 }
 
 
-#' A condition as R code, over `metadata` (`R/code.R`): `NA` where a sample
-#' has no value in a range's column, which the code leaves out.
+#' The conditions as `mieco::keep_samples()` takes them, with the control
+#' samples left out: `list(keep, drop)`, each a list by column (`NULL` for
+#' none). A condition keeps its values or range; inverted, it drops them
+#' (a sample without a value is not dropped). The R code calls it so
+#' (`R/code.R`), and so does the worker (`prepare_table()`).
+#' @param control  The control role (`list(column, levels)`), or `NULL`
+#'                 when the controls are kept.
 #' @noRd
-prep_condition_r <- function (col, x) {
-  cond <- prep_condition(x)
-  ref  <- sprintf("metadata[[%s]]", r_literal(col))
-  if (identical(cond[['kind']], "range")) {
-    parts <- c(if (!is.null(cond[['min']])) sprintf("%s >= %s", ref, r_literal(cond[['min']])),
-               if (!is.null(cond[['max']])) sprintf("%s <= %s", ref, r_literal(cond[['max']])))
-    expr  <- paste(parts, collapse = " & ")
-    return (if (cond[['invert']]) sprintf("!(%s)", expr) else if (length(parts) > 1) sprintf("(%s)", expr) else expr)
+prep_keep_drop <- function (samples, control = NULL) {
+  keep <- list(); drop <- list()
+  for (col in names(samples)) {
+    cond <- prep_condition(samples[[col]])
+    what <- if (identical(cond[['kind']], "range")) c(if (!is.null(cond[['min']])) list(min = cond[['min']]), if (!is.null(cond[['max']])) list(max = cond[['max']]))
+            else cond[['values']]
+    if (cond[['invert']]) drop[col] <- list(what) else keep[col] <- list(what)
   }
-  sprintf("%s%s %%in%% %s", if (cond[['invert']]) "!" else "", ref, r_literal(cond[['values']]))
+  if (!is.null(control)) {
+    col <- as.character(control[['column']])
+    drop[col] <- list(unique(c(if (is.character(drop[[col]])) drop[[col]], as.character(unlist(control[['levels']])))))
+  }
+  list(keep = if (length(keep) > 0) keep, drop = if (length(drop) > 0) drop)
 }
 
 

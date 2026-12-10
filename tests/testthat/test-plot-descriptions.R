@@ -63,7 +63,7 @@ test_that("a description takes the choices on screen, and leaves out cleanly wha
 
   text <- plot_descriptions$ordination$`ord/scatter`
   full <- fill(text, list(method = "Principal Coordinates Analysis", metric = "Bray-Curtis Dissimilarity", groups = "Body Site"))
-  expect_match(full, "A map of the samples by Principal Coordinates Analysis in which samples close together have similar communities (Bray-Curtis Dissimilarity), coloured by Body Site.", fixed = TRUE)
+  expect_match(full, "A map of the samples by Principal Coordinates Analysis in which samples close together have similar communities (Bray-Curtis Dissimilarity), colored by Body Site.", fixed = TRUE)
   none <- fill(text, setNames(list(), character(0)))
   expect_match(none, "^A map of the samples in which samples close together have similar communities\\. Each axis")
 
@@ -82,10 +82,10 @@ test_that("a description takes the choices on screen, and leaves out cleanly wha
   }
 
   # A list of values reads "a and b"; nothing, false or NaN is no value.
-  expect_identical(fill("Coloured[ by {groups}].", list(groups = list("Sex", "Age"))), "Coloured by Sex and Age.")
-  expect_identical(fill("Coloured[ by {groups}].", list(groups = list())), "Coloured.")
-  expect_identical(fill("Coloured[ by {groups}].", list(groups = FALSE)), "Coloured.")
-  expect_identical(fill("Coloured[ by {groups}].", list(groups = "undefined")), "Coloured.")
+  expect_identical(fill("Colored[ by {groups}].", list(groups = list("Sex", "Age"))), "Colored by Sex and Age.")
+  expect_identical(fill("Colored[ by {groups}].", list(groups = list())), "Colored.")
+  expect_identical(fill("Colored[ by {groups}].", list(groups = FALSE)), "Colored.")
+  expect_identical(fill("Colored[ by {groups}].", list(groups = "undefined")), "Colored.")
 })
 
 

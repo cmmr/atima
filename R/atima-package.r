@@ -2,7 +2,7 @@
 # mieco does the analyses; rbiom only reads and writes files.
 # h5lite is imported for rbiom, which reads and writes atima's stored files
 # (HDF5) with it but only suggests it; atima itself only reads and writes
-# the attribute that holds a project's group colours (`R/colors.R`).
+# the attribute that holds a project's group colors (`R/colors.R`).
 #' @noRd
 #' @importFrom DBI dbConnect dbDisconnect dbExecute dbGetQuery dbListTables
 #' @importFrom grDevices col2rgb colors
@@ -13,7 +13,8 @@
 #' @importFrom openssl rand_bytes rand_num sha256
 #' @importFrom pandoc pandoc_convert
 #' @importFrom parallelly availableCores
-#' @importFrom mieco count_rollup methods_text mieco_data mieco_resolve mieco_schema rarefy
+#' @importFrom mieco count_rollup feature_rank methods_text mieco_data mieco_resolve mieco_schema
+#'   object_parts rarefy
 #' @importFrom rbiom as_rbiom write_biom write_mothur
 #'   write_qiime2 write_tree write_xlsx
 #' @importFrom rlang %||% exprs_auto_name

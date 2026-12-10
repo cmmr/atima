@@ -355,6 +355,16 @@ export function coarserRanks(biom, rank = '.otu') {
   return at < 0 ? [] : ranks.slice(0, at);
 }
 
+/** Arguments mieco renamed, old name to new (`args_renamed` in R/schema.R). */
+const RENAMED = { col: 'colors' };
+
+/** Settings by an argument's old name (`col`) are the new one's (`colors`), where the controls have the new one only. */
+export function renamedArgs(values, params) {
+  const has = name => params.some(q => q.name === name);
+  return Object.fromEntries(Object.entries(values).map(([name, v]) =>
+    (RENAMED[name] && !has(name) && has(RENAMED[name]) && !(RENAMED[name] in values) ? [RENAMED[name], v] : [name, v])));
+}
+
 /**
  * Settings that no longer suit the page or the project are dropped: values
  * of controls the schema does not have, choices it does not offer, columns
@@ -380,7 +390,8 @@ export function prune(schema, st, biom) {
 
   const values = {};
   for (const step of schema.steps) {
-    const mine  = (st.values || {})[step.name] || {};
+    const all   = [...step.params, ...Object.values(step.methods || {}).flat()];
+    const mine  = renamedArgs((st.values || {})[step.name] || {}, all);
     const out   = {};
     for (const [name, v] of Object.entries(mine)) {
       const p = step.params.find(q => q.name === name);
@@ -402,7 +413,8 @@ export function prune(schema, st, biom) {
     const [step, type] = key.split('/');
     const pl = plotFor(schema, step, type);
     if (!pl) continue;
-    plotValues[key] = Object.fromEntries(Object.entries(mine).filter(([name, v]) => {
+    const renamed = renamedArgs(mine, pl.params);
+    plotValues[key] = Object.fromEntries(Object.entries(renamed).filter(([name, v]) => {
       const p = pl.params.find(q => q.name === name);
       return p && keep(p, v);
     }));

@@ -139,6 +139,9 @@ api_page_run <- function (REQ, page, request = list(), image = check_image(list(
         image_url   = unbox(paste0(REQ[['SESSION']][['client_temp']], "/", result[['file']])),
         image       = lapply(result[['image']], unbox),
         plot        = lapply(result[['plot']], unbox),
+        # The plot's controls that have nothing to choose in this result.
+        plot_idle   = structure(lapply(result[['plot_idle']] %||% list(), function (p)
+          list(active = unbox(FALSE), why = if (!is.null(p[['why']])) unbox(p[['why']]))), names = names(result[['plot_idle']]) %||% character(0)),
         plots       = result[['plots']],
         tables      = result[['tables']],
         methods     = list(text = unbox(result[['methods']][['text']]), references = as.character(result[['methods']][['references']])),

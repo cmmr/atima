@@ -297,7 +297,7 @@ report_css <- paste(
   ".table{overflow-x:auto}table{border-collapse:collapse;font-size:12.5px}th,td{border-bottom:1px solid #e7eaef;padding:3px 8px;text-align:left;white-space:nowrap}",
   "th.num,td.num{text-align:right;font-variant-numeric:tabular-nums}",
   "img{display:block;margin:8px 0;max-width:100%;height:auto}.refs li{margin:4px 0}",
-  ".methods{line-height:1.6}.methods code{font:0.86em ui-monospace,Consolas,monospace;background:#f4f6f9;border:1px solid #e7eaef;border-radius:4px;padding:0 4px}",
+  ".methods{line-height:1.6}.methods code{font:0.86em ui-monospace,Consolas,monospace;background:#f4f6f9;border-radius:3px;padding:1px 0}",
   ".cite{color:#586069}a.cite{text-decoration:underline dotted #c4c9d0;text-underline-offset:2px}" )
 
 

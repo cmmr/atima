@@ -57,7 +57,7 @@ methods_parts <- function (results, preparation = character(0), figure = charact
     for (s in split_sentences(m[["text"]])) {
       # The software (once, at the end) and the preparation (atima's).
       if (grepl("^Analyses were run with the R package mieco", s)) next
-      if (grepl("\\((count_rollup|rarefy)\\(", s)) next
+      if (grepl("\\((count_rollup|rarefy|keep_samples)\\(", s)) next
       steps <- c(steps, without_inputs(s))
     }
   }
@@ -313,18 +313,19 @@ words_or <- function (x) {
 
 
 #______________________________________________________________________________
-#' The Methods paragraph as HTML, for the Report: the calls it names as
-#' code, its citations quietly, each a link to its reference
-#' (`#ref-<n>`, the list's items' ids), as the app shows it
-#' (`js/methods.js`). Everything else is escaped text.
+#' The Methods paragraph in parts, as the app shows it (`js/methods.js`):
+#' plain text, the calls it names, and its citations, each with the
+#' number of its reference in `refs` (`NA` if none). The parts' texts
+#' joined are the paragraph.
 #' @param refs  The references, in the order of the list.
+#' @return A list of `list(kind = "text"|"code"|"cite", text, ref)`.
 #' @noRd
-methods_html <- function (text, refs = character(0)) {
+methods_segments <- function (text, refs = character(0)) {
 
-  e     <- html_escape
   text  <- paste(as.character(text), collapse = " ")
   chars <- strsplit(text, "")[[1]]
-  out   <- character(0)
+  out   <- list()
+  add   <- function (kind, x, ref = NA_integer_) if (nzchar(x)) out[[length(out) + 1L]] <<- list(kind = kind, text = x, ref = ref)
 
   # Where the parenthesis at `open` closes, quotes skipped; 0 if it does not.
   closing <- function (open) {
@@ -341,24 +342,21 @@ methods_html <- function (text, refs = character(0)) {
 
   # The citations in a stretch of text between calls.
   said <- function (s) {
-    if (!nzchar(s)) return (character(0))
+    if (!nzchar(s)) return (invisible())
     m <- gregexpr(methods_cite_pattern, s, perl = TRUE)[[1]]
-    if (m[[1]] < 0) return (e(s))
+    if (m[[1]] < 0) return (add("text", s))
     starts <- attr(m, "capture.start"); lens <- attr(m, "capture.length")
-    html <- character(0); at <- 1L
+    at <- 1L
     for (k in seq_along(m)) {
       start <- starts[k, 2]
       names <- substr(s, start, start + lens[k, 2] - 1L)
       year  <- substr(s, starts[k, 3], starts[k, 3] + lens[k, 3] - 1L)
-      if (start > at) html <- c(html, e(substr(s, at, start - 1L)))
+      if (start > at) add("text", substr(s, at, start - 1L))
       first <- strsplit(names, " et al\\.| & | and ")[[1]][[1]]
-      ref   <- which(startsWith(refs, first) & grepl(sprintf("(%s)", year), refs, fixed = TRUE))[1]
-      cite  <- e(paste(names, year))
-      html  <- c(html, if (is.na(ref)) sprintf('<span class="cite">%s</span>', cite)
-                       else sprintf('<a class="cite" href="#ref-%i">%s</a>', ref, cite))
+      add("cite", paste(names, year), which(startsWith(refs, first) & grepl(sprintf("(%s)", year), refs, fixed = TRUE))[1])
       at <- starts[k, 3] + lens[k, 3]
     }
-    c(html, if (at <= nchar(s)) e(substr(s, at, nchar(s))))
+    if (at <= nchar(s)) add("text", substr(s, at, nchar(s)))
   }
 
   calls <- gregexpr("[A-Za-z_.][A-Za-z0-9_.]*\\(", text, perl = TRUE)[[1]]
@@ -371,10 +369,37 @@ methods_html <- function (text, refs = character(0)) {
     if (!grepl("[a-z]", substr(text, start, open))) next
     end <- closing(open)
     if (end == 0L) next
-    out <- c(out, said(substr(text, at, start - 1L)), sprintf("<code>%s</code>", e(substr(text, start, end))))
-    at  <- end + 1L
+    said(substr(text, at, start - 1L))
+    add("code", substr(text, start, end))
+    at <- end + 1L
   }
-  paste(c(out, said(substr(text, at, nchar(text)))), collapse = "")
+  said(substr(text, at, nchar(text)))
+  out
+}
+
+
+#' The Methods paragraph as HTML, for the Report: the calls it names as
+#' code, its citations quietly, each a link to its reference
+#' (`#ref-<n>`, the list's items' ids), as the app shows it
+#' (`js/methods.js`). Everything else is escaped text.
+#' @param refs  The references, in the order of the list.
+#' @noRd
+methods_html <- function (text, refs = character(0)) {
+  e <- html_escape
+  paste(vapply(methods_segments(text, refs), FUN.VALUE = "", function (p) switch(p[['kind']],
+    code = sprintf("<code>%s</code>", e(p[['text']])),
+    cite = if (is.na(p[['ref']])) sprintf('<span class="cite">%s</span>', e(p[['text']]))
+           else sprintf('<a class="cite" href="#ref-%i">%s</a>', p[['ref']], e(p[['text']])),
+    e(p[['text']]) )), collapse = "")
+}
+
+
+#' The Methods paragraph as plain text, with the calls it names in
+#' backticks, as Markdown writes code: "(`rarefy(depth = 1183)`)".
+#' @noRd
+methods_backticked <- function (text) {
+  paste(vapply(methods_segments(text), FUN.VALUE = "", function (p)
+    if (identical(p[['kind']], "code")) paste0("`", p[['text']], "`") else p[['text']]), collapse = "")
 }
 
 # A citation, between "(" or "; " and ")" or ";": capitalised names, maybe
