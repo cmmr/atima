@@ -456,5 +456,6 @@ test_that("a value mieco chose reads compactly in its control", {
   # which then leaves the depth out (the project's default).
   prep <- paste(readLines(system.file("www", "js", "preparation.js", package = "atima"), warn = FALSE), collapse = "\n")
   expect_match(prep, "`Rarefy to auto: ${Number(autoN).toLocaleString()}`", fixed = TRUE)
-  expect_match(prep, "...(route.value === 'auto' ? {} : {", fixed = TRUE)
+  expect_match(prep, "const read = () => (route.value === 'auto' ? undefined", fixed = TRUE)
+  expect_match(prep, "...(d ? { depth: d } : {})", fixed = TRUE)
 })
