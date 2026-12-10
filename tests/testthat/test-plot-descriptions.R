@@ -100,7 +100,7 @@ test_that("how much of the description shows is the user's choice, kept for ever
   # text stays for screen readers; the buttons say what they do.
   src <- paste(readLines(system.file("www", "js", "pages", "analysis.js", package = "atima"), warn = FALSE), collapse = "\n")
   expect_match(src, "window.localStorage.setItem(ABOUT_KEY", fixed = TRUE)
-  expect_match(src, "h('div.pane.figure-pane', warnings, about, figureBox, autoNote)", fixed = TRUE)
+  expect_match(src, "h('div.pane.figure-pane', warnings, about, figureBox)", fixed = TRUE)
   expect_match(src, "aboutText.classList.toggle('sr-only', n === 0);", fixed = TRUE)
   expect_match(src, "aboutMore.setAttribute('aria-expanded', String(n === 2));", fixed = TRUE)
   expect_no_match(src, "ABOUT_KEY[^\n]*buildHash", perl = TRUE)

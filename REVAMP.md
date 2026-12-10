@@ -1486,12 +1486,8 @@ most of the gaps atima had worked around (the list sent to mieco, items
   user did not set for the project or the page: `page_auto_depth()`) reads
   "Rarefied (auto: 1,183)" in the preparation line, and a run's answer has
   `auto_prep`.
-- **Under the figure:** "(i) Outcome, folds and rarefaction depth were
-  selected automatically." (`autoSentence()` in `js/render.js`), from the
-  run's `chosen`, `auto` and `auto_prep`; mieco's report of the columns it
-  left out follows as its own sentence. Not in the Table, Methods or R
-  code tabs, nor in the report: the R code writes the values mieco used,
-  from its history.
+  *Removed on 2026-12-10 at the owner's request: no note under the figure;
+  what was chosen is in the controls only ("auto: ...").*
 
 ### The preparation box: the table, then what was done to it (2026-12-09)
 

@@ -474,17 +474,7 @@ test_that("the browser reads mieco's conditions as mieco does", {
 })
 
 
-test_that("what was chosen automatically is in the controls, and named in one quiet line under the figure", {
-
-  # The line: the controls' labels in lower case, in a natural list, then
-  # mieco's own sentences about what it chose that are no control's value.
-  js <- local_js("render.js")
-  expect_identical(js$get("autoSentence(['Groups', 'Rarefaction depth', 'Pseudocount', 'Folds'])"),
-                   "Groups, rarefaction depth, pseudocount and folds were selected automatically.")
-  expect_identical(js$get("autoSentence(['Folds', 'Folds'])"), "Folds was selected automatically.")
-  expect_identical(js$get("autoSentence([])"), "")
-  expect_identical(js$get("autoSentence([], ['Left out 2 columns with one value or none: Kind, Site'])"),
-                   "Left out 2 columns with one value or none: Kind, Site.")
+test_that("what was chosen automatically is in the controls, and nowhere else", {
 
   # Which controls are left to atima or mieco: an argument mieco chooses
   # ("auto"), a column from a role atima guessed or fell back on; not one
@@ -503,15 +493,11 @@ test_that("what was chosen automatically is in the controls, and named in one qu
   expect_match(controls, "`auto: ${Array.isArray(v) ? v.join(', ') : v}`", fixed = TRUE)
   expect_match(controls, "emit(v === AUTO ? UNSET", fixed = TRUE)
   analysis <- read_text(www("js", "pages", "analysis.js"))
-  expect_match(analysis, "figureBox, autoNote", fixed = TRUE)
-  # The note's line is kept while it has nothing to say, at a fixed height:
-  # one that came and went changed the figure's box, and the box's
-  # ResizeObserver had every figure drawn twice.
-  expect_false(grepl("autoNote.hidden", analysis, fixed = TRUE))
-  expect_match(analysis, "autoNote.classList.toggle('unsaid', !said)", fixed = TRUE)
-  css_note <- read_text(www("css", "app.css"))
-  expect_match(css_note, ".auto-note { flex: none; margin: 4px 2px 0; height: 16px;", fixed = TRUE)
-  expect_match(css_note, ".auto-note.unsaid { visibility: hidden; }", fixed = TRUE)
+  # No note under the figure: one that came with each result changed the
+  # figure's box, and the box's ResizeObserver had every figure drawn twice.
+  expect_match(analysis, "h('div.pane.figure-pane', warnings, about, figureBox)", fixed = TRUE)
+  expect_false(grepl("autoNote", analysis, fixed = TRUE))
+  expect_false(grepl("auto-note", read_text(www("css", "app.css")), fixed = TRUE))
   expect_match(analysis, "await confirmRole(guess.wired_from.role, value)", fixed = TRUE)
   expect_match(analysis, "autoKey !== JSON.stringify(S.request(", fixed = TRUE)
   expect_no_match(analysis, "Chosen automatically: ", fixed = TRUE)

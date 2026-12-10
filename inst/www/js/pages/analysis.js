@@ -102,12 +102,6 @@ export function show(container, id, settings = null, embed = null) {
       h('div.render-status', { role: 'status' }, spin, heading), detail, hint, h('div.render-actions', stopBtn)));
   const figureBox = h('div.figure-box', img, message);
   const warnings  = h('div.page-warnings', { hidden: true, role: 'status' });
-  // What was chosen automatically for the plot on screen, by atima or by
-  // mieco: one quiet line under the figure naming the controls; their
-  // values are in the controls ("auto: 5").
-  // Its line is kept while it is empty: a note that came and went with
-  // each result changed the figure's height, and the figure was drawn twice.
-  const autoNote  = h('p.auto-note.unsaid');
   // By "step/argument", the value mieco chose in the last run, and the
   // request that run was of: a value is shown only for those very settings.
   let autoChosen  = {}, autoKey = null;
@@ -129,7 +123,7 @@ export function show(container, id, settings = null, embed = null) {
     aboutText, h('div.plot-about-tools', aboutMore, aboutLess));
 
   const panes = {
-    figure:  h('div.pane.figure-pane', warnings, about, figureBox, autoNote),
+    figure:  h('div.pane.figure-pane', warnings, about, figureBox),
     table:   h('div.pane', tableBody),
     methods: h('div.pane', methodsBody),
     code:    h('div.pane', codeBody) };
@@ -770,8 +764,7 @@ export function show(container, id, settings = null, embed = null) {
 
   /**
    * After a run: what mieco chose, kept for the controls ("auto: 5") with
-   * the request it was chosen for, and the note under the figure naming
-   * every control chosen automatically (`autoSentence()`).
+   * the request it was chosen for.
    * @param {object} sent  The request of the run.
    */
   function drawAuto(resp, sent) {
@@ -779,14 +772,8 @@ export function show(container, id, settings = null, embed = null) {
     const was  = JSON.stringify([autoChosen, autoKey]);
     autoChosen = Object.fromEntries(auto.filter(a => a.value !== '').map(a => [`${a.step}/${a.arg}`, a.value]));
     autoKey    = JSON.stringify(sent);
-    const labels = [...(resp.chosen || []).map(n => n.label), ...auto.filter(a => a.value !== '').map(a => a.label),
-      ...(resp.auto_prep ? [resp.auto_prep.label] : [])];
-    const said = R.autoSentence(labels, auto.filter(a => a.value === '').map(a => a.reason));
-    autoNote.classList.toggle('unsaid', !said);
-    autoNote.title = said || '';
     // The values chosen automatically are known now: the description says them.
     drawAbout();
-    fill(autoNote, said ? [icon('circle-info'), ' ', said] : null);
     if (JSON.stringify([autoChosen, autoKey]) !== was) drawControls();
   }
 
@@ -971,7 +958,7 @@ export function show(container, id, settings = null, embed = null) {
       aside));
 
     prepSaid = null;
-    autoChosen = {}; autoKey = null; autoNote.classList.add('unsaid'); fill(autoNote, null);
+    autoChosen = {}; autoKey = null;
     drawPrep(null);
     drawTabs([]);
     drawControls();
