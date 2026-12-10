@@ -1,6 +1,8 @@
-// The metadata and taxonomy tables of the working copy.
+// The metadata and taxonomy tables of the working copy, each with a button
+// to download it and, for the project's editors, one to upload a
+// replacement (`componentButtons()`, which the Tree uses too).
 
-import { h, fill, button } from '../dom.js';
+import { h, fill, button, download } from '../dom.js';
 import { call } from '../api.js';
 import { serverTable } from '../tables.js';
 import { dialog, notify } from '../widgets.js';
@@ -16,15 +18,40 @@ const pages = {
   metadata: {
     title: 'Sample metadata',
     hint:  'One row per sample. A column of numbers can be used as numbers (for trends and correlations) or as categories (for groups): choose under its name. Under a column of categories, "Order" sets the order of its values and "Colors" a color for each, which every figure follows.',
-    file:  'To replace it, upload a table with the sample names in the first column (CSV or tab-separated text). Samples the table does not list leave the project.',
+    file:  'A replacement is a table with the sample names in the first column (CSV or tab-separated text), such as the file Download gives. Samples the table does not list leave the project.',
     template: 'metadata-template.csv',
   },
   taxonomy: {
     title: 'Taxonomy',
     hint:  'One row per OTU, with its name at each taxonomic rank.',
-    file:  'To replace it, upload a table with the OTU names in the first column and a column for each rank (or one column of lineages, "Bacteria; Firmicutes; ..."). OTUs the table does not list leave the project.',
+    file:  'A replacement is a table with the OTU names in the first column and a column for each rank (or one column of lineages, "Bacteria; Firmicutes; ..."), such as the file Download gives. OTUs the table does not list leave the project.',
   },
 };
+
+// What each part downloads as: tables as tab-separated text, the tree as
+// Newick; each as the upload of a replacement reads it.
+const downloads = {
+  metadata: { label: 'Download (TSV)', body: { what: 'metadata', format: 'tab' } },
+  taxonomy: { label: 'Download (TSV)', body: { what: 'taxonomy', format: 'tab' } },
+  tree:     { label: 'Download (Newick)', body: { what: 'tree' } } };
+
+/**
+ * Download and replace one part of the project: its metadata, taxonomy or
+ * tree. The download is the working copy's, as shown; a replacement goes
+ * into the working copy, and only the project's editors are offered one
+ * (a tree is added the same way). A project without a tree has nothing to
+ * download.
+ */
+export function componentButtons(what, biom) {
+  const have = what !== 'tree' || !!biom.tree;
+  return h('div.card-actions',
+    have ? button(downloads[what].label, async () => {
+      const done = await busy('Preparing the file...', () => call('/api/project/export', { ...downloads[what].body, source: 'copy' }));
+      if (done) download(done.download_url);
+    }, { icon: 'download', title: `Download the ${what === 'tree' ? 'tree' : what} as it is here` }) : null,
+    biom.is_editor ? button(have ? 'Upload replacement' : 'Add a tree', () => uploadComponent(what),
+      { icon: 'upload', kind: have ? '' : 'primary', title: have ? `Replace the ${what} with a file` : 'Upload a phylogenetic tree: a Newick file with a tip for every feature' }) : null);
+}
 
 export function show(container, what) {
 
@@ -54,8 +81,7 @@ export function show(container, what) {
   fill(container, h('div.page',
     h('div.page-head',
       h('h1', page.title),
-      h('div.card-actions',
-        button(`Replace the ${what}`, () => uploadComponent(what), { icon: 'upload' }))),
+      componentButtons(what, store.get('biom'))),
     h('p.hint', page.hint),
     h('p.hint', page.file, page.template
       ? [' ', h('a', { href: `/www/templates/${page.template}`, download: page.template }, 'A file to start from'), '.'] : null),

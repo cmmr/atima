@@ -677,27 +677,22 @@ table.people select { width: auto; }
 
 /* ---- Summary, sharing, home ---------------------------------------------- */
 
-/* The summary page: a head with the title and what can be done with the
-   project, a strip of numbers, then two columns: about the project on the
-   left, downloads on the right. */
-.summary-head { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; margin-bottom: 12px; }
-.summary-head h1 { min-width: 0; overflow-wrap: anywhere; }
-.summary-head .card-actions { margin-left: auto; }
-.summary .warning { margin-bottom: 12px; }
-.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 10px; margin-bottom: 12px; }
-.tile { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 9px 12px; display: flex; flex-direction: column; min-width: 0; }
-.tile strong { font-size: 19px; line-height: 1.25; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.tile span { font-size: 12px; color: var(--text-soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.summary-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; align-items: start; }
-.summary-col { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
-.summary-grid .card { margin: 0; padding: 13px 16px; min-width: 0; }
-.summary-grid h3 { font-size: 12px; font-weight: 650; color: var(--text-soft); text-transform: uppercase; letter-spacing: .04em; margin: 12px 0 6px; }
-.summary-grid h3:first-of-type { margin-top: 0; }
-.fields { display: flex; flex-wrap: wrap; gap: 5px; }
-.field-chip { display: inline-flex; align-items: baseline; gap: 6px; max-width: 100%; background: var(--bg); border: 1px solid var(--line-soft); border-radius: 5px; padding: 2px 8px; font-size: 12.5px; }
-.field-chip b { font-weight: 550; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.field-chip i { flex: none; font-style: normal; font-size: 11px; color: var(--text-soft); white-space: nowrap; }
-.links { display: flex; flex-direction: column; gap: 10px; }
+/* The summary: the title, which an editor changes in place, the
+   description, the public address and the BIOM file, one card each. */
+.summary .card { max-width: 760px; }
+.summary-title { display: flex; align-items: center; gap: 8px; }
+.summary-title input { flex: 1; min-width: 0; font-size: 15px; font-weight: 600; }
+.summary-title-text { font-size: 15px; font-weight: 600; overflow-wrap: anywhere; margin-bottom: 4px; }
+
+/* The tree: its controls, then the figure, as wide as the window allows. */
+.tree-controls { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; margin: 6px 0 10px; }
+.tree-controls label { font-weight: 500; font-size: 13px; }
+.tree-controls select { width: auto; }
+.tree-figure { background: #fff; border: 1px solid var(--line); border-radius: 8px; padding: 10px; text-align: center; }
+.tree-image { max-width: 100%; height: auto; }
+.tree-image.fit { max-height: calc(100dvh - 250px); width: auto; }
+.tree-figure .hint { margin: 6px 0 0; }
+.tree-none p:last-child { margin-bottom: 0; }
 /* The import page: a short form, and a list of projects to tick. */
 .form-grid { display: grid; grid-template-columns: max-content minmax(0, 340px); gap: 8px 14px; align-items: center; margin: 14px 0 4px; }
 .form-grid label { font-size: 13px; font-weight: 600; }
@@ -708,10 +703,7 @@ table.data.wrap td:nth-child(2) { white-space: normal; min-width: 220px; max-wid
 .link-row { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 8px; }
 .link-row code { background: var(--bg); padding: 3px 7px; border-radius: 4px; overflow-wrap: anywhere; }
 .link-row .hint { flex-basis: 100%; margin: 0; }
-.link-label { font-weight: 600; font-size: 12.5px; }
-.downloads .hint { margin-bottom: 6px; }
 .download-row { display: flex; align-items: center; justify-content: flex-end; gap: 6px 8px; padding: 5px 0; border-top: 1px solid var(--line-soft); flex-wrap: wrap; font-size: 13px; }
-.download-name { flex: 1 1 150px; min-width: 0; }
 .download-row select, .download-row .picker { width: 150px; flex: 0 1 auto; min-width: 0; }
 .download-row select, .download-row .picker-face { min-height: 28px; padding: 2px 8px; }
 .download-row .btn { padding: 5px 10px; }
@@ -774,6 +766,7 @@ dialog.modal.part .modal-body { padding: 0; background: var(--bg); }
 .modal-body .projects .pane { max-height: none; }
 /* The Projects and the Summary need no more height than they have. */
 dialog.modal.large.part-projects, dialog.modal.large.part-summary { height: fit-content; }
+dialog.modal.large.part-summary { width: min(820px, 94vw); }
 
 /* The steps of a new project (js/upload.js). */
 .wizard-steps { list-style: none; margin: 0 0 16px; padding: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 2px 4px; }
@@ -880,8 +873,7 @@ body.dropping::after {
 }
 
 @media (max-width: 1000px) {
-  .summary-grid, .projects, .two-col { grid-template-columns: minmax(0, 1fr); }
-  .summary-head .card-actions { margin-left: 0; flex-basis: 100%; }
+  .projects, .two-col { grid-template-columns: minmax(0, 1fr); }
 }
 
 @media (max-width: 899px) {
@@ -1054,9 +1046,6 @@ ul.group-colors .level-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .guided-card-foot > :first-child { margin-right: auto; }
 .guided-missing ul ul { margin: 4px 0 8px; }
 .guided-missing li { margin: 4px 0; }
-.guided-invite { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; border-left: 4px solid var(--accent); }
-.guided-invite h2 { margin: 0 0 4px; }
-.guided-invite p { margin: 0; }
 
 .guided-crumbs { margin: 0; font-size: 12.5px; color: var(--text-soft); }
 .guided-questions h1 { margin: 6px 0 6px; font-size: 22px; }

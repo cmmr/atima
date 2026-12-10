@@ -1618,3 +1618,31 @@ most of the gaps atima had worked around (the list sent to mieco, items
   opens that project again (from where it was saved) and leaves the new
   one (`/api/tree/leave`), which the cleanup erases. No new routes. The
   `#/confirm` screen is gone.
+
+### Summary pruned; Tree; download and replace each part (2026-12-10)
+
+- **Summary**: the title (an editor changes it in place: the node is
+  renamed, `/api/tree/rename`, so the working copy's unsaved changes stay
+  unsaved), the description, the public address and the BIOM file. The
+  rest went: the numbers, Guided Analysis (in the sidebar), data type and
+  roles (Roles), the other downloads (the parts' own; the server still
+  makes them for AI apps), links. Publishing moved to Sharing, "Save a
+  copy" to the open project's card in Projects.
+- **Tree** (`js/pages/tree.js`), between Taxonomy and Roles, always shown:
+  without a tree it says so and offers "Add a tree" to editors. The tree
+  is drawn by mieco's `plot_tree()` in a worker (`/api/project/tree_plot`,
+  `work_tree_plot()`), in the layouts mieco's schema lists for `type`,
+  with tip names auto, all or none; each drawing is kept for the session
+  by file, layout and names, as exports are. Not a page of the registry:
+  a page's preparation (rank, rarefying, samples) has nothing to do with
+  the tree, and a hidden page would have touched every check over the
+  registry. 5,000 tips draw in 0.1 to 2.5 s.
+- **Download and replace**: Metadata, Taxonomy and Tree download the
+  working copy's part (tables as tab-separated text, `format = "tab"`,
+  the tree as Newick; `source = "copy"`), which uploads again unchanged.
+  "Upload replacement" (editors only, in the browser) reads the file
+  first (`upload_component` with `check`: `component_changes()`) and asks
+  before samples, features or columns go, as an import drops samples a
+  metadata file does not list; then replaces. The colors of fields that
+  went are dropped; roles are fitted as before (`state_fit()`); a new
+  file means new cache keys.

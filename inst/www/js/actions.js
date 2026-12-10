@@ -120,26 +120,74 @@ function fileNotes(title, notes, after = null) {
   return dialog({ title, wide: true, body: [notes.map(line => h('p', line)), after ? h('p.hint', after) : null] });
 }
 
-/** Replace the working copy's metadata, taxonomy or tree with a file. */
+/**
+ * What replacing a part of the project with a file would take away, as the
+ * server worked it out without changing anything (`changes` of
+ * `/api/project/upload_component` with `check`): one line each.
+ */
+export function changeLines(component, c) {
+  if (!c) return [];
+  const list  = (names, n) => (names && names.length ? ` (${names.map(x => `"${x}"`).join(', ')}${n > names.length ? ', ...' : ''})` : '');
+  const count = (n, one, many) => `${Number(n).toLocaleString()} ${n === 1 ? one : many}`;
+  const lines = [];
+  if (c.n_samples_lost > 0)
+    lines.push(`${count(c.n_samples_lost, 'of the project\'s samples is', 'of the project\'s samples are')} not in this file${list(c.samples_lost, c.n_samples_lost)}: ` +
+      `${c.n_samples_lost === 1 ? 'it leaves' : 'they leave'} the project, which keeps ${count(c.n_samples_after, 'sample', 'samples')} of ${Number(c.n_samples_before).toLocaleString()}.`);
+  if (c.n_features_lost > 0)
+    lines.push(`${count(c.n_features_lost, 'of the project\'s features is', 'of the project\'s features are')} not in this file${list(c.features_lost, c.n_features_lost)}: ` +
+      `${c.n_features_lost === 1 ? 'it leaves' : 'they leave'} the project, which keeps ${count(c.n_features_after, 'feature', 'features')} of ${Number(c.n_features_before).toLocaleString()}.`);
+  if (c.columns_lost && c.columns_lost.length)
+    lines.push(`The ${component === 'taxonomy' ? 'rank' : 'column'}${c.columns_lost.length === 1 ? '' : 's'} ${c.columns_lost.map(x => `"${x}"`).join(', ')} ${c.columns_lost.length === 1 ? 'is' : 'are'} not in this file: ` +
+      'roles, colors and page settings that use them go back to their defaults.');
+  return lines;
+}
+
+/**
+ * Replace the working copy's metadata, taxonomy or tree with a file (or
+ * add a tree). The server reads it first without changing anything; when
+ * the file would take samples, features or columns away, the user is told
+ * which and asked before anything changes. Resolves to true when replaced.
+ */
 export async function uploadComponent(component) {
 
   const file = await chooseFile();
-  if (!file || tooLarge(file)) return;
+  if (!file || tooLarge(file)) return false;
 
-  const form = new FormData();
-  form.append('component', component);
-  form.append('component_file', file, file.name);
+  const send = check => {
+    const form = new FormData();
+    form.append('component', component);
+    form.append('component_file', file, file.name);
+    if (check) form.append('check', 'true');
+    return call('/api/project/upload_component', {}, { form });
+  };
+  const working = text => { const note = notify(text, 'info', { ms: 0 }); note.classList.add('working'); return note; };
 
-  const note = notify(`Reading ${file.name}...`, 'info', { ms: 0 });
-  note.classList.add('working');
+  // Read, and changed nothing yet.
+  let note = working(`Reading ${file.name}...`);
+  let seen;
+  try { seen = await send(true); }
+  catch (err) { fileRefused(`The ${component} was not replaced`, err); return false; }
+  finally { note.remove(); }
 
+  const lost = changeLines(component, seen.changes);
+  if (lost.length) {
+    const go_on = await dialog({
+      title: `Replace the ${component} with "${file.name}"?`, wide: true,
+      body: [lost.map(line => h('p', icon('triangle-exclamation'), ' ', line)),
+        h('p.hint', `Only your working copy changes: the saved project keeps its ${component} until you save.`)],
+      buttons: [{ label: 'Cancel', value: false }, { label: 'Replace', value: true, kind: 'primary' }] });
+    if (!go_on) return false;
+  }
+
+  note = working(`Replacing the ${component}...`);
   try {
-    const done  = await call('/api/project/upload_component', {}, { form });
-    const saved = `The ${component} was replaced in your working copy. Save to keep it.`;
+    const done  = await send(false);
+    const saved = `The ${component} was ${component === 'tree' && !seen.had ? 'added to' : 'replaced in'} your working copy. Save to keep it.`;
     if (done.notes && done.notes.length) fileNotes(`The ${component} was replaced. Please note:`, done.notes, 'This changed your working copy only. Save to keep it.');
     else notify(saved, 'ok');
+    return true;
   }
-  catch (err) { fileRefused(`The ${component} was not replaced`, err); }
+  catch (err) { fileRefused(`The ${component} was not replaced`, err); return false; }
   finally { note.remove(); }
 }
 

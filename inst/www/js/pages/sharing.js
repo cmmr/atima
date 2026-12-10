@@ -7,7 +7,7 @@
 import { h, fill, icon, button, debounce } from '../dom.js';
 import { call } from '../api.js';
 import { confirm, showError, spinner } from '../widgets.js';
-import { newShareLink, copyText, projectUrl, signIn, busy } from '../actions.js';
+import { newShareLink, publishProject, copyText, projectUrl, signIn, busy } from '../actions.js';
 import * as store from '../store.js';
 
 /** What tells two people of the same name apart: a partly hidden email, or an ORCID iD. */
@@ -115,6 +115,14 @@ export function show(container) {
           ? 'Find a person who has signed in to this server before.'
           : 'As a viewer you can let other people view this project, and take that back.'),
         search, results),
+
+      // Publishing: anyone may open a public project, so it is sharing too.
+      biom.is_editor ? h('div.card',
+        h('div.card-head', h('h2', 'Public'),
+          button(biom.is_public ? 'Public settings' : 'Publish', publishProject, { icon: 'earth-americas' })),
+        h('p.hint', biom.is_public
+          ? ['This project is public, at ', h('code', projectUrl(biom.public_key)), '.']
+          : 'Publish the project to let anyone who visits this server open and download it.')) : null,
 
       biom.access_key ? h('div.card',
         h('h2', 'Share link'),

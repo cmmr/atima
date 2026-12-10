@@ -110,7 +110,7 @@ test_that("what can be uploaded is said beside the upload buttons, with the limi
 
   # The limit is the server's, and a file over it is not sent.
   expect_match(actions, "store.get('conf').max_upload_mb", fixed = TRUE)
-  expect_match(actions, "if (!file || tooLarge(file)) return;", fixed = TRUE)
+  expect_match(actions, "if (!file || tooLarge(file)) return false;", fixed = TRUE)
 
   # No page still says that only BIOM files are taken.
   for (file in own_files("\\.(js|css)$"))
@@ -768,17 +768,15 @@ test_that("a workflow step's suggested settings, sent as the page sends them, ar
 })
 
 
-test_that("Guided Analysis is beside Explore and on the summary, and its stepper reuses the analysis page", {
+test_that("Guided Analysis is beside Explore, and its stepper reuses the analysis page", {
 
   main    <- read_text(www("js", "main.js"))
   guided  <- read_text(www("js", "pages", "guided.js"))
   page    <- read_text(www("js", "pages", "analysis.js"))
-  summary <- read_text(www("js", "pages", "summary.js"))
   report  <- read_text(www("js", "pages", "report.js"))
 
   expect_match(main, "guided:   { show: guided.show }", fixed = TRUE)
   expect_match(main, "h('div.nav-heading', h('span', 'Explore'),\n      navLink('#/guided', 'Guided Analysis'", fixed = TRUE)
-  expect_match(summary, "go('#/guided')", fixed = TRUE)
 
   # One analysis page, embedded: no copy of it in the stepper.
   expect_match(guided, "analysis.show(pageBox, step.page, null, {", fixed = TRUE)
@@ -872,13 +870,16 @@ test_that("the sidebar holds the analysis; Home is under About; the project's pa
   expect_lt(regexpr("button('Upload'", main, fixed = TRUE), regexpr("button('Projects'", main, fixed = TRUE))
   expect_match(main, "projectButtons(biom)", fixed = TRUE)
   items <- all_matches(modals, "item\\('[a-z]+', '\\K[A-Za-z]+(?=')")
-  expect_identical(items, c("Summary", "Metadata", "Taxonomy", "Roles", "Sharing", "Report"))
+  expect_identical(items, c("Summary", "Metadata", "Taxonomy", "Tree", "Roles", "Sharing", "Report"))
+  # Metadata, Taxonomy and Tree are there whether the project has them or
+  # not: that is where they are added.
+  expect_match(modals, "item('tree', 'Tree', biom.tree ?", fixed = TRUE)
   # Sharing only where there are accounts, as its link was.
   expect_match(modals, "store.hasAccounts() ? item('sharing'", fixed = TRUE)
   expect_match(modals, "() => openRoles()", fixed = TRUE)
 
   # Each part is its page's own drawing, not a copy of it.
-  for (call in c("summary.show(c)", "datatable.show(c, 'metadata')", "datatable.show(c, 'taxonomy')", "sharing.show(c)",
+  for (call in c("summary.show(c)", "datatable.show(c, 'metadata')", "datatable.show(c, 'taxonomy')", "tree.show(c)", "sharing.show(c)",
                  "report.show(c)", "projects.show(c)"))
     expect_match(modals, call, fixed = TRUE, info = call)
   # It follows the project, cleans up after itself, and goes when a link
@@ -970,4 +971,80 @@ test_that("the upload's steps reuse the app's controls and routes, show refusals
   for (file in c("js/main.js", "js/pages/home.js", "js/pages/projects.js"))
     expect_match(read_text(www(file)), "openUpload(", fixed = TRUE, info = file)
   expect_match(main, "if (e.dataTransfer.files[0]) openUpload(e.dataTransfer.files[0]);", fixed = TRUE)
+})
+
+
+test_that("the Summary has the title, the description, the public address and the BIOM file, and nothing else", {
+
+  summary <- read_text(www("js", "pages", "summary.js"))
+
+  # The title is changed in place, by renaming the project's node, which
+  # leaves the working copy's changes unsaved; everything showing the title
+  # follows the store.
+  expect_match(summary, "call('/api/tree/rename', { node_id: biom.node_id, text: title })", fixed = TRUE)
+  expect_match(summary, "store.set('biom', { ...store.get('biom'), title: done.title || title });", fixed = TRUE)
+  expect_match(summary, "text: title } : n)) });", fixed = TRUE)
+  expect_false(is.null(match_route("POST", "/api/tree/rename")))
+  expect_match(read_text(www("js", "main.js")), "document.title = `${biom.title} | ATIMA`;", fixed = TRUE)
+
+  for (kept in c("h2', 'Description'", "h2', 'Public address'", "h2', 'BIOM file'", "{ what: 'biom', format }"))
+    expect_match(summary, kept, fixed = TRUE, info = kept)
+  for (gone in c("tiles", "Guided Analysis", "openRoles", "publishProject", "newShareLink", "uploadComponent",
+                 "'xlsx'", "'qiime2'", "'metadata'", "'taxonomy'", "Save a copy'", "Links"))
+    expect_no_match(summary, gone, fixed = TRUE, info = gone)
+
+  # What left it has a place: publishing under Sharing, a copy under Projects.
+  expect_match(read_text(www("js", "pages", "sharing.js")), "button(biom.is_public ? 'Public settings' : 'Publish', publishProject", fixed = TRUE)
+  expect_match(read_text(www("js", "pages", "projects.js")), "button('Save a copy', () => saveProject({ copy: true })", fixed = TRUE)
+})
+
+
+test_that("the Metadata, Taxonomy and Tree download their part and take a replacement, asking first when it would take something away", {
+
+  datatable <- read_text(www("js", "pages", "datatable.js"))
+  tree      <- read_text(www("js", "pages", "tree.js"))
+  actions   <- read_text(www("js", "actions.js"))
+
+  # Tables as tab-separated text, the tree as Newick, from the working copy.
+  expect_match(datatable, "metadata: { label: 'Download (TSV)', body: { what: 'metadata', format: 'tab' } },", fixed = TRUE)
+  expect_match(datatable, "taxonomy: { label: 'Download (TSV)', body: { what: 'taxonomy', format: 'tab' } },", fixed = TRUE)
+  expect_match(datatable, "tree:     { label: 'Download (Newick)', body: { what: 'tree' } } };", fixed = TRUE)
+  expect_match(datatable, "{ ...downloads[what].body, source: 'copy' }", fixed = TRUE)
+  # A replacement is for the project's editors; a tree is added the same way.
+  expect_match(datatable, "biom.is_editor ? button(have ? 'Upload replacement' : 'Add a tree', () => uploadComponent(what)", fixed = TRUE)
+  expect_match(datatable, "componentButtons(what, store.get('biom'))", fixed = TRUE)
+  expect_match(tree, "componentButtons('tree', biom)", fixed = TRUE)
+
+  # Read first, nothing changed; asked when samples, features or columns
+  # would go; then sent again to replace.
+  expect_match(actions, "if (check) form.append('check', 'true');", fixed = TRUE)
+  expect_match(actions, "const lost = changeLines(component, seen.changes);", fixed = TRUE)
+  expect_match(actions, "{ label: 'Replace', value: true, kind: 'primary' }", fixed = TRUE)
+
+  testthat::skip_if_not_installed("V8")
+  def <- sub("(?s).*(export function changeLines\\(.*?\n\\}\n).*", "\\1", actions, perl = TRUE)
+  ctx <- V8::v8()
+  ctx$eval(sub("^export ", "", def))
+  lines <- ctx$get("changeLines('metadata', { n_samples_before: 50, n_samples_after: 38, n_samples_lost: 12, samples_lost: ['HMP01', 'HMP02'],
+    n_features_before: 490, n_features_after: 490, n_features_lost: 0, features_lost: [], columns_lost: ['Sex'] })")
+  expect_length(lines, 2L)
+  expect_match(lines[[1]], '^12 of the project\'s samples are not in this file \\("HMP01", "HMP02", \\.\\.\\.\\): they leave the project, which keeps 38 samples of 50\\.$')
+  expect_match(lines[[2]], '^The column "Sex" is not in this file: roles, colors and page settings that use them go back to their defaults\\.$')
+  expect_length(ctx$get("changeLines('tree', { n_samples_lost: 0, n_features_lost: 0, columns_lost: [] })"), 0L)
+})
+
+
+test_that("the Tree draws the project's tree in mieco's layouts, and offers a tree to a project without one", {
+
+  tree <- read_text(www("js", "pages", "tree.js"))
+
+  expect_match(tree, "call('/api/project/tree_plot', type ? { type, labels } : { labels })", fixed = TRUE)
+  expect_false(is.null(match_route("POST", "/api/project/tree_plot")))
+  # The layouts are the server's list, mieco's own; not written here.
+  expect_match(tree, "types = r.types || [];", fixed = TRUE)
+  expect_no_match(tree, "'circular'|'radial'|'phylogram'")
+  expect_match(tree, "spinner('Drawing the tree...')", fixed = TRUE)
+  expect_match(tree, "This project has no phylogenetic tree.", fixed = TRUE)
+  # A tree added or replaced is drawn at once.
+  expect_match(tree, "onBiom: draw,", fixed = TRUE)
 })

@@ -1,6 +1,6 @@
 // The open project's parts, each in a window over the page (`modal()`)
 // rather than a page of its own, so that the analysis on screen keeps its
-// place: its Summary, its Metadata and Taxonomy, its Sharing and its
+// place: its Summary, its Metadata, Taxonomy and Tree, its Sharing and its
 // Report; and the Projects. The row of buttons under the project's title,
 // in the bar across the top, opens them (`projectButtons()`), with Roles,
 // which is a dialog of its own (`openRoles()`).
@@ -14,6 +14,7 @@ import { modal, showError } from './widgets.js';
 import * as store from './store.js';
 import * as summary   from './pages/summary.js';
 import * as datatable from './pages/datatable.js';
+import * as tree      from './pages/tree.js';
 import * as sharing   from './pages/sharing.js';
 import * as report    from './pages/report.js';
 import * as projects  from './pages/projects.js';
@@ -23,13 +24,14 @@ const PARTS = {
   summary:  { title: 'Summary',         show: c => summary.show(c) },
   metadata: { title: 'Sample metadata', show: c => datatable.show(c, 'metadata') },
   taxonomy: { title: 'Taxonomy',        show: c => datatable.show(c, 'taxonomy') },
+  tree:     { title: 'Phylogenetic tree', show: c => tree.show(c) },
   sharing:  { title: 'Sharing',         show: c => sharing.show(c), size: 'wide' },
   report:   { title: 'Report',          show: c => report.show(c) },
   projects: { title: 'Projects',        show: c => projects.show(c) } };
 
 let open = null;   // {id, m}: the part on screen
 
-/** Open one of the parts: 'summary', 'metadata', 'taxonomy', 'sharing', 'report' or 'projects'. */
+/** Open one of the parts: 'summary', 'metadata', 'taxonomy', 'tree', 'sharing', 'report' or 'projects'. */
 export function openPart(id) {
 
   const part = PARTS[id];
@@ -63,18 +65,20 @@ export function openPart(id) {
 export function closePart() { if (open) open.m.close(); }
 
 /**
- * The row of quiet buttons under the project's title. Sharing is only on a
- * server with accounts, as its page was; whoever cannot share is told why
- * inside it, as before.
+ * The row of quiet buttons under the project's title. Metadata, Taxonomy
+ * and Tree are there whether the project has them or not: that is where
+ * they are added. Sharing is only on a server with accounts, as its page
+ * was; whoever cannot share is told why inside it, as before.
  */
 export function projectButtons(biom) {
   if (!biom) return null;
   const item = (id, label, title, onclick = () => openPart(id)) =>
     h('button.project-part', { type: 'button', title, onclick, dataset: { part: id } }, label);
   return h('nav.project-parts', { 'aria-label': 'The open project' },
-    item('summary', 'Summary', 'What the project holds, saving, links and downloads'),
+    item('summary', 'Summary', 'The project\'s title, description, public address and BIOM file'),
     item('metadata', 'Metadata', 'The sample metadata: see it, set the order and colors of groups, replace it'),
     item('taxonomy', 'Taxonomy', 'The taxonomy of the features: see it, replace it'),
+    item('tree', 'Tree', biom.tree ? 'The phylogenetic tree: see it, replace it' : 'This project has no phylogenetic tree yet: add one'),
     item('roles', 'Roles', 'The kind of values the table holds, and the roles of the metadata columns', () => openRoles()),
     store.hasAccounts() ? item('sharing', 'Sharing', 'The people who have this project, and its share link') : null,
     item('report', 'Report', 'The results kept for this project\'s report'));
