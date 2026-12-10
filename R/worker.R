@@ -371,8 +371,10 @@ biom_summary <- function (biom, colors = list()) {
   return (D)
 }
 
-# What a feature with no name at a rank is grouped under.
-feature_unclassified <- "Unclassified"
+# What a feature with no name at a rank is grouped under: the name
+# `mieco::count_rollup()` gives that group, so that the summary's taxa are
+# the features of the table summed to a rank.
+feature_unclassified <- "Unassigned"
 
 
 #' The cached summary of a stored file. The number in the key is the
@@ -381,7 +383,7 @@ feature_unclassified <- "Unclassified"
 #' @param file  The stored file: its path or its name in the store.
 #' @noRd
 cached_summary <- function (ctx, file, biom = NULL, colors = NULL) {
-  key <- sprintf("data11_%s", sub("\\.biom$", "", basename(file)))
+  key <- sprintf("data12_%s", sub("\\.biom$", "", basename(file)))
   with_cache(worker_cache(ctx), key, biom_summary(
     biom   = biom %||% read_biom(ctx, stored_path(ctx, file)),
     colors = colors %||% read_colors(stored_path(ctx, file)) ))

@@ -285,7 +285,7 @@ test_that("Test runs on the demo data: figures, table, Methods and R code that g
   code <- body$code
   # (What mieco chose for an argument left to it, the pseudocount, is
   # written too, so the call may wrap.)
-  expect_match(code, "linda\\(counts,\\s+formula = \"~Sex \\+ Age\",\\s+term = \"Sex\"")
+  expect_match(code, "linda\\(biom,\\s+formula = \"~Sex \\+ Age\",\\s+term = \"Sex\"")
   expect_no_match(code, "rarefy(", fixed = TRUE)
   expect_no_match(code, "da_test(", fixed = TRUE)
   expect_match(code, "plot_volcano(test", fixed = TRUE)
@@ -322,7 +322,7 @@ test_that("Test runs other methods: a group method, ANCOM, ANCOM-BC2 and DESeq2,
   # A Wilcoxon test of two of the body sites, without the covariates.
   da_set_state(op, roles = list(group = list("Sex"), covariates = list("Age")))
   wil <- da_run(op, "da-test", list(steps = list(test = list(test = "da_wilcoxon"))))
-  expect_match(wil$code, "da_wilcoxon\\(counts,\\s+groups = \"Sex\"")
+  expect_match(wil$code, "da_wilcoxon\\(biom,\\s+groups = \"Sex\"")
   expect_no_match(wil$code, "Age", fixed = TRUE)
   expect_match(wil$methods$text, "Wilcoxon")
   env <- da_eval_code(op, wil$code)
@@ -338,7 +338,7 @@ test_that("Test runs other methods: a group method, ANCOM, ANCOM-BC2 and DESeq2,
 
   # ANCOM-BC2 with the covariate, and DESeq2 on the counts.
   bc2 <- da_run(op, "da-test", list(steps = list(test = list(test = "ancombc2"))))
-  expect_match(bc2$code, "ancombc2(counts", fixed = TRUE)
+  expect_match(bc2$code, "ancombc2(biom", fixed = TRUE)
   expect_match(bc2$code, "Age", fixed = TRUE)
   expect_true(any(grepl("Lin", unlist(bc2$methods$references))))
 
@@ -437,9 +437,9 @@ test_that("Sensitivity runs on the demo data with ANCOM-BC2, a Wilcoxon test and
   expect_true(any(grepl("Lin", unlist(body$methods$references))))
 
   # The code runs on its own, with the base run's groups and data.
-  expect_match(body$code, "da_sensitivity\\(counts,\\s+test = \"ancombc2\"")
+  expect_match(body$code, "da_sensitivity\\(biom,\\s+test = \"ancombc2\"")
   expect_match(body$code, "groups = \"Sex\"", fixed = TRUE)
-  expect_match(body$code, "data = metadata", fixed = TRUE)
+  expect_match(body$code, "data = biom", fixed = TRUE)
   env <- da_eval_code(op, body$code)
   ran <- as.data.frame(env$sensitivity)
   expect_identical(nrow(ran), tab$n_rows)
@@ -457,7 +457,7 @@ test_that("Sensitivity runs on the demo data with ANCOM-BC2, a Wilcoxon test and
   # Other methods: a Wilcoxon test over pseudocounts, and the
   # Dirichlet-multinomial t-test over scale uncertainties.
   wil <- da_run(op, "sensitivity", list(steps = list(sensitivity = list(test = "da_wilcoxon", pseudocount = c(0.5, 1)))))
-  expect_match(wil$code, "da_sensitivity\\(counts,\\s+test = \"da_wilcoxon\"")
+  expect_match(wil$code, "da_sensitivity\\(biom,\\s+test = \"da_wilcoxon\"")
   expect_match(wil$methods$text, "Wilcoxon")
   env <- da_eval_code(op, wil$code)
   expect_identical(nrow(as.data.frame(env$sensitivity)), wil$tables[[1]]$n_rows)
@@ -470,7 +470,7 @@ test_that("Sensitivity runs on the demo data with ANCOM-BC2, a Wilcoxon test and
   # MaAsLin 2 takes no pseudocount: its zero replacements are varied
   # instead, chosen in a multiple choice.
   maas <- da_run(op, "sensitivity", list(steps = list(sensitivity = list(test = "maaslin2", zeros = c("mult", "czm")))))
-  expect_match(maas$code, "da_sensitivity\\(counts,\\s+test = \"maaslin2\"")
+  expect_match(maas$code, "da_sensitivity\\(biom,\\s+test = \"maaslin2\"")
   expect_true(any(grepl("^zeros = ", da_table_df(maas$tables[[1]])$setting)))
 })
 
@@ -607,10 +607,10 @@ test_that("Log ratios run on the demo data: of a ranking's ends, of chosen featu
   expect_identical(tab$n_rows, 50L)
 
   # The code runs on its own, with the features worked out written out.
-  expect_match(body$code, "ranking  <- linda(counts", fixed = TRUE)
-  expect_match(body$code, "ratio    <- log_ratio(counts,", fixed = TRUE)
+  expect_match(body$code, "<- linda(genera", fixed = TRUE)
+  expect_match(body$code, "<- log_ratio(genera,", fixed = TRUE)
   expect_match(body$code, "numerator = c(", fixed = TRUE)
-  expect_match(body$code, "plot_log_ratio(ratio, groups = \"Body Site\", data = metadata)", fixed = TRUE)
+  expect_match(body$code, "plot_log_ratio(ratio, groups = \"Body Site\", data = biom)", fixed = TRUE)
   expect_match(body$methods$text, "LinDA")
   expect_match(body$methods$text, "The log ratio of the summed abundances of two sets of features was computed for each sample")
   env <- da_eval_code(op, body$code)
@@ -635,8 +635,8 @@ test_that("Log ratios run on the demo data: of a ranking's ends, of chosen featu
   bal <- da_run(op, "log-ratios", list(steps = list(
     ranking = list(test = "da_wilcoxon"),
     ratio   = list(method = "balance", numerator = list(genera[[1]], genera[[2]]), denominator = list(genera[[3]])))))
-  expect_match(bal$code, "balance(counts", fixed = TRUE)
-  expect_match(bal$code, "ranking  <- da_wilcoxon(counts", fixed = TRUE)
+  expect_match(bal$code, "balance(genera", fixed = TRUE)
+  expect_match(bal$code, "<- da_wilcoxon(genera", fixed = TRUE)
   expect_identical(unlist(bal$tables[[1]]$columns), c("sample", "balance"))
   env <- da_eval_code(op, bal$code)
   expect_identical(attr(env$ratio, "numerator"), c(genera[[1]], genera[[2]]))

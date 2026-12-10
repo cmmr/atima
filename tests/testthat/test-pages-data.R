@@ -55,9 +55,9 @@ test_that("the Data check pages are built, and say what they need", {
   expect_false("neg" %in% vapply(step$params, `[[`, "", "name"))
   expect_identical(Filter(function (p) p$name == "conc", step$params)[[1]]$default, "BMI")
   r <- check_page_request("contaminants", list(steps = list(noncontaminants = list())), summary, state)
-  expect_identical(r$steps$contaminants$args$neg, ".control")
+  expect_identical(r$steps$contaminants$args$neg, "is_control")
   expect_identical(r$steps$contaminants$args$conc, "BMI")
-  expect_identical(r$steps$noncontaminants$args$neg, ".control")
+  expect_identical(r$steps$noncontaminants$args$neg, "is_control")
   expect_error(check_page_request("contaminants", list(steps = list(contaminants = list(neg = "Sex"))), summary, state), "neg")
 
   # Batch effects: the batch role, wired into batch_correct(); mieco's
@@ -80,7 +80,7 @@ test_that("Reads and rarefaction runs, by default and with other settings", {
   op <- local_open_project()
   page_check_state(op, roles = list(group = list("Body Site")))
 
-  body <- page_check(op, "reads", text = "Rarefaction", code = c("rarefaction_curve(counts", "plot_curve(rarefaction"))
+  body <- page_check(op, "reads", text = "Rarefaction", code = c("rarefaction_curve(biom", "plot_curve(rarefaction"))
   expect_no_match(body$code, "rarefy(", fixed = TRUE)          # the counts before rarefying
   expect_match(body$preparation, "before rarefying")
 
@@ -93,10 +93,10 @@ test_that("Zeros runs, by default and at another rank", {
 
   op <- local_open_project()
 
-  body <- page_check(op, "zeros", text = "Zero", code = c("zero_pattern(counts)", "plot_heatmap(zeros"))
+  body <- page_check(op, "zeros", text = "Zero", code = c("zero_pattern(biom)", "plot_heatmap(zeros"))
   expect_identical(unlist(body$tables[[1]]$columns), c("feature", "zero_fraction"))
   page_check(op, "zeros", list(preparation = list(rank = "Genus"), plot = list(type = "heatmap", args = list(n_features = 20))),
-    code = c("count_rollup(counts", "n_features = 20"), formats = "png")
+    code = c("genera <- count_rollup(biom, \"Genus\")", "zero_pattern(genera)", "n_features = 20"), formats = "png")
 })
 
 
@@ -107,14 +107,14 @@ test_that("Contaminants runs with controls, with the DNA concentration, and with
   # The prevalence test, with the control samples kept.
   page_check_state(op, roles = list(control = fake_controls), preparation = list(rank = "Genus"))
   body <- page_check(op, "contaminants", text = c("decontam", "Control samples were those"),
-    code = c("metadata[[\".control\"]] <- metadata[[\"Body Site\"]] %in% \"Anterior nares\"", "decontam(counts,", "neg = \".control\""))
+    code = c("biom <- rbiom::mutate(biom, is_control = `Body Site` %in% \"Anterior nares\")", "decontam(genera,", "neg = \"is_control\"", "data = biom"))
   expect_match(body$preparation, "controls kept")
   expect_no_match(body$code, "rarefy(", fixed = TRUE)
   expect_true(any(grepl("prev_neg", unlist(body$tables[[1]]$columns))))
 
   # And the features that are not contaminants.
   body <- page_check(op, "contaminants", list(steps = list(noncontaminants = list(threshold = 0.3)), plot = list(step = "noncontaminants", type = "histogram")),
-    code = c("decontam_not(counts", "threshold = 0.3", "neg = \".control\""), formats = "png")
+    code = c("decontam_not(genera", "threshold = 0.3", "neg = \"is_control\""), formats = "png")
   expect_identical(vapply(body$tables, `[[`, "", "step"), c("contaminants", "noncontaminants"))
 
   # Both tests, with batches.
@@ -124,8 +124,8 @@ test_that("Contaminants runs with controls, with the DNA concentration, and with
 
   # The frequency test alone, without controls.
   page_check_state(op, roles = list(concentration = "BMI"), preparation = list(rank = "Genus"))
-  body <- page_check(op, "contaminants", code = c("decontam(counts,", "conc = \"BMI\""), formats = "png")
-  expect_no_match(body$code, ".control", fixed = TRUE)
+  body <- page_check(op, "contaminants", code = c("decontam(genera,", "conc = \"BMI\""), formats = "png")
+  expect_no_match(body$code, "is_control", fixed = TRUE)
 })
 
 
@@ -135,14 +135,14 @@ test_that("Batch effects runs, by default and with another method", {
   page_check_state(op, roles = list(batch = "Sex"), preparation = list(rank = "Genus"))
 
   # ConQuR's result has one plot, which is drawn.
-  body <- page_check(op, "batch", text = "ConQuR", code = c("conqur(counts, batch = \"Sex\", data = metadata)", "plot_means(correction"))
+  body <- page_check(op, "batch", text = "ConQuR", code = c("conqur(genera, batch = \"Sex\", data = biom)", "plot_means(correction"))
   expect_identical(body$plot$type, "means")
   expect_identical(unlist(body$plots[[1]]$types), "means")
   expect_gte(body$tables[[1]]$n_rows, 40)
 
   # Another method, and its other plot.
   page_check(op, "batch", list(steps = list(correction = list(method = "combat_seq")), plot = list(type = "shrinkage")),
-    code = c("combat_seq(counts", "plot_shrinkage(correction"), formats = "png")
+    code = c("combat_seq(genera", "plot_shrinkage(correction"), formats = "png")
 
   # A plot asked for that the result does not have: the result's own, with a note.
   body <- page_check_run(op, "batch", list(plot = list(type = "shrinkage")))

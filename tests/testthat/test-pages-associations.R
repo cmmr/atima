@@ -47,14 +47,14 @@ test_that("Network draws the network of the associations, and tables its feature
   body <- expect_page_works(op, "network")
   expect_identical(body$plot$type, "network")
   expect_identical(body$tables[[1]]$columns[[1]], "feature")
-  expect_match(body$code, "assoc    <- sparcc(counts)", fixed = TRUE)
+  expect_match(body$code, "<- sparcc(biom)", fixed = TRUE)
   # The threshold mieco chose is written, as it ran.
-  expect_match(body$code, "net      <- assoc_network(assoc", fixed = TRUE)
+  expect_match(body$code, "<- assoc_network(assoc", fixed = TRUE)
   expect_match(body$methods$text, "SparCC")
 
   # Another method, with an argument of its own.
   body <- expect_page_works(op, "network", list(steps = list(assoc = list(method = "rho_p"), net = list(threshold = 0.5))), plots = FALSE)
-  expect_match(body$code, "rho_p(counts", fixed = TRUE)
+  expect_match(body$code, "rho_p(biom", fixed = TRUE)
 })
 
 
@@ -68,7 +68,7 @@ test_that("Pairs tables the pairs that pass, draws the strongest, and the associ
   expect_identical(vapply(body$plots, `[[`, "", "step"), c("pairs", "assoc"))
   expect_length(body$tables, 1L)
   expect_identical(unlist(body$tables[[1]]$columns), c("from", "to", "association"))
-  expect_match(body$code, "pairs    <- assoc_pairs(assoc, threshold = 0.4)", fixed = TRUE)
+  expect_match(body$code, "<- assoc_pairs(assoc, threshold = 0.4)", fixed = TRUE)
   expect_match(body$code, "plot_dotchart(pairs", fixed = TRUE)
 
   # The dot chart's own control: how many pairs it draws.
@@ -94,8 +94,8 @@ test_that("Network properties: robustness, and optionally vulnerability and cohe
 
   # Each step that takes more than one input names the one it does not
   # continue from.
-  expect_match(body$code, "robust   <- assoc_network_robustness(net,", fixed = TRUE)
-  expect_match(body$code, "counts = counts", fixed = TRUE)
-  expect_match(body$code, "cohesion <- assoc_cohesion(counts,", fixed = TRUE)
+  expect_match(body$code, "<- assoc_network_robustness(net,", fixed = TRUE)
+  expect_match(body$code, "counts = genera", fixed = TRUE)
+  expect_match(body$code, "<- assoc_cohesion(genera,", fixed = TRUE)
   expect_match(body$code, "x = assoc", fixed = TRUE)
 })

@@ -8,8 +8,9 @@ test_that("Assembly fits the neutral model, and the phylogenetic null models wit
     processes = list(n_draws = 49), mpd = list(n_draws = 99), mntd = list(n_draws = 99))))
   expect_identical(vapply(body$plots, `[[`, "", "step"), c("neutral", "processes", "mpd", "mntd"))
   expect_identical(body$plot$type, "neutral")
-  expect_match(body$code, "neutral  <- neutral_model(counts", fixed = TRUE)
-  expect_match(body$code, "tree = tree", fixed = TRUE)
+  expect_match(body$code, "<- neutral_model(biom", fixed = TRUE)
+  # The tree is the rbiom object's, which mieco takes from it.
+  expect_no_match(body$code, "tree = ", fixed = TRUE)
   expect_match(body$methods$text, "neutral", ignore.case = TRUE)
 })
 
@@ -57,7 +58,7 @@ test_that("Niche breadth and Nestedness, with their tests against null models", 
   body <- expect_page_works(op, "nestedness", list(steps = list(test = list(n_draws = 99))))
   expect_identical(body$plot$type, "heatmap")
   expect_identical(unlist(body$tables[[1]]$columns), c("nodf", "nodf_samples", "nodf_features"))
-  expect_match(body$code, "test     <- nodf_test(counts, n_draws = 99", fixed = TRUE)
+  expect_match(body$code, "<- nodf_test(genera, n_draws = 99", fixed = TRUE)
 })
 
 
@@ -75,14 +76,14 @@ test_that("Spatial reads the coordinates from the roles", {
   body <- expect_page_works(op, "spatial", list(steps = list(
     corr = list(permutations = 99), moran = list(permutations = 99), mem = list())))
   expect_identical(vapply(body$plots, `[[`, "", "step"), c("corr", "moran", "mem"))
-  expect_match(body$code, "moran    <- moran_i(alpha,", fixed = TRUE)
+  expect_match(body$code, "<- moran_i(alpha,", fixed = TRUE)
   expect_match(body$code, "space = c(\"Longitude\", \"Latitude\")", fixed = TRUE)
-  expect_match(body$code, "mem      <- dbmem(space = c(\"Longitude\", \"Latitude\")", fixed = TRUE)
+  expect_match(body$code, "<- dbmem(space = c(\"Longitude\", \"Latitude\")", fixed = TRUE)
 
   # The map of the spatial eigenvectors takes the coordinates from the metadata.
   body <- r5_run(op, "spatial", list(steps = list(mem = list()), plot = list(step = "mem", type = "map")))
   expect_match(body$code, "plot_map(mem,", fixed = TRUE)
-  expect_match(body$code, "coords = metadata[, c(\"Longitude\", \"Latitude\"), drop = FALSE])", fixed = TRUE)
+  expect_match(body$code, "plot_map(mem, coords = biom$metadata[c(\"Longitude\", \"Latitude\")])", fixed = TRUE)
   expect_gt(file.size(file.path(op$temp, basename(body$image_url))), 3000)
   expect_s3_class(r5_eval_code(op, body$code)$mem, "mieco")
 
@@ -107,9 +108,9 @@ test_that("Source tracking takes the sources from the role, and every other samp
   st <- body$tables[[1]]
   expect_identical(unlist(st$columns), c("sample", unlist(sources), "Unknown"))
   expect_identical(st$n_rows, 10L)                   # the stool samples
-  expect_match(body$code, "metadata[[\".source\"]] <- factor(ifelse(metadata[[\"Env\"]] %in% c(", fixed = TRUE)
-  expect_match(body$code, "sources = \".source\"", fixed = TRUE)
-  expect_no_match(body$code, "rarefy(counts", fixed = TRUE)
+  expect_match(body$code, "biom <- rbiom::mutate(biom,\n          source_group = factor(ifelse(Env %in% c(", fixed = TRUE)
+  expect_match(body$code, "sources = \"source_group\"", fixed = TRUE)
+  expect_no_match(body$code, "rarefy(biom", fixed = TRUE)
 })
 
 

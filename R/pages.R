@@ -189,9 +189,9 @@ page_hidden <- c("margin")
 #'               column atima adds to the metadata (`role_columns()`), named
 #'               `role_column_name()`. `"flag"`: a logical column, `TRUE`
 #'               for the samples whose value is one of the role's
-#'               (`.control`, the negative controls of `decontam()`);
+#'               (`is_control`, the negative controls of `decontam()`);
 #'               `"values"`: the role's values, and `NA` for every other
-#'               sample (`.source`, the source environments of
+#'               sample (`source_group`, the source environments of
 #'               `sourcetracker()`).
 #' @noRd
 role <- function (name, class = NULL, all = FALSE, made = NULL, fallback = FALSE) {
@@ -204,10 +204,13 @@ role <- function (name, class = NULL, all = FALSE, made = NULL, fallback = FALSE
 }
 
 
-#' The name of the column a `role(name, made = )` makes: `.control`. Every
-#' page that has one has it in the metadata it gives its steps and plots.
+#' The name of the column a `role(name, made = )` makes: `is_control` (a
+#' flag), `source_group` (values). Every page that has one has it in the
+#' metadata it gives its steps and plots, which `rbiom::mutate()` adds to
+#' the rbiom object (whose fields may not start with a "."), replacing a
+#' column of the project's of that name.
 #' @noRd
-role_column_name <- function (name) paste0(".", name)
+role_column_name <- function (name, made = "flag") if (identical(made, "flag")) paste0("is_", name) else paste0(name, "_group")
 
 
 #' What a project must have for a page to be offered.

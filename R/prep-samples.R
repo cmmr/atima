@@ -14,10 +14,10 @@
 #
 # A sample without a value in the column is left out by a list of values
 # or a range to keep, and kept by an inverted one, which leaves out only
-# the samples it selects, as `mieco::keep_samples()`'s `drop` does. The
-# worker and the R code call `keep_samples()` with the same conditions
-# (`prep_keep_drop()`); the dialog's count (`kept_samples()`) and the
-# words (`prep_condition_words()`) read them too.
+# the samples it selects, as `rbiom::subset_samples()`'s `drop` does. The
+# worker, the dialog's count and the R code call `subset_samples()` with
+# the same conditions (`prep_keep_drop()`, `prepare_samples()`); the words
+# (`prep_condition_words()`) read them too.
 #______________________________________________________________________________
 
 
@@ -98,34 +98,11 @@ check_prep_condition <- function (col, x, field, shown = identity) {
 }
 
 
-#' Which samples meet every condition.
-#' @param metadata  The metadata, with the column classes the state sets.
-#' @return A logical vector, by row.
-#' @noRd
-prep_keep <- function (metadata, samples) {
-  keep <- rep(TRUE, nrow(metadata))
-  for (col in names(samples)) {
-    cond <- prep_condition(samples[[col]])
-    x    <- metadata[[col]]
-    k    <- if (identical(cond[['kind']], "range")) {
-      v <- suppressWarnings(as.numeric(as.character(x)))
-      (if (is.null(cond[['min']])) TRUE else v >= cond[['min']]) & (if (is.null(cond[['max']])) TRUE else v <= cond[['max']])
-    } else {
-      as.character(x) %in% cond[['values']]
-    }
-    # Inverted, the samples it selects are left out, and those without a
-    # value kept.
-    keep <- keep & if (cond[['invert']]) (is.na(k) | !k) else (!is.na(k) & k)
-  }
-  keep
-}
-
-
-#' The conditions as `mieco::keep_samples()` takes them, with the control
-#' samples left out: `list(keep, drop)`, each a list by column (`NULL` for
-#' none). A condition keeps its values or range; inverted, it drops them
-#' (a sample without a value is not dropped). The R code calls it so
-#' (`R/code.R`), and so does the worker (`prepare_table()`).
+#' The conditions as `rbiom::subset_samples()` takes them, with the
+#' control samples left out: `list(keep, drop)`, each a list by column
+#' (`NULL` for none). A condition keeps its values or range; inverted, it
+#' drops them (a sample without a value is not dropped). The R code calls
+#' it so (`R/code.R`), and so does the worker (`prepare_samples()`).
 #' @param control  The control role (`list(column, levels)`), or `NULL`
 #'                 when the controls are kept.
 #' @noRd

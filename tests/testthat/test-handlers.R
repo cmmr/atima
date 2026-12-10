@@ -39,7 +39,6 @@ test_that("the main process never loads a BIOM file, or calls rbiom or mieco to 
     write_tree   = forbidden("rbiom", "write_tree"),
     write_mothur = forbidden("rbiom", "write_mothur"),
     write_qiime2 = forbidden("rbiom", "write_qiime2"),
-    rarefy       = forbidden("mieco", "rarefy"),
     count_rollup = forbidden("mieco", "count_rollup"),
     methods_text = forbidden("mieco", "methods_text") )
 
@@ -154,10 +153,17 @@ test_that("atima's own sentences name the samples kept, and a result without tex
     c("Only samples whose Sex was 'Male' were analysed (25 of the 50 samples).", "The counts were not rarefied."))
   expect_identical(prep_methods(list(depth = list(route = "rarefy", depth = 1500)), state, list(start = 50, kept = 50, rarefied = 47)),
     "Each sample's counts were rarefied to 1,500 reads (rarefy(depth = 1500)), which left out 3 samples with fewer reads.")
-  expect_identical(prep_methods(list(rank = "Genus", depth = list(route = "rarefy", depth = 1500)), state, list(start = 50, kept = 50, rarefied = 50),
-                                prepared = list(list(fn = "rarefy", args = list(depth = 1500, seed = 2)))),
-    c("The counts of the features were summed by Genus, features with none being pooled as 'Unclassified' (count_rollup()).",
-      "Each sample's counts were rarefied to 1,500 reads (rarefy(depth = 1500, seed = 2))."))
+  # Rarefied, then summed to a rank: the rarefying's call as mieco's text
+  # writes it (`methods_step_call()`), else from the depth and the seed.
+  expect_identical(prep_methods(list(rank = "Genus", depth = list(route = "rarefy", depth = 1500, seed = 2)), state, list(start = 50, kept = 50, rarefied = 50),
+                                rarefy_call = "rarefy(depth = 1500, seed = 2)"),
+    c("Each sample's counts were rarefied to 1,500 reads (rarefy(depth = 1500, seed = 2)).",
+      "The counts of the features were summed by Genus, features with none being pooled as 'Unassigned' (count_rollup())."))
+  expect_identical(prep_methods(list(depth = list(route = "rarefy", depth = 1500, seed = 2)), state, list(start = 50, kept = 50, rarefied = 50)),
+    "Each sample's counts were rarefied to 1,500 reads (rarefy(depth = 1500, seed = 2)).")
+  biom <- rbiom::rarefy(rbiom::hmp50, depth = 1000, seed = 2)
+  expect_identical(methods_step_call(list(mieco::bray(biom)), "rarefy"), "rarefy(depth = 1000, seed = 2)")
+  expect_null(methods_step_call(list(mieco::bray(rbiom::hmp50)), "rarefy"))
   state$roles$control <- list(column = "Type", levels = c("blank", "water"))
   expect_identical(prep_methods(list(), state, list(start = 10, kept = 8, rarefied = 8)),
     c("Control samples (Type 'blank' or 'water') were left out, leaving 8 of the 10 samples.", "The counts were not rarefied."))

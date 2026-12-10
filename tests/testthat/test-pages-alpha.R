@@ -24,7 +24,7 @@ test_that("Compare: a metric of each sample, tested between the groups", {
   expect_identical(unlist(body$tables[[2]]$columns), c("sample", "shannon"))
   expect_page_result(op, "alpha", body, c("test", "alpha"),
     words = c("Shannon", "Kruskal", "rarefied"),
-    calls = c("shannon(counts", "alpha_kruskal(alpha, groups = \"Body Site\", data = metadata)", "plot_box(test"))
+    calls = c("shannon(biom", "alpha_kruskal(alpha, groups = \"Body Site\", data = biom)", "plot_box(test"))
   expect_page_formats(op, "alpha")
 
   # Another metric and test: observed features, against a number. A
@@ -36,7 +36,7 @@ test_that("Compare: a metric of each sample, tested between the groups", {
   expect_identical(body$plot$type, "scatter")
   expect_page_result(op, "alpha", body, c("test", "alpha"),
     words = c("Observed", "Correlation"), refs = 1,
-    calls = c("observed(counts", "alpha_cor(alpha, groups = \"Age\", data = metadata)", "plot_scatter(test"))
+    calls = c("observed(biom", "alpha_cor(alpha, groups = \"Age\", data = biom)", "plot_scatter(test"))
 
   # Two groups, and the forest plot of their difference.
   body <- page_run(op, "alpha", list(
@@ -107,7 +107,7 @@ test_that("Richness estimates: curves from the counts before rarefying, and the 
   expect_identical(body$tables[[1]]$columns[1:3], list("sample", "q", "observed"))
   expect_page_result(op, "richness", body, "curve",
     words = c("Hill numbers were interpolated and extrapolated over sequencing depths", "q = c\\(0, 1, 2\\)"), refs = 3,
-    calls = c("hill_extrapolation(counts", "plot_curve(curve"))
+    calls = c("hill_extrapolation(biom", "plot_curve(curve"))
   expect_no_match(body$code, "rarefy(", fixed = TRUE)
   expect_page_formats(op, "richness")
 
@@ -118,7 +118,7 @@ test_that("Richness estimates: curves from the counts before rarefying, and the 
     plot  = list(step = "accum", type = "curve") ))
   expect_identical(body$plot, list(step = "accum", type = "curve"))
   expect_page_result(op, "richness", body, c("curve", "accum", "equal", "pool"),
-    calls = c("species_accumulation(counts", "groups = \"Body Site\"", "species_pool(counts", "hill_standardize(counts"), refs = 1)
+    calls = c("species_accumulation(biom", "groups = \"Body Site\"", "species_pool(biom", "hill_standardize(biom"), refs = 1)
   pool <- body$tables[[4]]
   expect_identical(pool$n_rows, 5L)
 })

@@ -78,11 +78,14 @@ test_that("a page runs its chain on counts, and says what it did", {
   code <- body$code
   expect_match(code, "library(mieco)", fixed = TRUE)
   expect_match(code, "rbiom::read_biom(\"http://localhost:8080/", fixed = TRUE)
-  expect_match(code, "rarefy(counts, depth = ", fixed = TRUE)
-  expect_match(code, "jaccard(counts)", fixed = TRUE)
+  # Prepared with rbiom, the rbiom object handed to mieco: the script is
+  # what ran (`prepare_table()`).
+  expect_match(code, "\nbiom <- rbiom::rarefy(biom, depth = 1183)\n", fixed = TRUE)
+  expect_match(code, "jaccard(biom)", fixed = TRUE)
   expect_match(code, "pcoa(dist, n_axes = 2)", fixed = TRUE)    # the page's two axes
-  expect_match(code, "permanova(dist, groups = \"Body Site\", data = metadata)", fixed = TRUE)
-  expect_match(code, "plot_scatter(ord", fixed = TRUE)
+  expect_match(code, "permanova(dist, groups = \"Body Site\", data = biom)", fixed = TRUE)
+  expect_match(code, "plot_scatter(ord, groups = \"Body Site\", data = biom)", fixed = TRUE)
+  expect_no_match(code, "metadata|parts|keep_samples|feature_rank|droplevels")
   expect_no_match(code, "beta_div|dist_ord|dist_test")       # the methods that ran, not the wrappers
   expect_true(is.list(body$warnings) || is.character(body$warnings))
 
@@ -151,7 +154,7 @@ test_that("each step is cached by the file, the preparation and its arguments", 
   op <- local_open_project()
 
   run_page(op)
-  prep  <- cache_keys(op, "prep")
+  prep  <- cache_keys(op, "prep3")
   steps <- cache_keys(op, "step")
   expect_length(prep, 1L)
   expect_length(steps, 2L)                 # distances and ordination
@@ -163,7 +166,7 @@ test_that("each step is cached by the file, the preparation and its arguments", 
   run_page(op, list(steps = list(test = list(groups = "Body Site")), plot = list(step = "test", type = "null")))
   expect_length(setdiff(cache_keys(op, "step"), steps), 1L)
   steps <- cache_keys(op, "step")
-  expect_setequal(cache_keys(op, "prep"), prep)
+  expect_setequal(cache_keys(op, "prep3"), prep)
 
   # Another ordination of the same distances: the distances are reused.
   run_page(op, list(steps = list(ord = list(method = "nmds"))))
@@ -172,7 +175,7 @@ test_that("each step is cached by the file, the preparation and its arguments", 
 
   # Another preparation: everything again.
   run_page(op, list(preparation = list(depth = list(route = "rarefy", depth = 1000, seed = 1))))
-  expect_length(setdiff(cache_keys(op, "prep"), prep), 1L)
+  expect_length(setdiff(cache_keys(op, "prep3"), prep), 1L)
   expect_length(setdiff(cache_keys(op, "step"), steps), 2L)
 
   # A figure is drawn once for a result, a plot and an image size.

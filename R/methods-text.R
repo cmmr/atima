@@ -6,9 +6,12 @@
 # (an ordination and a test of the same distances) gets one paragraph, in
 # four parts, each sentence once:
 #
-#  1. the preparation, in atima's words, since atima did it (the samples
-#     kept, the rank, rarefying) and mieco's history starts at the table it
-#     was given;
+#  1. the preparation, in atima's words (the samples kept, the rank,
+#     rarefying): mieco's history starts at the rarefying, which rbiom does
+#     with mieco, and its sentences on it and on summing to a rank are
+#     replaced by atima's, which say more (the samples left out, the pool
+#     of features without a name at the rank); the call of the rarefying is
+#     mieco's own (`methods_step_call()`);
 #  2. the steps, in mieco's words (mieco has a sentence, with references,
 #     for every function that returns a result), without the R names of the
 #     inputs each step was given ("with counts from rarefy()": the sentences
@@ -57,7 +60,7 @@ methods_parts <- function (results, preparation = character(0), figure = charact
     for (s in split_sentences(m[["text"]])) {
       # The software (once, at the end) and the preparation (atima's).
       if (grepl("^Analyses were run with the R package mieco", s)) next
-      if (grepl("\\((count_rollup|rarefy|keep_samples)\\(", s)) next
+      if (grepl("\\((count_rollup|rarefy)\\(", s)) next
       steps <- c(steps, without_inputs(s))
     }
   }
@@ -206,10 +209,12 @@ split_sentences <- function (text) {
 #'                 shared preparation and why.
 #' @param override The parts of the preparation the user chose for this
 #'                 page alone, which the sentences say.
-#' @param prepared The prepared table's history, for the rarefying call.
+#' @param rarefy_call The call of the rarefying, as mieco's Methods text
+#'                 writes it (`methods_step_call()`); else it is written
+#'                 from the depth and seed.
 #' @return A character vector of sentences.
 #' @noRd
-prep_methods <- function (prep, state, n, def = NULL, override = NULL, prepared = list()) {
+prep_methods <- function (prep, state, n, def = NULL, override = NULL, rarefy_call = NULL) {
 
   out <- character(0)
 
@@ -235,18 +240,12 @@ prep_methods <- function (prep, state, n, def = NULL, override = NULL, prepared 
     out <- c(out, sprintf("Control samples were those whose %s was %s.",
       control[['column']], words_or(sprintf("'%s'", control[['levels']])) ))
 
-  # The rank.
-  if (!is.null(prep[['rank']]))
-    out <- c(out, sprintf(
-      "The counts of the features were summed by %s, features with none being pooled as '%s' (count_rollup()).",
-      prep[['rank']], feature_unclassified ))
-
   # Rarefying, or why not.
-  rarefied <- Filter(function (e) identical(e[['fn']], "rarefy"), prepared)
   shared   <- state[['preparation']][['depth']][['route']]
   if (identical(prep[['depth']][['route']], "rarefy")) {
     lost <- n[['kept']] - (n[['rarefied']] %||% n[['kept']])
-    call <- if (length(rarefied) > 0) methods_call("rarefy", rarefied[[1]][['args']]) else sprintf("rarefy(depth = %s)", prep[['depth']][['depth']])
+    seed <- as.integer(prep[['depth']][['seed']] %||% 0L)
+    call <- rarefy_call %||% methods_call("rarefy", c(list(depth = as.integer(prep[['depth']][['depth']])), if (seed != 0L) list(seed = seed)))
     out  <- c(out, sprintf(
       "Each sample's counts were rarefied to %s reads (%s)%s.",
       format(as.integer(prep[['depth']][['depth']]), big.mark = ","), call,
@@ -260,14 +259,38 @@ prep_methods <- function (prep, state, n, def = NULL, override = NULL, prepared 
     out <- c(out, sprintf("The %s were used as uploaded.", if (identical(state[['data_type']], "proportions")) "relative abundances" else "abundances"))
   }
 
+  # The rank, after rarefying.
+  if (!is.null(prep[['rank']]))
+    out <- c(out, sprintf(
+      "The counts of the features were summed by %s, features with none being pooled as '%s' (count_rollup()).",
+      prep[['rank']], feature_unclassified ))
+
   # What the user chose for this analysis alone: what differs from the
   # project's.
-  own <- Filter(function (k) !identical(override[[k]], state[['preparation']][[k]]), intersect(c("samples", "rank", "depth"), names(override)))
+  project <- prep_unmarked(state[['preparation']])
+  own <- Filter(function (k) !identical(override[[k]], project[[k]]) && !(length(override[[k]]) == 0 && length(project[[k]]) == 0),
+                intersect(c("samples", "rank", "depth"), names(override)))
   if (length(own) > 0)
     out <- c(out, sprintf("This preparation was chosen for this analysis alone (%s).",
       words_and(c(samples = "the samples", rank = "the rank", depth = "the depth")[own])))
 
   out
+}
+
+
+#' The call of a step of the preparation as mieco's Methods text writes it
+#' ("rarefy(depth = 1183)"), from the first of the results whose text has
+#' it; `NULL` if none does.
+#' @param fn  The step's function (`"rarefy"`).
+#' @noRd
+methods_step_call <- function (results, fn) {
+  for (x in results) {
+    m <- tryCatch(unclass(methods_text(x, format = "text")), error = function (e) NULL)
+    if (is.null(m)) next
+    at <- regexpr(sprintf("\\b%s\\([^()]*\\)", fn), m[["text"]], perl = TRUE)
+    if (at > 0) return (regmatches(m[["text"]], at))
+  }
+  NULL
 }
 
 

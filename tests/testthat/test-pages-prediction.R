@@ -16,7 +16,7 @@ test_that("Random forest predicts the sample groups, or a number", {
   expect_identical(body$plot$type, "bar")
   expect_true(all(c("bar", "roc", "heatmap") %in% unlist(body$plots[[1]]$types)))
   expect_identical(vapply(body$tables, `[[`, "", "title"), c("Random Forest: importance", "Random Forest: performance"))
-  expect_match(body$code, "rf       <- random_forest(counts,", fixed = TRUE)
+  expect_match(body$code, "<- random_forest(genera,", fixed = TRUE)
   expect_match(body$code, "y = \"Body Site\"", fixed = TRUE)
 
   # A number: predicted against observed values.
@@ -43,8 +43,8 @@ test_that("Log-ratio signature finds the features whose log-ratios predict two g
   body <- expect_page_works(op, "coda-lasso", list(steps = list(lasso = list(n_folds = 5), pairwise = list(n_folds = 5))))
   expect_identical(body$plot$type, "signature")
   expect_identical(vapply(body$plots, `[[`, "", "step"), c("lasso", "pairwise"))
-  expect_match(body$code, "lasso    <- coda_lasso(counts,", fixed = TRUE)
-  expect_match(body$code, "pairwise <- coda_lasso_pairwise(counts,", fixed = TRUE)
+  expect_match(body$code, "<- coda_lasso(genera,", fixed = TRUE)
+  expect_match(body$code, "<- coda_lasso_pairwise(genera,", fixed = TRUE)
 
   # A number.
   body <- expect_page_works(op, "coda-lasso", list(steps = list(lasso = list(y = "BMI", n_folds = 5))), plots = FALSE)

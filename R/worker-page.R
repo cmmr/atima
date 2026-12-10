@@ -5,13 +5,14 @@
 # descriptions (`check_page_request()` in `R/schema.R`) before it gets here.
 # The worker:
 #
-#  1. prepares the table every step starts from, as the page's preparation
-#     says (`prepare_table()`): the column classes the user confirmed, the
-#     samples kept, controls left out, features summed to a rank
-#     (`mieco::count_rollup()`), and rarefied (`mieco::rarefy()`) or not;
+#  1. prepares the data every step starts from, as the page's preparation
+#     says (`prepare_table()`), with rbiom: the column classes the user
+#     confirmed (`rbiom::mutate()`), the samples kept and controls left out
+#     (`rbiom::subset_samples()`), rarefied (`rbiom::rarefy()`) or not; and
+#     the features summed to a rank (`mieco::count_rollup()`);
 #  2. runs each step the request needs, in chain order, giving it the
-#     prepared table or the result of the step it names, the metadata and
-#     the tree where it takes them;
+#     prepared rbiom object (or the table summed to a rank) or the result
+#     of the step it names, and the rbiom object as `data`;
 #  3. draws the requested plot of one of the results (`R/figures.R`), and
 #     returns that file with the results' tables, Methods paragraph
 #     (`R/methods-text.R`), R code (`R/code.R`) and warnings.
@@ -94,13 +95,19 @@ work_page_run <- function (ctx, file, out_dir, page, def, request, state, image,
 
   # What the preparation says (samples left out by rarefying) is kept
   # apart: the browser shows it with the preparation, not on every page.
+  # The prepared rbiom object, with the columns the page makes from the
+  # roles, is every step's `data`; it is their `counts` too, unless the
+  # features were summed to a rank (a table with the samples in rows).
   prepared <- prepare_table(ctx, file, state, prep)
-  metadata <- add_role_columns(prepared[['metadata']], request[['made']])
+  made     <- role_edits(request[['made']])
+  biom     <- if (length(made) > 0) rbiom_mutate(prepared[['biom']], made) else prepared[['biom']]
+  counts   <- prepared[['counts']] %||% biom
+  history  <- attr(if (!is.null(prepared[['counts']])) prepared[['counts']] else biom$counts, ".mieco")[['history']]
 
   # What the steps and the plot are given, as mieco judges data: the main
   # process judged the request by the project's summary (`check_data()`),
   # which does not know every sample the preparation keeps.
-  known <- prepared_data(prepared, metadata)
+  known <- prepared_data(counts, biom, prep[['rank']])
 
   # The steps.
   results <- list()
@@ -108,6 +115,7 @@ work_page_run <- function (ctx, file, out_dir, page, def, request, state, image,
   inputs  <- list()
   drawing <- list()   # what each drawing step draws (`draws_itself()`)
   autos   <- list()   # what mieco chose for arguments given "auto"
+  given_data <- character(0)   # the steps given the metadata
 
   for (name in request[['needed']]) {
 
@@ -128,15 +136,19 @@ work_page_run <- function (ctx, file, out_dir, page, def, request, state, image,
     # The prepared table, the metadata and the tree, where the step's
     # function (or the method it passes its `...` on to) takes them, unless
     # the page omits them or mieco says they are not in force (`withhold`,
-    # `step_call()`).
+    # `step_call()`). The metadata is the rbiom object (`data = biom`);
+    # mieco takes the tree from it when it is the counts, and is given it
+    # (`tree = biom$tree`) when the counts are another step's table. A
+    # table summed to a rank has no tree.
     passed <- Filter(function (arg) step_takes(s, arg), c("data", "tree"))
     gives  <- setdiff(c(takes, passed), c(def[['chain']][[name]][['omit']], s[['withhold']]))
     if ("counts" %in% gives && !"counts" %in% names(from)) {
-      call_args[['counts']]      <- prepared[['counts']]
+      call_args[['counts']]      <- counts
       inputs[[name]][['counts']] <- "counts"
     }
-    if ("data" %in% gives) call_args[['data']] <- metadata
-    if ("tree" %in% gives && !is.null(prepared[['tree']])) call_args[['tree']] <- prepared[['tree']]
+    if ("data" %in% gives) { call_args[['data']] <- biom; given_data <- c(given_data, name) }
+    if ("tree" %in% gives && !is.null(biom$tree) && is.null(prep[['rank']]) && !inherits(call_args[['counts']], "rbiom"))
+      call_args[['tree']] <- biom$tree
 
     if (length(s[['derive']]) > 0) {
       d         <- def[['chain']][[name]][['defaults_from']]
@@ -157,7 +169,7 @@ work_page_run <- function (ctx, file, out_dir, page, def, request, state, image,
 
     # A drawing step is not run here: the figure is its call.
     if (draws_itself(s[['fn']])) {
-      drawing[[name]] <- if (length(from) > 0) results[[from[[1]]]] else prepared[['counts']]
+      drawing[[name]] <- if (length(from) > 0) results[[from[[1]]]] else counts
       next
     }
 
@@ -196,12 +208,11 @@ work_page_run <- function (ctx, file, out_dir, page, def, request, state, image,
     plot     <- result_plot(plot, results[[step]], request[['steps']][[step]][['fn']])
     warnings <- c(warnings, attr(plot, "note"))
     idle     <- rejudge_plot(plot, known, results[[step]])
-    plot     <- with_group_colors(plot, metadata, request[['steps']][[step]][['args']], read_colors(stored_path(ctx, file)))
+    plot     <- with_group_colors(plot, biom$metadata, request[['steps']][[step]][['args']], read_colors(stored_path(ctx, file)))
   }
   fig   <- draw_page_plot(
-    out_dir, keys[[step]], if (draws) drawing[[step]] else results[[step]], plot, metadata, image,
-    cache = cache, keep = draws, cpus = if (draws) as.integer(ctx[['cpus']]),
-    taxonomy = list(table = prepared[['taxonomy']], rank = prep[['rank']]) )
+    out_dir, keys[[step]], if (draws) drawing[[step]] else results[[step]], plot, biom, image,
+    cache = cache, keep = draws, cpus = if (draws) as.integer(ctx[['cpus']]), rank = prep[['rank']] )
   warnings <- c(warnings, fig[['warnings']])
   autos    <- c(autos, auto_reports(def, if (draws) step else "plot", plot[['fn']], fig[['auto']]))
   if (draws) results[[step]] <- fig[['value']]
@@ -213,26 +224,24 @@ work_page_run <- function (ctx, file, out_dir, page, def, request, state, image,
   frames <- if (full) unlist(recursive = FALSE, lapply(intersect(drawn, names(results)), function (name)
     step_frames(def[['chain']][[name]], results[[name]], titles[[name]], drawing = name %in% names(drawing)) ))
 
-  n       <- list(start = prepared[['n_start']], kept = prepared[['n_kept']] %||% nrow(prepared[['counts']]), rarefied = nrow(prepared[['counts']]))
+  n       <- list(start = prepared[['n_start']], kept = prepared[['n_kept']], rarefied = prepared[['n_samples']])
   # The prepared table the results came from, for the preparation box.
-  sizes   <- list(features = ncol(prepared[['counts']]), kept = nrow(prepared[['counts']]),
+  sizes   <- list(features = prepared[['n_features']], kept = prepared[['n_samples']],
                   selected = prepared[['n_kept']], start = prepared[['n_start']])
+  shown   <- methods_results(lapply(drawn, function (name) if (name %in% names(drawing)) drawing[[name]] else results[[name]]))
   methods <- page_methods(
-    results     = methods_results(lapply(drawn, function (name) if (name %in% names(drawing)) drawing[[name]] else results[[name]])),
+    results     = shown,
     preparation = prep_methods(prep, state, n, def = def, override = request[['preparation']],
-                               prepared = attr(prepared[['counts']], ".mieco")[['history']]),
+                               rarefy_call = methods_step_call(shown, "rarefy")),
     figure      = if (draws) sprintf("The figure was drawn with %s.", methods_call(plot[['fn']], plot[['args']])) )
 
   ran  <- setdiff(names(results), names(drawing))
   code <- page_code(
     file     = code_file,
-    prep     = prep,
-    state    = state,
-    retyped  = prepared[['retyped']],
-    prepared = attr(prepared[['counts']], ".mieco")[['history']],
-    parts    = !isFALSE(prepared[['parts']]),
-    made     = request[['made']],
-    steps    = lapply(stats::setNames(nm = ran), function (name) list(result = results[[name]], inputs = inputs[[name]], args = request[['steps']][[name]][['args']])),
+    calls    = prepared[['calls']],
+    history  = history,
+    made     = made,
+    steps    = lapply(stats::setNames(nm = ran), function (name) list(result = results[[name]], inputs = inputs[[name]], args = request[['steps']][[name]][['args']], data = name %in% given_data)),
     plot     = list(
       fn = plot[['fn']], step = if (draws) unlist(inputs[[step]])[1] %||% "counts" else step, args = plot[['args']],
       data = plot_takes_data(plot), columns = plot[['columns']] ) )
@@ -266,12 +275,18 @@ work_page_run <- function (ctx, file, out_dir, page, def, request, state, image,
 #' What the prepared table and the metadata hold, as `mieco::mieco_data()`
 #' summarizes them for `mieco::mieco_resolve()`: the samples of each level
 #' among those kept, the values missing, the features left, what the table
-#' holds; and whether there is a tree (the summary leaves out its tips: at
-#' a rank of the taxonomy, the features are not its tips).
+#' holds; and whether there is a tree (the rbiom object's; a table summed to
+#' a rank has none).
+#' @param counts  The steps' counts: the rbiom object, or the table summed
+#'                to a rank.
+#' @param biom    The rbiom object, whose metadata is the steps' `data`.
+#' @param rank    The rank the table was summed to, or `NULL`. With one,
+#'                the ranks that can group its features are the coarser
+#'                ones, as the main process says (`taxonomy_ranks()`).
 #' @noRd
-prepared_data <- function (prepared, metadata) {
-  out <- mieco_data(unclass_counts(prepared[['counts']]), metadata)
-  out[['tree']] <- !is.null(prepared[['tree']])
+prepared_data <- function (counts, biom, rank = NULL) {
+  out <- mieco_data(if (inherits(counts, "rbiom")) counts else unclass_counts(counts), biom)
+  if (!is.null(rank)) out[['ranks']] <- taxonomy_ranks(biom$ranks, rank)
   out
 }
 
@@ -338,23 +353,10 @@ rejudge_plot <- function (plot, known, result = NULL) {
 
 
 #______________________________________________________________________________
-#' The samples a preparation keeps: those with the values it keeps, less
-#' the controls (the role's), unless the page keeps them.
-#' @param metadata  The metadata, with the column classes the state sets.
-#' @return Their names, in the metadata's order.
-#' @noRd
-kept_samples <- function (metadata, state, prep) {
-  keep <- prep_keep(metadata, prep[['samples']])
-  control <- state[['roles']][['control']]
-  if (!is.null(control) && control[['column']] %in% names(metadata) && !identical(prep[['controls']], "keep"))
-    keep <- keep & !as.character(metadata[[control[['column']]]]) %in% control[['levels']]
-  rownames(metadata)[keep]
-}
-
-
 #' The read totals of the samples a preparation keeps, for the Preparation
-#' dialog to say how many of them a depth keeps (`/api/project/depths`).
-#' The project's `depths` are its totals without repeats, which cannot be
+#' dialog to say how many of them a depth keeps (`/api/project/depths`):
+#' the samples kept as the pages keep them (`prepare_samples()`). The
+#' project's `depths` are its totals without repeats, which cannot be
 #' counted as samples.
 #' @param samples  The preparation's samples to keep, by column.
 #' @return `list(n_kept, depths)`: how many samples the preparation keeps
@@ -362,145 +364,170 @@ kept_samples <- function (metadata, state, prep) {
 #' @noRd
 work_prep_depths <- function (ctx, file, state, samples) {
   worker_init(ctx)
-  parts    <- biom_parts(read_biom(ctx, stored_path(ctx, file)))
-  metadata <- apply_columns(parts[['metadata']], state[['columns']])
-  sums     <- stats::setNames(Matrix_row_sums(parts[['counts']]), rownames(parts[['counts']]))
-  kept     <- kept_samples(metadata, state, list(samples = samples))
-  list(n_kept = unbox(length(kept)), depths = sort(as.numeric(sums[kept])))
+  biom <- read_biom(ctx, stored_path(ctx, file))
+  kept <- tryCatch(prepare_samples(biom, state, list(samples = samples))[['biom']], atima_http_error = function (e) NULL)
+  if (is.null(kept)) return (list(n_kept = unbox(0L), depths = numeric(0)))
+  list(n_kept = unbox(kept$n_samples), depths = sort(as.numeric(Matrix::colSums(kept$counts))))
 }
 
 
 #______________________________________________________________________________
-#' The table every step of a page starts from.
+#' The table every step of a page starts from, made with rbiom and mieco as
+#' the R code makes it (`page_code()`): the file read (`rbiom::read_biom()`);
+#' the column classes the user set and the columns to ignore
+#' (`rbiom::mutate()`); the samples kept and the controls left out
+#' (`rbiom::subset_samples()`); rarefied (`rbiom::rarefy()`, which runs
+#' `mieco::rarefy()` and keeps its record on the counts) or not; and the
+#' features summed to a rank (`mieco::count_rollup()`), when one is chosen.
 #'
-#' @return `list(key, counts, metadata, tree, taxonomy, n_start, n_kept,
-#'         retyped, warnings)`:
-#'         the
-#'         prepared counts (a matrix, samples in rows, carrying mieco's
-#'         history of what was done to them), the metadata of the samples
-#'         kept, in the same order, with the column classes the user set,
-#'         the tree, the number of samples before anything was left out,
-#'         the columns whose class the state changed from the file's
-#'         (`"categorical"` or `"numeric"`, by column), and warnings for the
-#'         user.
+#' @return `list(key, biom, counts, name, calls, n_start, n_kept,
+#'         n_samples, n_features, warnings)`: the prepared rbiom object,
+#'         which is every step's `data` (and its `counts`, without a rank);
+#'         the table summed to the rank (samples in rows), or `NULL`;
+#'         the calls the R code writes (`prepare_samples()`, and `rarefy`,
+#'         `rank`); the number of samples in the file, those the conditions
+#'         keep, and those left; the features left; and what the preparation
+#'         says for the user.
 #' @noRd
 prepare_table <- function (ctx, file, state, prep) {
 
-  key <- hash_key("prep", list(
-    mieco_schema_hash(), basename(file), prep,
+  # The version of the layout ("prep3": rarefied before summing to a rank,
+  # by rbiom), mieco's description and rbiom's version: a change of any of
+  # them gives other tables.
+  key <- hash_key("prep3", list(
+    mieco_schema_hash(), as.character(utils::packageVersion("rbiom")), basename(file), prep,
     state[['columns']], state[['roles']][['control']] ))
 
   with_cache(worker_cache(ctx), key, {
 
-    # The file's parts, as the R code takes them (`mieco::object_parts()`):
-    # the counts with the samples in rows, the metadata with the samples as
-    # row names, the tree, the taxonomy with the features as row names.
-    parts    <- file_parts(read_biom(ctx, stored_path(ctx, file)))
-    metadata <- apply_columns(parts[['data']], state[['columns']])
-    retyped  <- Filter(Negate(is.null), lapply(stats::setNames(nm = names(metadata)), function (col) {
-      before <- parts[['data']][[col]]
-      if (is.numeric(before) && is.factor(metadata[[col]])) return ("categorical")
-      if (!is.numeric(before) && is.numeric(metadata[[col]])) return ("numeric")
-      NULL
-    }))
-    n_start  <- nrow(parts[['counts']])
+    biom     <- read_biom(ctx, stored_path(ctx, file))
+    n_start  <- biom$n_samples
+    samples  <- prepare_samples(biom, state, prep)
+    biom     <- samples[['biom']]
+    n_kept   <- biom$n_samples
     warnings <- character(0)
 
-    # Samples kept, and controls left out unless the page keeps them; and
-    # the features none of the samples kept has (`mieco::keep_samples()`,
-    # which mieco's history records, so the R code says it as it ran).
-    control <- state[['roles']][['control']]
-    kd      <- prep_keep_drop(prep[['samples']], if (!is.null(control) && control[['column']] %in% names(metadata) && !identical(prep[['controls']], "keep")) control)
-    counts  <- mieco::keep_samples(parts[['counts']], metadata, keep = kd[['keep']], drop = kd[['drop']])
-    n_kept  <- nrow(counts)
-    if (n_kept < 2)
-      stop_user("The preparation keeps fewer than two samples. Choose other samples to keep.")
-
-    # Features summed to a rank.
-    if (!is.null(prep[['rank']]))
-      counts <- count_rollup(counts, feature_rank(parts[['taxonomy']], prep[['rank']], missing = feature_unclassified),
-                             cpus = as.integer(ctx[['cpus']]))
-
-    # Rarefied, or as is.
+    # Rarefied, or as is. rbiom leaves out the samples with fewer reads, from
+    # the counts and the metadata alike, and keeps mieco's record of it.
     depth <- prep[['depth']]
+    rare  <- NULL
     if (identical(depth[['route']], "rarefy")) {
-      before <- nrow(counts)
-      counts <- rarefy(counts, depth = depth[['depth']], seed = depth[['seed']] %||% 0L, cpus = as.integer(ctx[['cpus']]))
-      lost   <- before - nrow(counts)
+      rare <- list(depth = as.integer(depth[['depth']]), seed = as.integer(depth[['seed']] %||% 0L))
+      biom <- tryCatch(
+        expr  = rbiom::rarefy(biom, depth = rare[['depth']], seed = rare[['seed']], cpus = as.integer(ctx[['cpus']])),
+        error = function (e) {
+          if (grepl("No sample has", conditionMessage(e), fixed = TRUE))
+            stop_user("Fewer than two samples have enough reads to rarefy to that depth. Choose a lower depth.")
+          stop_user("The counts could not be rarefied: ", plain_message(e))
+        })
+      lost <- n_kept - biom$n_samples
       if (lost > 0)
         warnings <- c(warnings, sprintf(
           "%i of %i samples had fewer than %s reads and were left out by rarefying.",
-          lost, before, format(depth[['depth']], big.mark = ",") ))
-      if (nrow(counts) < 2)
+          lost, n_kept, format(rare[['depth']], big.mark = ",") ))
+      if (biom$n_samples < 2)
         stop_user("Fewer than two samples have enough reads to rarefy to that depth. Choose a lower depth.")
     }
 
+    # Features summed to a rank: a table with the samples in rows, which
+    # continues the record of the rarefying.
+    counts <- if (!is.null(prep[['rank']]))
+      count_rollup(biom, prep[['rank']], cpus = as.integer(ctx[['cpus']]))
+
     list(
-      key      = key,
-      counts   = counts,
-      metadata = droplevels(metadata[rownames(counts), , drop = FALSE]),
-      tree     = parts[['tree']],
-      taxonomy = parts[['taxonomy']],
-      parts    = isTRUE(attr(parts, "object_parts")),
-      n_start  = n_start,
-      n_kept   = n_kept,
-      retyped  = retyped,
-      warnings = warnings )
+      key        = key,
+      biom       = biom,
+      counts     = counts,
+      calls      = c(samples[['calls']], list(rarefy = rare, rank = prep[['rank']])),
+      n_start    = n_start,
+      n_kept     = n_kept,
+      n_samples  = biom$n_samples,
+      n_features = if (is.null(counts)) biom$n_otus else ncol(counts),
+      warnings   = warnings )
   })
 }
 
 
-#' A file's parts as `mieco::object_parts()` gives them, which the R code
-#' calls too; a project with no ranks in its taxonomy, which
-#' `object_parts()` refuses, has them taken apart here, the same way, and
-#' the R code does it as here (attribute `object_parts` `FALSE`).
+#' The samples a preparation keeps, as rbiom keeps them: the metadata with
+#' the column classes the user set and without the columns to ignore
+#' (`rbiom::mutate()`, `column_edits()`); then the samples that meet the
+#' conditions, less the controls (the role's) unless the page keeps them
+#' (`rbiom::subset_samples()`, `prep_keep_drop()`), which also leaves out
+#' the features none of them has.
+#' @return `list(biom, calls)`; `calls` is `list(edits, keep, drop)`, for
+#'         the R code.
 #' @noRd
-file_parts <- function (biom) {
-  parts <- tryCatch(object_parts(biom), error = function (e) NULL)
-  if (!is.null(parts)) return (structure(parts, object_parts = TRUE))
-  p    <- biom_parts(biom)
-  data <- p[['metadata']]
-  data[['.sample']] <- NULL
-  structure(list(counts = p[['counts']], data = data, tree = p[['tree']], taxonomy = NULL), object_parts = FALSE)
+prepare_samples <- function (biom, state, prep) {
+
+  edits <- column_edits(biom$metadata, state[['columns']])
+  if (length(edits) > 0) biom <- suppressWarnings(rbiom_mutate(biom, edits))
+
+  control <- state[['roles']][['control']]
+  if (!is.null(control) && (!control[['column']] %in% biom$fields || identical(prep[['controls']], "keep"))) control <- NULL
+  kd <- prep_keep_drop(prep[['samples']], control)
+  if (!is.null(kd[['keep']]) || !is.null(kd[['drop']]))
+    biom <- tryCatch(
+      expr  = rbiom::subset_samples(biom, keep = kd[['keep']], drop = kd[['drop']]),
+      error = function (e) {
+        if (grepl("No samples meet", conditionMessage(e), fixed = TRUE))
+          stop_user("The preparation keeps fewer than two samples. Choose other samples to keep.")
+        stop_user("The samples could not be chosen: ", plain_message(e))
+      })
+  if (biom$n_samples < 2)
+    stop_user("The preparation keeps fewer than two samples. Choose other samples to keep.")
+
+  list(biom = biom, calls = list(edits = edits, keep = kd[['keep']], drop = kd[['drop']]))
 }
 
 
-#' The metadata with the column classes the user set: categorical columns
-#' as factors (keeping the order of levels a factor already had), numeric
-#' ones as numbers, and those to ignore left out. `.sample` is left out:
-#' the sample names are the row names.
+#' The edits of the metadata that the column classes the user set make, as
+#' `rbiom::mutate()` takes them: by column, the expression of its new
+#' values, or `NULL` to leave it out (a column to ignore). A column taken as
+#' numeric that is not, as numbers (a factor's values, not its codes); one
+#' taken as categorical that is numeric or logical, as a factor.
+#' @return A named list of calls (and `NULL`s), in the columns' order.
 #' @noRd
-apply_columns <- function (metadata, columns) {
-  for (col in names(columns)) {
-    if (!col %in% names(metadata)) next
+column_edits <- function (metadata, columns) {
+  out <- list()
+  for (col in intersect(names(metadata), names(columns))) {
+    if (identical(col, ".sample")) next
     kind <- columns[[col]]
-    if (identical(kind, "ignore"))      metadata[[col]] <- NULL
-    else if (identical(kind, "numeric")) metadata[[col]] <- suppressWarnings(as.numeric(as.character(metadata[[col]])))
-    else if (identical(kind, "categorical") && !is.factor(metadata[[col]])) metadata[[col]] <- factor(as.character(metadata[[col]]))
+    x    <- metadata[[col]]
+    sym  <- as.name(col)
+    if (identical(kind, "ignore"))
+      out[col] <- list(NULL)
+    else if (identical(kind, "numeric") && !is.numeric(x))
+      out[[col]] <- if (is.factor(x)) call("as.numeric", call("as.character", sym)) else call("as.numeric", sym)
+    else if (identical(kind, "categorical") && (is.numeric(x) || is.logical(x)))
+      out[[col]] <- call("factor", sym)
   }
-  for (col in names(metadata))
-    if (is.character(metadata[[col]])) metadata[[col]] <- factor(metadata[[col]])
-  metadata[['.sample']] <- NULL
-  metadata
+  out
 }
 
 
-#' The metadata with the columns a page makes from the project's roles
-#' (`role_columns()`): a flag, `TRUE` where the role's column holds one of
-#' the role's values; or those values, `NA` elsewhere.
+#' `rbiom::mutate(biom, <name> = <expression>, ...)`, the expressions given
+#' as a named list of calls (`NULL` leaves a column out).
 #' @noRd
-add_role_columns <- function (metadata, made) {
+rbiom_mutate <- function (biom, edits) {
+  eval(as.call(c(list(quote(rbiom::mutate), quote(biom)), edits)), list(biom = biom), baseenv())
+}
+
+
+#' The columns a page makes from the project's roles (`role_columns()`),
+#' as `rbiom::mutate()` makes them: a flag, `TRUE` where the role's column
+#' holds one of the role's values; or those values, `NA` elsewhere.
+#' @return A named list of calls, for `rbiom_mutate()` and the R code.
+#' @noRd
+role_edits <- function (made) {
+  out <- list()
   for (name in names(made)) {
-    m <- made[[name]]
-    v <- as.character(metadata[[m[['column']]]])
-    if (identical(m[['made']], "flag")) {
-      metadata[[name]] <- v %in% m[['levels']]
-    } else {
-      v[!v %in% m[['levels']]] <- NA
-      metadata[[name]] <- factor(v, levels = m[['levels']])
-    }
+    m   <- made[[name]]
+    sym <- as.name(m[['column']])
+    lv  <- as.character(unlist(m[['levels']]))
+    out[[name]] <- if (identical(m[['made']], "flag")) call("%in%", sym, lv)
+                   else call("factor", call("ifelse", call("%in%", sym, lv), call("as.character", sym), NA), levels = lv)
   }
-  metadata
+  out
 }
 
 
@@ -720,9 +747,11 @@ plot_takes_data <- function (plot) {
 #'               warnings, under the step's key, so that a figure that is
 #'               not drawn again still has its result.
 #' @param cpus   For a drawing step: the threads it may use.
-#' @param taxonomy  `list(table, rank)`: the project's taxonomy and the rank
-#'               the prepared features are at, for an argument given each
-#'               feature's group at a rank (`rank_args()`).
+#' @param biom   The prepared rbiom object: the plot's `data`, and where
+#'               the columns and the taxonomy the plot is given come from.
+#' @param rank   The rank the prepared features were summed to, or `NULL`,
+#'               for an argument given each feature's group at a rank
+#'               (`rank_args()`, `feature_groups_value()`).
 #' @param keep   Keep what the plot function returns, with its warnings and
 #'               what it chose for arguments given "auto": for a drawing
 #'               step, whose result it is. Else only the warnings and those
@@ -732,7 +761,7 @@ plot_takes_data <- function (plot) {
 #'         chose (`run_captured()`), and, with `keep`, what the plot
 #'         function returned.
 #' @noRd
-draw_page_plot <- function (out_dir, key, result, plot, metadata, image, cache = NULL, cpus = NULL, taxonomy = NULL, keep = TRUE) {
+draw_page_plot <- function (out_dir, key, result, plot, biom, image, cache = NULL, cpus = NULL, rank = NULL, keep = TRUE) {
 
   name  <- paste0(hash_key("fig", list(key, plot, image, figure_font())), ".", image[['format']])
   path  <- file.path(out_dir, name)
@@ -747,11 +776,11 @@ draw_page_plot <- function (out_dir, key, result, plot, metadata, image, cache =
 
   fn   <- getExportedValue("mieco", plot[['fn']])
   args <- c(list(result), plot[['args']])
-  if (plot_takes_data(plot)) args[['data']] <- metadata
+  if (plot_takes_data(plot)) args[['data']] <- biom
   for (arg in names(plot[['columns']])) {
     cl          <- plot[['columns']][[arg]]
-    args[[arg]] <- if (!is.null(cl[['rank']])) feature_rank(taxonomy[['table']], cl[['rank']], colnames(result), by = taxonomy[['rank']], missing = feature_unclassified)
-                   else if (isTRUE(cl[['frame']])) metadata[, cl[['of']], drop = FALSE] else metadata[[cl[['of']]]]
+    args[[arg]] <- if (!is.null(cl[['rank']])) feature_groups_value(result, biom, cl[['rank']], rank)
+                   else if (isTRUE(cl[['frame']])) biom$metadata[cl[['of']]] else rbiom::pull(biom, cl[['of']])
   }
   if (!is.null(cpus) && "cpus" %in% names(formals(fn))) args[['cpus']] <- cpus
 
@@ -770,6 +799,25 @@ draw_page_plot <- function (out_dir, key, result, plot, metadata, image, cache =
 
   if (!is.null(cache)) cache_put(cache, vkey, list(value = if (keep) value, warnings = out[['warnings']], auto = out[['auto']]))
   list(file = name, warnings = out[['warnings']], auto = out[['auto']], value = value)
+}
+
+
+#' Each feature's group at a rank of the taxonomy, for a plot's argument
+#' that names one (`feature_groups`), as the R code gives it
+#' (`feature_groups_code()`): the rank's name, where the plot draws the
+#' rbiom object itself, whose taxonomy mieco reads; else the rank of each
+#' of the table's features, looked up in the object's taxonomy by the
+#' features' names (their names at the rank the table was summed to, or the
+#' OTUs'). A feature not in the taxonomy, or with no name at the rank, is
+#' `NA`, which mieco groups as "Unassigned".
+#' @param x     What the plot draws.
+#' @param of    The rank asked for.
+#' @param rank  The rank the table was summed to, or `NULL`.
+#' @noRd
+feature_groups_value <- function (x, biom, of, rank = NULL) {
+  if (inherits(x, "rbiom")) return (of)
+  tax <- biom$taxonomy
+  as.character(tax[[of]])[match(colnames(x), tax[[rank %||% ".otu"]])]
 }
 
 

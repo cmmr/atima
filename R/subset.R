@@ -84,65 +84,56 @@ check_subset_args <- function (args, summary = NULL) {
 
 
 #______________________________________________________________________________
-#' Keep only the samples whose metadata matches.
+#' Keep only the samples whose metadata matches, as the pages keep them
+#' (`rbiom::subset_samples()` with conditions as data); a categorical
+#' field's values then come in the order given.
 #'
 #' @param biom         An rbiom object.
 #' @param subset_args  `cat`: for each categorical field, the values to
 #'                     keep, in the order to show them. `num`: for each
 #'                     numeric field, the lowest and highest value to keep.
-#' @return The rbiom object with fewer samples.
+#' @return The rbiom object with fewer samples. None matching is an error
+#'         for the user.
 #' @noRd
 subset_biom <- function (biom, subset_args) {
 
   cat_args <- subset_args[['cat']]
   num_args <- subset_args[['num']]
+  keep     <- list()
 
-  if (is.list(cat_args))
-    for (i in seq_along(cat_args)) {
+  for (col_name in names(cat_args)) {
+    col_values <- cat_args[[col_name]]
+    if (!is_one_of(col_name, biom$fields))
+      stop_user("Unknown metadata field in subset.")
+    if (!is.character(col_values) || length(col_values) == 0 || !is.null(names(col_values)))
+      stop_user("Invalid subset values for '", col_name, "'.")
+    keep[[col_name]] <- col_values
+  }
 
-      col_name   <- names(cat_args)[[i]]
-      col_values <- cat_args[[i]]
+  for (col_name in names(num_args)) {
+    col_range <- num_args[[col_name]]
+    if (!is_one_of(col_name, biom$fields))
+      stop_user("Unknown metadata field in subset.")
+    if (!is.numeric(col_range) || length(col_range) != 2 || anyNA(col_range) || !is.null(names(col_range)))
+      stop_user("Invalid subset range for '", col_name, "'.")
+    keep[[col_name]] <- list(min = col_range[[1]], max = col_range[[2]])
+  }
 
-      if (!is_one_of(col_name, biom$fields))
-        stop_user("Unknown metadata field in subset.")
+  if (length(keep) == 0) return (biom)
+  biom <- tryCatch(
+    expr  = rbiom::subset_samples(biom, keep = keep),
+    error = function (e) {
+      if (grepl("No samples meet", conditionMessage(e), fixed = TRUE))
+        stop_user("No samples match `samples`, so there is nothing to copy.")
+      stop(e)
+    })
 
-      if (!is.character(col_values) || length(col_values) == 0 || !is.null(names(col_values)))
-        stop_user("Invalid subset values for '", col_name, "'.")
+  if (length(cat_args) > 0 && biom$n_samples > 0) {
+    md <- biom$metadata
+    for (col_name in names(cat_args))
+      md[[col_name]] <- factor(as.character(md[[col_name]]), levels = intersect(cat_args[[col_name]], as.character(md[[col_name]])))
+    biom$metadata <- md
+  }
 
-      x <- biom$metadata
-      x[[col_name]] <- factor(x[[col_name]], levels = col_values)
-      x <- x[!is.na(x[[col_name]]),,drop=FALSE]
-      biom <- with_metadata_rows(biom, x)
-    }
-
-  if (is.list(num_args))
-    for (i in seq_along(num_args)) {
-
-      col_name  <- names(num_args)[[i]]
-      col_range <- num_args[[i]]
-
-      if (!is_one_of(col_name, biom$fields))
-        stop_user("Unknown metadata field in subset.")
-
-      if (!is.numeric(col_range) || length(col_range) != 2 || anyNA(col_range) || !is.null(names(col_range)))
-        stop_user("Invalid subset range for '", col_name, "'.")
-
-      x    <- biom$metadata
-      vals <- x[[col_name]]
-      vals[which(vals < col_range[[1]] | vals > col_range[[2]])] <- NA
-      x <- x[!is.na(vals),,drop=FALSE]
-      biom <- with_metadata_rows(biom, x)
-    }
-
-  return (biom)
-}
-
-
-#' Give an rbiom object a metadata table with fewer rows. rbiom drops the
-#' samples that are no longer in it, and warns that it did; here that is the
-#' whole point.
-#' @noRd
-with_metadata_rows <- function (biom, metadata) {
-  suppressWarnings(biom$metadata <- metadata)
   biom
 }

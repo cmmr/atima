@@ -434,7 +434,7 @@ role_fallback <- function (r, state) {
 #' @noRd
 role_own_value <- function (r, state) {
   if (!is.null(r[['made']]))
-    return (if (length(state[['roles']][[r[['role']]]]) > 0) role_column_name(r[['role']]))
+    return (if (length(state[['roles']][[r[['role']]]]) > 0) role_column_name(r[['role']], r[['made']]))
   out <- character(0)
   for (name in r[['role']]) {
     value <- state[['roles']][[name]]
@@ -453,7 +453,7 @@ role_own_value <- function (r, state) {
 
 #' The columns a page makes from the project's roles (`role(made = )`), by
 #' name: each from a role's column and the values the role holds. The
-#' worker adds them to the metadata (`add_role_columns()`), the checks know
+#' worker adds them to the metadata (`role_edits()`), the checks know
 #' them (`check_data()`), and the R code says how.
 #' @return A named list of `list(column, levels, made)`.
 #' @noRd
@@ -466,7 +466,7 @@ role_columns <- function (def, state) {
     if (!inherits(r, "page_role") || is.null(r[['made']])) next
     value <- state[['roles']][[r[['role']]]]
     if (length(value) == 0) next
-    out[[role_column_name(r[['role']])]] <- list(column = value[['column']], levels = as.character(unlist(value[['levels']])), made = r[['made']])
+    out[[role_column_name(r[['role']], r[['made']])]] <- list(column = value[['column']], levels = as.character(unlist(value[['levels']])), made = r[['made']])
   }
   out
 }
@@ -1118,12 +1118,22 @@ page_auto_depth <- function (def, state, override = NULL) {
 }
 
 
+#' A preparation without the mark that the user chose its depth
+#' (`depth_is_default()`), which the state keeps: the preparation in force
+#' is the same either way.
+#' @noRd
+prep_unmarked <- function (prep) {
+  if (is.list(prep[['depth']])) prep[['depth']][['chosen']] <- NULL
+  prep
+}
+
+
 #' The preparation a page uses: the shared one, with the page's own
 #' replacements (`prep_instead()`), or with the parts of it the user chose
 #' for this page alone.
 #' @noRd
 page_preparation <- function (def, state, override = NULL) {
-  prep <- state[['preparation']]
+  prep <- prep_unmarked(state[['preparation']])
   if (!is.null(def[['prep']][['controls']])) prep[['controls']] <- def[['prep']][['controls']]
   if (is.null(override)) {
     if (!is.null(def[['prep']][['depth']])) prep[['depth']] <- def[['prep']][['depth']]
@@ -1199,7 +1209,9 @@ check_data <- function (summary, state, made = list()) {
       list(
         columns = columns,
         ranks   = taxonomy_ranks(summary[['ranks']], rank),
-        tree    = isTRUE(as.logical(summary[['tree']])) ),
+        # The features summed to a rank are not the tree's tips: that
+        # table has no tree (`prepare_table()`).
+        tree    = isTRUE(as.logical(summary[['tree']])) && identical(rank, ".otu") ),
       if (exact) list(features = features, n_features = as.integer(n_feat)),
       if (length(n) == 1 && !is.na(n)) list(n_samples = as.integer(n)),
       if (values %in% c("counts", "proportions", "abundances")) list(values = values) ),
@@ -1285,7 +1297,7 @@ kept_counts <- function (name, field, state, kept) {
 
   keep <- kept_levels(name, field, state)
   # Samples without a value are not among those kept by their value, but
-  # are among those an inverted list keeps (`prep_keep()`).
+  # are among those an inverted list keeps (`prep_keep_drop()`).
   cond <- state[['preparation']][['samples']][[name]]
   if (length(cond) > 0 && !prep_condition(cond)[['invert']]) miss <- 0
   list(n = n[match(keep, levels)], n_missing = as.numeric(miss))
@@ -2043,7 +2055,7 @@ check_plot <- function (def, steps, plot, wired, data, state = list(), judged = 
 
 #' The arguments of mieco's type `"rank"` that name one (`feature_groups`
 #' of a composition plot), as `columns` of a checked plot: the worker gives
-#' each feature's group at that rank (`mieco::feature_rank()`), and the R code says
+#' each feature's group at that rank (`feature_groups_value()`), and the R code says
 #' how.
 #' @param params  mieco's descriptions of the plot's arguments.
 #' @noRd

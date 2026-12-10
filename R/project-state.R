@@ -155,7 +155,7 @@ state_effective <- function (stored, detected) {
     out[['columns']] <- utils::modifyList(out[['columns']], stored[['columns']])
 
   # A role whose column is ignored is not set: the pages never see the
-  # column (`apply_columns()`), as the roles screen never offers it. A
+  # column (`column_edits()`), as the roles screen never offers it. A
   # state stored before roles on ignored columns were refused may have one.
   out[['roles']] <- roles_not_ignored(out[['roles']], out[['columns']])
 

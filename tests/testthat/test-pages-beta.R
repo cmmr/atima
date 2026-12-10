@@ -19,12 +19,12 @@ test_that("Distances: a heat map of every pair, and the matrix", {
   # One row per pair of samples (mieco's table of a `dist`).
   expect_identical(unlist(dist$columns), c("item1", "item2", "bray"))
   expect_page_result(op, "distances", body, "dist",
-    words = "Bray-Curtis", calls = c("bray(counts)", "plot_heatmap(dist, groups = \"Body Site\", data = metadata)"))
+    words = "Bray-Curtis", calls = c("bray(biom)", "plot_heatmap(dist, groups = \"Body Site\", data = biom)"))
   expect_page_formats(op, "distances")
 
   # Another metric, with a tree.
   body <- page_run(op, "distances", list(steps = list(dist = list(metric = "weighted_unifrac"))))
-  expect_page_result(op, "distances", body, "dist", words = "UniFrac", calls = "weighted_unifrac(counts, tree = tree)")
+  expect_page_result(op, "distances", body, "dist", words = "UniFrac", calls = "weighted_unifrac(biom)")
 })
 
 
@@ -49,7 +49,7 @@ test_that("Group tests: PERMANOVA and PERMDISP by default, the other group tests
   expect_identical(body$plot, list(step = "test", type = "null"))
   expect_page_result(op, "group-tests", body, c("test", "disp"),
     words = c("PERMANOVA|permutational", "dispersion"),
-    calls = c("permanova(dist, groups = \"Body Site\", data = metadata)", "permdisp(dist, groups = \"Body Site\", data = metadata)", "plot_null(test)"))
+    calls = c("permanova(dist, groups = \"Body Site\", data = biom)", "permdisp(dist, groups = \"Body Site\", data = biom)", "plot_null(test)"))
   expect_page_formats(op, "group-tests")
 
   # ANOSIM on Jaccard distances, and PERMDISP's bar chart.
@@ -84,8 +84,8 @@ test_that("What explains it: variables fitted onto an ordination, forward select
   expect_lt(fit$n_rows, 20)
   expect_page_result(op, "explains", body, c("fit", "select"),
     words = c("Bray-Curtis", "Principal Coordinates", "Forward Selection"),
-    calls = c("envfit(ord, data = metadata)", "forward_select(dist, data = metadata)", "plot_envfit(fit"))
-  expect_no_match(body$code, "envfit(ord, data = metadata, counts", fixed = TRUE)
+    calls = c("envfit(ord, data = biom)", "forward_select(dist, data = biom)", "plot_envfit(fit"))
+  expect_no_match(body$code, "envfit(ord, data = biom, counts", fixed = TRUE)
   expect_page_formats(op, "explains")
 
   # NMDS, BIO-ENV switched on and drawn, forward selection off.
@@ -94,7 +94,7 @@ test_that("What explains it: variables fitted onto an ordination, forward select
     plot  = list(step = "subset", type = "curve") ))
   expect_identical(body$plot, list(step = "subset", type = "curve"))
   expect_page_result(op, "explains", body, c("fit", "subset"),
-    words = c("Non-metric|NMDS", "BIOENV|BIO-ENV"), calls = c("nmds(dist", "bioenv(dist, method = \"pearson\", data = metadata)"))
+    words = c("Non-metric|NMDS", "BIOENV|BIO-ENV"), calls = c("nmds(dist", "bioenv(dist, method = \"pearson\", data = biom)"))
 
   # Variation partitioning among sets of columns, named by them; the R code
   # gives the sets, which mieco's record of the call leaves out.
@@ -104,7 +104,7 @@ test_that("What explains it: variables fitted onto an ordination, forward select
   expect_identical(body$plot, list(step = "parts", type = "venn"))
   expect_page_result(op, "explains", body, c("fit", "parts"),
     words = "Variation was partitioned among sets of explanatory variables",
-    calls = c("parts    <- varpart(dist,", "sets = list(`Body Site` = \"Body Site\", `Sex + Age` = c(\"Sex\", \"Age\"))", "data = metadata", "plot_venn(parts)"))
+    calls = c("<- varpart(dist,", "sets = list(`Body Site` = \"Body Site\", `Sex + Age` = c(\"Sex\", \"Age\"))", "data = biom", "plot_venn(parts)"))
 })
 
 
@@ -123,12 +123,12 @@ test_that("Turnover and nestedness: the partition of each pair's dissimilarity",
   part <- body$tables[[1]]
   expect_identical(unlist(part$columns), c("item1", "item2", "turnover", "nestedness", "total"))
   expect_page_result(op, "turnover", body, "part", refs = 1,
-    calls = c("beta_partition(counts)", "plot_scatter(part, groups = \"Body Site\", data = metadata)"))
+    calls = c("beta_partition(biom)", "plot_scatter(part, groups = \"Body Site\", data = biom)"))
   expect_page_formats(op, "turnover")
 
   # Abundances, by Bray-Curtis.
   body <- page_run(op, "turnover", list(steps = list(part = list(index = "bray"))))
-  expect_page_result(op, "turnover", body, "part", refs = 1, calls = "beta_partition(counts, index = \"bray\")")
+  expect_page_result(op, "turnover", body, "part", refs = 1, calls = "beta_partition(biom, index = \"bray\")")
   expect_identical(unlist(body$tables[[1]]$columns)[3:4], c("balanced", "gradient"))
 })
 
@@ -148,7 +148,7 @@ test_that("What drives the difference: SIMPER between each pair of groups", {
   # The pairs the plot can show are the result's (mieco's `choices_in`).
   expect_identical(unlist(body$plots[[1]]$choices$pairs), "Female-Male")
   expect_page_result(op, "drivers", body, "contrib", refs = 1,
-    words = "SIMPER", calls = c("simper(counts, groups = \"Sex\", data = metadata)", "plot_dotchart(contrib)"))
+    words = "SIMPER", calls = c("simper(biom, groups = \"Sex\", data = biom)", "plot_dotchart(contrib)"))
   expect_page_formats(op, "drivers")
 
   # Another grouping, fewer permutations, and fewer taxa in the plot.
@@ -198,7 +198,7 @@ test_that("Matrix correlation: a Mantel test of a variable, a partial one, and r
   body <- page_run(op, "mantel", list(steps = list(test = list(groups = "Age"))))
   expect_identical(body$plot, list(step = "test", type = "null"))
   expect_page_result(op, "mantel", body, "test",
-    words = "Mantel", calls = c("mantel(dist, y = \"Age\", data = metadata)", "plot_null(test)"))
+    words = "Mantel", calls = c("mantel(dist, y = \"Age\", data = biom)", "plot_null(test)"))
   expect_page_formats(op, "mantel", list(steps = list(test = list(groups = "Age"))))
 
   # A partial Mantel test, Spearman, and a regression on two variables.
@@ -210,7 +210,7 @@ test_that("Matrix correlation: a Mantel test of a variable, a partial one, and r
   expect_identical(body$plot, list(step = "regression", type = "dotchart"))
   expect_page_result(op, "mantel", body, c("test", "regression"),
     words = c("Partial Mantel|partial Mantel", "Regression on Distance"),
-    calls = c("mantel_partial(dist", "given = \"BMI\"", "method = \"spearman\"", "mantel_regression(dist, formula = \"~Age + BMI\", data = metadata)"))
+    calls = c("mantel_partial(dist", "given = \"BMI\"", "method = \"spearman\"", "mantel_regression(dist, formula = \"~Age + BMI\", data = biom)"))
 })
 
 
@@ -261,9 +261,9 @@ test_that("Ordination gives the tree to a method that count_ord() passes it on t
 
   body <- page_run(op, "ordination", list(steps = list(ord = list(method = "dpcoa"))))
   expect_null(body$needs)
-  expect_page_result(op, "ordination", body, "ord", words = "Double Principal Coordinate", calls = "dpcoa(counts, n_axes = 2, tree = tree)")
+  expect_page_result(op, "ordination", body, "ord", words = "Double Principal Coordinate", calls = "dpcoa(biom, n_axes = 2)")
 
   body <- page_run(op, "ordination", list(steps = list(ord = list(method = "rpca_phylo"))))
   expect_null(body$needs)
-  expect_match(body$code, "rpca_phylo(counts, n_axes = 2, tree = tree)", fixed = TRUE)
+  expect_match(body$code, "rpca_phylo(biom, n_axes = 2)", fixed = TRUE)
 })

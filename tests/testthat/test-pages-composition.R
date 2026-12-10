@@ -113,7 +113,7 @@ test_that("Stacked bars runs, by default and with other settings", {
   op <- local_open_project()
   page_check_state(op, roles = list(group = list("Body Site")), preparation = list(rank = "Genus"))
 
-  body <- page_check(op, "stacked-bars", code = c("plot_composition(counts", "groups = \"Body Site\""),
+  body <- page_check(op, "stacked-bars", code = c("plot_composition(genera", "groups = \"Body Site\""),
     text = c("rarefied", "plot_composition"))
   expect_identical(body$plot, list(step = "bars", type = "composition"))
   expect_identical(body$tables[[1]]$title, "Stacked bars")
@@ -135,7 +135,7 @@ test_that("Heat map runs, by default and with other settings", {
   op <- local_open_project()
   page_check_state(op, roles = list(group = list("Body Site")), preparation = list(rank = "Genus"))
 
-  page_check(op, "heat-map", code = "plot_abundance(counts")
+  page_check(op, "heat-map", code = "plot_abundance(genera")
   body <- page_check(op, "heat-map", list(steps = list(heatmap = list(n_features = 12, norm = "clr", metric = "aitchison", group_means = TRUE))),
     code = c("norm = \"clr\"", "group_means = TRUE"))
   expect_identical(body$tables[[1]]$n_rows, 12L)
@@ -147,7 +147,7 @@ test_that("Core features runs, by default and with other settings", {
   op <- local_open_project()
   page_check_state(op, roles = list(group = list("Body Site")), preparation = list(rank = "Genus"))
 
-  body <- page_check(op, "core", text = "Core", code = "core_features(counts, groups = \"Body Site\", data = metadata)")
+  body <- page_check(op, "core", text = "Core", code = "core_features(genera, groups = \"Body Site\", data = biom)")
   expect_identical(body$plot$step, "core")
   expect_true("groups" %in% unlist(body$plots[[1]]$types))
 
@@ -162,7 +162,7 @@ test_that("Shared features runs, by default and with other settings", {
   op <- local_open_project()
   page_check_state(op, roles = list(group = list("Body Site")), preparation = list(rank = "Genus"))
 
-  body <- page_check(op, "shared", text = "The features shared between groups of samples were counted", code = "shared_features(counts, groups = \"Body Site\", data = metadata)")
+  body <- page_check(op, "shared", text = "The features shared between groups of samples were counted", code = "shared_features(genera, groups = \"Body Site\", data = biom)")
   # Five groups: the result's own first plot, an UpSet plot, is drawn.
   expect_identical(unlist(body$plots[[1]]$types), c("upset", "venn"))
   expect_identical(body$plot$type, "upset")
@@ -177,11 +177,11 @@ test_that("Community types runs, with each of its functions", {
   op <- local_open_project()
   page_check_state(op, preparation = list(rank = "Genus"))
 
-  body <- page_check(op, "community-types", text = "nterotype", code = c("jensen(counts)", "enterotype(dist, counts = counts)"))
+  body <- page_check(op, "community-types", text = "nterotype", code = c("jensen(genera)", "enterotype(dist, counts = genera)"))
   expect_identical(body$plot$type, "bar")
-  page_check(op, "community-types", list(steps = list(types = list(method = "dmm", n_types = 1:3))), code = "dmm(counts, n_types = 1:3)", formats = "png")
+  page_check(op, "community-types", list(steps = list(types = list(method = "dmm", n_types = 1:3))), code = "dmm(genera, n_types = 1:3)", formats = "png")
   page_check(op, "community-types", list(steps = list(dist = list(metric = "bray"), types = list(method = "enterotype", n_types = 2:4)), plot = list(type = "curve")),
-    code = "bray(counts)", formats = "png")
+    code = "bray(genera)", formats = "png")
 
   # VALENCIA's centroids are vaginal species: on other samples it warns.
   body <- page_check_run(op, "community-types", list(steps = list(types = list(method = "valencia"))))
@@ -196,7 +196,7 @@ test_that("Ternary runs in features mode and in samples mode", {
   page_check_state(op, roles = list(group = list("Body Site")), preparation = list(rank = "Genus", samples = list(`Body Site` = sites)))
 
   # Features mode: three groups are the vertices.
-  body <- page_check(op, "ternary", code = "plot_ternary(counts, groups = \"Body Site\", data = metadata)")
+  body <- page_check(op, "ternary", code = "plot_ternary(genera, groups = \"Body Site\", data = biom)")
   expect_identical(body$plot$type, "ternary")
 
   # Samples mode: three features, with ellipses.
@@ -263,11 +263,13 @@ test_that("a composition plot groups its features at a coarser rank of the taxon
   depth <- comp_param(curve, "depth")
   expect_true(any(vapply(depth$when, identical, NA, list(param = "by", not = "coverage"))))
 
-  # Each feature's group, with those of no name pooled, as the worker and
-  # the R code ask mieco for it (`feature_rank()`).
-  tax <- data.frame(row.names = c("a", "b", "c"), Phylum = c("P1", "", NA), Genus = c("G1", "G2", "G2"))
-  expect_identical(unname(mieco::feature_rank(tax, "Phylum", c("c", "a"), missing = feature_unclassified)), c(feature_unclassified, "P1"))
-  expect_identical(unname(mieco::feature_rank(tax, "Phylum", c("G2", "G1"), by = "Genus", missing = feature_unclassified)), c(feature_unclassified, "P1"))
+  # Each feature's group: the rank's name for the rbiom object, whose
+  # taxonomy mieco reads; looked up by the features' names for a table
+  # (summed to a rank, or another step's), a feature not found being NA.
+  biom <- rbiom::hmp50
+  expect_identical(feature_groups_value(biom, biom, "Phylum"), "Phylum")
+  tab <- matrix(1, 2, 3, dimnames = list(c("s1", "s2"), c("Streptococcus", "Unassigned", "Bacteroides")))
+  expect_identical(feature_groups_value(tab, biom, "Phylum", rank = "Genus"), c("Firmicutes", NA, "Bacteroidetes"))
 })
 
 
@@ -277,13 +279,12 @@ test_that("Stacked bars by phylum, and Core features with the core's abundance t
   set_roles(op, list(group = "Body Site"))
 
   page_check(op, "stacked-bars", list(steps = list(bars = list(feature_groups = "Phylum", n_feature_groups = 3))), formats = "png", code = c(
-    "feature_groups <- feature_rank(parts$taxonomy, \"Phylum\", colnames(counts), missing = \"Unclassified\")",
-    "feature_groups = feature_groups", "n_feature_groups = 3"))
+    "plot_composition(biom,", "feature_groups = \"Phylum\"", "n_feature_groups = 3"))
 
   body <- page_run(op, "core", list(steps = list(test = TRUE), plot = list(step = "test", type = "box")))
   expect_identical(body$plot, list(step = "test", type = "box"))
   expect_identical(vapply(body$plots, `[[`, "", "step"), c("core", "test"))
   expect_page_result(op, "core", body, c("core", "test"), refs = 1,
     words = "total relative abundance of the core features",
-    calls = c("abundance <- core_abundance(counts)", "alpha_kruskal(abundance, groups = \"Body Site\", data = metadata)"))
+    calls = c("<- core_abundance(biom)", "alpha_kruskal(abundance, groups = \"Body Site\", data = biom)"))
 })

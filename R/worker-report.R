@@ -170,9 +170,12 @@ report_code <- function (made, labels) {
     }
     if (length(out) == 0) out <- sec[['head']]
     out <- c(out, "", sprintf("# %i. %s %s", i, labels[[i]], strrep("-", max(3L, 72L - nchar(labels[[i]]) - nchar(i)))))
+    # The preparation changes the object read (`biom <- ...`): another
+    # starts from the file again.
     if (!identical(sec[['prep']], last)) {
-      out  <- c(out, "", sec[['prep']])
-      last <- sec[['prep']]
+      again <- !is.null(last)
+      out   <- c(out, "", if (again) utils::tail(sec[['head']], 1), sec[['prep']])
+      last  <- sec[['prep']]
     }
     out <- c(out, "", sec[['body']])
   }

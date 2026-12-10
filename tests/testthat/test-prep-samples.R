@@ -49,11 +49,18 @@ test_that("the conditions are checked against the project's columns", {
 test_that("the worker, the R code and the words keep the same samples", {
 
   md <- data.frame(row.names = paste0("S", 1:5), Site = c("gut", "skin", NA, "gut", "oral"), Age = c(10, 30, 50, NA, 35), stringsAsFactors = FALSE)
-  keep <- function (samples) which(prep_keep(md, samples))
+  # The samples kept, as the worker and the R code keep them: rbiom's
+  # subset_samples(), given the conditions as data (`prep_keep_drop()`).
+  counts <- matrix(1:10, nrow = 2, dimnames = list(c("f1", "f2"), rownames(md)))
+  biom   <- rbiom::as_rbiom(list(counts = counts, metadata = cbind(.sample = rownames(md), md)))
+  keep   <- function (samples) {
+    kd <- prep_keep_drop(samples)
+    match(rbiom::subset_samples(biom, keep = kd$keep, drop = kd$drop)$samples, rownames(md))
+  }
 
   expect_identical(keep(list(Site = c("gut", "oral"))), c(1L, 4L, 5L))
   # Inverted, the samples it selects are left out, and those without a
-  # value kept, as keep_samples()'s `drop` does.
+  # value kept, as subset_samples()'s `drop` does.
   expect_identical(keep(list(Site = list(values = "gut", invert = TRUE))), c(2L, 3L, 5L))
   # A range keeps its ends; a sample with no value is outside it.
   expect_identical(keep(list(Age = list(min = 30, max = 50))), c(2L, 3L, 5L))
@@ -62,19 +69,11 @@ test_that("the worker, the R code and the words keep the same samples", {
   # All of them must hold.
   expect_identical(keep(list(Site = list(values = "gut", invert = TRUE), Age = list(min = 31))), c(3L, 5L))
 
-  # As keep_samples() takes them, the controls among those dropped; it keeps
-  # the same samples.
+  # As subset_samples() takes them, the controls among those dropped.
   expect_identical(prep_keep_drop(list(Site = list(values = "gut", invert = TRUE), Age = list(min = 20, max = 40))),
                    list(keep = list(Age = list(min = 20, max = 40)), drop = list(Site = "gut")))
   expect_identical(prep_keep_drop(list(), list(column = "Site", levels = list("oral"))), list(keep = NULL, drop = list(Site = "oral")))
   expect_identical(prep_keep_drop(list(Site = list(values = "gut", invert = TRUE)), list(column = "Site", levels = "oral"))$drop, list(Site = c("gut", "oral")))
-  counts <- matrix(1:10, nrow = 5, dimnames = list(rownames(md), c("f1", "f2")))
-  for (samples in list(list(Site = list(values = "gut", invert = TRUE)), list(Age = list(min = 30, max = 50, invert = TRUE)),
-                       list(Age = list(max = 30), Site = c("gut", "skin")), list(Age = list(min = 30, max = 50)))) {
-    kd <- prep_keep_drop(samples)
-    k  <- mieco::keep_samples(counts, md, keep = kd$keep, drop = kd$drop, drop_features = FALSE)
-    expect_identical(rownames(k), rownames(md)[keep(samples)], info = deparse(samples))
-  }
 
   # In words: the preparation's line and facts, and the Methods.
   expect_identical(prep_condition_short("Site", list(values = "gut", invert = TRUE)), "not gut")
@@ -98,9 +97,7 @@ test_that("a page runs with samples chosen by a range and by values left out, an
                depth = list(route = "as_is"))
   body <- response_json(op$post("/api/page/run", list(page = "alpha", request = list(preparation = prep))))
   expect_null(body$error)
-  expect_match(body$code, "counts   <- keep_samples(parts$counts,", fixed = TRUE)
-  expect_match(body$code, "keep = list(Age = list(min = 20, max = 30)),", fixed = TRUE)
-  expect_match(body$code, "drop = list(`Body Site` = \"Stool\"))", fixed = TRUE)
+  expect_match(body$code, "biom <- rbiom::subset_samples(biom,\n          keep = list(Age = list(min = 20, max = 30)),\n          drop = list(`Body Site` = \"Stool\"))", fixed = TRUE)
   expect_match(body$methods$text, "whose Age was between 20 and 30 and whose Body Site was not 'Stool'", fixed = TRUE)
 
   # The dialog's count of the samples selected is the run's.
@@ -109,5 +106,5 @@ test_that("a page runs with samples chosen by a range and by values left out, an
   kept <- response_json(op$post("/api/project/depths", list(samples = prep$samples)))
   expect_identical(kept$n_kept, want)
   env <- r5_eval_code(op, body$code)
-  expect_identical(nrow(env$counts), want)
+  expect_identical(env$biom$n_samples, want)
 })

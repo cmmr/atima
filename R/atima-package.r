@@ -13,8 +13,7 @@
 #' @importFrom openssl rand_bytes rand_num sha256
 #' @importFrom pandoc pandoc_convert
 #' @importFrom parallelly availableCores
-#' @importFrom mieco count_rollup feature_rank methods_text mieco_data mieco_resolve mieco_schema
-#'   object_parts rarefy
+#' @importFrom mieco count_rollup methods_text mieco_data mieco_resolve mieco_schema
 #' @importFrom rbiom as_rbiom write_biom write_mothur
 #'   write_qiime2 write_tree write_xlsx
 #' @importFrom rlang %||% exprs_auto_name

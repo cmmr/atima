@@ -145,7 +145,7 @@ test_that("a page's downloads: the figure's parts as files, safe names, and a zi
 
   code <- dl("code")
   expect_identical(code$filename, "compare.R")
-  expect_match(paste(readLines(code$path), collapse = "\n"), "alpha_kruskal(alpha, groups = \"Body Site\", data = metadata)", fixed = TRUE)
+  expect_match(paste(readLines(code$path), collapse = "\n"), "alpha_kruskal(alpha, groups = \"Body Site\", data = biom)", fixed = TRUE)
 
   z <- dl("zip", image = list(format = "svg", width = 672, height = 480, ratio = 1))
   expect_identical(z$filename, "compare.zip")

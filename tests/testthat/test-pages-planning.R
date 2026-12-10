@@ -25,15 +25,15 @@ test_that("Power gives the power of each study size, for alpha diversity, PERMAN
 
   body <- expect_page_works(op, "power")
   expect_identical(body$plot$type, "curve")
-  expect_match(body$code, "power    <- alpha_power(alpha,", fixed = TRUE)
+  expect_match(body$code, "<- alpha_power(alpha,", fixed = TRUE)
 
   body <- expect_page_works(op, "power", list(steps = list(
     power = list(test = "alpha_wilcoxon", n_draws = 100),
     permanova   = list(n_draws = 50, permutations = 99),
     composition = list(n_draws = 100) )))
   expect_identical(vapply(body$plots, `[[`, "", "step"), c("power", "permanova", "composition"))
-  expect_match(body$code, "permanova <- permanova_power(dist,", fixed = TRUE)
-  expect_match(body$code, "composition <- composition_power(counts,", fixed = TRUE)
+  expect_match(body$code, "<- permanova_power(dist,", fixed = TRUE)
+  expect_match(body$code, "<- composition_power(genera,", fixed = TRUE)
 
   # The test can be left to alpha_power() ("auto", or its synonym NULL),
   # which chooses it from the groups: no method of the registry is chosen.

@@ -30,16 +30,16 @@ test_that("Volatility draws alpha diversity over time, and the changes within su
   body <- expect_page_works(op, "volatility")
   expect_identical(body$plot$type, "volatility")
   expect_match(body$tables[[1]]$title, "means")
-  expect_match(body$code, "alpha    <- shannon(counts)", fixed = TRUE)
-  expect_match(body$code, "vol      <- volatility(alpha,", fixed = TRUE)
+  expect_match(body$code, "<- shannon(biom)", fixed = TRUE)
+  expect_match(body$code, "<- volatility(alpha,", fixed = TRUE)
   expect_match(body$code, "subjects = \"Subject\"", fixed = TRUE)
   expect_match(body$methods$text, "Shannon")
 
   # With the changes within subjects, of alpha diversity and of composition.
   body <- expect_page_works(op, "volatility", list(steps = list(diffs = list(), dists = list())))
   expect_identical(vapply(body$plots, `[[`, "", "step"), c("vol", "diffs", "dists"))
-  expect_match(body$code, "dists    <- first_distances(dist", fixed = TRUE)
-  expect_match(body$code, "diffs    <- first_differences(alpha", fixed = TRUE)
+  expect_match(body$code, "<- first_distances(dist", fixed = TRUE)
+  expect_match(body$code, "<- first_differences(alpha", fixed = TRUE)
 })
 
 
@@ -54,6 +54,6 @@ test_that("Feature volatility and Response curves run on the subjects' series", 
   body <- expect_page_works(op, "response-curves", list(steps = list(prc = list(permutations = 99))))
   expect_identical(body$plot$type, "prc")
   expect_length(body$tables, 2L)
-  expect_match(body$code, "prc      <- principal_response_curves(counts,", fixed = TRUE)
+  expect_match(body$code, "<- principal_response_curves(biom,", fixed = TRUE)
   expect_match(body$code, "treatment = \"Arm\"", fixed = TRUE)
 })
