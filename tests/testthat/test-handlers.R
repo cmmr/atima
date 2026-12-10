@@ -606,3 +606,124 @@ test_that("a project's title comes from the uploaded file's name", {
   expect_identical(upload_title("stability.opti_mcc.shared"), "stability.opti_mcc")
   expect_identical(nchar(upload_title(paste0(strrep("a", 150), ".biom"))), 100L)
 })
+
+
+test_that("the metadata, taxonomy and tree download as they upload, and a replacement says first what it takes away", {
+
+  s <- local_open_project()
+  component <- function (what, bytes, name, check = FALSE) {
+    form <- multipart_body(c(list(component = what, component_file = list(filename = name, value = bytes)),
+                             if (check) list(check = "true")))
+    suppressWarnings(handle_request(fake_request("POST", "/api/project/upload_component", form$body, s$session, content_type = form$content_type), s$app))
+  }
+  exported <- function (...) {
+    resp <- s$post("/api/project/export", list(...))
+    expect_identical(resp$status, 200L)
+    url  <- response_json(resp)$download_url
+    file.path(s$REQ$CONFIG$temp_dir, sub("^/tmp/", "", url))
+  }
+  hmp_hash <- db_query(s$DB, "SELECT bf_id FROM projects WHERE public_key = 'hmp50'", "T0")
+
+  # Tab-separated tables and a Newick tree, from the working copy.
+  md <- exported(what = "metadata", format = "tab", source = "copy")
+  expect_match(md, "\\.tsv$")
+  expect_identical(strsplit(readLines(md, n = 1), "\t")[[1]], c(".sample", "Age", "BMI", "Body Site", "Sex"))
+  tx <- exported(what = "taxonomy", format = "tab", source = "copy")
+  expect_match(readLines(tx, n = 1), "^\\.otu\tKingdom\tPhylum")
+  tr <- exported(what = "tree", source = "copy")
+  expect_match(readLines(tr, warn = FALSE)[[1]], "^\\(")
+  # The CSV that AI apps and older pages ask for is still there.
+  expect_match(exported(what = "metadata"), "\\.csv$")
+
+  # Each, uploaded unchanged, changes nothing: no sample, feature or column goes.
+  for (part in list(list("metadata", md), list("taxonomy", tx), list("tree", tr))) {
+    resp <- component(part[[1]], read_file_raw(part[[2]]), basename(part[[2]]), check = TRUE)
+    expect_identical(resp$status, 200L, info = part[[1]])
+    changes <- response_json(resp)$changes
+    expect_identical(c(changes$n_samples_lost, changes$n_features_lost, length(changes$columns_lost)), c(0L, 0L, 0L), info = part[[1]])
+    expect_true(response_json(resp)$had)
+  }
+
+  # Colors for Sex, and a role on it, before the metadata loses that column.
+  expect_identical(s$post("/api/metadata/colors", list(field = "Sex", colors = list(Female = "#ff0000", Male = "#0000ff")))$status, 200L)
+  expect_identical(s$post("/api/project/state", list(state = list(confirmed = TRUE, roles = list(group = list("Sex")))))$status, 200L)
+
+  # A metadata file with 38 of the 50 samples and without Sex.
+  meta <- read.delim(md, check.names = FALSE)
+  part <- meta[1:38, c(".sample", "Age", "Body Site")]
+  file <- withr::local_tempfile(fileext = ".tsv")
+  utils::write.table(part, file, sep = "\t", quote = FALSE, row.names = FALSE)
+
+  resp <- component("metadata", read_file_raw(file), "part.tsv", check = TRUE)
+  expect_identical(resp$status, 200L)
+  changes <- response_json(resp)$changes
+  expect_identical(changes$n_samples_lost, 12L)
+  expect_identical(changes$n_samples_after, 38L)
+  expect_identical(changes$samples_lost, as.list(head(meta$.sample[39:50], 10)))
+  expect_identical(changes$columns_lost, list("BMI", "Sex"))
+
+  # Replaced: the samples and the column go, the role on it and its colors too.
+  resp <- component("metadata", read_file_raw(file), "part.tsv")
+  expect_identical(resp$status, 200L)
+  body <- response_json(resp)
+  expect_identical(body$BIOM$n_samples, 38L)
+  expect_setequal(field_names(body$BIOM), c(".sample", "Age", "Body Site"))
+  expect_null(body$BIOM$state$roles$group)
+  bf   <- db_query(s$DB, "SELECT bf_id FROM sessions JOIN drafts USING (draft_id)", "T1")
+  path <- biom_path(s$REQ, bf)
+  expect_false("Sex" %in% names(read_colors(path)))
+  # A new file, so nothing made from the old one is taken for it.
+  expect_false(identical(bf, hmp_hash))
+
+  # A file that is not a table is refused in the import's words, and
+  # changes nothing; nor does a tree that does not fit the features.
+  resp <- component("taxonomy", charToRaw("\001\002\003"), "junk.bin", check = TRUE)
+  expect_identical(resp$status, 400L)
+  expect_match(response_json(resp)$error$message, "^That file could not be used as the project's taxonomy\\.\n")
+  resp <- component("tree", charToRaw("((a:1,b:2):1,c:3);"), "small.tre", check = TRUE)
+  expect_identical(resp$status, 400L)
+  expect_match(response_json(resp)$error$message, "^That file could not be used as the project's tree\\.\n")
+  expect_identical(db_query(s$DB, "SELECT bf_id FROM sessions JOIN drafts USING (draft_id)", "T2"), bf)
+
+  # Without a session, nothing can be read or replaced.
+  form <- multipart_body(list(component = "metadata", component_file = list(filename = "part.tsv", value = read_file_raw(file))))
+  resp <- handle_request(fake_request("POST", "/api/project/upload_component", form$body, list(), content_type = form$content_type), s$app)
+  expect_identical(resp$status, 401L)
+  expect_identical(handle_request(fake_request("POST", "/api/project/export", list(what = "tree")), s$app)$status, 401L)
+})
+
+
+test_that("the tree is drawn in mieco's layouts, and a project without one says so", {
+
+  s <- local_open_project()
+
+  types <- tree_types()
+  expect_true(all(c("phylogram", "circular", "unrooted") %in% types$choices))
+  expect_identical(types$default, "phylogram")
+
+  resp <- s$post("/api/project/tree_plot", list())
+  expect_identical(resp$status, 200L)
+  body <- response_json(resp)
+  expect_identical(body$type, "phylogram")
+  expect_identical(unlist(body$types), types$choices)
+  expect_identical(body$n_tips, 490L)
+  png <- file.path(s$REQ$CONFIG$temp_dir, sub("^/tmp/", "", body$image_url))
+  expect_identical(readBin(png, "raw", 4), as.raw(c(0x89, 0x50, 0x4E, 0x47)))
+
+  # Another layout; the same again is kept.
+  body <- response_json(s$post("/api/project/tree_plot", list(type = "circular", labels = "none")))
+  expect_identical(body$type, "circular")
+  expect_match(body$image_url, "tree_circular_none\\.png$")
+  expect_identical(response_json(s$post("/api/project/tree_plot", list(type = "circular", labels = "none")))$n_tips, 490L)
+
+  expect_identical(s$post("/api/project/tree_plot", list(type = "spiral"))$status, 400L)
+  expect_identical(s$post("/api/project/tree_plot", list(labels = "some"))$status, 400L)
+
+  # A project without a tree.
+  upload <- withr::local_tempfile(fileext = ".tsv")
+  rbiom::write_counts(rbiom::hmp50, upload)
+  expect_identical(s$upload(upload, "bare.tsv")$status, 200L)
+  resp <- s$post("/api/project/tree_plot", list())
+  expect_identical(resp$status, 400L)
+  expect_match(response_json(resp)$error$message, "no phylogenetic tree")
+})

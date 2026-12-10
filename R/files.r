@@ -115,13 +115,18 @@ api_upload_biom <- function (REQ, biom_file) {
 
 
 #______________________________________________________________________________
-#' Replace the working copy's metadata, taxonomy or tree with a file: a
-#' table for the first two (the taxonomy also as a QIIME 2 artifact), a
-#' Newick tree or a QIIME 2 phylogeny artifact for the third.
+#' Replace the working copy's metadata, taxonomy or tree with a file (or
+#' give it a tree): a table for the first two, a Newick tree for the third,
+#' read as an import reads them (`replace_component()`, `R/import.R`).
+#'
+#' @param check  Read the file and say what it would change, without
+#'               changing anything: the browser asks before samples,
+#'               features or columns leave the project.
 #' @return list(BIOM, notes). `notes` says what the new part made the
 #'         project lose, such as samples the new metadata does not list.
+#'         With `check`: list(changes, had), `work_component()`'s.
 #' @noRd
-api_upload_component <- function (REQ, component, component_file) {
+api_upload_component <- function (REQ, component, component_file, check = FALSE) {
 
   infile <- save_upload(REQ, component_file)
 
@@ -132,15 +137,75 @@ api_upload_component <- function (REQ, component, component_file) {
       file      = biom_path(REQ, REQ[['SESSION']][['bf_id']]),
       component = component,
       infile    = infile,
-      filename  = component_file[['filename']] ),
+      filename  = component_file[['filename']],
+      check     = check ),
     failed = upload_failed(infile),
     finish = function (result) {
       unlink(infile)
+      if (check) return (list(changes = result[['changes']], had = unbox(result[['had']])))
       fitted <- update_draft(REQ, result[['file']], result[['data']])
       list(
         BIOM  = biom_reply(REQ, result[['data']]),
         notes = c(as.character(result[['notes']]), fitted) )
     })
+}
+
+
+#______________________________________________________________________________
+#' The layouts mieco's `plot_tree()` offers (its schema's choices for
+#' `type`), and its default.
+#' @return list(choices, default)
+#' @noRd
+tree_types <- function () {
+  schema_once("tree_types", {
+    type <- Filter(function (p) identical(p[['name']], "type"), mieco::mieco_schema("plot_tree")[['params']])[[1]]
+    list(choices = as.character(type[['choices']]), default = as.character(type[['default']]))
+  })
+}
+
+
+#______________________________________________________________________________
+#' Draw the working copy's tree, in a layout mieco offers, to a PNG the
+#' browser shows. Each drawing is kept, by the stored file, the layout and
+#' the labels, for the session, as exports are.
+#'
+#' @param type    One of `tree_types()`; its default when not given.
+#' @param labels  The tips' names: `auto` (all of them up to 60 tips, as
+#'                mieco does), `all` or `none`.
+#' @return list(image_url, type, types, n_tips)
+#' @noRd
+api_tree_plot <- function (REQ, type = NULL, labels = "auto") {
+
+  types <- tree_types()
+  type  <- type %||% types[['default']]
+  if (!type %in% types[['choices']])
+    stop_user("A tree can be drawn as ", paste(types[['choices']], collapse = ", "), "; not as ", type, ".")
+
+  bf_id       <- REQ[['SESSION']][['bf_id']]
+  filepath    <- sprintf("%i/tree_%s_%s.png", bf_id, type, labels)
+  server_uri  <- paste0(REQ[['SESSION']][['server_temp']], "/", filepath)
+  resp        <- function (n_tips) list(
+    image_url = unbox(paste0(REQ[['SESSION']][['client_temp']], "/", filepath)),
+    type      = unbox(type),
+    types     = types[['choices']],
+    n_tips    = unbox(as.integer(n_tips)) )
+
+  # Drawn already during this session: its number of tips is kept beside it.
+  tips_file <- paste0(server_uri, ".tips")
+  if (file.exists(server_uri) && file.exists(tips_file)) {
+    Sys.setFileTime(server_uri, Sys.time())
+    return (resp(readLines(tips_file, warn = FALSE)[[1]]))
+  }
+
+  job(
+    fn   = "work_tree_plot",
+    args = list(
+      ctx    = worker_ctx(REQ[['CONFIG']]),
+      src    = biom_path(REQ, bf_id),
+      dest   = server_uri,
+      type   = type,
+      labels = labels ),
+    finish = function (result) resp(result[['n_tips']]) )
 }
 
 
@@ -184,6 +249,7 @@ export_choices <- function () {
 #' @param format  For `biom`: `json`, `hdf5` or `tab`.
 #' @noRd
 export_ext <- function (what, format = "json") {
+  if (what %in% c("metadata", "taxonomy") && format == "tab") return ("tsv")
   switch(
     EXPR     = what,
     tree     = "tre",
@@ -203,10 +269,13 @@ export_ext <- function (what, format = "json") {
 #'                workbook of the data), `qiime2` or `mothur` (a zip of the
 #'                files that program reads) or `phyloseq` (a phyloseq
 #'                object, as `.rds`).
-#' @param format  For `biom`: `json`, `hdf5` or `tab`.
+#' @param format  For `biom`: `json`, `hdf5` or `tab`. For `metadata` and
+#'                `taxonomy`: `tab` for tab-separated text, else CSV.
+#' @param source  `saved`: the saved project; `copy`: the caller's working
+#'                copy, with its unsaved changes.
 #' @return list(download_url)
 #' @noRd
-api_export <- function (REQ, what, format = "json") {
+api_export <- function (REQ, what, format = "json", source = "saved") {
 
   DB          <- REQ[['DB']]
   project_id  <- REQ[['SESSION']][['project_id']]
@@ -224,7 +293,7 @@ api_export <- function (REQ, what, format = "json") {
       "This server cannot make ", export_makes[[what]], ": the ", missing[[1]],
       " package is not installed.")
 
-  biom_file_id <- project[['bf_id']]
+  biom_file_id <- if (source == "copy") REQ[['SESSION']][['bf_id']] else project[['bf_id']]
 
   # The workbook's rarefied sheets are at the project's preparation depth.
   depth <- NULL
@@ -233,7 +302,7 @@ api_export <- function (REQ, what, format = "json") {
     depth <- if (identical(prep[['route']], "rarefy")) as.integer(prep[['depth']])
   }
 
-  terms      <- c(what, if (what == "biom") format, if (!is.null(depth)) depth)
+  terms      <- c(what, if (what == "biom" || (what %in% c("metadata", "taxonomy") && format == "tab")) format, if (!is.null(depth)) depth)
   filepath   <- sprintf("%i/%s_%i.%s", biom_file_id, paste(terms, collapse = "_"), biom_file_id, export_ext(what, format))
   server_uri <- paste0(server_temp, "/", filepath)
   resp       <- list('download_url' = unbox(paste0(client_temp, "/", filepath)))

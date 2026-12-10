@@ -514,21 +514,109 @@ work_seed <- function (ctx, dataset) {
 #' Replace a project's metadata, taxonomy or tree with an uploaded file.
 #'
 #' Samples the new metadata does not list, and OTUs the new taxonomy does
-#' not list, leave the project; the notes say which.
+#' not list, leave the project; the notes say which. The colors of fields
+#' the new metadata does not have go with them.
 #'
 #' @param filename  The name the file had on the user's computer, for
 #'                  messages about it.
-#' @return list(file, data, notes)
+#' @param check     Only say what the file would change (`component_changes()`),
+#'                  storing nothing.
+#' @return list(file, data, notes); with `check`, list(changes, had): `had`,
+#'         whether the project had this part before.
 #' @noRd
-work_component <- function (ctx, file, component, infile, filename = NULL) {
+work_component <- function (ctx, file, component, infile, filename = NULL, check = FALSE) {
 
   worker_init(ctx)
 
   # A copy, so that a file that is refused leaves the cached object alone.
-  biom  <- read_biom(ctx, file)$clone()
-  notes <- replace_component(biom, component, infile, import_cleaner(ctx, infile, filename))
+  before <- read_biom(ctx, file)
+  biom   <- before$clone()
+  notes  <- replace_component(biom, component, infile, import_cleaner(ctx, infile, filename))
 
-  c(store_project(ctx, biom, read_colors(file)), list(notes = notes))
+  if (isTRUE(check))
+    return (list(changes = component_changes(before, biom, component), had = component_had(before, component)))
+
+  colors <- read_colors(file)
+  colors <- colors[names(colors) %in% names(biom$metadata)]
+
+  c(store_project(ctx, biom, colors), list(notes = notes))
+}
+
+
+#' Did a dataset have this part: metadata columns besides the sample
+#' names, a taxonomy of more than the OTU names, a tree?
+#' @noRd
+component_had <- function (biom, component) {
+  switch(
+    EXPR     = component,
+    metadata = ncol(biom$metadata) > 1,
+    taxonomy = ncol(biom$taxonomy) > 1,
+    tree     = !is.null(biom$tree) )
+}
+
+
+#' What replacing a part of a dataset took away: the samples and features
+#' it no longer has (the first ten of each, and how many), and the
+#' metadata columns or taxonomic ranks it no longer has.
+#' @param before,after  The dataset before and after (rbiom objects).
+#' @noRd
+component_changes <- function (before, after, component) {
+
+  lost_samples  <- setdiff(before$samples, after$samples)
+  lost_features <- setdiff(before$otus, after$otus)
+  cols <- switch(
+    EXPR     = component,
+    metadata = setdiff(names(before$metadata), c(".sample", names(after$metadata))),
+    taxonomy = setdiff(names(before$taxonomy), c(".otu", names(after$taxonomy))),
+    character(0) )
+
+  list(
+    n_samples_before  = unbox(length(before$samples)),
+    n_samples_after   = unbox(length(after$samples)),
+    n_samples_lost    = unbox(length(lost_samples)),
+    samples_lost      = utils::head(lost_samples, 10),
+    n_features_before = unbox(length(before$otus)),
+    n_features_after  = unbox(length(after$otus)),
+    n_features_lost   = unbox(length(lost_features)),
+    features_lost     = utils::head(lost_features, 10),
+    columns_lost      = as.character(cols) )
+}
+
+
+#______________________________________________________________________________
+#' Draw a project's tree with mieco's `plot_tree()`, as a PNG.
+#'
+#' A rectangular layout with every tip's name grows tall enough for the
+#' names to be read; the others are square.
+#' @param type    One of mieco's layouts (`tree_types()`).
+#' @param labels  `auto`, `all` or `none` (`plot_tree()`'s `labels`: `NULL`,
+#'                `TRUE`, `FALSE`).
+#' @return list(n_tips)
+#' @noRd
+work_tree_plot <- function (ctx, src, dest, type, labels) {
+
+  worker_init(ctx)
+
+  biom <- read_biom(ctx, src)
+  tree <- biom$tree
+  if (is.null(tree)) stop_user("This project has no phylogenetic tree.")
+
+  n     <- length(tree$tip.label)
+  named <- labels == "all" || (labels == "auto" && n <= 60)
+  wide  <- type %in% c("phylogram", "cladogram", "slanted")
+  tall  <- type == "dendrogram"
+  size  <- list(width = 1100, height = 900)
+  if (named && wide) size[['height']] <- min(max(900, 14 * n), 12000)
+  if (named && tall) size[['width']]  <- min(max(1100, 14 * n), 12000)
+  if (type %in% c("circular", "radial", "unrooted")) size <- list(width = 1000, height = 1000)
+
+  dir.create(dirname(dest), recursive = TRUE, showWarnings = FALSE)
+  atomic_write(dest, function (tmp) draw_figure(tmp, c(list(format = "png", ratio = 1), size), function () {
+    mieco::plot_tree(tree, type = type, labels = switch(labels, auto = NULL, all = TRUE, none = FALSE))
+  }))
+  writeLines(as.character(n), paste0(dest, ".tips"))
+
+  list(n_tips = n)
 }
 
 
@@ -627,8 +715,8 @@ work_export <- function (ctx, src, dest, what, format, title, description, depth
   # What rbiom refuses is reported in its own words.
   with_user_errors("The export could not be made.", atomic_write(dest, function (tmp) switch(
     EXPR     = what,
-    metadata = write.csv(biom$metadata, tmp, row.names = FALSE),
-    taxonomy = write.csv(biom$taxonomy, tmp, row.names = FALSE),
+    metadata = write_table(biom$metadata, tmp, format),
+    taxonomy = write_table(biom$taxonomy, tmp, format),
     tree     = write_tree(biom$tree, tmp),
     biom     = write_biom_colors(annotate_biom(biom, title, description), tmp, format, read_colors(src)),
     xlsx     = export_xlsx(annotate_biom(biom, title, description), tmp, depth),
@@ -637,6 +725,15 @@ work_export <- function (ctx, src, dest, what, format, title, description, depth
     phyloseq = saveRDS(as_phyloseq(biom), tmp) )))
 
   NULL
+}
+
+
+#' A table as CSV, or with `format` `"tab"` as tab-separated text (no
+#' quotes, as an upload of a replacement reads it).
+#' @noRd
+write_table <- function (x, file, format = "csv") {
+  if (identical(format, "tab")) utils::write.table(x, file, sep = "\t", quote = FALSE, row.names = FALSE, na = "")
+  else utils::write.csv(x, file, row.names = FALSE)
 }
 
 

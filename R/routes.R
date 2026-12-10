@@ -79,9 +79,17 @@ route_table <- function () {
     route("POST /api/project/upload", "api_upload_biom", "session", "compute", usage = "upload", args = list(
       biom_file = arg_file() )),
 
+    # With `check`, the file is read and what it would change is said, but
+    # nothing is changed (the browser asks before samples or columns go).
     route("POST /api/project/upload_component", "api_upload_component", "viewer", "compute", usage = "upload", args = list(
       component      = arg_choice(c("metadata", "taxonomy", "tree")),
-      component_file = arg_file() )),
+      component_file = arg_file(),
+      check          = arg_bool(default = FALSE) )),
+
+    # The project's tree, drawn by mieco's plot_tree() in one of its layouts.
+    route("POST /api/project/tree_plot", "api_tree_plot", "viewer", "compute", args = list(
+      type   = arg_string(max = 40L, pattern = "^[a-z]+$", optional = TRUE),
+      labels = arg_choice(c("auto", "all", "none"), default = "auto") )),
 
     # The project's state: its data type, the roles of its columns and the
     # preparation every page starts from (`R/project-state.R`). Like the
@@ -109,9 +117,12 @@ route_table <- function () {
       public_key    = arg_string(min = 4L, max = 20L, pattern = public_key_pattern, optional = TRUE),
       collection_id = arg_int(min = 1L, optional = TRUE) )),
 
+    # `source`: the saved project, or the caller's working copy (the
+    # metadata, taxonomy and tree as the browser shows them).
     route("POST /api/project/export", "api_export", "viewer", "compute", usage = "export", args = list(
       what   = arg_choice(export_whats),
-      format = arg_choice(c("json", "hdf5", "tab"), default = "json") )),
+      format = arg_choice(c("json", "hdf5", "tab"), default = "json"),
+      source = arg_choice(c("saved", "copy"), default = "saved") )),
 
 
     #__________________________________________________________________________
