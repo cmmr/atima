@@ -236,7 +236,7 @@ test_that("the metadata and taxonomy tables come from a worker", {
   page <- response_json(s$post("/api/taxonomy/table", list(length = 3)))
   expect_identical(page$recordsTotal, 490L)
 
-  expect_match(response_json(s$post("/api/metadata/thead"))$html, "^<thead><tr><th> .sample </th>")
+  expect_match(response_json(s$post("/api/metadata/thead"))$html, "^<thead><tr><th>.sample</th><th class='num'>Age</th>")
   expect_match(response_json(s$post("/api/taxonomy/thead"))$html, "<th> Genus </th></tr></thead>$")
 
   # The field lists the old controls asked for one at a time are part of

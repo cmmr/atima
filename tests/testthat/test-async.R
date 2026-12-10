@@ -196,7 +196,7 @@ test_that("a session can ask where its plot stands: its place in the queue, or b
   expect_true(wait_until(function () pool$busy == 2L))
   queued <- list(plot(first, 2), plot(second, 2))
 
-  expect_identical(status(slow[[1]]), list(state = "running"))
+  expect_identical(status(slow[[1]]), list(state = "running", cpus = 1L))           # with the cores it was granted
   expect_identical(status(first),  list(state = "queued", place = 1L, waiting = 2L))
   expect_identical(status(second), list(state = "queued", place = 2L, waiting = 2L))
 
