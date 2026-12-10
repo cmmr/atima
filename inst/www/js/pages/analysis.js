@@ -89,10 +89,13 @@ export function show(container, id, settings = null, embed = null) {
   const spin      = h('i.spin');
   const heading   = h('span.render-heading');
   const hint      = h('p.hint', { hidden: true });
+  // A quiet clock that counts up from the request, and the cores the run
+  // uses once the server says (`progress()` in js/render.js).
+  const detail    = h('span.render-detail', { 'aria-live': 'off' });
   const stopBtn   = button('Stop', stop, { icon: 'stop', kind: 'danger', title: 'Stop this analysis' });
   const overlay   = h('div.figure-overlay', { hidden: true },
     h('div.render-box', { role: 'group', 'aria-label': 'Running the analysis' },
-      h('div.render-status', { role: 'status' }, spin, heading), hint, h('div.render-actions', stopBtn)));
+      h('div.render-status', { role: 'status' }, spin, heading), detail, hint, h('div.render-actions', stopBtn)));
   const figureBox = h('div.figure-box', img, message);
   const warnings  = h('div.page-warnings', { hidden: true, role: 'status' });
   // What was chosen automatically for the plot on screen, by atima or by
@@ -429,19 +432,25 @@ export function show(container, id, settings = null, embed = null) {
     return { format: fmt, width: Math.round(inches[0] * 96), height: Math.round(inches[1] * 96), ratio: 300 / 96 };
   }
 
+  // The clock ticks each second while a result is on its way.
+  let ticker = null;
+
   function setBusy(on) {
     busy = on;
     overlay.hidden = !on;
     figureBox.classList.toggle('busy', on);
+    clearInterval(ticker);
+    ticker = on ? setInterval(refreshStatus, 1000) : null;
     refreshStatus();
   }
 
   function refreshStatus() {
-    if (!busy) return;
+    if (!busy || gone) { clearInterval(ticker); ticker = null; return; }
     const said = R.progress(schema.title || schema.label, status, (Date.now() - since) / 1000);
     heading.textContent = said.heading;
     hint.textContent = said.hint;
     hint.hidden = !said.hint;
+    detail.textContent = said.detail;
   }
 
   // `bug`: the error that stopped the run, when it may be ATIMA's: the

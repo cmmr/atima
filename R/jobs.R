@@ -350,7 +350,8 @@ pool_user_jobs <- function (pool, user_id) {
 #' @return `list(state)`: `"queued"`, `"running"`, or `"none"` if there is
 #'         no such job (it is done, or was never there). For a queued job
 #'         also `place`, its place in the queue (1 is next), and `waiting`,
-#'         how many jobs are waiting in all.
+#'         how many jobs are waiting in all; for a running job, `cpus`,
+#'         the cores it was granted (`pool_grant()`).
 #' @noRd
 pool_place <- function (pool, key) {
 
@@ -362,7 +363,7 @@ pool_place <- function (pool, key) {
       return (list(state = "queued", place = match(j$id, pool$queue), waiting = length(pool$queue)))
 
     if (identical(j$state, "running"))
-      return (list(state = "running"))
+      return (list(state = "running", cpus = as.integer(j$cpus)))
   }
 
   list(state = "none")

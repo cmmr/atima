@@ -205,7 +205,8 @@ test_that("a job's place in the queue can be read, and reading it changes nothin
   mid   <- submit(quote("middle"), session_id = 6L)
   last  <- submit(quote("last"),   session_id = 6L, key = "s2 /api/plot")
 
-  expect_identical(pool_place(pool, "run"), list(state = "running"))
+  # A running job says how many cores it was granted.
+  expect_identical(pool_place(pool, "run"), list(state = "running", cpus = 1L))
   expect_identical(pool_place(pool, "s1 /api/plot"), list(state = "queued", place = 1L, waiting = 3L))
   expect_identical(pool_place(pool, "s2 /api/plot"), list(state = "queued", place = 3L, waiting = 3L))
   expect_identical(pool_place(pool, "s3 /api/plot"), list(state = "none"))

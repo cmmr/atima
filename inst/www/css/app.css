@@ -522,6 +522,8 @@ img.figure.stale, .figure-box.busy img.figure, .figure-box.old img.figure { opac
 .render-status { display: flex; align-items: center; gap: 10px; color: var(--text-soft); }
 .render-status:has(> .render-heading[hidden]) { display: none; }
 .render-heading { font-weight: 600; color: var(--text); }
+/* The clock and the cores, quiet, under the heading. */
+.render-detail { margin-top: -6px; color: var(--text-soft); font-size: 12.5px; font-variant-numeric: tabular-nums; }
 .render-box .hint { margin: 0; max-width: 340px; text-align: center; }
 .render-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px 14px; }
 .render-auto { display: flex; align-items: center; gap: 6px; font-size: 13px; cursor: pointer; white-space: nowrap; }
