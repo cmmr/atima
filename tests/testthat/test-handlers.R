@@ -372,6 +372,72 @@ test_that("an upload becomes a project, and saving copies the draft into it", {
 })
 
 
+test_that("the upload steps make a project with the routes they use; cancelled, the old one opens again and the new one goes", {
+
+  # The steps in the browser (js/upload.js): the counts make the project
+  # and open it; the other files go into its working copy; "Create
+  # project" stores the choices and saves it under its name. Cancelling
+  # opens the project that was open and leaves the new one, which nobody
+  # then has, so the cleanup erases it.
+  s      <- local_open_project()
+  before <- s$BIOM$node_id
+
+  counts <- withr::local_tempfile(fileext = ".tsv")
+  rbiom::write_counts(rbiom::hmp50, counts)
+  md     <- withr::local_tempfile(fileext = ".csv")
+  utils::write.csv(rbiom::hmp50$metadata, md, row.names = FALSE)
+  component <- function (what, file, name) {
+    form <- multipart_body(list(component = what, component_file = list(filename = name, value = read_file_raw(file))))
+    handle_request(fake_request("POST", "/api/project/upload_component", form$body, s$session, content_type = form$content_type), s$app)
+  }
+
+  # 1. The counts: a project, open, named after the file, nothing confirmed.
+  made <- response_json(s$upload(counts, "gut study.tsv"))
+  expect_identical(made$BIOM$title, "gut study")
+  expect_length(made$BIOM$stored, 0L)
+  expect_identical(made$BIOM$detected$data_type, "counts")
+  expect_false(is.null(made$BIOM$detected$depth))
+  expect_length(made$BIOM$fields, 1L)                       # .sample only
+
+  # 2. The metadata, into the working copy; the roles are guessed from it.
+  resp <- component("metadata", md, "gut study metadata.csv")
+  expect_identical(resp$status, 200L)
+  body <- response_json(resp)
+  expect_setequal(field_names(body$BIOM), c(".sample", "Age", "BMI", "Body Site", "Sex"))
+  expect_false(body$BIOM$is_saved)
+
+  # 3 to 6. The choices are stored and the project saved under its name.
+  state <- list(confirmed = TRUE, data_type = "counts", roles = list(group = list("Body Site")),
+                columns = list(), preparation = list(depth = list(route = "rarefy", depth = 1000L, seed = 0L)))
+  expect_identical(s$post("/api/project/state", list(state = state))$status, 200L)
+  resp <- s$post("/api/project/save", list(title = "Gut study", description = ""))
+  expect_identical(resp$status, 200L)
+  body <- response_json(resp)
+  expect_true(body$BIOM$is_saved)
+  expect_identical(body$BIOM$title, "Gut study")
+  saved <- db_query(s$DB, "SELECT * FROM projects WHERE title = 'Gut study'", "T1")
+  expect_identical(jsonlite::fromJSON(saved$state)$roles$group, "Body Site")
+  expect_match(saved$meta_colnames, "Body Site", fixed = TRUE)
+
+  # Another upload, cancelled: back to the project that was open, and the
+  # new one leaves the user's projects.
+  made <- response_json(s$upload(counts, "never mind.tsv"))
+  n    <- db_query(s$DB, "SELECT COUNT(*) FROM projects", "T2")
+  back <- s$post("/api/tree/select", list(node_id = before))
+  expect_identical(back$status, 200L)
+  expect_identical(response_json(back)$BIOM$node_id, before)
+  expect_identical(s$post("/api/tree/leave", list(node_id = made$BIOM$node_id))$status, 200L)
+  left <- db_query(s$DB, "SELECT project_id FROM projects WHERE title = 'never mind'", "T3")
+  expect_identical(db_query(s$DB, "SELECT COUNT(*) FROM permissions WHERE project_id = ?", "T4", list(left)), 0L)
+
+  # The cleanup erases it at once; the saved one stays.
+  removed <- cleanup_run(s$DB, s$REQ$CONFIG)
+  expect_identical(removed$projects, 1L)
+  expect_identical(db_query(s$DB, "SELECT COUNT(*) FROM projects", "T5"), n - 1L)
+  expect_identical(db_query(s$DB, "SELECT COUNT(*) FROM projects WHERE title = 'Gut study'", "T6"), 1L)
+})
+
+
 test_that("the order of a field's levels is set on the draft and kept with the file", {
 
   s <- local_open_project()
