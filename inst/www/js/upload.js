@@ -151,9 +151,10 @@ function wizard(firstFile) {
     if (working || i < 0 || i >= STEPS.length) return;
     at = i;
     draw();
-    // The step's first control, for the keyboard.
-    const first = content.querySelector('input:not([type="hidden"]), select, button');
-    if (first) first.focus(); else nextBtn.focus();
+    // The step's first control, for the keyboard; on the first step with a
+    // file chosen, Next.
+    const first = STEPS[at].id === 'file' && chosen.counts ? null : content.querySelector('input:not([type="hidden"]), select, button');
+    (first || nextBtn).focus();
   }
 
   /** A file the server refused, in its words, under the step that sent it. */
@@ -485,6 +486,6 @@ function wizard(firstFile) {
     m.close();
   }
 
-  draw();
+  show(0);
   return { choose };
 }
