@@ -433,14 +433,14 @@ workflow_missing <- function (wf, summary, state) {
   out    <- list()
   add    <- function (what, how) out[[length(out) + 1L]] <<- list(what = what, how = how)
   tree   <- isTRUE(as.logical(summary[['tree']]))
-  roles  <- "Set it on the project's Roles page (Dataset, Roles), or answer the question that asks for it."
+  roles  <- "Set it under Roles, beneath the project's title, or answer the question that asks for it."
 
   if (!is.null(r[['data_type']]) && !state[['data_type']] %in% r[['data_type']])
     add(sprintf("%s: this project holds %s", paste(data_type_words[r[['data_type']]], collapse = " or "), data_type_words[[state[['data_type']]]]),
         "Upload a table of that kind as a new project, or correct the data type on the Roles page if it was detected wrongly.")
 
   if (r[['tree']] && !tree)
-    add("a phylogenetic tree", "Add one on the project's Summary page (Data, Add a tree).")
+    add("a phylogenetic tree", "Add one from the project's Summary (Data, Add a tree).")
 
   for (role in r[['roles']]) if (length(state[['roles']][[role]]) == 0)
     add(sprintf("the column that holds the %s", state_role_labels[[role]]), roles)
@@ -450,7 +450,7 @@ workflow_missing <- function (wf, summary, state) {
 
   for (c in r[['columns']]) if (length(workflow_columns(summary, state, c[['class']], c[['min_levels']], c[['repeated']])) == 0)
     add(sprintf("%s", c[['says']]),
-        c[['how']] %||% "Add it to the sample metadata (Dataset, Metadata, Replace), or check on the Roles page that the column is not ignored or read as the wrong kind.")
+        c[['how']] %||% "Add it to the sample metadata (Metadata, beneath the project's title, then Replace the metadata), or check on the Roles page that the column is not ignored or read as the wrong kind.")
 
   out
 }

@@ -5,6 +5,7 @@ import { h, fill, icon, button, serverHtml, download } from '../dom.js';
 import { call } from '../api.js';
 import { saveProject, publishProject, newShareLink, uploadComponent, copyText, projectUrl, busy, go, confirmDue } from '../actions.js';
 import { openRoles } from './confirm.js';
+import { openPart } from '../modals.js';
 import * as store from '../store.js';
 
 export function show(container) {
@@ -131,8 +132,8 @@ export function show(container) {
             h('div.card-head',
               h('h2', 'Data'),
               h('div.card-actions',
-                button('Metadata', () => go('#/metadata'), { icon: 'table', title: 'See and replace the sample metadata' }),
-                button('Taxonomy', () => go('#/taxonomy'), { icon: 'sitemap', title: 'See and replace the taxonomy' }),
+                button('Metadata', () => openPart('metadata'), { icon: 'table', title: 'See and replace the sample metadata' }),
+                button('Taxonomy', () => openPart('taxonomy'), { icon: 'sitemap', title: 'See and replace the taxonomy' }),
                 button(biom.tree ? 'Replace tree' : 'Add a tree', () => uploadComponent('tree'), { icon: 'upload', title: 'Upload a phylogenetic tree: a Newick file or a QIIME 2 phylogeny artifact (.qza), with a tip for every OTU of this project' }))),
             h('h3', 'Metadata fields'),
             fields.length

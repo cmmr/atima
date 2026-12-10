@@ -12,7 +12,10 @@
 import { h, fill, icon, button, serverHtml } from '../dom.js';
 import { call } from '../api.js';
 import { tabs, confirm, prompt, dialog, notify, showError } from '../widgets.js';
-import { uploadProject, uploadHelp, openProject, reopenDefault, busy } from '../actions.js';
+import { uploadHelp, openProject, reopenDefault, busy } from '../actions.js';
+import { openUpload } from '../upload.js';
+import { closePart } from '../modals.js';
+import { openRoles } from './confirm.js';
 import * as store from '../store.js';
 
 const isCollection = node => node.id.startsWith('C');
@@ -95,9 +98,9 @@ export function show(container) {
         style: { paddingLeft: `${depth * 18 + 8}px` },
         'aria-expanded': folder ? String(!shut) : null,
         onclick: () => { if (folder && selected && selected.id === node.id) toggle(node.id); select(kind, node.id); },
-        ondblclick: () => { if (!folder) openProject(node.id); },
+        ondblclick: () => { if (!folder) openIt(node.id); },
         onkeydown: e => {
-          if (e.key === 'Enter') { if (folder) toggle(node.id); else openProject(node.id); }
+          if (e.key === 'Enter') { if (folder) toggle(node.id); else openIt(node.id); }
         },
       },
         icon(folder ? (shut ? 'folder' : 'folder-open') : 'file-lines', 'tree-icon'),
@@ -116,6 +119,11 @@ export function show(container) {
     fill(lists[kind], rows.length ? rows : h('p.empty', kind === 'private'
       ? 'You have no projects yet. Upload a file, or open a public project and save a copy.'
       : 'There are no public projects.'));
+  }
+
+  /** Open a project; the window closes, and the page on screen follows it. */
+  async function openIt(nodeId) {
+    if (await openProject(nodeId, openRoles)) closePart();
   }
 
   function toggle(id) { if (closed.has(id)) closed.delete(id); else closed.add(id); }
@@ -252,7 +260,8 @@ export function show(container) {
       serverHtml(h('div.description'), info.description),
       h('dl.facts', facts.map(([k, v]) => [h('dt', k), h('dd', v)])),
       h('div.card-actions',
-        button(isOpen ? 'Go to this project' : 'Open', () => openProject(node.id), { icon: 'arrow-right', kind: 'primary' }),
+        isOpen ? button('Go to this project', closePart, { icon: 'arrow-right', kind: 'primary', title: 'It is open: back to the page you were on' })
+          : button('Open', () => openIt(node.id), { icon: 'arrow-right', kind: 'primary' }),
         own && node.editor ? button('Rename', () => rename(kind, node), { icon: 'pen' }) : null,
         // Where a project is listed in the public tree is the administrators' to say.
         arranges(kind) ? button('Move', () => moveDialog(kind, node), { icon: 'arrow-right-to-bracket' }) : null,
@@ -273,7 +282,7 @@ export function show(container) {
     h('div.page-head',
       h('h1', 'Projects'),
       h('div.card-actions',
-        button('Upload a file', uploadProject, { icon: 'upload', kind: 'primary' }),
+        button('Upload a file', () => { closePart(); openUpload(); }, { icon: 'upload', kind: 'primary' }),
         button('New collection', () => newCollection('private', '#'), { icon: 'folder-plus' }),
         arranges('public') ? button('New public collection', () => newCollection('public', '#'), { icon: 'folder-plus' }) : null)),
     uploadHelp(),

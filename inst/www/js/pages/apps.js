@@ -80,7 +80,7 @@ export function show(container) {
     fill(changes, h('div.card',
       h('h2', 'What apps changed'),
       h('p.hint', 'Every change an app made through ATIMA: uploads, edits, copies, sharing, publishing and deleting. Reading and analysing are not listed. ',
-        'A deleted project can be restored from "Deleted" on the Projects page.'),
+        'A deleted project can be restored from "Deleted" under Projects.'),
       list.length === 0 ? h('p.empty', 'No app has changed anything.') :
         h('div.table-scroll', h('table.data.wrap.changes',
           h('thead', h('tr', h('th', 'When'), h('th', 'What changed'), h('th', 'Project'), h('th', 'App'), h('th', 'Tool'))),

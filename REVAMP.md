@@ -1586,3 +1586,35 @@ most of the gaps atima had worked around (the list sent to mieco, items
   script is what ran.
 - Methods: calls in backticks in the plain text, no gap around the code
   in the tab and the Report.
+
+### The header holds the project; the sidebar the analysis; uploads step by step (2026-12-10)
+
+- **Sidebar**: Explore (Guided Analysis and the ten areas), Import, and
+  About, which now starts with Home. Home, Projects, the Dataset group
+  and Report are gone from it; Home is still a page and the address with
+  no page (`#/`) still shows it. The removed pages are gone as pages (no
+  redirects: the site is not in production).
+- **Header**: Upload, then Projects, in the same style. Under the
+  project's title a row of quiet buttons: Summary, Metadata, Taxonomy,
+  Roles, Sharing (only on a server with accounts, as before), Report. Each
+  opens over the page (`js/modals.js`, `modal()` in `js/widgets.js`),
+  drawn by its page module as before and following the project
+  (`onBiom`); Roles is its dialog (`openRoles()`), which offers "Skip for
+  now" to a project never confirmed. One window at a time; a link inside
+  to another page closes it. The row scrolls sideways in a narrow bar.
+  Dialogs have an x too.
+- **Upload** (`js/upload.js`): six steps in a window: the counts (chosen
+  or dropped), the metadata, taxonomy and tree (optional, "Skip"), the
+  name (the file's), the data type ("auto: <detected>"), rarefying (the
+  Preparation dialog's depth control, `depthControl()`) and the roles (the
+  Roles dialog's editor), then "Create project". The counts are sent on
+  the first Next (`/api/project/upload`, which makes the project and opens
+  it), the other files on the second (`upload_component`); a refusal shows
+  on its step in the server's words. Going back sends nothing again; a
+  file changed or taken away makes the project again from the counts.
+  "Create project" stores the state and saves under the name, and the
+  project opens on its first analysis page. Until then the page behind
+  stays with the project that was open (`wizard` in the store). Cancel
+  opens that project again (from where it was saved) and leaves the new
+  one (`/api/tree/leave`), which the cleanup erases. No new routes. The
+  `#/confirm` screen is gone.

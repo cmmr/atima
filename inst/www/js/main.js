@@ -9,45 +9,36 @@
 import { h, fill, icon, button } from './dom.js';
 import { startSession, loadSchema, startHeartbeat, call } from './api.js';
 import { showError, showCrash, bugReport, errorText, isFailure, menu } from './widgets.js';
-import { uploadProject, saveProject, signIn, signOut, afterSignIn, followSignIns } from './actions.js';
+import { saveProject, signIn, signOut, afterSignIn, followSignIns } from './actions.js';
+import { openUpload } from './upload.js';
+import { openPart, projectButtons } from './modals.js';
 import * as A from './address.js';
 import * as store from './store.js';
 
 import * as home      from './pages/home.js';
-import * as projects  from './pages/projects.js';
-import * as summary   from './pages/summary.js';
-import * as datatable from './pages/datatable.js';
-import * as sharing   from './pages/sharing.js';
 import * as analysis  from './pages/analysis.js';
-import * as confirm   from './pages/confirm.js';
 import * as legacy    from './pages/legacy.js';
 import * as privacy   from './pages/privacy.js';
 import * as cite      from './pages/cite.js';
 import * as apps      from './pages/apps.js';
 import * as usage     from './pages/usage.js';
 import * as errors    from './pages/errors.js';
-import * as report    from './pages/report.js';
 import * as guided    from './pages/guided.js';
 import { watchLabels } from './label-align.js';
-import { openRoles } from './pages/confirm.js';
 import { visited } from './recent.js';
 
+// The pages. The open project's own parts (its Summary, Metadata, Taxonomy,
+// Roles, Sharing and Report) and the Projects are not pages: they open
+// over the page on screen, from the bar across the top (`modals.js`).
 const pages = {
   home:     { show: home.show },
-  projects: { show: projects.show },
-  summary:  { show: summary.show },
-  metadata: { show: c => datatable.show(c, 'metadata') },
-  taxonomy: { show: c => datatable.show(c, 'taxonomy') },
-  sharing:  { show: sharing.show },
   page:     { show: analysis.show },
-  confirm:  { show: confirm.show },
   legacy:   { show: legacy.show },
   privacy:  { show: privacy.show },
   cite:     { show: cite.show },
   apps:     { show: apps.show },
   usage:    { show: usage.show },
   errors:   { show: errors.show },
-  report:   { show: report.show },
   guided:   { show: guided.show },
 };
 
@@ -70,17 +61,6 @@ function navLink(hash, label, ico, title = null) {
   return h('a.nav-link', { href: hash, title, dataset: { hash } }, ico ? icon(ico) : null, h('span', label));
 }
 
-/** Roles: a dialog over the open page, not a page of its own (`openRoles()`). */
-function rolesLink() {
-  const a = navLink('#/confirm', 'Roles', null, 'Data type and roles of the metadata columns');
-  a.addEventListener('click', e => {
-    if (e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
-    e.preventDefault();
-    openRoles();
-  });
-  return a;
-}
-
 /** A link that leaves the app: it opens in a new tab and says so. */
 function navOutside(url, label, title) {
   return h('a.nav-link', { href: url, title, target: '_blank', rel: 'noopener noreferrer' },
@@ -98,9 +78,9 @@ function unmet(page, biom) {
   if (types.length && !types.includes(state.data_type)) return `Needs ${types.join(' or ')}.`;
   if (needs.tree && !(biom && biom.tree)) return 'Needs a phylogenetic tree.';
   const roles = (needs.roles || []).filter(r => !(state.roles || {})[r]);
-  if (roles.length) return `Needs the ${roles.join(' and ')} role${roles.length > 1 ? 's' : ''}: set it under Dataset, Roles.`;
+  if (roles.length) return `Needs the ${roles.join(' and ')} role${roles.length > 1 ? 's' : ''}: set it under Roles.`;
   const any = needs.any_roles || [];
-  if (any.length && !any.some(r => (state.roles || {})[r])) return `Needs the ${any.join(' or ')} role: set one under Dataset, Roles.`;
+  if (any.length && !any.some(r => (state.roles || {})[r])) return `Needs the ${any.join(' or ')} role: set one under Roles.`;
   return null;
 }
 
@@ -122,31 +102,23 @@ function buildNav() {
       return a;
     })));
 
+  // The analysis, and nothing else: the project's own parts and the
+  // Projects are in the bar across the top.
   fill(nav,
-    navLink('#/home', 'Home', 'house'),
-    navLink('#/projects', 'Projects', 'folder-open'),
-    h('details.nav-group',
-      h('summary', icon('database'), h('span', 'Dataset'), icon('chevron-down', 'nav-arrow')),
-      navLink('#/summary', 'Summary'),
-      navLink('#/metadata', 'Metadata'),
-      navLink('#/taxonomy', 'Taxonomy'),
-      // In a dialog over the page that is open, which keeps its place.
-      rolesLink(),
-      store.hasAccounts() ? navLink('#/sharing', 'Sharing') : null),
     // Explore: the analysis pages, chosen by the user. Beside it, Guided
     // Analysis walks through them, one workflow at a time.
     h('div.nav-heading', h('span', 'Explore'),
       navLink('#/guided', 'Guided Analysis', 'route', 'Workflows that walk you through an analysis, step by step')),
     groups,
-    // The results kept from the pages, made into one report.
-    navLink('#/report', 'Report', 'file-lines', 'The results kept for this project\'s report'),
     // Only when the administrator registered an older installation, and
     // only for someone the imported projects can belong to.
     store.get('conf').legacy && store.hasAccount() ? navLink('#/legacy', 'Import', 'file-import', 'Import from an older atima') : null,
-    // About the software: how to use it, how to cite it, where its code is,
-    // and what this copy keeps and on what terms it is used.
+    // About the software: what it is (the Home page), how to use it, how to
+    // cite it, where its code is, and what this copy keeps and on what
+    // terms it is used.
     h('details.nav-group',
       h('summary', icon('circle-info'), h('span', 'About'), icon('chevron-down', 'nav-arrow')),
+      navLink('#/home', 'Home', null, 'What ATIMA is, and the ways in'),
       navOutside(DOCS_URL, 'Docs', 'Documentation and tutorials (opens in a new tab)'),
       navLink('#/cite', 'Cite', null, 'How to cite ATIMA and mieco'),
       navOutside(SOURCE_URL, 'GitHub', 'Source code and issue tracker (opens in a new tab)'),
@@ -220,7 +192,7 @@ function initials(name) {
 function accountControl(conf) {
 
   const places = [
-    { label: 'My projects', icon: 'folder-open', href: '#/projects' },
+    { label: 'My projects', icon: 'folder-open', onclick: () => openPart('projects') },
     conf.legacy && store.hasAccount() ? { label: 'Import older projects', icon: 'file-import', href: '#/legacy' } : null,
     // The AI apps that use ATIMA for this person, and what they changed.
     { label: conf.auth === 'oidc' ? 'Connected apps' : 'AI apps', icon: 'plug', href: '#/apps' },
@@ -269,7 +241,7 @@ function accountControl(conf) {
 
 function buildTopbar() {
 
-  const biom = store.get('biom');
+  const biom = shownBiom();
   const conf = store.get('conf');
 
   const account = accountControl(conf);
@@ -277,16 +249,22 @@ function buildTopbar() {
   fill(topbar,
     h('button.nav-toggle', { type: 'button', title: 'Show or hide the navigation', 'aria-label': 'Navigation',
       'aria-controls': 'nav', 'aria-expanded': String(navIsOpen()), onclick: () => setNav(!navIsOpen()) }, icon('bars')),
-    // Someone who can edit the project changes its title and description
-    // from here; for anyone else the title leads to the project's summary.
-    biom.is_editor
-      ? h('button.project-title', { type: 'button', title: `${biom.title}: edit the title and description`,
-          onclick: () => saveProject({ details: true }) }, h('span', biom.title), icon('pen', 'project-title-edit'))
-      : h('a.project-title', { href: '#/summary', title: `The open project: ${biom.title}` }, biom.title),
-    biom.is_saved ? null : h('button.tag.warn', { type: 'button', title: 'Your working copy has changes that are not saved. Click to save.',
-      onclick: () => saveProject({ copy: !biom.is_editor }) }, 'unsaved'),
+    // The open project: its title, and under it a row of quiet buttons for
+    // its parts, which open over the page (`modals.js`).
+    biom ? h('div.topbar-project',
+      h('div.topbar-title',
+        // Someone who can edit the project changes its title and description
+        // from here; for anyone else the title opens the project's summary.
+        biom.is_editor
+          ? h('button.project-title', { type: 'button', title: `${biom.title}: edit the title and description`,
+              onclick: () => saveProject({ details: true }) }, h('span', biom.title), icon('pen', 'project-title-edit'))
+          : h('button.project-title', { type: 'button', title: `The open project: ${biom.title}`, onclick: () => openPart('summary') }, h('span', biom.title)),
+        biom.is_saved ? null : h('button.tag.warn', { type: 'button', title: 'Your working copy has changes that are not saved. Click to save.',
+          onclick: () => saveProject({ copy: !biom.is_editor }) }, 'unsaved')),
+      projectButtons(biom)) : h('span.topbar-project', h('span.project-title', 'No project is open')),
     h('span.topbar-space'),
-    button('Upload', uploadProject, { icon: 'upload', kind: 'on-dark', title: 'Upload a file as a new project' }),
+    button('Upload', () => openUpload(), { icon: 'upload', kind: 'on-dark', title: 'Make a new project from your files' }),
+    button('Projects', () => openPart('projects'), { icon: 'folder-open', kind: 'on-dark', title: 'Your projects and the public ones' }),
     account);
 }
 
@@ -308,10 +286,29 @@ function showPage() {
   markNav();
 }
 
-/** The project changed: keep the address, the bar, the navigation and the page in step. */
-function projectChanged(biom, before) {
+// While a new project is being made from the user's files (`upload.js`),
+// the session's project is the new one, but the page, the bar and the
+// address stay with the one that was open, until the steps end: then they
+// follow whichever project is open.
+let held = null;   // {before, hash}: the project and the address when the steps began
 
-  if (!biom) return;
+/** The project the bar shows: the one that was open while the steps hold it. */
+function shownBiom() { return held ? held.before : store.get('biom'); }
+
+function holdPage(on) {
+  if (on) { if (!held) held = { before: store.get('biom'), hash: window.location.hash }; return; }
+  if (!held) return;
+  const { before, hash } = held;
+  held = null;
+  // The steps sent the tab to another page (the new project's first): it
+  // is shown with the project, and the page that was there need not follow.
+  projectChanged(store.get('biom'), before, { page: window.location.hash === hash });
+}
+
+/** The project changed: keep the address, the bar, the navigation and the page in step. */
+function projectChanged(biom, before, { page = true } = {}) {
+
+  if (!biom || held) return;
 
   // The address names the open project, by a key that is safe to show.
   const path = `/${biom.project_key}`;
@@ -324,6 +321,7 @@ function projectChanged(biom, before) {
 
   if (!current) return;
   buildTopbar();
+  if (!page) return;
   if (current.onBiom) current.onBiom(biom, before); else showPage();
 }
 
@@ -353,6 +351,7 @@ async function start() {
   }
 
   store.on('biom', projectChanged);
+  store.on('wizard', holdPage);
   store.on('conf', () => { buildNav(); buildTopbar(); markNav(); });
 
   // Back from signing in: the page this tab showed, and what was kept.
@@ -374,15 +373,17 @@ async function start() {
   // from this tab or another: follow it from whichever page is open.
   if (store.get('conf').legacy && store.hasAccount()) legacy.watchImport();
 
-  // A file dropped anywhere on the page is uploaded as a new project.
+  // A file dropped anywhere on the page starts a new project with it
+  // (`upload.js`). Over a dialog it is not taken, nor opened by the browser.
   const hasFile = e => e.dataTransfer && [...e.dataTransfer.types].includes('Files');
   window.addEventListener('dragover', e => { if (hasFile(e)) { e.preventDefault(); document.body.classList.add('dropping'); } });
   window.addEventListener('dragleave', e => { if (!e.relatedTarget) document.body.classList.remove('dropping'); });
   window.addEventListener('drop', e => {
     document.body.classList.remove('dropping');
-    if (!hasFile(e) || document.querySelector('dialog[open]')) return;
+    if (!hasFile(e)) return;
     e.preventDefault();
-    if (e.dataTransfer.files[0]) uploadProject(e.dataTransfer.files[0]);
+    if (document.querySelector('dialog[open]')) return;
+    if (e.dataTransfer.files[0]) openUpload(e.dataTransfer.files[0]);
   });
 }
 

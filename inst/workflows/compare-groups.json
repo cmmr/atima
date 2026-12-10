@@ -7,7 +7,7 @@
   "requires": {
     "columns": [
       { "class": "categorical", "min_levels": 2, "says": "a column that puts the samples into two or more groups",
-        "how": "Add such a column to the sample metadata (Dataset, Metadata, Replace), or on the Roles page read a column as categories rather than numbers or ignored." }
+        "how": "Add such a column to the sample metadata (Metadata, beneath the project's title, then Replace the metadata), or on the Roles page read a column as categories rather than numbers or ignored." }
     ]
   },
   "asks": [

@@ -1,7 +1,9 @@
 // The home page: what atima is, and the ways in.
 
 import { h, fill, button } from '../dom.js';
-import { uploadProject, uploadHelp, go } from '../actions.js';
+import { uploadHelp } from '../actions.js';
+import { openUpload } from '../upload.js';
+import { openPart } from '../modals.js';
 import * as store from '../store.js';
 
 const examples = [
@@ -35,8 +37,8 @@ export function show(container) {
       h('h1', 'Explore your microbiome data'),
       h('p', 'Upload your counts, or drop the file anywhere on this page, to compare diversity, taxa abundance and statistics across your samples, and take the figures and the R code with you.'),
       h('div.hero-actions',
-        button('Upload a file', uploadProject, { icon: 'upload', kind: 'primary large' }),
-        button('Browse projects', () => go('#/projects'), { icon: 'folder-open', kind: 'large' })),
+        button('Upload a file', () => openUpload(), { icon: 'upload', kind: 'primary large' }),
+        button('Browse projects', () => openPart('projects'), { icon: 'folder-open', kind: 'large' })),
       uploadHelp()),
 
     h('section.two-col',

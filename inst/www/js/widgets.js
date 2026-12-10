@@ -30,8 +30,13 @@ export function dialog({ title, body, buttons = [{ label: 'Close', value: null }
       el.close();
     }, { kind: b.kind || '' })));
 
+    // The x in the corner dismisses it, as Escape does (`null`). It comes
+    // last, so that the keyboard starts where it did before it was there.
+    const x = h('button.dialog-x', { type: 'button', title: 'Close', 'aria-label': 'Close',
+      onclick: () => { result = null; el.close(); } }, icon('xmark'));
+
     const el = h('dialog', { class: wide ? 'wide' : '' },
-      h('h2', title), h('div.dialog-body', body), problem, footer);
+      h('h2', title), h('div.dialog-body', body), problem, footer, x);
 
     // A click outside the dialog, on the page behind it, closes it as
     // Escape does (dismissed, `null`). A press that starts inside, such as
@@ -51,6 +56,63 @@ export function dialog({ title, body, buttons = [{ label: 'Close', value: null }
     document.body.append(el);
     el.showModal();
   });
+}
+
+/**
+ * A window over the page for work that takes a while: a project's Summary,
+ * its Metadata, the Projects, the upload's steps. A title with an x to
+ * close it, a body that scrolls when its content is long, and a foot for
+ * buttons (hidden until something is put in it). The x, Escape and a
+ * click on the page behind it close it, unless `canClose()` says no. The
+ * keyboard's focus goes back where it was when it closes.
+ *
+ * @param {object} opts  `title`; `size`: 'large' (tables, the Report),
+ *   'wide' or 'medium'; `className`; `canClose()`: false keeps it open;
+ *   `onclose()`: called once, when it has closed.
+ * @return {{el, body, foot, close(), tryClose(), setTitle(text)}}
+ */
+export function modal({ title, size = 'large', className = '', canClose = null, onclose = null }) {
+
+  const titleId = newId('modal-title');
+  const heading = h('h2.modal-title', { id: titleId }, title);
+  const body    = h('div.modal-body');
+  const foot    = h('div.modal-foot', { hidden: true });
+  const x       = h('button.modal-x', { type: 'button', title: 'Close', 'aria-label': 'Close' }, icon('xmark'));
+  const el      = h('dialog.modal', { class: `${size} ${className}`.trim(), 'aria-labelledby': titleId },
+    h('div.modal-head', heading, x), body, foot);
+
+  const tryClose = () => { if (canClose && canClose() === false) return false; el.close(); return true; };
+
+  x.addEventListener('click', tryClose);
+  // Escape: the browser's "cancel", which would close it without asking.
+  // (A file chooser that was cancelled sends one too, which bubbles here.)
+  el.addEventListener('cancel', e => { if (e.target !== el) return; e.preventDefault(); tryClose(); });
+
+  // A click on the page behind it, as in `dialog()`: a press that starts
+  // inside and ends outside does not count.
+  const outside = e => {
+    const r = el.getBoundingClientRect();
+    return e.target === el && (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom);
+  };
+  let pressedOutside = false;
+  el.addEventListener('mousedown', e => { pressedOutside = outside(e); });
+  el.addEventListener('click', e => {
+    if (pressedOutside && outside(e)) tryClose();
+    pressedOutside = false;
+  });
+
+  let closed = false;
+  el.addEventListener('close', () => {
+    if (closed) return;
+    closed = true;
+    el.remove();
+    if (onclose) onclose();
+  });
+
+  document.body.append(el);
+  el.showModal();
+
+  return { el, body, foot, tryClose, close: () => el.close(), setTitle: text => { heading.textContent = text; } };
 }
 
 /** Ask a yes/no question. Resolves to true or false. */

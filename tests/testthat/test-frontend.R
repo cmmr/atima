@@ -105,8 +105,8 @@ test_that("what can be uploaded is said beside the upload buttons, with the limi
   for (word in c("BIOM", "QIIME 2 artifacts and mothur files cannot be read yet", "tab-separated", "maxUploadMb()", "Templates"))
     expect_match(help, word, fixed = TRUE)
 
-  for (page in c("home.js", "projects.js"))
-    expect_match(read_text(www("js", "pages", page)), "uploadHelp()", fixed = TRUE)
+  for (page in c("pages/home.js", "pages/projects.js", "upload.js"))
+    expect_match(read_text(www("js", page)), "uploadHelp()", fixed = TRUE)
 
   # The limit is the server's, and a file over it is not sent.
   expect_match(actions, "store.get('conf').max_upload_mb", fixed = TRUE)
@@ -251,8 +251,8 @@ test_that("the navigation lists the ten areas and their pages, with short labels
 
   # The links written in main.js: navLink('#/page', 'Label', ...).
   labels <- all_matches(main, "navLink\\('#/[a-z]{1,20}', '\\K[^']+(?=')")
-  expect_gte(length(labels), 8)
-  expect_true(all(c("Import", "Privacy", "Cite", "Roles") %in% labels))
+  expect_gte(length(labels), 6)
+  expect_true(all(c("Import", "Privacy", "Cite", "Home") %in% labels))
   labels <- c(labels, all_matches(main, "navOutside\\([A-Z_]{1,20}, '\\K[^']+(?=')"))
   expect_true(all(c("Docs", "GitHub") %in% labels))
   # Short, apart from "Guided Analysis", the one link that stands out.
@@ -784,7 +784,7 @@ test_that("Guided Analysis is beside Explore and on the summary, and its stepper
   expect_match(guided, "analysis.show(pageBox, step.page, null, {", fixed = TRUE)
   expect_no_match(guided, "/api/page/run|/api/report/keep")
   for (said in c("'Keep for the report'", "'Kept for the report'", "'Reset to suggested'", " Changed from the suggested settings ",
-                 "'Open in Explore'", "'Back'", "'Skip'", "'Next'", "'Finish: open the Report'", "go('#/report')"))
+                 "'Open in Explore'", "'Back'", "'Skip'", "'Next'", "'Finish: open the Report'", "openPart('report')"))
     expect_match(guided, said, fixed = TRUE, info = said)
 
   # The embedded page says where its runs and kept results came from, and
@@ -808,12 +808,13 @@ test_that("Guided Analysis is beside Explore and on the summary, and its stepper
 })
 
 
-test_that("a project whose state was never confirmed opens on the confirmation screen, an imported one too", {
+test_that("a project whose state was never confirmed opens with its roles to check, an imported one too", {
 
   testthat::skip_if_not_installed("V8")
 
   actions <- read_text(www("js", "actions.js"))
   confirm <- read_text(www("js", "pages", "confirm.js"))
+  upload  <- read_text(www("js", "upload.js"))
 
   # A project imported from atima 2 has a stored state, its old depth, but
   # nothing confirmed: it is due all the same (R8; it was not before).
@@ -826,14 +827,147 @@ test_that("a project whose state was never confirmed opens on the confirmation s
   expect_false(ctx$get("confirmDue({ stored: { confirmed: true, roles: {} } })"))
   expect_false(ctx$get("confirmDue(null)"))
 
-  # After an upload, and on opening a project its user can save; the screen
-  # then shows the guesses, with "Skip for now".
-  expect_match(actions, "go(confirmDue(biom) ? '#/confirm' : '#/summary');", fixed = TRUE)
-  expect_match(actions, "go(biom && biom.is_editor && confirmDue(biom) ? '#/confirm' : '#/summary');", fixed = TRUE)
+  # Opening a project its user can save shows the Roles dialog with the
+  # guesses and "Skip for now"; an upload confirms them among its steps.
+  expect_match(actions, "if (checkRoles && biom && biom.is_editor && confirmDue(biom)) checkRoles();", fixed = TRUE)
+  expect_match(read_text(www("js", "pages", "projects.js")), "openProject(nodeId, openRoles)", fixed = TRUE)
   expect_match(confirm, "const fresh    = confirmDue(biom);", fixed = TRUE)
+  expect_match(confirm, "ed.fresh ? { label: 'Skip for now', value: 'skip' }", fixed = TRUE)
+  expect_match(upload, "roles = rolesEditor(biom);", fixed = TRUE)
+  # No page of its own any more.
+  expect_no_match(actions, "#/confirm", fixed = TRUE)
   # A column's class is set on the Metadata page, not here: the roles send
   # back the classes in force.
   expect_no_match(confirm, "Metadata columns", fixed = TRUE)
   expect_match(confirm, "columns: state.columns || {},", fixed = TRUE)
   expect_no_match(paste(actions, confirm, read_text(www("js", "pages", "summary.js"))), "Object.keys(biom.stored)", fixed = TRUE)
+})
+
+
+test_that("the sidebar holds the analysis; Home is under About; the project's parts open over the page", {
+
+  main   <- read_text(www("js", "main.js"))
+  modals <- read_text(www("js", "modals.js"))
+
+  # Gone from the navigation and from the pages: Projects, the Dataset
+  # group (Summary, Metadata, Taxonomy, Roles, Sharing) and the Report.
+  for (gone in c("'#/projects'", "'#/summary'", "'#/metadata'", "'#/taxonomy'", "'#/sharing'", "'#/report'", "'#/confirm'", "'Dataset'"))
+    expect_no_match(main, gone, fixed = TRUE)
+  pages <- sub("(?s).*const pages = \\{(.*?)\n\\};.*", "\\1", main, perl = TRUE)
+  keys  <- all_matches(pages, "(?m)^  \\K[a-z]+(?=:)")
+  expect_true(all(c("home", "page", "guided", "privacy", "cite") %in% keys))
+  expect_length(intersect(keys, c("projects", "summary", "metadata", "taxonomy", "sharing", "report", "confirm")), 0L)
+
+  # Home is the About group's first entry, and the address with no page
+  # still shows it.
+  about <- sub("(?s).*h\\('span', 'About'\\)(.*?)\\)\\);\n.*", "\\1", main, perl = TRUE)
+  expect_match(about, "^[^\n]*\n\\s*navLink\\('#/home', 'Home'", perl = TRUE)
+  expect_match(read_text(www("js", "address.js")), "const [, page = 'home',", fixed = TRUE)
+
+  # The bar across the top: Upload, then Projects, in the same style; and
+  # under the project's title its parts, in this order, each opening over
+  # the page.
+  expect_match(main, "button('Upload', () => openUpload(), { icon: 'upload', kind: 'on-dark',", fixed = TRUE)
+  expect_match(main, "button('Projects', () => openPart('projects'), { icon: 'folder-open', kind: 'on-dark',", fixed = TRUE)
+  expect_lt(regexpr("button('Upload'", main, fixed = TRUE), regexpr("button('Projects'", main, fixed = TRUE))
+  expect_match(main, "projectButtons(biom)", fixed = TRUE)
+  items <- all_matches(modals, "item\\('[a-z]+', '\\K[A-Za-z]+(?=')")
+  expect_identical(items, c("Summary", "Metadata", "Taxonomy", "Roles", "Sharing", "Report"))
+  # Sharing only where there are accounts, as its link was.
+  expect_match(modals, "store.hasAccounts() ? item('sharing'", fixed = TRUE)
+  expect_match(modals, "() => openRoles()", fixed = TRUE)
+
+  # Each part is its page's own drawing, not a copy of it.
+  for (call in c("summary.show(c)", "datatable.show(c, 'metadata')", "datatable.show(c, 'taxonomy')", "sharing.show(c)",
+                 "report.show(c)", "projects.show(c)"))
+    expect_match(modals, call, fixed = TRUE, info = call)
+  # It follows the project, cleans up after itself, and goes when a link
+  # in it leads to another page.
+  expect_match(modals, "store.on('biom'", fixed = TRUE)
+  expect_match(modals, "if (api.destroy) api.destroy();", fixed = TRUE)
+  expect_match(modals, "window.addEventListener('hashchange', leave);", fixed = TRUE)
+
+  # No page sends the user to a page that is gone.
+  for (file in own_files("\\.js$"))
+    expect_no_match(read_text(www(file)), "go\\('#/(projects|summary|metadata|taxonomy|sharing|report|confirm)'\\)", info = file)
+})
+
+
+test_that("a window over the page closes by its x, Escape and a click beside it, and scrolls inside", {
+
+  widgets <- read_text(www("js", "widgets.js"))
+  css     <- read_text(www("css", "app.css"))
+
+  modal <- sub("(?s).*(export function modal\\(.*?\n\\}\n).*", "\\1", widgets, perl = TRUE)
+  expect_match(modal, "h('button.modal-x'", fixed = TRUE)
+  expect_match(modal, "x.addEventListener('click', tryClose);", fixed = TRUE)
+  expect_match(modal, "el.addEventListener('cancel', e => { if (e.target !== el) return; e.preventDefault(); tryClose(); });", fixed = TRUE)
+  expect_match(modal, "if (pressedOutside && outside(e)) tryClose();", fixed = TRUE)
+  expect_match(modal, "el.showModal();", fixed = TRUE)
+  # Dialogs have the x too, last, so that the keyboard starts where it did.
+  expect_match(widgets, "h('h2', title), h('div.dialog-body', body), problem, footer, x);", fixed = TRUE)
+
+  # The body scrolls; the large ones take most of the window, and all of
+  # it on a narrow screen.
+  expect_match(css, ".modal-body { flex: 1 1 auto; min-height: 0; overflow: auto;", fixed = TRUE)
+  expect_match(css, "dialog.modal.large { width: min(1240px, 96vw); height: calc(100dvh - 48px); }", fixed = TRUE)
+  expect_match(css, "dialog.modal.large { width: 100vw;", fixed = TRUE)
+  # The parts' row scrolls sideways rather than overflowing the bar.
+  expect_match(css, ".project-parts { display: flex; gap: 2px; min-width: 0; margin-left: -6px; padding-right: 14px; overflow-x: auto;", fixed = TRUE)
+
+  # What the page clicks for the user (a file chooser, a download) goes in
+  # the dialog on top, since the page behind it is inert.
+  expect_match(read_text(www("js", "dom.js")), "topLayer().append(a);", fixed = TRUE)
+  expect_match(read_text(www("js", "actions.js")), "topLayer().append(input);", fixed = TRUE)
+})
+
+
+test_that("the upload's steps reuse the app's controls and routes, show refusals on their step, and leave nothing when cancelled", {
+
+  upload <- read_text(www("js", "upload.js"))
+  main   <- read_text(www("js", "main.js"))
+
+  # Six steps, in order, with a step indicator and Back, Next and Cancel.
+  steps <- all_matches(upload, "\\{ id: '[a-z]+',\\s+label: '\\K[^']+(?=' \\})")
+  expect_identical(steps, c("Counts", "More files", "Name", "Values", "Depth and roles", "Finish"))
+  expect_match(upload, "h('ol.wizard-steps')", fixed = TRUE)
+  for (b in c("button('Cancel'", "button('Back'", "button('Next'"))
+    expect_match(upload, b, fixed = TRUE, info = b)
+  # The optional files are skipped with one click.
+  expect_match(upload, "? 'Skip'", fixed = TRUE)
+
+  # The data type says "auto: <detected>"; the depth is the Preparation
+  # dialog's control, the roles the Roles dialog's editor.
+  expect_match(upload, "`auto: ${label(detected).toLowerCase()}`", fixed = TRUE)
+  expect_match(upload, "depthControl({ biom,", fixed = TRUE)
+  expect_match(read_text(www("js", "preparation.js")), "const dc = depthControl({ biom, depth: prep.depth, autoDepth, counts, notes, samples });", fixed = TRUE)
+  expect_match(upload, "roles.rolesSection", fixed = TRUE)
+
+  # Every route the steps call exists, and none of them is new.
+  routes <- unique(all_matches(upload, "call\\('\\K/api/[a-z_/]+(?=')"))
+  expect_setequal(routes, c("/api/project/upload", "/api/project/upload_component", "/api/project/state",
+                            "/api/project/save", "/api/tree/select", "/api/tree/leave"))
+  for (path in routes) expect_false(is.null(match_route("POST", path)), info = path)
+
+  # A refusal is shown on its step, in the server's words.
+  expect_match(upload, "problem.file = refused(", fixed = TRUE)
+  expect_match(upload, "problem.more = refused(", fixed = TRUE)
+  expect_match(upload, "const lines = refusalLines(err);", fixed = TRUE)
+  # Going back sends nothing again; a file changed or taken away makes the
+  # project again.
+  expect_match(upload, "if (!force && applied.counts === file) return 'kept';", fixed = TRUE)
+  expect_match(upload, "if (PARTS.some(p => applied[p.id] && applied[p.id] !== chosen[p.id])) {", fixed = TRUE)
+  expect_match(upload, "if (old && old !== made) await leave(old);", fixed = TRUE)
+  # Cancelled: the project that was open opens again, the new one is left.
+  expect_match(upload, "await call('/api/tree/select', { node_id: backTo });", fixed = TRUE)
+  expect_match(upload, "await leave(node);", fixed = TRUE)
+  # Meanwhile the page behind stays with the project that was open.
+  expect_match(upload, "store.set('wizard', true);", fixed = TRUE)
+  expect_match(main, "store.on('wizard', holdPage);", fixed = TRUE)
+  expect_match(main, "if (!biom || held) return;", fixed = TRUE)
+
+  # Upload buttons and a file dropped on the page open the steps.
+  for (file in c("js/main.js", "js/pages/home.js", "js/pages/projects.js"))
+    expect_match(read_text(www(file)), "openUpload(", fixed = TRUE, info = file)
+  expect_match(main, "if (e.dataTransfer.files[0]) openUpload(e.dataTransfer.files[0]);", fixed = TRUE)
 })

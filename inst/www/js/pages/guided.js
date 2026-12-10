@@ -18,7 +18,8 @@
 import { h, fill, icon, button, debounce } from '../dom.js';
 import { call } from '../api.js';
 import { showError, spinner } from '../widgets.js';
-import { go } from '../actions.js';
+import { go, landing } from '../actions.js';
+import { openPart } from '../modals.js';
 import * as A from '../address.js';
 import * as store from '../store.js';
 import * as analysis from './analysis.js';
@@ -86,7 +87,7 @@ function showList(container) {
 
     fill(container, h('div.page.guided-list',
       h('div.page-head', h('h1', icon('route'), ' Guided Analysis'),
-        button('Explore on your own', () => go('#/summary'), { icon: 'compass', title: 'Choose analysis pages yourself, from the navigation' })),
+        button('Explore on your own', () => go(landing()), { icon: 'compass', title: 'Choose analysis pages yourself, from the navigation' })),
       h('p', 'Pick the question you want to answer. A few questions about your study set up each step; ',
         'every step is an Explore page with its settings chosen for you, which you can change, and the results you keep make the Report.'),
       h('div.guided-cards', can.map(card)),
@@ -311,7 +312,7 @@ function showStep(container, id, number) {
   async function finish() {
     try { await flush({ finished: true }); }
     catch (err) { showError(err); return; }
-    go('#/report');
+    openPart('report');
   }
 
   function drawChanged(changed) {

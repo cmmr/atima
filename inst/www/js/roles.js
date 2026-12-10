@@ -148,7 +148,7 @@ export async function followChoice(schema, name, value) {
         h('p', `The project's ${label} ${[].concat(now).length > 1 ? 'are' : 'is'} ${quoted([].concat(now))}, which every analysis page starts from.`),
         h('p', `Make ${quoted(cols)} the ${label} instead, so that the other pages start from ${cols.length > 1 ? 'them' : 'it'} too?`),
         h('label.inline.role-ask', never, 'Don\'t ask me again'),
-        h('p.hint', 'The roles are under Dataset, Roles, where asking can be switched back on.') ],
+        h('p.hint', 'The roles are under Roles, beneath the project\'s title, where asking can be switched back on.') ],
       buttons: [
         { label: 'Only this page', value: false },
         { label: 'Make it the default', value: true, kind: 'primary' } ] });
@@ -160,7 +160,7 @@ export async function followChoice(schema, name, value) {
   try { await call('/api/project/state', { state }); }
   catch (err) { showError(err); return false; }
   notify(now === null
-    ? `${quoted(cols)} ${cols.length > 1 ? 'are' : 'is'} now the project's ${label}: every page starts from ${cols.length > 1 ? 'them' : 'it'}. Change it under Dataset, Roles.`
+    ? `${quoted(cols)} ${cols.length > 1 ? 'are' : 'is'} now the project's ${label}: every page starts from ${cols.length > 1 ? 'them' : 'it'}. Change it under Roles.`
     : `The project's ${label} ${cols.length > 1 ? 'are' : 'is'} now ${quoted(cols)}.`, 'ok');
   return true;
 }

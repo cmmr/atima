@@ -327,7 +327,7 @@ mcp_write_tools <- function (project, samples) {
       title       = "Delete a project",
       description = paste(
         "Delete a project, for everyone who has it. A deleted project is kept for a while, during which its editors",
-        "can restore it from the Projects page of the web interface; no tool restores it. Takes `confirm`." ),
+        "can restore it from Projects (under Deleted) in the web interface; no tool restores it. Takes `confirm`." ),
       permission  = "editor",
       read_only   = FALSE,
       destructive = TRUE,
@@ -727,7 +727,7 @@ tool_delete_project <- function (REQ, project, confirm = FALSE) {
   days    <- REQ[['CONFIG']][['trash_ttl']] %/% 86400
 
   kept <- sprintf(
-    "It is kept for %i days, during which its editors can restore it from the Projects page of the web interface.", as.integer(days))
+    "It is kept for %i days, during which its editors can restore it from Projects (under Deleted) in the web interface.", as.integer(days))
 
   if (!confirm) {
 

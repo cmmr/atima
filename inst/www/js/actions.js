@@ -1,7 +1,7 @@
 // Things the user can do to the open project or their account from more
 // than one page: upload, save, publish, a new share link, sign in and out.
 
-import { h, fill, icon, button, serverHtml, newId } from './dom.js';
+import { h, fill, icon, button, serverHtml, newId, topLayer } from './dom.js';
 import { call, startSession, rememberForSignIn, ApiError } from './api.js';
 import { dialog, confirm, notify, showError } from './widgets.js';
 import * as store from './store.js';
@@ -9,14 +9,25 @@ import * as store from './store.js';
 /** Go to a page of the app. */
 export function go(hash) { window.location.hash = hash; }
 
+/**
+ * Where a project opens: the first analysis page, in the Data check area
+ * (REVAMP.md, "Upload"). The Home page if there is none.
+ */
+export function landing() {
+  for (const area of (store.get('schema') || {}).areas || [])
+    for (const page of area.pages || []) if (page.built) return `#/page/${page.id}`;
+  return '#/home';
+}
+
 /** The address of the open project, with a key that is safe to show. */
 export function projectUrl(key) { return `${window.location.origin}/${key}`; }
 
 /**
- * Is the confirmation screen due for a project? Until its data type and
- * roles are confirmed (or skipped), which a project uploaded or imported
- * from an older atima has not been: an import keeps its old rarefying depth
- * in the stored state, but nothing is confirmed.
+ * Are the data type and roles of a project still to be confirmed? Until
+ * they are confirmed (or skipped), which a project imported from an older
+ * atima has not been: an import keeps its old rarefying depth in the
+ * stored state, but nothing is confirmed. An upload confirms them among
+ * its steps (`upload.js`).
  */
 export function confirmDue(biom) { return !!biom && !(biom.stored && biom.stored.confirmed); }
 
@@ -26,7 +37,7 @@ export function chooseFile(accept = '') {
     const input = h('input', { type: 'file', accept, style: { display: 'none' } });
     input.addEventListener('change', () => { resolve(input.files[0] || null); input.remove(); });
     input.addEventListener('cancel', () => { resolve(null); input.remove(); });
-    document.body.append(input);
+    topLayer().append(input);
     input.click();
   });
 }
@@ -54,69 +65,59 @@ export function uploadHelp() {
     'A project starts from a BIOM file or a table of counts as tab-separated text (taxa in rows, samples in columns). ',
     'QIIME 2 artifacts and mothur files cannot be read yet: export them as BIOM first. ',
     `Files can be up to ${maxUploadMb()} MB. `,
-    'Sample metadata, taxonomy and a tree can be added afterwards. Templates: ',
+    'Sample metadata, taxonomy and a tree can be added with it, or later. Templates: ',
     template('counts-template.tsv', 'counts with a taxonomy column'), ', ',
     template('metadata-template.csv', 'sample metadata'), '.');
 }
 
+/**
+ * What to say of a file that is more than the server accepts, one point to
+ * a line; null when it is not.
+ */
+export function sizeProblem(file) {
+  if (file.size <= maxUploadMb() * 1024 * 1024) return null;
+  return [`"${file.name}" is ${Math.ceil(file.size / 1024 / 1024).toLocaleString()} MB. This server accepts files up to ${maxUploadMb()} MB.`,
+    'A BIOM file is smaller when it is compressed (.gz), and atima reads it as it is.'];
+}
+
 /** Is the file more than the server accepts? Says so if it is. */
 function tooLarge(file) {
-  if (file.size <= maxUploadMb() * 1024 * 1024) return false;
-  dialog({ title: 'This file is too large', body: [
-    h('p', `"${file.name}" is ${Math.ceil(file.size / 1024 / 1024).toLocaleString()} MB. This server accepts files up to ${maxUploadMb()} MB.`),
-    h('p.hint', 'A BIOM file is smaller when it is compressed (.gz), and atima reads it as it is.') ] });
+  const lines = sizeProblem(file);
+  if (!lines) return false;
+  dialog({ title: 'This file is too large', body: [h('p', lines[0]), h('p.hint', lines[1])] });
   return true;
 }
 
 /**
- * Show why a file was refused. The server's message says what is wrong
- * with the file, one point to a line, and can be long: it is shown in a
- * dialog, which stays until it is closed. Its first line says only that
- * the file was refused, which the dialog's title does already.
+ * Why the server refused a file, one point to a line, or null when the
+ * request failed for another reason (which `showError()` reports). The
+ * server's message says what is wrong with the file, and its first line
+ * says only that the file was refused, which a title can say instead.
+ */
+export function refusalLines(err) {
+  if (err instanceof ApiError && err.status === 413) return [`This server accepts files up to ${maxUploadMb()} MB.`];
+  if (!(err instanceof ApiError) || err.status !== 400) return null;
+  const lines = String(err.message).split('\n').filter(Boolean);
+  return lines.length > 1 ? lines.slice(1) : lines;
+}
+
+/**
+ * Show why a file was refused. The server's message can be long: it is
+ * shown in a dialog, which stays until it is closed.
  */
 function fileRefused(title, err) {
   if (err && err.superseded) return;
-  if (err instanceof ApiError && err.status === 413) { err = new ApiError(400, `This server accepts files up to ${maxUploadMb()} MB.`); }
-  if (!(err instanceof ApiError) || err.status !== 400) { showError(err); return; }
+  const lines = refusalLines(err);
+  if (!lines) { showError(err); return; }
   console.error(err);
-  const lines = String(err.message).split('\n').filter(Boolean);
   dialog({ title, wide: true, body: [
-    (lines.length > 1 ? lines.slice(1) : lines).map(line => h('p', line)),
+    lines.map(line => h('p', line)),
     err.id ? h('p.hint', `Error id: ${err.id}`) : null ] });
 }
 
 /** Show what the server noted about a file it accepted, such as samples it dropped. */
 function fileNotes(title, notes, after = null) {
   return dialog({ title, wide: true, body: [notes.map(line => h('p', line)), after ? h('p.hint', after) : null] });
-}
-
-/**
- * Upload a file as a new project and open it: at the confirmation screen
- * (`pages/confirm.js`) the first time, where the user checks the data type
- * and the columns' roles the server guessed.
- */
-export async function uploadProject(file = null) {
-
-  // Called with a file that was dropped on the page, or from a button.
-  if (!(file instanceof File)) file = await chooseFile();
-  if (!file || tooLarge(file)) return;
-
-  const form = new FormData();
-  form.append('biom_file', file, file.name);
-
-  const note = notify(`Uploading ${file.name}...`, 'info', { ms: 0 });
-  note.classList.add('working');
-
-  try {
-    const done  = await call('/api/project/upload', {}, { form });
-    const biom  = store.get('biom');
-    const title = biom.title;
-    go(confirmDue(biom) ? '#/confirm' : '#/summary');
-    if (done.notes && done.notes.length) fileNotes(`"${title}" was imported. Please note:`, done.notes);
-    else notify(`"${title}" was imported.`, 'ok');
-  }
-  catch (err) { fileRefused(`"${file.name}" was not imported`, err); }
-  finally { note.remove(); }
 }
 
 /** Replace the working copy's metadata, taxonomy or tree with a file. */
@@ -328,15 +329,19 @@ export async function signOut() {
 }
 
 /**
- * Open another project from the tree. A project of the user's own that was
- * never confirmed (one imported from an older atima) opens on the
- * confirmation screen; whoever cannot save it is not asked.
+ * Open another project from the tree. The page on screen follows it; from
+ * the Home page the project opens on its first analysis page. A project of
+ * the user's own that was never confirmed (one imported from an older
+ * atima) opens with its data type and roles to check (`checkRoles`, the
+ * caller's `openRoles()`); whoever cannot save it is not asked.
  */
-export async function openProject(nodeId) {
+export async function openProject(nodeId, checkRoles = null) {
   const done = await busy('Opening...', () => call('/api/tree/select', { node_id: nodeId }));
+  if (!done) return false;
   const biom = store.get('biom');
-  if (done) go(biom && biom.is_editor && confirmDue(biom) ? '#/confirm' : '#/summary');
-  return !!done;
+  if ((store.get('route') || {}).page === 'home') go(landing());
+  if (checkRoles && biom && biom.is_editor && confirmDue(biom)) checkRoles();
+  return true;
 }
 
 /** After the open project was removed from the user's tree: open whatever the server offers. */

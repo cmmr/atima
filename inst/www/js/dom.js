@@ -86,10 +86,18 @@ export function debounce(fn, ms) {
   return wrapped;
 }
 
+/**
+ * Where an element that the page clicks for the user goes: in the dialog
+ * on top, if one is open, since the page behind a dialog is inert.
+ */
+export function topLayer() {
+  return [...document.querySelectorAll('dialog[open]')].pop() || document.body;
+}
+
 /** Have the browser save a URL as a file. */
 export function download(url, filename = '') {
   const a = h('a', { href: url, download: filename, style: { display: 'none' } });
-  document.body.append(a);
+  topLayer().append(a);
   a.click();
   a.remove();
 }

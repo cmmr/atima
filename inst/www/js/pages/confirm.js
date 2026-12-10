@@ -1,24 +1,26 @@
-// The confirmation screen (REVAMP.md, "Upload"): shown once after a file
-// is uploaded, before any analysis. It says what kind of values the table
-// holds, as the server guessed it from the file, and lets the user correct
-// it and give the metadata columns their roles (the sample groups, the
-// subject, the controls, ...). Analysis pages take their defaults from the
-// roles. Whether a column holds numbers or categories is set on the
-// Metadata page.
+// The data type and the roles of the metadata columns (REVAMP.md,
+// "Upload"): what kind of values the table holds, as the server guessed it
+// from the file, and the roles of the columns (the sample groups, the
+// subject, the controls, ...), which the analysis pages take their
+// defaults from. Whether a column holds numbers or categories is set on
+// the Metadata page.
 //
-// "Confirm" stores what is on screen; "Skip for now" stores the detected
-// data type and no roles. Either way the screen is not shown again. Later,
-// the roles are changed in a dialog over whatever page is open
-// (`openRoles()`), so that the user does not lose their place.
+// A new upload confirms them among its steps (`upload.js`, which uses the
+// editor here); afterwards they are changed in a dialog over whatever page
+// is open (`openRoles()`, the Roles button under the project's title), so
+// that the user does not lose their place. A project that was never
+// confirmed (one imported from an older atima) opens on that dialog, with
+// "Skip for now": the detected data type and no roles, and it is not asked
+// again.
 
-import { h, fill, icon, button, newId } from '../dom.js';
+import { h, fill, icon, newId } from '../dom.js';
 import { call } from '../api.js';
 import { picker, showError, notify, dialog } from '../widgets.js';
-import { go, confirmDue } from '../actions.js';
+import { confirmDue } from '../actions.js';
 import { ROLES, askingOn, setAsking } from '../roles.js';
 import * as store from '../store.js';
 
-const TYPES = [
+export const TYPES = [
   { id: 'counts',      label: 'Counts',               help: 'Whole numbers of reads for each feature. They can be rarefied, and every method applies.' },
   { id: 'proportions', label: 'Relative abundances',  help: 'Proportions or percentages of each sample. Methods that need counts are not offered.' },
   { id: 'abundances',  label: 'Other abundances',     help: 'Values that are not counts and not proportions, such as normalised or absolute abundances.' } ];
@@ -27,9 +29,10 @@ const TYPES = [
 /**
  * What the screen and the dialog show: the data type and the roles, as
  * they are edited. Each is a row: its name, its control, and what it is.
- * @return {{sections, stateFor(full), problem(), fresh}}
+ * @return {{sections, typeSection, rolesSection, stateFor(full), problem(),
+ *   fresh, setType(type)}}
  */
-function rolesEditor(biom) {
+export function rolesEditor(biom) {
 
   const detected = biom.detected || {};
   const state    = biom.state || {};
@@ -166,49 +169,21 @@ function rolesEditor(biom) {
 
   drawRoles();
 
-  const sections = [
-    h('section', h('h2', 'Values'), typeBox),
-    h('section', h('h2', 'Roles of the metadata columns'), fields.length ? rolesBody : h('p.hint', 'This project has no metadata columns.')) ];
+  const typeSection  = h('section', h('h2', 'Values'), typeBox);
+  const rolesSection = h('section', h('h2', 'Roles of the metadata columns'), fields.length ? rolesBody : h('p.hint', 'This project has no metadata columns.'));
 
-  return { sections, stateFor, problem, fresh };
-}
+  // The upload's steps choose the data type with a control of their own.
+  const setType = t => { if (TYPES.some(x => x.id === t)) type = t; };
 
-
-/** The screen at #/confirm: after an upload, before any analysis. */
-export function show(container) {
-
-  const biom = store.get('biom');
-  if (!biom) { fill(container, h('p.empty', 'No project is open.')); return {}; }
-
-  const ed = rolesEditor(biom);
-
-  async function store_(full) {
-    const why = full ? ed.problem() : null;
-    if (why) { notify(why, 'error'); return; }
-    try {
-      await call('/api/project/state', { state: ed.stateFor(full) });
-      notify(full ? 'The roles were saved with your working copy.' : 'Skipped. The roles can be set later under Dataset, Roles.', 'ok');
-      go('#/summary');
-    }
-    catch (err) { showError(err); }
-  }
-
-  fill(container, h('div.page.confirm',
-    h('h1', ed.fresh ? `Check "${biom.title}"` : 'Data type and roles'),
-    h('p.lead', 'The analysis pages take their defaults from what you say here. It was guessed from the file; correct what is wrong.'),
-    ed.sections,
-    h('div.button-row',
-      ed.fresh ? button('Skip for now', () => store_(false), { title: 'Use what was detected, with no roles' }) : button('Cancel', () => go('#/summary')),
-      button('Confirm', () => store_(true), { icon: 'check', kind: 'primary' }))));
-
-  return {};
+  return { sections: [typeSection, rolesSection], typeSection, rolesSection, stateFor, problem, fresh, setType };
 }
 
 
 /**
  * The data type and the roles, in a dialog over the page that is open: a
  * page that depends on them follows the change (`onBiom`), keeping its own
- * settings. Saving confirms them, as the screen's "Confirm" does.
+ * settings. Saving confirms them. A project never confirmed is offered
+ * "Skip for now" too, which stores the detected data type and no roles.
  * Resolves to true when the roles were saved.
  */
 export async function openRoles() {
@@ -227,13 +202,13 @@ export async function openRoles() {
       h('p.hint', 'The analysis pages take their defaults from what you say here. A change is saved with your working copy, and the page you are on follows it.'),
       ed.sections, ask),
     buttons: [
-      { label: 'Cancel', value: false },
+      ed.fresh ? { label: 'Skip for now', value: 'skip' } : { label: 'Cancel', value: false },
       { label: 'Save', value: true, kind: 'primary', validate: () => ed.problem() } ] });
   if (!ok) return false;
 
   try {
-    await call('/api/project/state', { state: ed.stateFor(true) });
-    notify('The roles were saved with your working copy.', 'ok');
+    await call('/api/project/state', { state: ed.stateFor(ok === true) });
+    notify(ok === true ? 'The roles were saved with your working copy.' : 'Skipped. The roles can be set later under Roles, beneath the project\'s title.', 'ok');
     return true;
   }
   catch (err) { showError(err); return false; }
