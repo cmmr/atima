@@ -90,6 +90,14 @@ route_table <- function () {
     # What the analysis pages offer, for the search box (`R/search.R`).
     route("POST /api/search/index", "api_search_index", "session", "compute"),
 
+    # The pages and plots the caller starred, in every project (`R/stars.R`).
+    route("POST /api/stars/list", "api_stars_list", "session", "fast"),
+    route("POST /api/stars/set", "api_stars_set", "session", "fast", args = list(
+      on   = arg_bool(),
+      page = arg_string(max = 60L, pattern = "^[a-z0-9-]+$", optional = TRUE),
+      plot = arg_string(max = 80L, pattern = "^[A-Za-z0-9_.]+/[A-Za-z0-9_.]+$", optional = TRUE),
+      area = arg_string(max = 40L, pattern = "^[a-z_]+$", optional = TRUE) )),
+
     route("POST /api/project/tree_plot", "api_tree_plot", "viewer", "compute", args = list(
       type   = arg_string(max = 40L, pattern = "^[a-z]+$", optional = TRUE),
       labels = arg_choice(c("auto", "all", "none"), default = "auto") )),

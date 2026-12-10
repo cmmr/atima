@@ -34,6 +34,8 @@ import * as A from '../address.js';
 import { ABOUT_KEY, aboutState, fillDescription } from '../plot-about.js';
 import * as R from '../render.js';
 import * as store from '../store.js';
+import { plotStarred, togglePlot } from '../stars.js';
+import { openingPlot } from '../stars-model.js';
 
 // What a step is called in the controls: its title in the registry, else
 // by its name in the chain.
@@ -154,6 +156,22 @@ export function show(container, id, settings = null, embed = null) {
   let keptId = null, visitId = null;
   const keepBtn = iconButton('bookmark', 'Keep this result, with its settings, for the project\'s Report', toggleKeep);
   keepBtn.disabled = true;
+  // Starring the plot on screen: this page opens on it, in every project.
+  const starBtn = iconButton('star', 'Star this plot', () => {
+    const now = currentPlot();
+    if (now) togglePlot(id, `${now.step}/${now.type}`);
+  });
+  starBtn.classList.add('star-button');
+  function drawStar() {
+    const now = currentPlot();
+    const on  = !!now && plotStarred(id, `${now.step}/${now.type}`);
+    starBtn.disabled = !now;
+    starBtn.classList.toggle('on', on);
+    starBtn.setAttribute('aria-pressed', String(on));
+    const said = on ? 'Starred: this page opens on this plot. Click to unstar it.' : 'Star this plot: this page will open on it, in every project';
+    starBtn.title = said;
+    starBtn.setAttribute('aria-label', said);
+  }
 
   //___________________________________________________________________________
   // Right: controls
@@ -288,11 +306,15 @@ export function show(container, id, settings = null, embed = null) {
     return S.plotLabel(type, (S.plotFor(schema, step, type) || {}).kind);
   }
 
-  /** The plot to ask for: the user's, else the one last drawn, else none (the result's first). */
+  /**
+   * The plot to ask for: the user's (or the address's), else the one last
+   * drawn, else the page's first starred plot that it can draw, else none
+   * (the result's first).
+   */
   function askedPlot() {
     if (available(st.plot)) return st.plot;
     if (available(shown)) return shown;
-    return null;
+    return openingPlot(store.get('stars') || { pages: [], plots: [] }, id, schema ? schema.plots : [], null, available);
   }
 
   function currentPlot() {
@@ -328,13 +350,15 @@ export function show(container, id, settings = null, embed = null) {
       return step ? `${plotName(pl.step, pl.type)} · ${stepTitle(step)}` : plotName(pl.step, pl.type);
     };
     fill(tabBar,
-      plotTabs.map(pl => tabButton(`${pl.step}/${pl.type}`, tabLabel(pl), 'chart-simple',
+      // A starred plot has a star instead of the chart.
+      plotTabs.map(pl => tabButton(`${pl.step}/${pl.type}`, tabLabel(pl), plotStarred(id, `${pl.step}/${pl.type}`) ? 'star' : 'chart-simple',
         () => choosePlot(pl), tab === 'figure' && now && pl.step === now.step && pl.type === now.type, pl.title || null)),
       tabButton('table', 'Table', 'table', () => showTab('table'), tab === 'table'),
       tabButton('methods', 'Methods', 'book-open', () => showTab('methods'), tab === 'methods'),
       tabButton('code', 'R code', 'code', () => showTab('code'), tab === 'code'),
-      h('div.plot-tools', embed ? null : keepBtn, downloadBtn));
+      h('div.plot-tools', starBtn, embed ? null : keepBtn, downloadBtn));
     for (const [key, pane] of Object.entries(panes)) pane.hidden = key !== tab;
+    drawStar();
   }
 
   let lastPlots = [];
@@ -955,6 +979,9 @@ export function show(container, id, settings = null, embed = null) {
   const watcher = new ResizeObserver(resized);
   watcher.observe(figureBox);
 
+  // A plot starred or unstarred, here or elsewhere: the tabs' stars follow.
+  const offStars = store.on('stars', () => { if (schema && !gone) drawTabs(lastPlots); });
+
   load();
 
   return {
@@ -967,6 +994,7 @@ export function show(container, id, settings = null, embed = null) {
     destroy() {
       gone = true;
       seq++;
+      offStars();
       schedule.cancel(); scheduleResolve.cancel(); resized.cancel();
       watcher.disconnect();
       if (recent) recent.destroy();

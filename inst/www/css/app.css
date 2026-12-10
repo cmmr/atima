@@ -85,8 +85,28 @@ code, pre { font-family: var(--mono); font-size: 12.5px; }
 .nav-outside { font-size: 9px !important; width: auto !important; opacity: .55; margin-left: auto; }
 .nav-arrow { font-size: 10px !important; transition: transform .15s; opacity: .7; }
 .nav-group[open] > summary .nav-arrow { transform: rotate(180deg); }
-.nav-group > .nav-link { margin-left: 17px; padding-left: 16px; border-left: 2px solid rgb(255 255 255 / 12%); border-radius: 0 var(--radius) var(--radius) 0; font-size: 13px; }
-.nav-group > .nav-link.active { border-left-color: var(--accent-soft); }
+.nav-group > .nav-link, .nav-row > .nav-link { margin-left: 17px; padding-left: 16px; border-left: 2px solid rgb(255 255 255 / 12%); border-radius: 0 var(--radius) var(--radius) 0; font-size: 13px; }
+.nav-group > .nav-link.active, .nav-row > .nav-link.active { border-left-color: var(--accent-soft); }
+
+/* Stars (js/stars.js): a page's, at the right of its line, outlined while
+   the pointer or the keyboard is there (and on the open page's line, for
+   screens without a pointer), filled once starred; an area's, filled, while
+   it has a starred page. The outline is the solid star's edge. */
+.nav-row { position: relative; }
+.nav-row > .nav-link { padding-right: 28px; }
+.nav-star, .nav-area-star { border: 0; background: none; color: rgb(255 255 255 / 60%); cursor: pointer; font-size: 11px; width: 22px; height: 22px; border-radius: 4px; padding: 0; display: inline-flex; align-items: center; justify-content: center; }
+.nav-star { position: absolute; right: 3px; top: 50%; transform: translateY(-50%); visibility: hidden; }
+.nav-star { --star-edge: rgb(255 255 255 / 75%); }
+.star-button { --star-edge: var(--text-soft); }
+.nav-star > i, .star-button:not(.on) > i { color: transparent; -webkit-text-stroke: 1.3px var(--star-edge); }
+.nav-row:hover > .nav-star, .nav-row:focus-within > .nav-star, .nav-row:has(> .nav-link.active) > .nav-star { visibility: visible; }
+.nav-star:hover, .nav-area-star:hover { background: rgb(255 255 255 / 14%); color: #fff; }
+.nav-star.on { visibility: visible; color: #f5c542; }
+.nav-star.on > i, .nav-area-star > i { color: #f5c542; -webkit-text-stroke: 0; }
+.nav-area-star { flex: none; margin-left: auto; }
+.nav-group > summary > .nav-area-star + .nav-arrow { margin-left: 0; }
+.star-button.on { color: #c98a00; }
+.tabs > button[role="tab"] > .fa-star { color: #c98a00; }
 /* "Explore", over the analysis areas, with Guided Analysis beside it. */
 .nav-heading { margin: 12px 0 2px; padding-top: 8px; border-top: 1px solid rgb(255 255 255 / 12%); }
 .nav-heading > span { display: block; padding: 0 10px 4px; font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: rgb(255 255 255 / 55%); }

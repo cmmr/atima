@@ -15,13 +15,15 @@
 //   pages       each analysis page's settings, by page id, as `pages/analysis.js`
 //               keeps them: {values, on, plot, plotValues, preparation}
 //   route       the page on screen: {page, arg}
+//   stars       the pages and plots the user starred (`stars.js`):
+//               {pages: [page id], plots: ["page|step/type"]}
 //   wizard      true while a new project is being made from the user's files
 //               (`upload.js`): the page on screen stays with the project
 //               that was open until then (main.js)
 
 const state = {
   conf: null, biom: null, tree: { public: [], private: [] }, schema: null, sessionKey: null,
-  pages: {}, route: { page: 'home', arg: null }, wizard: false,
+  pages: {}, route: { page: 'home', arg: null }, wizard: false, stars: { pages: [], plots: [] },
 };
 
 const listeners = new Map();   // key -> Set of functions

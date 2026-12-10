@@ -1133,3 +1133,60 @@ test_that("the search box is a combobox above the navigation, reached by / or Ct
   expect_match(search, "el.classList.add('shown');", fixed = TRUE)
   expect_match(search, "const fold = el.closest('details.more-options');", fixed = TRUE)
 })
+
+
+test_that("stars keep their rules in the browser, and a page opens on its starred plot unless the address names one", {
+
+  js <- local_js("stars-model.js")
+  js$eval("let s = empty();")
+
+  # A starred plot stars its page; plots are the page's own.
+  js$eval("s = setPlot(s, 'richness', 'curve/curve', true);")
+  expect_identical(js$get("JSON.stringify(s)"), '{"pages":["richness"],"plots":["richness|curve/curve"]}')
+  expect_true(js$get("plotStarred(s, 'richness', 'curve/curve')"))
+  expect_false(js$get("plotStarred(s, 'reads', 'curve/curve')"))
+  # Unstarring the plot leaves the page; unstarring the page takes its plots.
+  expect_identical(js$get("JSON.stringify(setPlot(s, 'richness', 'curve/curve', false))"), '{"pages":["richness"],"plots":[]}')
+  expect_identical(js$get("JSON.stringify(setPage(s, 'richness', false))"), '{"pages":[],"plots":[]}')
+  # An area is starred while one of its pages is; unstarring it, all.
+  js$eval("s = setPage(setPage(s, 'ternary', true), 'stacked-bars', true);")
+  expect_true(js$get("areaStarred(s, ['stacked-bars', 'heat-map'])"))
+  expect_false(js$get("areaStarred(s, ['ordination', 'distances'])"))
+  expect_identical(js$get("JSON.stringify(unstarPages(s, ['stacked-bars', 'ternary', 'heat-map']))"), '{"pages":["richness"],"plots":["richness|curve/curve"]}')
+  expect_identical(js$get("JSON.stringify(fromServer({ pages: ['a', 'a'], plots: [{ page: 'a', plot: 'x/y' }] }))"), '{"pages":["a"],"plots":["a|x/y"]}')
+
+  # The plot a page opens on: the one asked for (the address, a choice), else
+  # the first starred one it can draw, in tab order, else none.
+  js$eval("const plots = [{ step: 'shared', type: 'upset' }, { step: 'shared', type: 'venn' }, { step: 'shared', type: 'bar' }];
+           let t = setPlot(setPlot(empty(), 'shared', 'shared/bar', true), 'shared', 'shared/venn', true);")
+  expect_identical(js$get("JSON.stringify(openingPlot(t, 'shared', plots))"), '{"step":"shared","type":"venn"}')
+  expect_identical(js$get("JSON.stringify(openingPlot(t, 'shared', plots, { step: 'shared', type: 'upset' }))"), '{"step":"shared","type":"upset"}')
+  expect_identical(js$get("JSON.stringify(openingPlot(t, 'shared', plots, null, p => p.type !== 'venn'))"), '{"step":"shared","type":"bar"}')
+  expect_null(js$get("openingPlot(t, 'other', plots)"))
+
+  # The page: its plot's star beside the bookmark and the download, a star
+  # on a starred plot's tab, and the starred plot after the address's and
+  # the one on screen.
+  page <- read_text(www("js", "pages", "analysis.js"))
+  expect_match(page, "h('div.plot-tools', starBtn, embed ? null : keepBtn, downloadBtn)", fixed = TRUE)
+  expect_match(page, "plotStarred(id, `${pl.step}/${pl.type}`) ? 'star' : 'chart-simple'", fixed = TRUE)
+  expect_match(page, "if (available(st.plot)) return st.plot;\n    if (available(shown)) return shown;\n    return openingPlot(", fixed = TRUE)
+
+  # The navigation: a star button beside each built page's link, one in each
+  # area's heading that only unstars; neither follows the link nor folds the area.
+  main <- read_text(www("js", "main.js"))
+  expect_match(main, "h('button.nav-star', { type: 'button', dataset: { page: page.id, label: page.label }, onclick: noToggle(() => togglePage(page.id)) }", fixed = TRUE)
+  expect_match(main, "onclick: noToggle(() => unstarArea(area.id, area.pages.map(p => p.id)))", fixed = TRUE)
+  expect_match(main, "const noToggle = fn => e => { e.preventDefault(); e.stopPropagation(); fn(); };", fixed = TRUE)
+  expect_match(main, "b.setAttribute('aria-pressed', String(on));", fixed = TRUE)
+  expect_match(main, "b.hidden = !areaStarred(pages);", fixed = TRUE)
+  expect_match(main, "await loadStars();", fixed = TRUE)
+  css <- read_text(www("css", "app.css"))
+  expect_match(css, ".nav-row:hover > .nav-star, .nav-row:focus-within > .nav-star, .nav-row:has(> .nav-link.active) > .nav-star { visibility: visible; }", fixed = TRUE)
+
+  # Shown at once, and put back if the server refuses.
+  stars <- read_text(www("js", "stars.js"))
+  expect_match(stars, "catch (err) { store.set('stars', before); showError(err); }", fixed = TRUE)
+  for (path in unique(all_matches(stars, "call\\('\\K/api/[a-z/]+(?=')")))
+    expect_false(is.null(match_route("POST", path)), info = path)
+})

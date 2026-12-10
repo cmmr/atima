@@ -1670,3 +1670,23 @@ most of the gaps atima had worked around (the list sent to mieco, items
   narrow); arrows, Enter, Escape. A result goes to its page through the
   address, as a bookmark, so the page checks the settings as for any
   bookmark, and lights the control up as "Show me" does.
+
+### Stars (2026-12-10)
+
+- **Pages and plots** (`R/stars.R`, `inst/sql/016_stars.sql`): a person's
+  starred pages, and plots named by page and tab ("richness" and
+  "curve/curve"; the rarefaction page's curve is another star), in every
+  project; guests' too (they are users). `/api/stars/list`,
+  `/api/stars/set` (`page`, `plot`, or `area` to unstar, and `on`):
+  starring a plot stars its page, unstarring a page unstars its plots, an
+  area is only unstarred; pages and plots that are not there are refused,
+  stars of pages no longer built are left out and pruned.
+- **Navigation** (`js/stars.js`, `js/stars-model.js`): a page's star at the
+  right of its line, outlined on hover or focus (and on the open page's
+  line, for touch), filled once starred; an area's while it has a starred
+  page, which unstars them all. Shown at once, put back if the server
+  refuses.
+- **Page**: a star beside the bookmark and the download stars the plot on
+  screen; a starred plot's tab has a star for its chart. A page opens on
+  its first starred plot it can draw, unless the address (or what the page
+  remembers of this visit) names one.

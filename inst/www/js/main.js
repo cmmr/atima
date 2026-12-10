@@ -13,6 +13,7 @@ import { saveProject, signIn, signOut, afterSignIn, followSignIns } from './acti
 import { openUpload } from './upload.js';
 import { openPart, projectButtons } from './modals.js';
 import { startSearch } from './search.js';
+import { loadStars, pageStarred, areaStarred, togglePage, unstarArea } from './stars.js';
 import * as A from './address.js';
 import * as store from './store.js';
 
@@ -93,14 +94,21 @@ function buildNav() {
 
   // The ten areas, each with its pages. A page that is not built yet is
   // listed, greyed out, so that the whole plan is in view.
+  // A page's star is a button of its own beside its link (`markStars()`
+  // says which are on); an area's, in its heading, only unstars its pages.
+  const noToggle = fn => e => { e.preventDefault(); e.stopPropagation(); fn(); };
   const groups = (schema.areas || []).map(area => h('details.nav-group', { dataset: { area: area.id } },
-    h('summary', icon(area.icon || 'chart-simple'), h('span', area.label), icon('chevron-down', 'nav-arrow')),
+    h('summary', icon(area.icon || 'chart-simple'), h('span', area.label),
+      h('button.nav-area-star', { type: 'button', hidden: true, dataset: { area: area.id },
+        onclick: noToggle(() => unstarArea(area.id, area.pages.map(p => p.id))) }, icon('star')),
+      icon('chevron-down', 'nav-arrow')),
     area.pages.map(page => {
       if (!page.built) return h('span.nav-link.off', { title: `${page.label}: not available yet`, 'aria-disabled': 'true' }, h('span', page.label));
       const why = unmet(page, biom);
       const a = navLink(`#/page/${page.id}`, page.label, null, why ? `${page.label}. ${why}` : page.label);
       if (why) a.classList.add('unmet');
-      return a;
+      return h('div.nav-row', a,
+        h('button.nav-star', { type: 'button', dataset: { page: page.id, label: page.label }, onclick: noToggle(() => togglePage(page.id)) }, icon('star')));
     })));
 
   // The analysis, and nothing else: the project's own parts and the
@@ -128,12 +136,34 @@ function buildNav() {
       conf.is_admin && conf.usage ? navLink('#/usage', 'Usage', null, 'Usage of this server (administrators only)') : null,
       conf.is_admin && conf.usage ? navLink('#/errors', 'Errors', null, 'Errors on this server, newest first (administrators only)') : null));
 
+  markStars();
+
   // One group is open at a time: opening one closes the others.
   const all = [...nav.querySelectorAll('details.nav-group')];
   for (const group of all)
     group.addEventListener('toggle', () => {
       if (group.open) for (const other of all) if (other !== group) other.open = false;
     });
+}
+
+/** The stars beside the pages and in the areas' headings, as the user has them. */
+function markStars() {
+  for (const b of nav.querySelectorAll('.nav-star')) {
+    const on = pageStarred(b.dataset.page);
+    b.classList.toggle('on', on);
+    b.setAttribute('aria-pressed', String(on));
+    const said = `${on ? 'Unstar' : 'Star'} ${b.dataset.label}`;
+    b.title = said;
+    b.setAttribute('aria-label', said);
+  }
+  for (const b of nav.querySelectorAll('.nav-area-star')) {
+    const group = b.closest('details.nav-group');
+    const pages = [...group.querySelectorAll('.nav-star')].map(x => x.dataset.page);
+    b.hidden = !areaStarred(pages);
+    const said = `Unstar every page of ${group.querySelector('summary > span').textContent}`;
+    b.title = said;
+    b.setAttribute('aria-label', said);
+  }
 }
 
 // The button in the top bar folds the navigation away. A narrow window has
@@ -353,11 +383,15 @@ async function start() {
 
   store.on('biom', projectChanged);
   store.on('wizard', holdPage);
-  store.on('conf', () => { buildNav(); buildTopbar(); markNav(); });
+  store.on('conf', () => { buildNav(); buildTopbar(); markNav(); loadStars(); });
+  store.on('stars', markStars);
 
   // Back from signing in: the page this tab showed, and what was kept.
   afterSignIn(session);
   followSignIns();
+
+  // The user's stars, before a page opens on a starred plot.
+  await loadStars();
 
   buildNav();
   startNav();
