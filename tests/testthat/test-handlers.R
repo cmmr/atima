@@ -705,12 +705,17 @@ test_that("the tree is drawn in mieco's layouts, and a project without one says 
 
   types <- tree_types()
   expect_true(all(c("phylogram", "circular", "unrooted") %in% types$choices))
-  expect_identical(types$default, "phylogram")
+  # The Tree opens on the circular layout, atima's choice while mieco
+  # offers it; else mieco's default.
+  expect_identical(types$default, "circular")
+  local_mocked_bindings(tree_type_default = "spiral")
+  expect_identical(tree_types()$default, as.character(Filter(function (p) identical(p$name, "type"), mieco::mieco_schema("plot_tree")$params)[[1]]$default))
+  local_mocked_bindings(tree_type_default = "circular")
 
   resp <- s$post("/api/project/tree_plot", list())
   expect_identical(resp$status, 200L)
   body <- response_json(resp)
-  expect_identical(body$type, "phylogram")
+  expect_identical(body$type, "circular")
   expect_identical(unlist(body$types), types$choices)
   expect_identical(body$n_tips, 490L)
   png <- file.path(s$REQ$CONFIG$temp_dir, sub("^/tmp/", "", body$image_url))

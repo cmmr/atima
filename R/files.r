@@ -153,15 +153,18 @@ api_upload_component <- function (REQ, component, component_file, check = FALSE)
 
 #______________________________________________________________________________
 #' The layouts mieco's `plot_tree()` offers (its schema's choices for
-#' `type`), and its default.
+#' `type`), and the one the Tree opens on: atima's, the circular layout,
+#' while mieco offers it; else mieco's default.
 #' @return list(choices, default)
 #' @noRd
 tree_types <- function () {
-  schema_once("tree_types", {
-    type <- Filter(function (p) identical(p[['name']], "type"), mieco::mieco_schema("plot_tree")[['params']])[[1]]
-    list(choices = as.character(type[['choices']]), default = as.character(type[['default']]))
-  })
+  type    <- schema_once("tree_type_param", Filter(function (p) identical(p[['name']], "type"), mieco::mieco_schema("plot_tree")[['params']])[[1]])
+  choices <- as.character(type[['choices']])
+  list(choices = choices, default = if (tree_type_default %in% choices) tree_type_default else as.character(type[['default']]))
 }
+
+# The layout the Tree opens on, when mieco offers it (`tree_types()`).
+tree_type_default <- "circular"
 
 
 #______________________________________________________________________________
