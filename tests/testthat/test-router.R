@@ -14,6 +14,7 @@ valid_args <- list(
   "POST /api/tree/select"              = list(node_id = "P1"),
   "POST /api/tree/create"              = list(node_id = "#"),
   "POST /api/tree/rename"              = list(node_id = "C1", text = "New name"),
+  "POST /api/stars/set"                = list(page = "ternary", on = TRUE),
   "POST /api/tree/leave"               = list(node_id = "P1"),
   "POST /api/tree/delete"              = list(node_id = "C1"),
   "POST /api/tree/restore"             = list(node_id = "P1"),
@@ -364,8 +365,8 @@ test_that("validate_args refuses unnamed and repeated arguments", {
 test_that("validate_args returns cleaned values and fills in defaults", {
 
   r <- match_route("POST", "/api/project/export")$route
-  expect_identical(validate_args(r, list(what = "biom")), list(what = "biom", format = "json"))
-  expect_identical(validate_args(r, list(what = "biom", format = "tab")), list(what = "biom", format = "tab"))
+  expect_identical(validate_args(r, list(what = "biom")), list(what = "biom", format = "json", source = "saved"))
+  expect_identical(validate_args(r, list(what = "biom", format = "tab")), list(what = "biom", format = "tab", source = "saved"))
 
   r <- match_route("POST", "/api/project/save")$route
   expect_identical(
