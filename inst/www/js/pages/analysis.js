@@ -30,6 +30,7 @@ import { recentBar } from '../recent.js';
 import { openRoles } from './confirm.js';
 import * as S from '../schema.js';
 import * as A from '../address.js';
+import { ABOUT_KEY, aboutState, fillDescription } from '../plot-about.js';
 import * as R from '../render.js';
 import * as store from '../store.js';
 
@@ -112,8 +113,18 @@ export function show(container, id, settings = null, embed = null) {
   const recent    = embed ? null : recentBar(id);
   const tableBody = h('div'), methodsBody = h('div'), codeBody = h('div');
 
+  // What the figure is for and how to read it (`js/plot-about.js`): above
+  // the figure, under its warnings; one line, all of it, or folded away to
+  // its caret, as the user last chose on any page.
+  const aboutId   = newId('about');
+  const aboutText = h('p.plot-about-text', { id: aboutId });
+  const aboutMore = h('button.plot-about-btn', { type: 'button', 'aria-controls': aboutId, onclick: () => setAbout(aboutNow() + 1) }, icon('chevron-down'));
+  const aboutLess = h('button.plot-about-btn', { type: 'button', 'aria-controls': aboutId, onclick: () => setAbout(aboutNow() - 1) }, icon('chevron-up'));
+  const about     = h('div.plot-about', { hidden: true, role: 'note', 'aria-label': 'About this figure' },
+    aboutText, h('div.plot-about-tools', aboutMore, aboutLess));
+
   const panes = {
-    figure:  h('div.pane.figure-pane', warnings, figureBox, autoNote),
+    figure:  h('div.pane.figure-pane', warnings, about, figureBox, autoNote),
     table:   h('div.pane', tableBody),
     methods: h('div.pane', methodsBody),
     code:    h('div.pane', codeBody) };
@@ -346,7 +357,77 @@ export function show(container, id, settings = null, embed = null) {
   const opened = new Set();
   const folded = key => ({ open: opened.has(key), onToggle: open => { if (open) opened.add(key); else opened.delete(key); } });
 
+  //___________________________________________________________________________
+  // What the figure is for
+
+  function aboutNow() {
+    try { return aboutState(JSON.parse(window.localStorage.getItem(ABOUT_KEY))); } catch { return 1; }
+  }
+
+  function setAbout(n) {
+    try { window.localStorage.setItem(ABOUT_KEY, JSON.stringify(Math.max(0, Math.min(2, n)))); } catch { /* not remembered */ }
+    drawAbout();
+  }
+
+  /**
+   * A control's value as the description says it: the plot's control of
+   * that name, else the first step's that is on and has a value
+   * (`step.name` names the step); a method's or metric's name, a column's; a value chosen
+   * automatically, once known. `.rank` is the preparation's rank.
+   */
+  function wordOf(name) {
+    const biom = store.get('biom');
+    if (name === '.rank') {
+      const r = (st.preparation || (biom.state || {}).preparation || {}).rank;
+      return r && r !== '.otu' ? r : null;
+    }
+    const [only, param] = name.includes('.') ? name.split('.') : [null, name];
+    const now  = currentPlot();
+    const pl   = now && S.plotFor(schema, now.step, now.type);
+    const look = [];
+    if (!only && pl) look.push({ box: 'plot', params: pl.params, values: st.plotValues[`${pl.step}/${pl.type}`] || {} });
+    for (const s of schema.steps) {
+      if ((only && s.name !== only) || !S.isOn(s, st.on)) continue;
+      const values = st.values[s.name] || {};
+      const ch = S.chosen(s, values);
+      look.push({ box: s.name, params: [...s.params, ...(ch && s.methods ? s.methods[ch.id] || [] : [])], values });
+    }
+    for (const { box, params, values } of look) {
+      const p = params.find(q => q.name === param);
+      if (!p) continue;
+      const mine = Object.prototype.hasOwnProperty.call(values, p.name);
+      let v = S.valueOf(p, values);
+      if (!mine && S.isAuto(p)) v = autoValueOf(box, p) ?? (v === 'auto' ? null : v);
+      // No value here (the plot's metric left to the result): the next has it.
+      if (v === null || v === undefined || (Array.isArray(v) && !v.length)) continue;
+      const c = (p.choices || []).find(x => x !== null && typeof x === 'object' && S.choiceId(x) === v);
+      return c ? (c.name || c.short || c.id) : v;
+    }
+    return null;
+  }
+
+  function drawAbout() {
+    const now  = currentPlot();
+    const pl   = now && S.plotFor(schema, now.step, now.type);
+    const text = pl && pl.describe ? fillDescription(pl.describe, wordOf) : '';
+    about.hidden = !text;
+    if (!text) return;
+    const n = aboutNow();
+    aboutText.textContent = text;
+    about.dataset.show = ['none', 'line', 'all'][n];
+    // Folded away, the text stays for screen readers.
+    aboutText.classList.toggle('sr-only', n === 0);
+    aboutMore.hidden = n === 2;
+    aboutLess.hidden = n === 0;
+    const label = (el, text) => { el.title = text; el.setAttribute('aria-label', text); };
+    label(aboutMore, n === 0 ? 'Show what this figure shows' : 'Show all of the description');
+    label(aboutLess, n === 2 ? 'Show one line of the description' : 'Hide the description');
+    aboutMore.setAttribute('aria-expanded', String(n === 2));
+    aboutLess.setAttribute('aria-expanded', String(n === 2));
+  }
+
   function drawControls() {
+    drawAbout();
     const biom = store.get('biom');
     const rank = (st.preparation || (biom.state || {}).preparation || {}).rank || '.otu';
     const env  = { biom, features: (biom.taxa || {})[rank] || [], ranks: S.coarserRanks(biom, rank) };
@@ -644,6 +725,8 @@ export function show(container, id, settings = null, embed = null) {
       ...(resp.auto_prep ? [resp.auto_prep.label] : [])];
     const said = R.autoSentence(labels, auto.filter(a => a.value === '').map(a => a.reason));
     autoNote.hidden = !said;
+    // The values chosen automatically are known now: the description says them.
+    drawAbout();
     fill(autoNote, said ? [icon('circle-info'), ' ', said] : null);
     if (JSON.stringify([autoChosen, autoKey]) !== was) drawControls();
   }

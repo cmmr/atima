@@ -484,6 +484,18 @@ label.inline { display: flex; align-items: center; gap: 7px; font-weight: 400; f
 /* Under the figure, which controls were chosen automatically: expected,
    so quiet, one line. */
 .auto-note { margin: 4px 2px 0; color: var(--text-soft); font-size: 11.5px; line-height: 1.4; }
+/* What the figure is for (js/plot-about.js): quiet text over the figure,
+   one line cut with an ellipsis, all of it, or folded to its caret; the
+   one line keeps the height it always has, so the figure does not move. */
+.plot-about { flex: none; display: flex; align-items: flex-start; gap: 6px; margin: 0 0 6px; min-height: 20px; color: var(--text-soft); font-size: 12.5px; line-height: 20px; }
+.plot-about[hidden] { display: none; }
+.plot-about-text { flex: 1; min-width: 0; margin: 0; }
+.plot-about[data-show="line"] .plot-about-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.plot-about[data-show="none"] { justify-content: flex-end; }
+.plot-about-tools { flex: none; display: flex; gap: 2px; }
+.plot-about-btn { width: 22px; height: 20px; padding: 0; border: 1px solid transparent; border-radius: var(--radius); background: none; color: var(--text-soft); font-size: 11px; cursor: pointer; }
+.plot-about-btn:hover { background: rgb(0 30 64 / 6%); color: var(--navy-2); }
+.plot-about-btn[hidden] { display: none; }
 .auto-note .fa, .auto-note i { font-size: 11px; }
 /* A box left to atima or mieco: its "auto: <value>" reads as its value. */
 input.auto::placeholder { color: var(--text); opacity: .8; }

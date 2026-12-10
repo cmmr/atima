@@ -1532,3 +1532,29 @@ most of the gaps atima had worked around (the list sent to mieco, items
   need of its control (`ruled_needs()`), so "Show me" points at it.
 - A need the last run found stays marked while its message is on screen,
   though mieco's fresh answer for the same settings has none.
+
+### Tables, Methods, the calculating box, the Preparation dialog, figure descriptions (2026-12-09)
+
+- **Tables** are as wide as their content (they scroll when wider), and a
+  column of numbers has its header aligned to the right with its cells:
+  result tables, the metadata table, the Report's tables.
+- **Methods** has no lead-in; the calls it names show as code, its
+  citations quietly, each a button (a link in the Report) to its
+  reference (`js/methods.js`, `methods_html()`). Copy gives plain text.
+- **Calculating** counts up the time ("0:07"), and says the cores a
+  running result was granted (`/api/page/status`'s `cpus`).
+- **Preparation**: rank, then rarefying, each on one line; what rarefying
+  leaves out of the samples selected right under them, live; then
+  conditions on the samples, added by picking a column (searched): a
+  categorical column's values, a numeric column's range, each with
+  "Invert" and an "x"; all must hold (`R/prep-samples.R`). A list of
+  values is still the shape of a plain condition, so stored preparations
+  and bookmarks work as they were. The depth's up and down step from one
+  sample's reads to the next among those selected.
+- **What each figure is for** (`R/plot-descriptions.R`, by page and
+  plot): a novice's description above the figure, with the choices on
+  screen put in (`{groups}`, `{metric}`; `[...]` is left out without its
+  value); one line by default, all of it, or folded to its caret, as the
+  user last chose on any page (the browser's storage, not the address).
+  The Report leaves them out: its readers have the Methods, and a page's
+  description is help for reading the app's figure as it is set.

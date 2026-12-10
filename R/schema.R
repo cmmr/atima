@@ -934,6 +934,9 @@ page_schema <- function (id, summary, state) {
     error = function (e) list(disabled = step_disabled(step, args_over(step[['defaults']], wired), data)) )
   calls <- lapply(def[['chain']], call_of)
   plots <- plot_schemas(def, wired)
+  # What each figure is for and how to read it, which the page shows above
+  # it with the choices on screen put in (`R/plot-descriptions.R`).
+  for (i in seq_along(plots)) plots[[i]][['describe']] <- plot_description(id, plots[[i]][['step']], plots[[i]][['type']])
 
   # The columns atima chose for the user with the page's defaults: the
   # steps', and those of the result's first plot.
