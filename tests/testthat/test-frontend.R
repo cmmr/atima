@@ -255,7 +255,7 @@ test_that("the navigation lists the ten areas and their pages, with short labels
   expect_true(all(c("Import", "Privacy", "Cite", "Home") %in% labels))
   labels <- c(labels, all_matches(main, "navOutside\\([A-Z_]{1,20}, '\\K[^']+(?=')"))
   expect_true(all(c("Docs", "GitHub") %in% labels))
-  # Short, apart from "Guided Analysis", the one link that stands out.
+  # Short, apart from "Guided Analysis", the one link of its own section.
   expect_true("Guided Analysis" %in% labels)
   expect_true(all(nchar(labels) <= 15L), info = paste(labels[nchar(labels) > 15L], collapse = ", "))
   expect_true(all(nchar(setdiff(labels, "Guided Analysis")) <= 12L), info = paste(labels[nchar(labels) > 12L], collapse = ", "))
@@ -768,7 +768,7 @@ test_that("a workflow step's suggested settings, sent as the page sends them, ar
 })
 
 
-test_that("Guided Analysis is beside Explore, and its stepper reuses the analysis page", {
+test_that("Guided Analysis is a section of its own above Explore, and its stepper reuses the analysis page", {
 
   main    <- read_text(www("js", "main.js"))
   guided  <- read_text(www("js", "pages", "guided.js"))
@@ -776,7 +776,14 @@ test_that("Guided Analysis is beside Explore, and its stepper reuses the analysi
   report  <- read_text(www("js", "pages", "report.js"))
 
   expect_match(main, "guided:   { show: guided.show }", fixed = TRUE)
-  expect_match(main, "h('div.nav-heading', h('span', 'Explore'),\n      navLink('#/guided', 'Guided Analysis'", fixed = TRUE)
+  # Its own section, under the search box and above Explore, styled as an
+  # area's heading, not as a button.
+  expect_match(main, "h('div.nav-guided', navLink('#/guided', 'Guided Analysis', 'route',", fixed = TRUE)
+  expect_match(main, "h('div.nav-heading', h('span', 'Explore')),\n    groups,", fixed = TRUE)
+  expect_lt(regexpr("div.nav-guided", main, fixed = TRUE), regexpr("div.nav-heading", main, fixed = TRUE))
+  css <- read_text(www("css", "app.css"))
+  expect_match(css, ".nav-guided > .nav-link { font-weight: 600; }", fixed = TRUE)
+  expect_no_match(css, ".nav-heading > .nav-link", fixed = TRUE)
 
   # One analysis page, embedded: no copy of it in the stepper.
   expect_match(guided, "analysis.show(pageBox, step.page, null, {", fixed = TRUE)

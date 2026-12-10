@@ -120,12 +120,12 @@ code, pre { font-family: var(--mono); font-size: 12.5px; }
   .plot-tab.active > .tab-star:not(.on) > .fa-chart-simple { display: none; }
   .plot-tab.active > .tab-star:not(.on) > .fa-star { display: inline; }
 }
-/* "Explore", over the analysis areas, with Guided Analysis beside it. */
+/* Guided Analysis, a section of its own under the search box, a link like
+   an area's heading (no chevron: it opens a page); then "Explore", over
+   the analysis areas, with the line between sections above it. */
 .nav-heading { margin: 12px 0 2px; padding-top: 8px; border-top: 1px solid rgb(255 255 255 / 12%); }
 .nav-heading > span { display: block; padding: 0 10px 4px; font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: rgb(255 255 255 / 55%); }
-.nav-heading > .nav-link { background: rgb(255 255 255 / 9%); border: 1px solid rgb(255 255 255 / 18%); color: #fff; font-weight: 600; margin-bottom: 4px; }
-.nav-heading > .nav-link:hover { background: rgb(255 255 255 / 16%); }
-.nav-heading > .nav-link.active { background: var(--accent); border-color: var(--accent); }
+.nav-guided > .nav-link { font-weight: 600; }
 
 /* The button in the top bar folds the navigation away. In a narrow window it
    starts folded and opens over the page. */

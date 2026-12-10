@@ -114,10 +114,11 @@ function buildNav() {
   // The analysis, and nothing else: the project's own parts and the
   // Projects are in the bar across the top.
   fill(nav,
-    // Explore: the analysis pages, chosen by the user. Beside it, Guided
-    // Analysis walks through them, one workflow at a time.
-    h('div.nav-heading', h('span', 'Explore'),
-      navLink('#/guided', 'Guided Analysis', 'route', 'Workflows that walk you through an analysis, step by step')),
+    // Guided Analysis walks through the pages, one workflow at a time: a
+    // section of its own, under the search box, a link like an area's.
+    h('div.nav-guided', navLink('#/guided', 'Guided Analysis', 'route', 'Workflows that walk you through an analysis, step by step')),
+    // Explore: the analysis pages, chosen by the user.
+    h('div.nav-heading', h('span', 'Explore')),
     groups,
     // Only when the administrator registered an older installation, and
     // only for someone the imported projects can belong to.
