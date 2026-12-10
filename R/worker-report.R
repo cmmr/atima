@@ -238,7 +238,8 @@ report_html <- function (items, made, methods, tried, project, versions, embed =
       e(sprintf("(%s%s%s)", t[['last_utc']], if (nzchar(t[['who']] %||% "")) paste0(", ", t[['who']]) else "", if (t[['n_runs']] > 1) sprintf(", %i runs", as.integer(t[['n_runs']])) else "")) )), collapse = ""),
     "</ul></section>" ) else ""
 
-  refs <- paste0("<li>", e(as.character(methods[['references']])), "</li>", collapse = "")
+  refs <- as.character(methods[['references']])
+  refs <- paste0(sprintf('<li id="ref-%i">', seq_along(refs)), e(refs), "</li>", collapse = "")
 
   paste0(
     '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">',
@@ -250,7 +251,7 @@ report_html <- function (items, made, methods, tried, project, versions, embed =
       e(versions[['atima']] %||% ""), e(versions[['mieco']] %||% ""), e(versions[['R']] %||% ""), format(Sys.time(), "%Y-%m-%d %H:%M", tz = "UTC")),
     report_workflows_html(items),
     paste(sections, collapse = ""),
-    "<section><h2>Methods</h2><p>", e(methods[['text']]), "</p>",
+    "<section><h2>Methods</h2><p class=\"methods\">", methods_html(methods[['text']], as.character(methods[['references']])), "</p>",
     "<h3>References</h3><ol class=\"refs\">", refs, "</ol></section>",
     tried_html,
     "</main></body></html>" )
@@ -295,7 +296,9 @@ report_css <- paste(
   ".meta,.page,.settings,.note{color:#586069;font-size:13px}.error{color:#b3261e}.changed{color:#8a5a00}",
   ".table{overflow-x:auto}table{border-collapse:collapse;font-size:12.5px}th,td{border-bottom:1px solid #e7eaef;padding:3px 8px;text-align:left;white-space:nowrap}",
   "th.num,td.num{text-align:right;font-variant-numeric:tabular-nums}",
-  "img{display:block;margin:8px 0;max-width:100%;height:auto}.refs li{margin:4px 0}" )
+  "img{display:block;margin:8px 0;max-width:100%;height:auto}.refs li{margin:4px 0}",
+  ".methods{line-height:1.6}.methods code{font:0.86em ui-monospace,Consolas,monospace;background:#f4f6f9;border:1px solid #e7eaef;border-radius:4px;padding:0 4px}",
+  ".cite{color:#586069}a.cite{text-decoration:underline dotted #c4c9d0;text-underline-offset:2px}" )
 
 
 #' A file as base64.

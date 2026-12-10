@@ -311,3 +311,76 @@ words_or <- function (x) {
   if (length(x) <= 1) return (paste(x, collapse = ""))
   paste(paste(utils::head(x, -1), collapse = ", "), "or", utils::tail(x, 1))
 }
+
+
+#______________________________________________________________________________
+#' The Methods paragraph as HTML, for the Report: the calls it names as
+#' code, its citations quietly, each a link to its reference
+#' (`#ref-<n>`, the list's items' ids), as the app shows it
+#' (`js/methods.js`). Everything else is escaped text.
+#' @param refs  The references, in the order of the list.
+#' @noRd
+methods_html <- function (text, refs = character(0)) {
+
+  e     <- html_escape
+  text  <- paste(as.character(text), collapse = " ")
+  chars <- strsplit(text, "")[[1]]
+  out   <- character(0)
+
+  # Where the parenthesis at `open` closes, quotes skipped; 0 if it does not.
+  closing <- function (open) {
+    depth <- 0L; quote <- ""
+    for (i in seq.int(open, length(chars))) {
+      ch <- chars[[i]]
+      if (nzchar(quote)) { if (ch == quote) quote <- ""; next }
+      if (ch %in% c("'", '"')) quote <- ch
+      else if (ch == "(") depth <- depth + 1L
+      else if (ch == ")") { depth <- depth - 1L; if (depth == 0L) return (i) }
+    }
+    0L
+  }
+
+  # The citations in a stretch of text between calls.
+  said <- function (s) {
+    if (!nzchar(s)) return (character(0))
+    m <- gregexpr(methods_cite_pattern, s, perl = TRUE)[[1]]
+    if (m[[1]] < 0) return (e(s))
+    starts <- attr(m, "capture.start"); lens <- attr(m, "capture.length")
+    html <- character(0); at <- 1L
+    for (k in seq_along(m)) {
+      start <- starts[k, 2]
+      names <- substr(s, start, start + lens[k, 2] - 1L)
+      year  <- substr(s, starts[k, 3], starts[k, 3] + lens[k, 3] - 1L)
+      if (start > at) html <- c(html, e(substr(s, at, start - 1L)))
+      first <- strsplit(names, " et al\\.| & | and ")[[1]][[1]]
+      ref   <- which(startsWith(refs, first) & grepl(sprintf("(%s)", year), refs, fixed = TRUE))[1]
+      cite  <- e(paste(names, year))
+      html  <- c(html, if (is.na(ref)) sprintf('<span class="cite">%s</span>', cite)
+                       else sprintf('<a class="cite" href="#ref-%i">%s</a>', ref, cite))
+      at <- starts[k, 3] + lens[k, 3]
+    }
+    c(html, if (at <= nchar(s)) e(substr(s, at, nchar(s))))
+  }
+
+  calls <- gregexpr("[A-Za-z_.][A-Za-z0-9_.]*\\(", text, perl = TRUE)[[1]]
+  at    <- 1L
+  if (calls[[1]] > 0) for (k in seq_along(calls)) {
+    start <- calls[[k]]
+    open  <- start + attr(calls, "match.length")[[k]] - 1L
+    if (start < at) next
+    if (start > 1L && grepl("[A-Za-z0-9_.]", chars[[start - 1L]])) next
+    if (!grepl("[a-z]", substr(text, start, open))) next
+    end <- closing(open)
+    if (end == 0L) next
+    out <- c(out, said(substr(text, at, start - 1L)), sprintf("<code>%s</code>", e(substr(text, start, end))))
+    at  <- end + 1L
+  }
+  paste(c(out, said(substr(text, at, nchar(text)))), collapse = "")
+}
+
+# A citation, between "(" or "; " and ")" or ";": capitalised names, maybe
+# "et al." or "& <name>", then a year with its letter (`methods_html()`;
+# `js/methods.js` has the same).
+methods_cite_pattern <- paste0(
+  "(\\(|; )((?:[A-Z][A-Za-z\u00C0-\u024F'\u2019-]*)(?: [A-Z][A-Za-z\u00C0-\u024F'\u2019-]*)*",
+  "(?: et al\\.)?(?: (?:&|and) [A-Z][A-Za-z\u00C0-\u024F'\u2019-]*)?) ((?:1[5-9]|20)\\d\\d[a-z]?)(?=\\)|;)" )

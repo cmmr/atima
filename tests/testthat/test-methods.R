@@ -52,3 +52,26 @@ test_that("the parts of several results make one paragraph: the preparation once
   expect_length(m$references, 5L)    # and R, mieco, ATIMA
   expect_identical(lower_first(c("The counts", "R was", "ATIMA did")), c("the counts", "R was", "ATIMA did"))
 })
+
+
+test_that("the Report's Methods shows the calls as code and the citations as links to their references", {
+
+  refs <- c("Bray, J. R., & Curtis, J. T. (1957). An ordination.", "Chao, A. (2014). Rarefaction.", "R Core Team (2026). R.",
+            "Smith DP (2026a). ATIMA.", "Smith DP (2026b). mieco.")
+  text <- paste("Hill numbers (hill_extrapolation(q = c(0, 1, 2), formula = '~ a (b)'); Chao et al. 2014; Nobody 2001).",
+                "Distances (bray(); Bray & Curtis 1957), in R 4.6.2 (R Core Team 2026), mieco (Smith 2026b) and ATIMA (Smith 2026a). <i>")
+  html <- methods_html(text, refs)
+
+  expect_match(html, "<code>hill_extrapolation(q = c(0, 1, 2), formula = &#39;~ a (b)&#39;)</code>", fixed = TRUE)
+  expect_match(html, "<code>bray()</code>", fixed = TRUE)
+  expect_match(html, '<a class="cite" href="#ref-2">Chao et al. 2014</a>', fixed = TRUE)
+  expect_match(html, '<a class="cite" href="#ref-1">Bray &amp; Curtis 1957</a>', fixed = TRUE)
+  expect_match(html, '<a class="cite" href="#ref-3">R Core Team 2026</a>', fixed = TRUE)
+  expect_match(html, '<a class="cite" href="#ref-5">Smith 2026b</a>', fixed = TRUE)
+  expect_match(html, '<a class="cite" href="#ref-4">Smith 2026a</a>', fixed = TRUE)
+  expect_match(html, '<span class="cite">Nobody 2001</span>', fixed = TRUE)
+  # "R 4.6.2" is no citation, and the rest is text, escaped.
+  expect_no_match(html, "cite\">R 4", fixed = TRUE)
+  expect_match(html, "&lt;i&gt;", fixed = TRUE)
+  expect_identical(gsub("<[^>]+>", "", html), html_escape(text))
+})

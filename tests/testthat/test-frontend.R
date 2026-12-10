@@ -511,6 +511,36 @@ test_that("what was chosen automatically is in the controls, and named in one qu
 })
 
 
+test_that("the Methods paragraph shows its calls as code and its citations quietly, tied to their references", {
+
+  js <- local_js("methods.js")
+  js$assign("text", paste(
+    "Hill numbers (hill_extrapolation(q = c(0, 1, 2), n_bootstraps = 50); Chao et al. 2014; Hsieh et al. 2016).",
+    "Run in R 4.6.2 (R Core Team 2026) with mieco (Smith 2026b), through ATIMA (Smith 2026a).",
+    "Distances (bray(); Bray & Curtis 1957); a model ~ a + f(b), its term a call too; (Nobody 1999)."))
+  js$assign("refs", c("Bray, J. R., & Curtis, J. T. (1957). An", "Chao, A. (2014). X", "Hsieh, T. C. (2016). Y",
+                      "R Core Team (2026). R", "Smith DP (2026a). ATIMA", "Smith DP (2026b). mieco"))
+  js$eval("const parts = methodsParts(text, refs);")
+
+  # Nothing is lost: the parts make the paragraph.
+  expect_true(js$get("parts.map(p => p.text).join('') === text"))
+  expect_identical(js$get("parts.filter(p => p.kind === 'code').map(p => p.text)"),
+                   c("hill_extrapolation(q = c(0, 1, 2), n_bootstraps = 50)", "bray()", "f(b)"))
+  cites <- js$get("parts.filter(p => p.kind === 'cite')", simplifyVector = FALSE)
+  expect_identical(vapply(cites, `[[`, "", "text"),
+                   c("Chao et al. 2014", "Hsieh et al. 2016", "R Core Team 2026", "Smith 2026b", "Smith 2026a", "Bray & Curtis 1957", "Nobody 1999"))
+  expect_identical(vapply(cites, function (x) as.integer(x$ref), 1L), c(1L, 2L, 3L, 5L, 4L, 0L, -1L))
+
+  # The block: no lead-in, the Copy button copies plain text; citations are
+  # buttons (the page's address is its route, so no "#" links).
+  results <- read_text(www("js", "results.js"))
+  expect_no_match(results, "A paragraph for the methods section", fixed = TRUE)
+  expect_match(results, "const plain = [methods.text, ...(refs.length ? ['', 'References', ...refs] : [])].join('\\n');", fixed = TRUE)
+  expect_match(results, "h('button.cite', { type: 'button', title: refs[p.ref], onclick: () => show(p.ref) }, p.text)", fixed = TRUE)
+  expect_match(results, "h('code.methods-call', p.text)", fixed = TRUE)
+})
+
+
 test_that("a page's settings go into the address and come back the same", {
 
   js <- local_js("address.js")

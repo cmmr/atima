@@ -240,6 +240,12 @@ test_that("the Report downloads: a page that stands alone, a zip of everything, 
   expect_identical(lengths(regmatches(page, gregexpr("<img src=\"data:image/png;base64,", page, fixed = TRUE))), 2L)
   expect_no_match(page, "<script", fixed = TRUE)
   expect_match(page, "<h2>Methods</h2>", fixed = TRUE)
+  # The calls the paragraph names as code; each citation a link to its
+  # reference; numbers in the tables to the right, with their headers.
+  expect_match(page, "<code>bray()</code>", fixed = TRUE)
+  expect_match(page, '<a class="cite" href="#ref-[0-9]+">Bray &amp; Curtis 1957</a>')
+  expect_match(page, '<li id="ref-1">', fixed = TRUE)
+  expect_match(page, '<th class="num">', fixed = TRUE)
   expect_match(page, "What else was tried", fixed = TRUE)
   expect_no_match(paste(readLines(get("html", tried = FALSE)$path), collapse = "\n"), "What else was tried", fixed = TRUE)
 

@@ -4,6 +4,7 @@
 
 import { h, button, serverHtml } from './dom.js';
 import { copyText } from './actions.js';
+import { methodsParts } from './methods.js';
 
 /** A block of highlighted R code with a copy button. */
 export function codeBlock(text) {
@@ -17,19 +18,32 @@ export function codeBlock(text) {
 /**
  * The Methods paragraph of a result: mieco's text for a manuscript, with
  * the references it cites, and a button that copies both as plain text.
+ * The calls it names are shown as code; its citations quietly, each a
+ * button that brings its reference into view (`methodsParts()`).
  * @param {{text: string, references: string[]}|undefined} methods  From the server.
  */
 export function methodsBlock(methods) {
   if (!methods || !methods.text) return h('p.empty', 'No methods text is available for this result.');
   const refs  = methods.references || [];
   const plain = [methods.text, ...(refs.length ? ['', 'References', ...refs] : [])].join('\n');
+  const items = refs.map(ref => h('li', { tabindex: -1 }, ref));
+  const show  = i => {
+    const li = items[i];
+    li.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    li.focus({ preventScroll: true });
+    li.classList.remove('shown');
+    void li.offsetWidth;
+    li.classList.add('shown');
+  };
+  const parts = methodsParts(methods.text, refs).map(p =>
+    p.kind === 'code' ? h('code.methods-call', p.text)
+    : p.kind === 'cite' && p.ref >= 0 ? h('button.cite', { type: 'button', title: refs[p.ref], onclick: () => show(p.ref) }, p.text)
+    : p.kind === 'cite' ? h('span.cite', p.text)
+    : p.text);
   return h('div.methods',
-    h('div.methods-head',
-      h('p.hint', 'A paragraph for the methods section of a manuscript: how this was made, with the references it cites. ',
-        'Add how the samples were collected and sequenced.'),
-      button('Copy', () => copyText(plain, 'Methods copied.'), { icon: 'copy' })),
-    h('p.methods-text', methods.text),
-    refs.length ? [h('h3', 'References'), h('ul.methods-refs', refs.map(ref => h('li', ref)))] : null);
+    h('div.methods-head', button('Copy', () => copyText(plain, 'Methods copied.'), { icon: 'copy', title: 'Copy the paragraph and its references as plain text' })),
+    h('p.methods-text', parts),
+    refs.length ? [h('h3', 'References'), h('ol.methods-refs', items)] : null);
 }
 
 /** A result table from the server (`{title, columns, rows, n_rows}`) as rows of objects. */
