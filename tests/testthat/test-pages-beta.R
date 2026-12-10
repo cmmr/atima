@@ -116,7 +116,7 @@ test_that("Turnover and nestedness: the partition of each pair's dissimilarity",
   schema <- page_schema_of(op, "turnover")
   expect_page_schema(schema, "part")
 
-  # The groups from the roles colour the pairs within each group, although
+  # The groups from the roles color the pairs within each group, although
   # the plot takes them as values, not a column's name.
   body <- page_run(op, "turnover")
   expect_identical(body$plot, list(step = "part", type = "scatter"))

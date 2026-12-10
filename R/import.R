@@ -132,7 +132,7 @@ path_spellings <- function (paths) {
 #______________________________________________________________________________
 #' Make one of rbiom's messages about an uploaded file fit to show.
 #'
-#' Removes colour codes, the line breaks and bullets that the cli package
+#' Removes color codes, the line breaks and bullets that the cli package
 #' adds, and advice that only makes sense at an R prompt. Puts the file's
 #' own name where its path on the server was.
 #'

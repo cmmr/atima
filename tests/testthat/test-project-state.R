@@ -168,7 +168,7 @@ test_that("a state that does not fit the project is refused, saying why", {
     expect_match(response_json(resp)$error$message, paste0("^Argument 'state' .*", pattern), info = pattern)
   }
 
-  refused(list(colour = "red"), "unknown part 'colour'")
+  refused(list(color = "red"), "unknown part 'color'")
   refused(list(data_type = "reads"), "data type")
   refused(list(roles = list(mood = "Sex")), "unknown role 'mood'")
   refused(list(roles = list(group = list("Nope"))), "does not have")
@@ -176,7 +176,7 @@ test_that("a state that does not fit the project is refused, saying why", {
   refused(list(roles = list(control = list(column = "Age", levels = list("1")))), "categorical")
   refused(list(roles = list(control = list(column = "Sex", levels = list("blank")))), "'blank'")
   refused(list(columns = list(Sex = "numeric")), "not numbers")
-  refused(list(columns = list(Sex = "colour")), "categorical, numeric or ignore")
+  refused(list(columns = list(Sex = "color")), "categorical, numeric or ignore")
   refused(list(preparation = list(rank = "Strain")), "rank")
   refused(list(preparation = list(samples = list(Age = list("30")))), "categorical column")
   refused(list(preparation = list(depth = list(route = "rarefy", depth = 10^9))), "no sample has that many")

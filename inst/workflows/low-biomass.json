@@ -83,7 +83,7 @@
       "page": "ordination",
       "title": "Do the samples cluster by group?",
       "when": { "answers": { "group": "set" } },
-      "say": "Each point is a real sample, placed so that similar communities lie close together and coloured by group. In low-biomass studies, samples often cluster by batch or by how much DNA they had rather than by group, which points to contamination. If you gave a batch column, colour the points by it in the plot's controls on the right and compare.",
+      "say": "Each point is a real sample, placed so that similar communities lie close together and colored by group. In low-biomass studies, samples often cluster by batch or by how much DNA they had rather than by group, which points to contamination. If you gave a batch column, color the points by it in the plot's controls on the right and compare.",
       "preset": {
         "steps": { "dist": { "metric": "bray" }, "ord": { "method": "pcoa" }, "test": false },
         "plot": { "step": "ord", "type": "scatter" }

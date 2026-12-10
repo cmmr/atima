@@ -111,10 +111,10 @@ api_metadata_level_order <- function (REQ, field, levels) {
 
 
 #______________________________________________________________________________
-#' User wants colours of their own for the groups of a categorical field.
+#' User wants colors of their own for the groups of a categorical field.
 #' @param field   The field's name.
-#' @param colors  Group name to colour; see `work_group_colors()`.
-#' @param reset   Remove the field's colours first.
+#' @param colors  Group name to color; see `work_group_colors()`.
+#' @param reset   Remove the field's colors first.
 #' @return list(BIOM)
 #' @noRd
 api_metadata_colors <- function (REQ, field, colors = character(0), reset = FALSE) {

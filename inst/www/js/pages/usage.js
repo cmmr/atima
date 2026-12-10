@@ -21,7 +21,7 @@ import * as store from '../store.js';
 
 const DOCS_URL = 'https://cmmr.github.io/atima/articles/server.html#usage';
 
-// The chart of analyses by area has four colours: the four areas with the
+// The chart of analyses by area has four colors: the four areas with the
 // most analyses get one each, and the others are summed as "Other areas".
 const AREA_COLOURS = 4;
 

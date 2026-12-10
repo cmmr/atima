@@ -248,7 +248,7 @@ test_that("defaults come from the project's roles", {
   schema <- page_schema("ordination", summary, hmp50_state(summary))
   expect_identical(param_of(step_of(schema, "test"), "groups")$default, "Body Site")
 
-  # The sample groups: the test's groups and the scatter plot's colours.
+  # The sample groups: the test's groups and the scatter plot's colors.
   schema <- page_schema("ordination", summary, hmp50_state(summary, roles = list(group = "Body Site")))
   groups <- param_of(step_of(schema, "test"), "groups")
   expect_identical(groups$default, "Body Site")

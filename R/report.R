@@ -4,7 +4,7 @@
 #
 # The visit log has one entry per page and settings: the steps' functions
 # and arguments as checked, and the preparation in force (not the plot, its
-# size or its colours). Running the same settings again updates the entry:
+# size or its colors). Running the same settings again updates the entry:
 # when, by whom, whether it ran or failed and why. A request whose controls
 # are not yet enough (`R/needs.R`) is no entry at all.
 #

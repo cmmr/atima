@@ -34,7 +34,7 @@
     {
       "page": "ordination",
       "title": "How the composition lines up with the gradient",
-      "say": "This ordination is constrained: its first axis is the part of the differences between communities that the gradient explains (distance-based redundancy analysis on Bray-Curtis dissimilarity). Points are coloured by the gradient, so a smooth change of colour along the first axis means composition follows the gradient. The percentage on that axis is the share of the variation the gradient explains.",
+      "say": "This ordination is constrained: its first axis is the part of the differences between communities that the gradient explains (distance-based redundancy analysis on Bray-Curtis dissimilarity). Points are colored by the gradient, so a smooth change of color along the first axis means composition follows the gradient. The percentage on that axis is the share of the variation the gradient explains.",
       "preset": {
         "steps": {
           "dist": { "metric": "bray" },

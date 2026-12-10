@@ -31,7 +31,7 @@ test_that("rbiom's message is unwrapped, and the file is called by its own name"
   info  <- intToUtf8(0x2139)
   dot   <- intToUtf8(0x2022)
 
-  # Bullets, a wrapped line, colour codes.
+  # Bullets, a wrapped line, color codes.
   text <- paste0(
     cross, " Sample column \"A\" of '", full, "' looks like it has decimal\n",
     "  commas, e.g. \"0,5\".\n",

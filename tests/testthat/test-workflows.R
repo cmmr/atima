@@ -41,8 +41,8 @@ test_that("a workflow that does not fit the pages is refused, saying where and w
                "step 3: names a page, 'nope', that does not exist")
   expect_match(bad(function (w) { w$steps[[3]]$preset$steps$nope <- list(); w }),
                "preset step 'nope': is not a step of the page; it has: alpha, test", fixed = TRUE)
-  expect_match(bad(function (w) { w$steps[[3]]$preset$steps$alpha$colour <- "red"; w }),
-               "control 'colour': is not a control of the step", fixed = TRUE)
+  expect_match(bad(function (w) { w$steps[[3]]$preset$steps$alpha$color <- "red"; w }),
+               "control 'color': is not a control of the step", fixed = TRUE)
   expect_match(bad(function (w) { w$steps[[3]]$preset$steps$alpha$metric <- "nonesuch"; w }),
                "names a method, 'nonesuch', that the step does not offer", fixed = TRUE)
   expect_match(bad(function (w) { w$steps[[4]]$preset$steps$dist$metric <- list("euclidean", "bray"); w }),
@@ -61,7 +61,7 @@ test_that("a workflow that does not fit the pages is refused, saying where and w
                "names a plot, 'pie', that the step's results cannot have", fixed = TRUE)
   expect_match(bad(function (w) { w$steps[[4]]$preset$plot$args <- list(nope = 1); w }),
                "has an argument, 'nope', that the plot does not take", fixed = TRUE)
-  expect_match(bad(function (w) { w$steps[[2]]$preset$preparation$colour <- "x"; w }),
+  expect_match(bad(function (w) { w$steps[[2]]$preset$preparation$color <- "x"; w }),
                "may only set samples, rank and depth", fixed = TRUE)
   expect_match(bad(function (w) { w$steps[[6]]$when <- list(answers = list(nope = "yes")); w }),
                "reads a question, 'nope', that the workflow does not ask", fixed = TRUE)
@@ -75,7 +75,7 @@ test_that("a workflow that does not fit the pages is refused, saying where and w
   expect_match(bad(function (w) { w$asks <- rep(w$asks, 3); w }), "has more than 6 questions|repeats the id")
   expect_match(bad(function (w) { w$question <- "Compare groups."; w }), "must be a question, ending with '?'", fixed = TRUE)
   expect_match(bad(function (w) { w$id <- "other"; w }), "id: must be the file's name, 'compare-groups'", fixed = TRUE)
-  expect_match(bad(function (w) { w$colour <- "red"; w }), "has an unknown field 'colour'", fixed = TRUE)
+  expect_match(bad(function (w) { w$color <- "red"; w }), "has an unknown field 'color'", fixed = TRUE)
   expect_identical(bad(identity), "accepted")
 
   # A file that is not JSON says so, by its name.

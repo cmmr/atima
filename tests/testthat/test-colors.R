@@ -1,4 +1,4 @@
-# A colour for each group of a field, kept in the project's HDF5 files
+# A color for each group of a field, kept in the project's HDF5 files
 # (`R/colors.R`). The analysis pages do not use them yet.
 
 

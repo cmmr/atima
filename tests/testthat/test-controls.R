@@ -31,8 +31,8 @@ test_that("a tooltip is mieco's first sentence, without what only an R caller ne
 
   tip <- function (desc, ...) control_tip(list(desc = desc, ...))
   expect_identical(
-    tip("Colours the samples by group, with a legend: the name of a column of `data`, or a vector. More."),
-    "Colours the samples by group, with a legend.")
+    tip("Colors the samples by group, with a legend: the name of a column of `data`, or a vector. More."),
+    "Colors the samples by group, with a legend.")
   expect_identical(tip("The name of an ordination method: `\"pcoa\"`, ..."), "Which ordination method to use.")
   expect_identical(tip("The number of depths in the default grid, a whole number of at least 2."),
                    "The number of depths in the default grid.")

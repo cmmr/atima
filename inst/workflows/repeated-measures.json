@@ -67,7 +67,7 @@
     {
       "page": "ordination",
       "title": "Does the composition move with time?",
-      "say": "Each point is a sample, coloured by time and placed so that similar communities lie close together. If the colours run from one side to the other, the community changes steadily over time. The PERMANOVA in the Table tab tests time, shuffling the samples only within each subject, so that differences between subjects are not mistaken for change over time.",
+      "say": "Each point is a sample, colored by time and placed so that similar communities lie close together. If the colors run from one side to the other, the community changes steadily over time. The PERMANOVA in the Table tab tests time, shuffling the samples only within each subject, so that differences between subjects are not mistaken for change over time.",
       "preset": {
         "steps": {
           "dist": { "metric": "bray" },
