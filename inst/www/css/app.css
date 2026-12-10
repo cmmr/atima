@@ -99,6 +99,35 @@ code, pre { font-family: var(--mono); font-size: 12.5px; }
 body.nav-closed { grid-template-columns: 0 minmax(0, 1fr); }
 body.nav-closed #nav { display: none; }
 #nav-backdrop { display: none; }
+/* The search box above the navigation (js/search.js), and its list of
+   matches, which opens over the page, wider than the navigation. */
+#nav-search { padding: 10px 8px 0; }
+.search { position: relative; display: flex; align-items: center; }
+.search-icon { position: absolute; left: 9px; font-size: 12px; color: rgb(255 255 255 / 55%); pointer-events: none; }
+#nav-search input.search-input { width: 100%; padding: 6px 26px 6px 28px; border-radius: var(--radius); border: 1px solid rgb(255 255 255 / 22%); background: rgb(255 255 255 / 10%); color: #fff; font-size: 13px; }
+#nav-search input.search-input::placeholder { color: rgb(255 255 255 / 55%); }
+#nav-search input.search-input:focus { background: #fff; color: var(--text); border-color: #fff; outline: none; }
+.search:focus-within .search-icon { color: var(--text-soft); }
+.search-key { position: absolute; right: 7px; font: 11px var(--mono); color: rgb(255 255 255 / 50%); border: 1px solid rgb(255 255 255 / 25%); border-radius: 3px; padding: 0 4px; pointer-events: none; }
+.search:focus-within .search-key { display: none; }
+.search-list { position: fixed; z-index: 80; margin: 0; padding: 4px; list-style: none; overflow-y: auto; background: #fff; color: var(--text); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 10px 30px rgb(0 0 0 / 25%); }
+.search-item { display: flex; flex-direction: column; gap: 1px; padding: 6px 9px; border-radius: var(--radius); cursor: pointer; }
+.search-item.cursor { background: #e8f0fe; }
+.search-main { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.search-label { flex: 1; min-width: 0; font-size: 13.5px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.search-label mark { background: #fff1a8; color: inherit; border-radius: 2px; padding: 0 1px; }
+.search-badge { flex: none; font-size: 10.5px; font-weight: 700; letter-spacing: .02em; text-transform: uppercase; padding: 1px 6px; border-radius: 999px; background: var(--line-soft); color: var(--text-soft); }
+.search-badge.kind-page { background: #dcecff; color: var(--navy-2); }
+.search-badge.kind-method, .search-badge.kind-metric { background: #e3f3e8; color: var(--ok); }
+.search-badge.kind-plot { background: #f3e8fb; color: #6b3a8a; }
+.search-badge.kind-function { background: #fff1d6; color: var(--warn); }
+.search-where { font-size: 12px; color: var(--text-soft); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.search-id { font: 11.5px var(--mono); font-weight: 400; color: var(--text-soft); }
+.search-id mark { background: #fff1a8; color: inherit; }
+.search-via { font-size: 11.5px; color: var(--text-soft); font-style: italic; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.search-via mark { background: #fff1a8; color: inherit; }
+.search-none { padding: 8px 10px; font-size: 13px; color: var(--text-soft); }
+.step.shown { border-radius: var(--radius); animation: shown 1.8s ease-out; }
 .nav-toggle { flex: none; border: 0; background: none; color: #fff; font-size: 16px; width: 32px; height: 32px; border-radius: var(--radius); cursor: pointer; margin-left: -8px; }
 .nav-toggle:hover { background: rgb(255 255 255 / 12%); }
 

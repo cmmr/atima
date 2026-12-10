@@ -12,6 +12,7 @@ import { showError, showCrash, bugReport, errorText, isFailure, menu } from './w
 import { saveProject, signIn, signOut, afterSignIn, followSignIns } from './actions.js';
 import { openUpload } from './upload.js';
 import { openPart, projectButtons } from './modals.js';
+import { startSearch } from './search.js';
 import * as A from './address.js';
 import * as store from './store.js';
 
@@ -360,6 +361,12 @@ async function start() {
 
   buildNav();
   startNav();
+  // The search box above the navigation. Its shortcut opens the navigation
+  // when it is folded away; on a narrow screen, it closes again once a
+  // result is chosen, as it does after a link.
+  startSearch(document.getElementById('nav-search'), {
+    openNav: () => { if (!navIsOpen()) setNav(true); },
+    onGo:    () => { if (narrow.matches) setNav(false); } });
   current = {};
   // With a project open, this shows the page as well; showing it twice
   // would send an analysis page's requests twice (`pages/analysis.js`).

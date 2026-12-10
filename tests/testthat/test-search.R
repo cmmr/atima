@@ -1,0 +1,123 @@
+# The index the search box above the navigation searches (R/search.R): made
+# from the pages and mieco's schema; each entry leads to a page, and to a
+# control and a choice that page offers.
+
+# Made once for the file: a schema for every page takes a while.
+search_fixture <- local({
+  made <- NULL
+  function () {
+    if (is.null(made)) {
+      schemas <- search_schemas()
+      made <<- list(schemas = schemas, entries = search_entries(schemas))
+    }
+    made
+  }
+})
+
+entry_text <- function (e) tolower(paste(e$label, e$id, paste(unlist(e$also), collapse = " "), e$about %||% ""))
+find_entries <- function (entries, term) Filter(function (e) grepl(term, entry_text(e), fixed = TRUE), entries)
+plain <- function (e) lapply(e, function (v) if (is.list(v)) lapply(v, as.vector) else as.vector(v))
+
+
+test_that("the owner's examples are found, each where the page offers it", {
+
+  x <- search_fixture()
+  entries <- lapply(x$entries, plain)
+
+  # LEfSe: the test of the Differential abundance page.
+  lefse <- Find(function (e) e$page == "da-test" && identical(e$id, "lefse"), entries)
+  expect_identical(lefse[c("kind", "step", "param", "value", "label")],
+                   list(kind = "method", step = "test", param = "test", value = "lefse", label = "LEfSe"))
+  expect_identical(lefse$area_label, "Differential abundance")
+
+  # ALDEx2: mieco has no test of that name; its Dirichlet-multinomial t-test
+  # says it is "ALDEx2-style", which is searched.
+  aldex <- find_entries(entries, "aldex")
+  expect_true(any(vapply(aldex, function (e) e$page == "da-test" && identical(e$value, "dirmult_ttest"), logical(1))))
+  expect_true(all(vapply(aldex, function (e) grepl("aldex", tolower(e$about %||% "")), logical(1))),
+              info = paste(vapply(aldex, function (e) paste(e$page, e$id, e$about %||% ""), ""), collapse = "; "))
+
+  # UpSet: a plot of the Shared features page.
+  upset <- Filter(function (e) e$kind == "plot" && identical(e$id, "upset"), entries)
+  expect_length(upset, 1L)
+  expect_identical(upset[[1]][c("page", "plot")], list(page = "shared", plot = list(step = "shared", type = "upset", kind = "shared_features")))
+
+  # Shannon: a metric on every page whose metric can be Shannon's index.
+  # (Other controls can offer it too, such as an index of a plot.)
+  shannon <- Filter(function (e) identical(e$id, "shannon") && e$kind == "metric", entries)
+  expect_true(all(vapply(shannon, function (e) e$param == "metric", logical(1))))
+  expect_true(all(c("alpha", "reads") %in% vapply(shannon, `[[`, "", "page")))
+  expect_identical(anyDuplicated(vapply(shannon, function (e) paste(e$page, e$step), "")), 0L)
+
+  # CCA: a method of the Ordination page's ordination.
+  cca <- Find(function (e) e$page == "ordination" && identical(e$id, "cca"), entries)
+  expect_identical(cca[c("kind", "step", "param", "value")], list(kind = "method", step = "ord", param = "method", value = "cca"))
+
+  # A mieco function by its name: PERMANOVA, in an optional step that the
+  # result switches on; a plot function, by the plots it draws.
+  perm <- Find(function (e) e$page == "ordination" && identical(e$id, "permanova"), entries)
+  expect_identical(perm[c("step", "param", "on")], list(step = "test", param = "test", on = TRUE))
+  expect_gte(length(Filter(function (e) e$kind == "plot" && "plot_scatter" %in% unlist(e$also), entries)), 3L)
+  expect_true(any(vapply(entries, function (e) e$kind == "function" && identical(e$id, "beta_div"), logical(1))))
+})
+
+
+test_that("every entry leads to a real page, control and choice", {
+
+  x <- search_fixture()
+  for (raw in x$entries) {
+    e    <- plain(raw)
+    page <- x$schemas[[e$page]]
+    info <- paste(e$page, e$kind, e$id)
+    expect_false(is.null(page), info = info)
+    expect_true(e$kind %in% c("page", "method", "metric", "option", "plot", "function"), info = info)
+    expect_true(nzchar(e$label) && nzchar(e$page_label) && nzchar(e$area_label), info = info)
+    if (e$kind == "page") next
+
+    step <- Find(function (s) identical(s$name, e$plot$step %||% e$step), page$steps)
+    expect_false(is.null(step), info = info)
+
+    if (!is.null(e$plot)) {
+      expect_true(any(vapply(page$plots, function (p) identical(p$step, e$plot$step) && identical(p$type, e$plot$type), logical(1))), info = info)
+    }
+    if (!is.null(e$method)) {
+      expect_identical(e$method$param, step$selector, info = info)
+      expect_true(e$method$value %in% vapply(Find(function (p) identical(p$name, step$selector), step$params)$choices, `[[`, "", "id"), info = info)
+    }
+    if (!is.null(e$param)) {
+      # The control is the step's own, its method's, or its plot's; the
+      # value is one of its choices (no fixed or hidden argument is).
+      # An option of a method is that method's: the one the entry
+      # chooses, else the step's default.
+      method <- e$method$value %||% Find(function (p) identical(p$name, step$selector), step$params)$default
+      params <- if (!is.null(e$plot)) Find(function (p) identical(p$step, e$plot$step) && identical(p$type, e$plot$type), page$plots)$params
+                else c(step$params, if (!is.null(method)) step$methods[[method]])
+      control <- Find(function (p) identical(p$name, e$param), params)
+      expect_false(is.null(control), info = info)
+      ids <- vapply(control$choices, function (ch) if (is.list(ch)) as.character(ch$id) else as.character(ch), "")
+      expect_true(e$value %in% ids, info = info)
+    }
+  }
+})
+
+
+test_that("the index is served once, and kept", {
+
+  s <- local_open_project()
+  made <- 0L
+  local_mocked_bindings(search_entries = function (schemas) {
+    made <<- made + 1L
+    list(search_entry(list(page = "ordination", page_label = "Ordination", area_label = "Beta diversity"),
+                      kind = "page", label = "Ordination", id = "ordination"))
+  }, search_schemas = function () list())
+  rm(list = ls(search_env), envir = search_env)
+
+  resp <- s$post("/api/search/index")
+  expect_identical(resp$status, 200L)
+  body <- response_json(resp)
+  expect_identical(body$entries[[1]]$label, "Ordination")
+  expect_identical(body$entries[[1]]$also, list())
+  expect_identical(response_json(s$post("/api/search/index"))$entries[[1]]$page, "ordination")
+  expect_identical(made, 1L)
+  rm(list = ls(search_env), envir = search_env)
+})

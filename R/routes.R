@@ -87,6 +87,9 @@ route_table <- function () {
       check          = arg_bool(default = FALSE) )),
 
     # The project's tree, drawn by mieco's plot_tree() in one of its layouts.
+    # What the analysis pages offer, for the search box (`R/search.R`).
+    route("POST /api/search/index", "api_search_index", "session", "compute"),
+
     route("POST /api/project/tree_plot", "api_tree_plot", "viewer", "compute", args = list(
       type   = arg_string(max = 40L, pattern = "^[a-z]+$", optional = TRUE),
       labels = arg_choice(c("auto", "all", "none"), default = "auto") )),

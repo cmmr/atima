@@ -1646,3 +1646,27 @@ most of the gaps atima had worked around (the list sent to mieco, items
   metadata file does not list; then replaces. The colors of fields that
   went are dropped; roles are fitted as before (`state_fit()`); a new
   file means new cache keys.
+
+### Search above the navigation (2026-12-10)
+
+- **Index** (`R/search.R`, `/api/search/index`): made from every built
+  page's schema as the browser gets it, for a project that has everything
+  (rbiom's hmp50), so only what a page offers is in it, with the page's
+  labels: pages, methods (a step's selector), metrics, other options (a
+  step's, its methods', its plots'), plots (by type and plot function) and
+  the mieco functions the steps call. Each entry says where it is (area,
+  page, step, control) and what to choose there (value, the method an
+  option belongs to, an optional step to switch on, the plot). About 2,400
+  entries; made in a worker (about 20 s), kept in memory and on disk under
+  a key of mieco's schema, atima's version and the pages.
+- **Matching** (`js/search-match.js`): without case or punctuation
+  ("bray curtis" = "Bray-Curtis" = "braycurtis"); exact, start, word start,
+  anywhere, one letter off; a method's `use_when` line last (so "aldex"
+  finds the "ALDEx2-style" Dirichlet-multinomial t-test, the row showing
+  that line). Pages, then methods and metrics, plots, functions, options.
+  Ten rows; one per page a thing is on, shared between equally good names.
+- **Box** (`js/search.js`): a combobox above the navigation; "/" or Ctrl+K
+  goes to it (opening the navigation when it is folded or the window is
+  narrow); arrows, Enter, Escape. A result goes to its page through the
+  address, as a bookmark, so the page checks the settings as for any
+  bookmark, and lights the control up as "Show me" does.

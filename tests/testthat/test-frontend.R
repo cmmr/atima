@@ -1048,3 +1048,88 @@ test_that("the Tree draws the project's tree in mieco's layouts, and offers a tr
   # A tree added or replaced is drawn at once.
   expect_match(tree, "onBiom: draw,", fixed = TRUE)
 })
+
+
+test_that("the search matches names however they are written, best first, and leads where the entry says", {
+
+  js <- local_js("search-match.js")
+  js$eval("
+    const at = (page, area) => ({ page, page_label: page, area_label: area });
+    const index = prepare([
+      { ...at('Ordination', 'Beta diversity'), kind: 'page', label: 'Ordination', id: 'ordination' },
+      { ...at('Ordination', 'Beta diversity'), kind: 'method', label: 'Canonical Correspondence Analysis', id: 'cca', step: 'ord', param: 'method', param_label: 'Method', value: 'cca' },
+      { ...at('Ordination', 'Beta diversity'), kind: 'metric', label: 'Bray-Curtis Dissimilarity', id: 'bray', step: 'dist', param: 'metric', param_label: 'Metric', value: 'bray' },
+      { ...at('Ordination', 'Beta diversity'), kind: 'metric', label: 'Jaccard Distance', id: 'jaccard', step: 'dist', param: 'metric', param_label: 'Metric', value: 'jaccard' },
+      { ...at('Compare', 'Alpha diversity'), kind: 'metric', label: 'Shannon Diversity Index', id: 'shannon', step: 'alpha', param: 'metric', param_label: 'Metric', value: 'shannon', multiple: true },
+      { ...at('Rarefaction', 'Data check'), kind: 'metric', label: 'Shannon Diversity Index', id: 'shannon', step: 'rarefaction', param: 'metric', param_label: 'Metric', value: 'shannon' },
+      { ...at('Ordination', 'Beta diversity'), kind: 'metric', label: 'Jensen-Shannon Distance', id: 'jensen', step: 'dist', param: 'metric', param_label: 'Metric', value: 'jensen' },
+      { ...at('Test', 'Differential abundance'), kind: 'method', label: 'Dirichlet-Multinomial t-test', id: 'dirmult_ttest', step: 'test', param: 'test', param_label: 'Test', value: 'dirmult_ttest', about: 'Compare two groups (ALDEx2-style).' },
+      { ...at('Test', 'Differential abundance'), kind: 'option', label: 'clr', id: 'clr', step: 'test', param: 'norm', param_label: 'Normalization', value: 'clr', tier: 'more', method: { param: 'test', value: 'da_wilcoxon' } },
+      { ...at('Ordination', 'Beta diversity'), kind: 'method', label: 'Permutational Multivariate Analysis of Variance', id: 'permanova', step: 'test', param: 'test', param_label: 'Test', value: 'permanova', on: true },
+      { ...at('Shared features', 'Composition'), kind: 'plot', label: 'upset', id: 'upset', also: ['plot_upset'], step: 'shared', step_title: 'Shared', plot: { step: 'shared', type: 'upset', kind: 'shared_features' } }
+    ], t => t === 'upset' ? 'UpSet' : t);
+    const labels = q => search(index, q).map(e => e.label);
+    const pages  = q => search(index, q).map(e => e.page);
+  ")
+
+  # Without case, punctuation, underscores or hyphens.
+  expect_identical(js$get("normalize('Bray-Curtis_dissimilarity!')"), "bray curtis dissimilarity")
+  for (q in c("bray curtis", "Bray-Curtis", "braycurtis", "bray"))
+    expect_identical(js$get(sprintf("labels('%s')[0]", q)), "Bray-Curtis Dissimilarity", info = q)
+  # By its id, which the name does not show.
+  expect_identical(js$get("labels('cca')[0]"), "Canonical Correspondence Analysis")
+  # Exact, then the start, then a word's start, then anywhere.
+  expect_identical(js$get("labels('shannon')"), c("Shannon Diversity Index", "Shannon Diversity Index", "Jensen-Shannon Distance"))
+  # One row for each page a thing is on.
+  expect_identical(js$get("pages('shannon').slice(0, 2).sort()"), c("Compare", "Rarefaction"))
+  # A letter off finds it too, but after what matches.
+  expect_identical(js$get("labels('shanon')[0]"), "Shannon Diversity Index")
+  expect_true(js$get("oneOff('shannon', 'shanon') && oneOff('jacard', 'jaccard') && oneOff('braj', 'bray') && !oneOff('bray', 'gray curtis')"))
+  # What a method is for is searched last, and the row says so.
+  expect_identical(js$get("JSON.stringify(search(index, 'aldex').map(e => [e.label, e.via]))"), '[["Dirichlet-Multinomial t-test","Compare two groups (ALDEx2-style)."]]')
+  # A plot by its name and by its function.
+  expect_identical(js$get("labels('upset')"), "UpSet")
+  expect_identical(js$get("labels('plot_upset')"), "UpSet")
+  expect_identical(js$get("search(index, 'zzzz').length"), 0L)
+  expect_identical(js$get("search(index, '  ').length"), 0L)
+
+  # Where a result leads, in words and as the page's settings.
+  expect_identical(js$get("where(search(index, 'cca')[0])"), "Beta diversity › Ordination › Method")
+  expect_identical(js$get("where(search(index, 'upset')[0])"), "Composition › Shared features › Plot")
+  expect_identical(js$get("JSON.stringify(destination(search(index, 'cca')[0]))"), '{"v":{"ord":{"method":"cca"}},"o":{},"p":null,"q":{}}')
+  expect_identical(js$get("JSON.stringify(destination(index.find(e => e.page === 'Compare')))"), '{"v":{"alpha":{"metric":["shannon"]}},"o":{},"p":null,"q":{}}')
+  expect_identical(js$get("JSON.stringify(destination(search(index, 'permanova')[0]))"), '{"v":{"test":{"test":"permanova"}},"o":{"test":true},"p":null,"q":{}}')
+  expect_identical(js$get("JSON.stringify(destination(search(index, 'clr')[0]))"), '{"v":{"test":{"test":"da_wilcoxon","norm":"clr"}},"o":{},"p":null,"q":{}}')
+  expect_identical(js$get("JSON.stringify(destination(search(index, 'upset')[0]))"), '{"v":{},"o":{},"p":{"step":"shared","type":"upset"},"q":{}}')
+
+  # The match is marked in the name, across its punctuation.
+  expect_equal(js$get("highlight('Bray-Curtis Dissimilarity', 'bray curtis')"), c(0, 11))
+  expect_equal(js$get("highlight('Jensen-Shannon Distance', 'shan')"), c(7, 11))
+  expect_null(js$get("highlight('Canonical Correspondence Analysis', 'cca')"))
+})
+
+
+test_that("the search box is a combobox above the navigation, reached by / or Ctrl+K, and lights up what it opens", {
+
+  search <- read_text(www("js", "search.js"))
+  main   <- read_text(www("js", "main.js"))
+  index  <- read_text(www("index.html"))
+
+  expect_match(index, '<div id="nav-search"></div>\n    <nav id="nav-links"', fixed = TRUE)
+  expect_match(main, "startSearch(document.getElementById('nav-search'), {", fixed = TRUE)
+  expect_match(main, "openNav: () => { if (!navIsOpen()) setNav(true); },", fixed = TRUE)
+
+  for (aria in c("role: 'combobox'", "'aria-expanded': 'false'", "'aria-controls': listId", "role: 'listbox'", "role: 'option'", "'aria-activedescendant'"))
+    expect_match(search, aria, fixed = TRUE, info = aria)
+  for (key in c("e.key === 'ArrowDown' || e.key === 'ArrowUp'", "e.key === 'Enter'", "e.key === 'Escape'",
+                "e.key === '/' && !typing", "(e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 'k'"))
+    expect_match(search, key, fixed = TRUE, info = key)
+  expect_match(search, "No matches for", fixed = TRUE)
+  expect_match(search, "call('/api/search/index')", fixed = TRUE)
+  expect_false(is.null(match_route("POST", "/api/search/index")))
+  # Through the page's address, as a bookmark; then the control is lit as
+  # "Show me" lights it, with "More options" opened around it.
+  expect_match(search, "window.location.hash = buildHash('page', e.page, encodeState(state));", fixed = TRUE)
+  expect_match(search, "el.classList.add('shown');", fixed = TRUE)
+  expect_match(search, "const fold = el.closest('details.more-options');", fixed = TRUE)
+})
