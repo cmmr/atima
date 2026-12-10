@@ -572,7 +572,10 @@ img.figure.stale, .figure-box.busy img.figure, .figure-box.old img.figure { opac
 .table-scroll { overflow-x: auto; }
 .table-foot { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
 .table-status { flex: 1; color: var(--text-soft); font-size: 12.5px; }
-table.data { border-collapse: collapse; width: 100%; font-size: 13px; }
+/* A table is as wide as its content, no wider (`.table-scroll` scrolls one
+   that is wider than its box); each header is aligned as its column's
+   cells are: numbers (`.num`) to the right, text to the left. */
+table.data { border-collapse: collapse; width: auto; font-size: 13px; }
 table.data th, table.data td { text-align: left; padding: 5px 10px; border-bottom: 1px solid var(--line-soft); white-space: nowrap; }
 table.data thead th { border-bottom: 2px solid var(--line); background: #fafbfc; position: sticky; top: 0; }
 table.data thead td { background: #fafbfc; font-size: 12px; color: var(--text-soft); }
@@ -629,7 +632,7 @@ table.people select { width: auto; }
 .form-grid { display: grid; grid-template-columns: max-content minmax(0, 340px); gap: 8px 14px; align-items: center; margin: 14px 0 4px; }
 .form-grid label { font-size: 13px; font-weight: 600; }
 .form-problem { color: var(--danger); font-size: 13px; margin: 8px 0 0; }
-table.data.wrap td:nth-child(2) { white-space: normal; width: 100%; }
+table.data.wrap td:nth-child(2) { white-space: normal; min-width: 220px; max-width: 640px; }
 .hint.problem { color: var(--danger); }
 
 .link-row { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 8px; }
@@ -781,7 +784,7 @@ body.dropping::after {
 .consent-choice > span { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .consent .card-actions { justify-content: flex-end; }
 table.data.apps td, table.data.changes td { vertical-align: top; }
-table.data.changes td:nth-child(2) { white-space: normal; min-width: 220px; width: 100%; }
+table.data.changes td:nth-child(2) { white-space: normal; min-width: 220px; max-width: 640px; }
 .deleted > .hint { margin: 4px 6px 10px; }
 
 /* The Usage page (js/pages/usage.js), for administrators. Cards sit two
@@ -801,7 +804,7 @@ table.data.changes td:nth-child(2) { white-space: normal; min-width: 220px; widt
 .stat { display: flex; flex-direction: column; min-width: 96px; padding: 8px 12px; border: 1px solid var(--line-soft); border-radius: var(--radius); }
 .stat strong { font-size: 22px; font-weight: 650; font-variant-numeric: tabular-nums; line-height: 1.2; }
 .stat span { font-size: 12px; color: var(--text-soft); }
-table.data th.num, table.data td.num { text-align: right; }
+table.data th.num, table.data td.num, table.data thead td.num { text-align: right; }
 table.data.cohorts td.shade { background: color-mix(in srgb, var(--series-1) calc(var(--share, 0) * 55%), transparent); }
 .link-button { border: 0; background: none; padding: 4px 0; color: var(--accent); font: inherit; font-size: 12.5px; cursor: pointer; text-align: left; }
 .link-button:hover { text-decoration: underline; }

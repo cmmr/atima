@@ -143,7 +143,10 @@ api_metadata_colors <- function (REQ, field, colors = character(0), reset = FALS
 #' @noRd
 metadata_thead <- function (df) {
 
-  colnames <- paste("<th>", html_escape(colnames(df)), "</th>")
+  # A numeric column's header is aligned to the right, as its values are
+  # (`class="num"`, which the browser gives the column's cells too).
+  num      <- vapply(df, is.numeric, logical(1))
+  colnames <- paste0(ifelse(num, "<th class='num'>", "<th>"), html_escape(colnames(df)), "</th>")
   classes  <- sapply(
     X         = seq_len(ncol(df)),
     USE.NAMES = FALSE,
@@ -152,14 +155,16 @@ metadata_thead <- function (df) {
       vals      <- df[[i]]
       curr_type <- ifelse(is.numeric(vals), "numeric", "categorical")
 
+      td <- if (curr_type == "numeric") "<td class='num'>" else "<td>"
+
       if (i == ".sample")
-        return (paste0("<td>", curr_type, "</td>"))
+        return (paste0(td, curr_type, "</td>"))
 
       if (!all(is.na(vals) | grepl("^[\\+\\-]{0,1}[0-9]*\\.{0,1}[0-9]*$", vals)))
-        return (paste0("<td>", curr_type, "</td>"))
+        return (paste0(td, curr_type, "</td>"))
 
       return (paste0(
-        "<td><select class='numcat' data-colnum='", (i - 1), "'>",
+        td, "<select class='numcat' data-colnum='", (i - 1), "'>",
         "<option", ifelse(curr_type == "numeric", " selected", ""), ">numeric</option>",
         "<option", ifelse(curr_type == "numeric", "", " selected"), ">categorical</option>",
         "</select></td>" ))

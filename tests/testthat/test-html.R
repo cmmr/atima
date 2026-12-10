@@ -257,3 +257,29 @@ test_that("html_text gives a description's text without its elements", {
   expect_identical(html_text(NA_character_), "")
   expect_identical(html_text(NULL), "")
 })
+
+
+test_that("a table is as wide as its content, and a column of numbers is aligned to the right, its header too", {
+
+  # The metadata table: a numeric column's header says so, and the browser
+  # gives its cells the same class.
+  md   <- data.frame(.sample = c("S1", "S2"), Age = c(3, 41), Site = c("gut", "skin"), check.names = FALSE, stringsAsFactors = FALSE)
+  html <- metadata_thead(md)
+  expect_match(html, "<th class='num'>Age</th>", fixed = TRUE)
+  expect_match(html, "<th>Site</th>", fixed = TRUE)
+  expect_match(html, "<td class='num'>", fixed = TRUE)
+
+  # The Report's tables: numbers to the right, with their header.
+  expect_identical(report_num_columns(list(list("a", 1.5, NULL), list("b", 2L, NA)), 3L), c(FALSE, TRUE, FALSE))
+  expect_match(report_css, "th.num,td.num{text-align:right", fixed = TRUE)
+
+  # The app's tables: no wider than their content (they scroll when wider
+  # than their box); each header aligned as its cells.
+  css <- paste(readLines(system.file("www", "css", "app.css", package = "atima"), warn = FALSE), collapse = "\n")
+  expect_match(css, "table.data { border-collapse: collapse; width: auto;", fixed = TRUE)
+  expect_no_match(css, "table\\.data[^{]*\\{[^}]*width: 100%")
+  expect_match(css, ".table-scroll { overflow-x: auto; }", fixed = TRUE)
+  tables <- paste(readLines(system.file("www", "js", "tables.js", package = "atima"), warn = FALSE), collapse = "\n")
+  expect_match(tables, "class: nums.has(col) ? 'num' : ''", fixed = TRUE)
+  expect_match(tables, "const nums = [...table.querySelectorAll('thead tr:first-child th')].map(th => th.classList.contains('num'));", fixed = TRUE)
+})

@@ -198,10 +198,15 @@ report_html <- function (items, made, methods, tried, project, versions, embed =
     sprintf('<img src="%s" alt="">', src)
   }
 
+  # A table as wide as its content; a column of numbers, its header too,
+  # aligned to the right (`report_num_columns()`).
   table <- function (t) {
-    head <- paste0("<tr>", paste0("<th>", e(as.character(unlist(t[['columns']]))), "</th>", collapse = ""), "</tr>")
-    rows <- vapply(utils::head(table_row_list(t), report_table_rows), FUN.VALUE = "", function (r)
-      paste0("<tr>", paste0("<td>", e(vapply(r, function (v) if (is.null(v) || (length(v) == 1 && is.na(v))) "" else as.character(v), "")), "</td>", collapse = ""), "</tr>"))
+    shown <- utils::head(table_row_list(t), report_table_rows)
+    num   <- report_num_columns(shown, length(unlist(t[['columns']])))
+    open  <- function (tag) ifelse(num, sprintf('<%s class="num">', tag), sprintf("<%s>", tag))
+    head  <- paste0("<tr>", paste0(open("th"), e(as.character(unlist(t[['columns']]))), "</th>", collapse = ""), "</tr>")
+    rows  <- vapply(shown, FUN.VALUE = "", function (r)
+      paste0("<tr>", paste0(open("td"), e(vapply(r, function (v) if (is.null(v) || (length(v) == 1 && is.na(v))) "" else as.character(v), "")), "</td>", collapse = ""), "</tr>"))
     more <- if (as.integer(t[['n_rows']]) > report_table_rows)
       sprintf('<p class="note">The first %i of %s rows; the zip has every row.</p>', report_table_rows, format(as.integer(t[['n_rows']]), big.mark = ","))
     paste0(sprintf("<h4>%s</h4>", e(t[['title']])), '<div class="table"><table>', head, paste(rows, collapse = ""), "</table></div>", more %||% "")
@@ -266,6 +271,19 @@ report_workflows_html <- function (items) {
 }
 
 
+#' Which of a table's columns hold numbers: every value the rows shown
+#' have is one (missing values aside), and one at least.
+#' @param rows  The rows, each a list of values.
+#' @noRd
+report_num_columns <- function (rows, n) {
+  vapply(seq_len(n), FUN.VALUE = logical(1), function (j) {
+    v <- lapply(rows, function (r) if (length(r) >= j) r[[j]])
+    v <- Filter(function (x) !is.null(x) && !(length(x) == 1 && is.na(x)), v)
+    length(v) > 0 && all(vapply(v, is.numeric, logical(1)))
+  })
+}
+
+
 # The most rows of a table the Report's page shows.
 report_table_rows <- 20L
 
@@ -276,6 +294,7 @@ report_css <- paste(
   "section{background:#fff;border:1px solid #d5d9e0;border-radius:6px;padding:16px 18px;margin:16px 0}",
   ".meta,.page,.settings,.note{color:#586069;font-size:13px}.error{color:#b3261e}.changed{color:#8a5a00}",
   ".table{overflow-x:auto}table{border-collapse:collapse;font-size:12.5px}th,td{border-bottom:1px solid #e7eaef;padding:3px 8px;text-align:left;white-space:nowrap}",
+  "th.num,td.num{text-align:right;font-variant-numeric:tabular-nums}",
   "img{display:block;margin:8px 0;max-width:100%;height:auto}.refs li{margin:4px 0}" )
 
 

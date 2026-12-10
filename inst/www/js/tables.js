@@ -65,8 +65,11 @@ export function serverTable({ pageRoute, headRoute, onhead = () => {} }) {
 
       state.total = data.recordsTotal; state.filtered = data.recordsFiltered;
 
-      fill(tbody, data.data.map(row => h('tr', row.map(cell => {
-        const td = h('td');
+      // A column of numbers (the header says so: `class="num"`) is
+      // aligned to the right, its header too.
+      const nums = [...table.querySelectorAll('thead tr:first-child th')].map(th => th.classList.contains('num'));
+      fill(tbody, data.data.map(row => h('tr', row.map((cell, i) => {
+        const td = h('td', { class: nums[i] ? 'num' : '' });
         td.innerHTML = window.DOMPurify.sanitize(String(cell ?? ''), { ALLOWED_TAGS: [] });
         return td;
       }))));
@@ -126,8 +129,13 @@ export function localTable(rows, { tooltips = {}, filename = 'table.csv', url = 
   const prev   = button('Previous', () => { state.start = Math.max(0, state.start - state.length); draw(); }, { icon: 'chevron-left' });
   const next   = button('Next', () => { state.start += state.length; draw(); }, { icon: 'chevron-right' });
 
+  // A column of numbers (every value it has is one) is aligned to the
+  // right, its header too, so that the header sits over its digits.
+  const nums = new Set(columns.filter(c => rows.some(r => typeof r[c] === 'number') &&
+    rows.every(r => r[c] === null || r[c] === undefined || typeof r[c] === 'number')));
+
   const heads = columns.map(col => h('th.sortable', {
-    tabindex: 0, title: tooltips[col] || '',
+    tabindex: 0, title: tooltips[col] || '', class: nums.has(col) ? 'num' : '',
     onclick: () => { state.dir = state.sort === col ? -state.dir : 1; state.sort = col; state.start = 0; draw(); },
     onkeydown: e => { if (e.key === 'Enter') e.target.click(); } }, col));
 
@@ -151,7 +159,7 @@ export function localTable(rows, { tooltips = {}, filename = 'table.csv', url = 
     const all  = visible();
     const page = all.slice(state.start, state.start + state.length);
     fill(tbody, page.map(r => h('tr', columns.map(c =>
-      h('td', { title: typeof r[c] === 'number' ? String(r[c]) : null, class: typeof r[c] === 'number' ? 'num' : '' }, cellText(r[c]))))));
+      h('td', { title: typeof r[c] === 'number' ? String(r[c]) : null, class: nums.has(c) || typeof r[c] === 'number' ? 'num' : '' }, cellText(r[c]))))));
     heads.forEach((th, i) => th.setAttribute('aria-sort',
       columns[i] === state.sort ? (state.dir === 1 ? 'ascending' : 'descending') : 'none'));
     const last = Math.min(state.start + state.length, all.length);
