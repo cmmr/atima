@@ -555,8 +555,11 @@ label.inline { display: flex; align-items: center; gap: 7px; font-weight: 400; f
 .page-warnings { margin: 0 0 8px; padding: 6px 10px; background: var(--warn-soft); color: var(--warn); border-radius: var(--radius); font-size: 12.5px; }
 .page-warnings p { margin: 0; }
 /* Under the figure, which controls were chosen automatically: expected,
-   so quiet, one line. */
-.auto-note { margin: 4px 2px 0; color: var(--text-soft); font-size: 11.5px; line-height: 1.4; }
+   so quiet, one line. The line is there with nothing to say too, and never
+   wraps, so that the figure's box is the same size before a result and
+   after it: a box that changed had the figure drawn a second time. */
+.auto-note { flex: none; margin: 4px 2px 0; height: 16px; color: var(--text-soft); font-size: 11.5px; line-height: 16px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.auto-note.unsaid { visibility: hidden; }
 /* What the figure is for (js/plot-about.js): quiet text over the figure,
    one line cut with an ellipsis, all of it, or folded to its caret; the
    one line keeps the height it always has, so the figure does not move. */

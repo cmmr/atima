@@ -504,6 +504,14 @@ test_that("what was chosen automatically is in the controls, and named in one qu
   expect_match(controls, "emit(v === AUTO ? UNSET", fixed = TRUE)
   analysis <- read_text(www("js", "pages", "analysis.js"))
   expect_match(analysis, "figureBox, autoNote", fixed = TRUE)
+  # The note's line is kept while it has nothing to say, at a fixed height:
+  # one that came and went changed the figure's box, and the box's
+  # ResizeObserver had every figure drawn twice.
+  expect_false(grepl("autoNote.hidden", analysis, fixed = TRUE))
+  expect_match(analysis, "autoNote.classList.toggle('unsaid', !said)", fixed = TRUE)
+  css_note <- read_text(www("css", "app.css"))
+  expect_match(css_note, ".auto-note { flex: none; margin: 4px 2px 0; height: 16px;", fixed = TRUE)
+  expect_match(css_note, ".auto-note.unsaid { visibility: hidden; }", fixed = TRUE)
   expect_match(analysis, "await confirmRole(guess.wired_from.role, value)", fixed = TRUE)
   expect_match(analysis, "autoKey !== JSON.stringify(S.request(", fixed = TRUE)
   expect_no_match(analysis, "Chosen automatically: ", fixed = TRUE)

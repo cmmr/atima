@@ -105,7 +105,9 @@ export function show(container, id, settings = null, embed = null) {
   // What was chosen automatically for the plot on screen, by atima or by
   // mieco: one quiet line under the figure naming the controls; their
   // values are in the controls ("auto: 5").
-  const autoNote  = h('p.auto-note', { hidden: true });
+  // Its line is kept while it is empty: a note that came and went with
+  // each result changed the figure's height, and the figure was drawn twice.
+  const autoNote  = h('p.auto-note.unsaid');
   // By "step/argument", the value mieco chose in the last run, and the
   // request that run was of: a value is shown only for those very settings.
   let autoChosen  = {}, autoKey = null;
@@ -780,7 +782,8 @@ export function show(container, id, settings = null, embed = null) {
     const labels = [...(resp.chosen || []).map(n => n.label), ...auto.filter(a => a.value !== '').map(a => a.label),
       ...(resp.auto_prep ? [resp.auto_prep.label] : [])];
     const said = R.autoSentence(labels, auto.filter(a => a.value === '').map(a => a.reason));
-    autoNote.hidden = !said;
+    autoNote.classList.toggle('unsaid', !said);
+    autoNote.title = said || '';
     // The values chosen automatically are known now: the description says them.
     drawAbout();
     fill(autoNote, said ? [icon('circle-info'), ' ', said] : null);
@@ -968,7 +971,7 @@ export function show(container, id, settings = null, embed = null) {
       aside));
 
     prepSaid = null;
-    autoChosen = {}; autoKey = null; autoNote.hidden = true;
+    autoChosen = {}; autoKey = null; autoNote.classList.add('unsaid'); fill(autoNote, null);
     drawPrep(null);
     drawTabs([]);
     drawControls();
