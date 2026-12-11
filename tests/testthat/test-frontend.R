@@ -1088,7 +1088,8 @@ test_that("the Metadata, Taxonomy and Tree download their part and take a replac
   expect_match(datatable, "serverTable({ pageRoute: `/api/${what}/table`, headRoute: `/api/${what}/thead`, onhead, fit: true })", fixed = TRUE)
   tables <- read_text(www("js", "tables.js"))
   expect_match(tables, "const size   = fit ? null : h('select', { 'aria-label': 'Rows per page'", fixed = TRUE)
-  expect_match(tables, "if (fit) new ResizeObserver(debounce(() => { if (refit()) page(); }, 150)).observe(holder);", fixed = TRUE)
+  expect_match(tables, "const refit = fit ? fitter(holder, table, tbody, state, () => page(), 150) : () => false;", fixed = TRUE)
+  expect_match(tables, "new ResizeObserver(wait ? debounce(resized, wait) : resized).observe(holder);", fixed = TRUE)
   css <- read_text(www("css", "app.css"))
   expect_match(css, "dialog.modal.part-metadata .modal-body, dialog.modal.part-taxonomy .modal-body { overflow: hidden;", fixed = TRUE)
   expect_match(css, ".table-wrap.fit > .table-scroll { flex: 1 1 auto; min-height: 0; overflow: auto; }", fixed = TRUE)
@@ -1321,4 +1322,53 @@ test_that("the control role is called \"Negative controls\" wherever it is named
   expect_identical(state_role_labels[["control"]], "negative controls")
   low <- jsonlite::fromJSON(system.file("workflows", "low-biomass.json", package = "atima"))
   expect_identical(low$title, "Check low-biomass samples against negative controls")
+})
+
+
+test_that("the Table tab shows one table at a time, as long as fits, with its CSV in the top row; the Download dialog is the figure's", {
+
+  page   <- read_text(www("js", "pages", "analysis.js"))
+  tables <- read_text(www("js", "tables.js"))
+
+  # One table at a time: its title, or a choice of them (buttons, a list
+  # when there are more than four), then its CSV and the search, in the top
+  # row; pages as long as fit; the pane never scrolls.
+  expect_match(page, "table:   h('div.pane.table-pane', tableBody),", fixed = TRUE)
+  expect_match(page, "if (tables.length === 1) return h('h3.table-title', { title: tables[0].title }, tables[0].title);", fixed = TRUE)
+  expect_match(page, "if (tables.length > 4)\n        return h('select.table-choice'", fixed = TRUE)
+  expect_match(page, "return h('div.table-switch', { role: 'group', 'aria-label': 'Table' }", fixed = TRUE)
+  expect_match(page, "const csv = button('CSV', () => downloadPart('table', at + 1),", fixed = TRUE)
+  expect_match(page, "localTable(tableRows(t), { fit: true, lead: [switcher(), csv], total:", fixed = TRUE)
+  expect_match(page, "fill(tableBody, h('p.empty', 'This result has no table.'))", fixed = TRUE)
+  expect_match(tables, "h('div.table-tools', lead, filter), holder, h('div.table-foot', status, prev, next));", fixed = TRUE)
+  expect_match(tables, "const refit = fit ? fitter(holder, table, tbody, state, () => draw()) : () => false;", fixed = TRUE)
+  expect_no_match(tables, "downloadText", fixed = TRUE)                     # no CSV of the rows on screen
+  # Paged to fit when the tab is shown and when a table is drawn: a hidden
+  # pane has no height.
+  expect_match(page, "function showTab(key) { tab = key; drawTabs(lastPlots); if (key === 'table') refitTable(); }", fixed = TRUE)
+  expect_match(page, "if (wrap && wrap.refit && !panes.table.hidden) wrap.refit();", fixed = TRUE)
+  expect_match(tables, "root.refit = () => { if (refit()) draw(); };", fixed = TRUE)
+  expect_match(tables, "in all: the CSV has every row)", fixed = TRUE)
+  css <- read_text(www("css", "app.css"))
+  expect_match(css, ".table-pane { display: flex; flex-direction: column; overflow: hidden; }", fixed = TRUE)
+
+  # The table shown: the one chosen last on the page, else the plotted
+  # step's, else the first.
+  fit <- local_js("table-fit.js")
+  fit$eval("const ts = [{ step: 'assoc', title: 'A' }, { step: 'robust', title: 'R' }, { step: 'cohesion', title: 'C' }];")
+  expect_identical(fit$get("chooseTable(ts, 'cohesion|C', 'robust')"), 2L)
+  expect_identical(fit$get("chooseTable(ts, 'gone|X', 'robust')"), 1L)
+  expect_identical(fit$get("chooseTable(ts, null, 'other')"), 0L)
+  expect_identical(fit$get("chooseTable([], null, null)"), -1L)
+  expect_identical(fit$get("tableKey(ts[1])"), "robust|R")
+
+  # The Download dialog: the figure's format and size, nothing else.
+  expect_match(page, "title: 'Download the figure',", fixed = TRUE)
+  for (gone in c("Other files", "other('Tables'", "'Methods and references'", "'R script'", "'Everything'", "download-choice"))
+    expect_no_match(page, gone, fixed = TRUE, info = gone)
+  expect_no_match(css, "download-choice", fixed = TRUE)
+  # What left it is in its tab: the Methods and the R code are copied there.
+  results <- read_text(www("js", "results.js"))
+  expect_match(results, "button('Copy', () => copyText(plain, 'Methods copied.')", fixed = TRUE)
+  expect_match(results, "button('Copy', () => copyText(text, 'Code copied.')", fixed = TRUE)
 })

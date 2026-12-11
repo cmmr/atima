@@ -23,6 +23,7 @@ import { call, abortJobs } from '../api.js';
 import { notify, showError, spinner, dialog, bugReport, errorText, isFailure } from '../widgets.js';
 import { controlList, selector, UNSET } from '../controls.js';
 import { localTable } from '../tables.js';
+import { chooseTable, tableKey } from '../table-fit.js';
 import { codeBlock, methodsBlock, tableRows } from '../results.js';
 import { prepLine, editPreparation, savePreparation } from '../preparation.js';
 import { followChoice, confirmRole } from '../roles.js';
@@ -110,7 +111,7 @@ export function show(container, id, settings = null, embed = null) {
   let prepNotes   = [];
   // The pages visited lately, under the figure; not in a workflow's step.
   const recent    = embed ? null : recentBar(id);
-  const tableBody = h('div'), methodsBody = h('div'), codeBody = h('div');
+  const tableBody = h('div.table-body'), methodsBody = h('div'), codeBody = h('div');
 
   // What the figure is for and how to read it (`js/plot-about.js`): above
   // the figure, under its warnings; one line, all of it, or folded away to
@@ -124,7 +125,7 @@ export function show(container, id, settings = null, embed = null) {
 
   const panes = {
     figure:  h('div.pane.figure-pane', warnings, about, figureBox),
-    table:   h('div.pane', tableBody),
+    table:   h('div.pane.table-pane', tableBody),
     methods: h('div.pane', methodsBody),
     code:    h('div.pane', codeBody) };
   const tabBar = h('div.tabs', { role: 'tablist' });
@@ -146,7 +147,7 @@ export function show(container, id, settings = null, embed = null) {
     h('option', { value: 'medium' }, '7 \u00d7 5 in'),
     h('option', { value: 'large' }, '10 \u00d7 7.5 in'));
   for (const el of [format, size]) el.addEventListener('change', rememberDownload);
-  const downloadBtn = iconButton('download', 'Download the figure, its tables, the methods or the R code', openDownloads);
+  const downloadBtn = iconButton('download', 'Download the figure', openDownloads);
   downloadBtn.disabled = true;
   // Keeping the result for the project's Report.
   let keptId = null, visitId = null;
@@ -371,7 +372,12 @@ export function show(container, id, settings = null, embed = null) {
   // (the metric of a test of one metric), as mieco said of it: left out.
   let resultIdle = { key: null, params: {} };
 
-  function showTab(key) { tab = key; drawTabs(lastPlots); }
+  function showTab(key) { tab = key; drawTabs(lastPlots); if (key === 'table') refitTable(); }
+  // The table, paged to fit the pane now that it is shown: a hidden pane has no height.
+  function refitTable() {
+    const wrap = tableBody.querySelector('.table-wrap.fit');
+    if (wrap && wrap.refit && !panes.table.hidden) wrap.refit();
+  }
 
   function choosePlot(pl) {
     tab = 'figure';
@@ -752,14 +758,46 @@ export function show(container, id, settings = null, embed = null) {
     fill(warnings, (resp.warnings || []).map(w => h('p', icon('triangle-exclamation'), ' ', w)));
     drawAuto(resp, sent);
 
-    fill(tableBody, (resp.tables || []).map((t, i) => h('div.result-table',
-      h('div.result-table-head', h('h3', t.title),
-        button('CSV', () => downloadPart('table', i + 1), { icon: 'download', title: 'Download the whole table as CSV' })),
-      t.n_rows > (t.rows || []).length ? h('p.hint', `The first ${t.rows.length.toLocaleString()} of ${t.n_rows.toLocaleString()} rows.`) : null,
-      localTable(tableRows(t), { filename: `${id}_${t.step}.csv` }))));
-    if (!(resp.tables || []).length) fill(tableBody, h('p.empty', 'This result has no table.'));
+    drawTable(resp.tables || [], resp.plot && resp.plot.step);
     fill(methodsBody, methodsBlock(resp.methods));
     fill(codeBody, codeBlock(resp.code));
+  }
+
+  /**
+   * The Table tab: one of the result's tables at a time, as long as fits in
+   * the pane, which never scrolls (`localTable({ fit: true })`). With
+   * several, their titles are a choice in the tab's top row, beside the
+   * search: buttons, or a list when there are more than four. The table
+   * chosen is remembered for the page (`chooseTable()`); else the plotted
+   * step's. Its CSV button downloads it whole.
+   */
+  const TABLE_KEY = `atima.table.${id}`;
+  function drawTable(tables, plotStep) {
+    if (!tables.length) { fill(tableBody, h('p.empty', 'This result has no table.')); return; }
+    let remembered = null;
+    try { remembered = window.localStorage.getItem(TABLE_KEY); } catch { /* none */ }
+    let at = chooseTable(tables, remembered, plotStep);
+    const pick = i => {
+      at = i;
+      try { window.localStorage.setItem(TABLE_KEY, tableKey(tables[i])); } catch { /* not remembered */ }
+      show();
+    };
+    const switcher = () => {
+      if (tables.length === 1) return h('h3.table-title', { title: tables[0].title }, tables[0].title);
+      if (tables.length > 4)
+        return h('select.table-choice', { 'aria-label': 'Table', onchange: e => pick(Number(e.target.value)) },
+          tables.map((t, i) => h('option', { value: i, selected: i === at }, t.title)));
+      return h('div.table-switch', { role: 'group', 'aria-label': 'Table' }, tables.map((t, i) =>
+        h('button', { type: 'button', 'aria-pressed': String(i === at), class: i === at ? 'on' : null, title: t.title, onclick: () => pick(i) }, t.title)));
+    };
+    const show = () => {
+      const t = tables[at];
+      // Its CSV: the whole table, in the top row, beside its title and the search.
+      const csv = button('CSV', () => downloadPart('table', at + 1), { icon: 'download', kind: 'small', title: 'Download this table, all its rows, as CSV' });
+      fill(tableBody, localTable(tableRows(t), { fit: true, lead: [switcher(), csv], total: t.n_rows > (t.rows || []).length ? t.n_rows : null }));
+      refitTable();
+    };
+    show();
   }
 
   /**
@@ -817,31 +855,21 @@ export function show(container, id, settings = null, embed = null) {
   }
 
   /**
-   * The Download dialog:the figure, in the format and size chosen; or the
-   * tables, the methods, the R script or all of it, which the server makes
-   * from the same settings. Choosing one closes the dialog and starts it.
+   * The Download dialog: the figure, in the format and size chosen, and
+   * nothing else. A table is downloaded from the Table tab (its CSV
+   * button), the Methods and the R code are copied from their tabs.
    */
   function openDownloads() {
     recallDownload();
     const start = (e, fn) => { e.currentTarget.closest('dialog').close(); fn(); };
-    const other = (label, ico, what, note) => h('button.download-choice', { type: 'button', onclick: e => start(e, () => downloadPart(what)) },
-      icon(ico), h('span.download-choice-label', label), h('span.download-choice-note', note));
     dialog({
-      title: 'Download',
+      title: 'Download the figure',
       body: h('div.download-dialog',
         h('section',
-          h('h3', 'Figure'),
           h('div.download-fields',
             h('label', { for: formatId }, 'Format'), format,
             h('label', { for: sizeId }, 'Size'), size),
-          h('button.btn.primary', { type: 'button', onclick: e => start(e, downloadFigure) }, icon('image'), h('span', 'Download figure'))),
-        h('section',
-          h('h3', 'Other files'),
-          h('div.download-choices',
-            other('Tables', 'table', 'tables', 'CSV'),
-            other('Methods and references', 'book-open', 'methods', 'Text'),
-            other('R script', 'code', 'code', '.R'),
-            other('Everything', 'file-zipper', 'zip', 'All of these, zipped')))),
+          h('button.btn.primary', { type: 'button', onclick: e => start(e, downloadFigure) }, icon('image'), h('span', 'Download figure')))),
       buttons: [{ label: 'Close', value: null }],
     });
   }
@@ -849,8 +877,9 @@ export function show(container, id, settings = null, embed = null) {
   /** The request for the settings on screen, with the size of the figure. */
   const current = (fmt = 'png') => ({ page: id, request: S.request(schema, { ...st, plot: askedPlot() }, said()), image: imageArgs(fmt) });
 
+  /** A table of the result (`table`, from 1), whole, as CSV: the server makes it from the same settings. */
   async function downloadPart(what, table = null) {
-    const names = { tables: 'tables', table: 'table', methods: 'Methods text', code: 'R script', zip: 'zip file' };
+    const names = { table: 'table' };
     const note = notify(`Preparing the ${names[what]}...`, 'info', { ms: 0 });
     note.classList.add('working');
     try {

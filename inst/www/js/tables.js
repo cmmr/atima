@@ -2,7 +2,7 @@
 // (metadata, taxonomy), and one that holds all its rows in the page (the
 // statistics beside a figure).
 
-import { h, fill, icon, button, serverHtml, debounce, download, downloadText } from './dom.js';
+import { h, fill, button, serverHtml, debounce } from './dom.js';
 import { call } from './api.js';
 import { showError, spinner } from './widgets.js';
 import { rowsThatFit, pageStart } from './table-fit.js';
@@ -40,25 +40,8 @@ export function serverTable({ pageRoute, headRoute, onhead = () => {}, fit = fal
   const holder = h('div.table-scroll', spinner('Loading...'));
   const root   = h('div.table-wrap', { class: fit ? 'fit' : null }, h('div.table-tools', search, size), holder, h('div.table-foot', status, prev, next));
 
-  // The rows that fit in the table's box under its header, measured: a
-  // row's height is the first row's, once there is one.
-  let rowHeight = 29;
-  const fitting = () => {
-    const thead = table.querySelector('thead');
-    const row   = tbody.querySelector('tr');
-    if (row && row.offsetHeight > 0) rowHeight = row.offsetHeight;
-    return rowsThatFit(holder.clientHeight, thead ? thead.offsetHeight : 0, rowHeight);
-  };
-  // A page of another length keeps the row it started with.
-  const refit = () => {
-    if (!fit || !holder.isConnected || holder.clientHeight === 0) return false;
-    const n = fitting();
-    if (n === state.length) return false;
-    state.length = n;
-    state.start  = pageStart(state.start, n);
-    return true;
-  };
-  if (fit) new ResizeObserver(debounce(() => { if (refit()) page(); }, 150)).observe(holder);
+  // Each new length asks the server for a page: after the size settles.
+  const refit = fit ? fitter(holder, table, tbody, state, () => page(), 150) : () => false;
 
   async function head() {
     const data  = await call(headRoute);
@@ -125,6 +108,37 @@ export function serverTable({ pageRoute, headRoute, onhead = () => {}, fit = fal
 }
 
 
+/**
+ * Pages as long as fit in the table's box (`fit`): the rows that fit under
+ * the header (`rowsThatFit()`), a row's height measured on the first row
+ * once there is one; again when the box changes size (a window resized, a
+ * tab shown: a hidden box has no height, and is left alone), the page that
+ * holds the row the old page started with (`pageStart()`).
+ * @return {function(): boolean} `refit()`: whether the page length changed;
+ *   `redraw` is called when it changes on its own (a new size), `wait` ms
+ *   after the size last changed when `wait` is given.
+ */
+function fitter(holder, table, tbody, state, redraw, wait = 0) {
+  let rowHeight = 29;
+  const refit = () => {
+    if (!holder.isConnected || holder.clientHeight === 0) return false;
+    const thead = table.querySelector('thead');
+    const row   = tbody.querySelector('tr');
+    if (row && row.offsetHeight > 0) rowHeight = row.offsetHeight;
+    const n = rowsThatFit(holder.clientHeight, thead ? thead.offsetHeight : 0, rowHeight);
+    if (n === state.length) return false;
+    state.length = n;
+    state.start  = pageStart(state.start, n);
+    return true;
+  };
+  // A size is known only when the box is laid out (shown, or its tab
+  // chosen); nothing is drawn again unless the length changes.
+  const resized = () => { if (refit()) redraw(); };
+  new ResizeObserver(wait ? debounce(resized, wait) : resized).observe(holder);
+  return refit;
+}
+
+
 /** A number as it is shown in a table: short, with the full value on hover. */
 function cellText(value) {
   if (value === null || value === undefined) return '';
@@ -135,21 +149,21 @@ function cellText(value) {
   return String(value);
 }
 
-const csvCell = value => {
-  const s = value === null || value === undefined ? '' : String(value);
-  return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
-};
 
 /**
- * A table of rows already in the page, with sorting, a filter, paging and
- * a CSV download. Every cell is inserted as text.
+ * A table of rows already in the page, with sorting, a filter and paging.
+ * Every cell is inserted as text. (Its download is its page's.)
  *
  * @param {Array<object>} rows   One object per row.
- * @param {object} opts          `tooltips`: {column: text}; `filename` for the CSV;
- *                               `url`: where the whole table is as a CSV file, when
- *                               the server has one. The download is then that file.
+ * @param {object} opts          `tooltips`: {column: text}; `lead`: what goes first in
+ *                               the row of tools (the table's title, or the choice of
+ *                               table); `total`: the rows of the whole table, when
+ *                               `rows` are its first ones only (the CSV of `lead` has them all); `fit`: pages as long as
+ *                               fit in the table's box (as `serverTable()`'s), rows of
+ *                               one line, a long value cut short with its whole text as
+ *                               its tooltip.
  */
-export function localTable(rows, { tooltips = {}, filename = 'table.csv', url = null } = {}) {
+export function localTable(rows, { tooltips = {}, lead = null, total = null, fit = false } = {}) {
 
   const columns = rows.length ? Object.keys(rows[0]) : [];
   const state   = { sort: null, dir: 1, filter: '', start: 0, length: 25 };
@@ -188,12 +202,17 @@ export function localTable(rows, { tooltips = {}, filename = 'table.csv', url = 
   function draw() {
     const all  = visible();
     const page = all.slice(state.start, state.start + state.length);
-    fill(tbody, page.map(r => h('tr', columns.map(c =>
-      h('td', { title: typeof r[c] === 'number' ? String(r[c]) : null, class: nums.has(c) || typeof r[c] === 'number' ? 'num' : '' }, cellText(r[c]))))));
+    fill(tbody, page.map(r => h('tr', columns.map(c => {
+      const text = cellText(r[c]);
+      const title = typeof r[c] === 'number' ? String(r[c]) : fit && text.length > 20 ? text : null;
+      return h('td', { title, class: nums.has(c) || typeof r[c] === 'number' ? 'num' : '' }, text);
+    }))));
     heads.forEach((th, i) => th.setAttribute('aria-sort',
       columns[i] === state.sort ? (state.dir === 1 ? 'ascending' : 'descending') : 'none'));
     const last = Math.min(state.start + state.length, all.length);
-    status.textContent = all.length === 0 ? 'No rows.' : `Rows ${state.start + 1} to ${last} of ${all.length}`;
+    status.textContent = all.length === 0 ? 'No rows.' : `Rows ${(state.start + 1).toLocaleString()} to ${last.toLocaleString()} of ${all.length.toLocaleString()}` +
+      (total && total > rows.length ? ` shown (${Number(total).toLocaleString()} in all: the CSV has every row)` : '');
+    status.title = fit ? status.textContent : '';
     prev.disabled = state.start === 0;
     next.disabled = last >= all.length;
   }
@@ -201,16 +220,15 @@ export function localTable(rows, { tooltips = {}, filename = 'table.csv', url = 
   const filter = h('input', { type: 'search', placeholder: 'Search', 'aria-label': 'Search the table',
     oninput: () => { state.filter = filter.value; state.start = 0; draw(); } });
 
-  const csv = url
-    ? button('CSV', () => download(url, filename), { icon: 'download', title: 'Download the whole table as a CSV file' })
-    : button('CSV', () => downloadText(
-        [columns.map(csvCell).join(',')].concat(visible().map(r => columns.map(c => csvCell(r[c])).join(','))).join('\n'),
-        filename), { icon: 'download', title: 'Download these rows as a CSV file' });
+  const table  = h('table.data', h('thead', h('tr', heads)), tbody);
+  const holder = h('div.table-scroll', table);
+  const root   = h('div.table-wrap', { class: fit ? 'fit' : null },
+    h('div.table-tools', lead, filter), holder, h('div.table-foot', status, prev, next));
+  const refit = fit ? fitter(holder, table, tbody, state, () => draw()) : () => false;
 
   draw();
-
-  return h('div.table-wrap',
-    h('div.table-tools', filter, csv),
-    h('div.table-scroll', h('table.data', h('thead', h('tr', heads)), tbody)),
-    h('div.table-foot', status, prev, next));
+  // Paged to fit at once when the box is shown (`root.refit()`), its first
+  // rows telling a row's height; else when the box is first laid out.
+  root.refit = () => { if (refit()) draw(); };
+  return root;
 }

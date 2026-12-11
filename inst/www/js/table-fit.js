@@ -28,3 +28,25 @@ export function pageStart(start, length) {
   const s = Math.max(0, Math.floor(Number(start) || 0)), n = Math.max(1, Math.floor(Number(length) || 1));
   return Math.floor(s / n) * n;
 }
+
+/**
+ * Which of a result's tables the Table tab shows: the one chosen last on
+ * this page (`remembered`, "step|title"), if the result has it; else the
+ * first of the step whose plot is shown; else the first. -1 for none.
+ *
+ * @param {Array<{step, title}>} tables
+ * @param {string|null} remembered
+ * @param {string|null} plotStep
+ */
+export function chooseTable(tables, remembered = null, plotStep = null) {
+  const list = tables || [];
+  if (!list.length) return -1;
+  const key = t => `${t.step}|${t.title}`;
+  const kept = remembered ? list.findIndex(t => key(t) === remembered) : -1;
+  if (kept >= 0) return kept;
+  const shown = plotStep ? list.findIndex(t => t.step === plotStep) : -1;
+  return shown >= 0 ? shown : 0;
+}
+
+/** What a table is remembered by: "step|title". */
+export const tableKey = t => `${t.step}|${t.title}`;
