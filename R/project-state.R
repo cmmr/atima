@@ -54,7 +54,7 @@ state_role_labels <- c(
   subject       = "subject (the individual each sample came from)",
   time          = "time",
   batch         = "batch",
-  control       = "control samples",
+  control       = "negative controls",
   covariates    = "covariates",
   concentration = "DNA concentration",
   load          = "microbial load",
@@ -635,14 +635,14 @@ preparation_text <- function (state, summary = NULL) {
   parts <- c(parts, if (length(kept)) paste(paste(kept, collapse = ", "), "samples") else "all samples")
 
   control <- state[['roles']][['control']]
-  if (!is.null(control)) parts <- c(parts, if (identical(prep[['controls']], "keep")) "controls kept" else "controls left out")
+  if (!is.null(control)) parts <- c(parts, if (identical(prep[['controls']], "keep")) "negative controls kept" else "negative controls left out")
 
   depth <- prep[['depth']]
   parts <- c(parts, if (identical(depth[['route']], "rarefy"))
     paste0("rarefied to ", format(depth[['depth']], big.mark = ",", scientific = FALSE),
       # The default, chosen from the samples that are not controls.
       if (!is.null(control) && !is.null(summary) && identical(as.integer(depth[['seed']] %||% 0L), 0L) &&
-          identical(as.integer(depth[['depth']]), state_default_depth(summary[['detected']], state[['roles']]))) " (controls not counted)")
+          identical(as.integer(depth[['depth']]), state_default_depth(summary[['detected']], state[['roles']]))) " (negative controls not counted)")
   else
     paste(data_type_short(state[['data_type']]), "as is"))
 

@@ -225,7 +225,7 @@ prep_methods <- function (prep, state, n, def = NULL, override = NULL, rarefy_ca
   filters <- vapply(names(prep[['samples']]), function (col) prep_condition_words(col, prep[['samples']][[col]]), character(1))
   only    <- if (length(filters) > 0) sprintf("Only samples %s were analysed", paste(filters, collapse = " and "))
   out_ctl <- if (!is.null(control) && !identical(prep[['controls']], "keep"))
-    sprintf("control samples (%s %s) were left out", control[['column']], words_or(sprintf("'%s'", control[['levels']])))
+    sprintf("negative controls (%s %s) were left out", control[['column']], words_or(sprintf("'%s'", control[['levels']])))
 
   if (!is.null(only) && !is.null(out_ctl))
     out <- c(out, sprintf("%s, and %s%s.", only, out_ctl, if (kept) paste(", leaving", count) else ""))
@@ -237,7 +237,7 @@ prep_methods <- function (prep, state, n, def = NULL, override = NULL, rarefy_ca
     out <- c(out, sprintf("%s were kept.", count))
 
   if (!is.null(control) && identical(prep[['controls']], "keep"))
-    out <- c(out, sprintf("Control samples were those whose %s was %s.",
+    out <- c(out, sprintf("Negative controls were the samples whose %s was %s.",
       control[['column']], words_or(sprintf("'%s'", control[['levels']])) ))
 
   # Rarefying, or why not.
@@ -294,7 +294,7 @@ methods_step_call <- function (results, fn) {
 }
 
 
-#' "Control samples" from "control samples".
+#' "Negative controls" from "negative controls".
 #' @noRd
 lower_first_inv <- function (x) paste0(toupper(substr(x, 1, 1)), substring(x, 2))
 

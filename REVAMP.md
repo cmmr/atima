@@ -485,8 +485,8 @@ atima writes the R code from a result's `history` itself.
   controls under `methods`. (Integration: the selector is `method`, shared
   with R4's log ratios.)
 - `page_needs(any_roles = )`: at least one of some roles (Contaminants:
-  the control samples or the DNA concentration).
-- `prep_instead(controls = "keep")` keeps the control samples, marked in
+  the negative controls or the DNA concentration).
+- `prep_instead(controls = "keep")` keeps the negative controls, marked in
   a logical column `.control` that `role("control", flag = TRUE)` wires
   (`neg` of `decontam()`); the R code writes that column. (Integration:
   one mechanism with R5's made columns, `role("control", made = "flag")`.)
@@ -1009,8 +1009,8 @@ most of the gaps atima had worked around (the list sent to mieco, items
   and returns the key (a guest's auth token, kept for `guest_days`).
   Only guests' tokens are taken. Private and unknown projects get the
   same answer. Jobs count against the guest, or the address.
-- **Default rarefying depth** leaves control samples out (the roles'
-  `control`), and says so in the preparation line ("controls not
+- **Default rarefying depth** leaves negative controls out (the roles'
+  `control`), and says so in the preparation line ("negative controls not
   counted"). **Visit log names** go only to editors, in the browser,
   the Report's files and the tools. **Kept results** carry the file
   hash and state they were made from (`made_from`, migration 12); the
@@ -1686,3 +1686,14 @@ most of the gaps atima had worked around (the list sent to mieco, items
   screen; a starred plot's tab has a star for its chart. A page opens on
   its first starred plot it can draw, unless the address (or what the page
   remembers of this visit) names one.
+
+- **2026-12-11, the control role is "Negative controls".** The role `control`
+  (blanks: water, extraction-kit, no-template controls, which analyses leave
+  out and the Contaminants page compares against) is called "Negative
+  controls" everywhere it is named to the user: the Roles dialog and the New
+  project step (with help that says what belongs there: not mock
+  communities, not a study's control group), the Preparation dialog and box
+  ("negative controls left out"), "needs" messages, the Contaminants page,
+  the Methods text. Its id, stored settings, the column `is_control` and R
+  arguments are unchanged; "controls" in the sense of a page's settings is
+  another word and stays.

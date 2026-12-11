@@ -65,7 +65,7 @@ test_that("column classes, ignored columns and controls: rbiom's mutate() and su
   body <- page_check(op, "ordination", list(steps = list(dist = list(metric = "bray"), test = list(groups = "Age"))), formats = "png",
     code = c("biom <- rbiom::mutate(biom, Age = factor(Age), BMI = NULL)\nbiom <- rbiom::subset_samples(biom, drop = list(Sex = \"Male\"))\nbiom <- rbiom::rarefy(biom, depth = ",
              "test <- permanova(dist, groups = \"Age\", data = biom)"))
-  expect_match(body$methods$text, "Control samples (Sex 'Male') were left out, leaving 30 of the 50 samples.", fixed = TRUE)
+  expect_match(body$methods$text, "Negative controls (Sex 'Male') were left out, leaving 30 of the 50 samples.", fixed = TRUE)
 
   # A page that does not rarefy (Reads, before rarefying): the same
   # samples, and no rarefying.

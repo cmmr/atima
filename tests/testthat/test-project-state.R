@@ -258,7 +258,7 @@ test_that("the preparation line says what every result starts from", {
 
   state$preparation <- list(samples = list(Site = c("a", "b", "c")), rank = "Phylum", depth = list(route = "rarefy", depth = 12000))
   state$roles$control <- list(column = "Type", levels = "blank")
-  expect_identical(preparation_text(state), "Phylum \u00b7 3 values of Site samples \u00b7 controls left out \u00b7 rarefied to 12,000")
+  expect_identical(preparation_text(state), "Phylum \u00b7 3 values of Site samples \u00b7 negative controls left out \u00b7 rarefied to 12,000")
 
   state$data_type   <- "proportions"
   state$preparation <- list(depth = list(route = "as_is"))
@@ -298,7 +298,7 @@ test_that("a state is made to fit the file again when the file changes under it"
   expect_null(stored$columns$`Body Site`)
   expect_identical(stored$columns$Age, "categorical")
   notes <- unlist(body$notes)
-  expect_true(any(grepl("role 'control samples' named, so that role was cleared", notes, fixed = TRUE)))
+  expect_true(any(grepl("role 'negative controls' named, so that role was cleared", notes, fixed = TRUE)))
   expect_true(any(grepl("values of 'Body Site' the preparation kept samples by", notes, fixed = TRUE)))
 
   # No sample has 10,000 reads any more: the default depth, with the same seed.
@@ -345,7 +345,7 @@ test_that("the default depth leaves the control samples out, and follows the con
   BIOM <- r5_set_state(op, sent)
   expect_null(BIOM$stored$preparation$depth)
   expect_identical(BIOM$state$preparation$depth, list(route = "rarefy", depth = samples, seed = 0L))
-  expect_match(BIOM$preparation, sprintf("controls left out · rarefied to %s (controls not counted)", format(samples, big.mark = ",")), fixed = TRUE)
+  expect_match(BIOM$preparation, sprintf("negative controls left out · rarefied to %s (negative controls not counted)", format(samples, big.mark = ",")), fixed = TRUE)
 
   # Cleared again, it follows back.
   sent <- back(BIOM)
@@ -390,7 +390,7 @@ test_that("the default depth leaves the control samples out, and follows the con
   sent$roles <- list(control = control)
   BIOM <- r5_set_state(op, sent)
   expect_identical(BIOM$state$preparation$depth$depth, everyone)
-  expect_no_match(BIOM$preparation, "controls not counted")
+  expect_no_match(BIOM$preparation, "negative controls not counted")
   ran <- r5_run(op, "ordination")
   expect_null(ran$auto_prep)                                  # not "selected automatically"
 

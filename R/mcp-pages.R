@@ -314,7 +314,7 @@ mcp_page_tools <- function (project) {
         "for the features as uploaded; depth: {route: rarefy, depth, seed} or {route: as_is}). The state is",
         "given whole, as describe_project returns it under `state`: what is left out is cleared. Analysis",
         "pages take their defaults from the roles. A depth left out of the preparation is the default, which",
-        "follows the data (and, with a control role, leaves the controls out). This changes your working copy",
+        "follows the data (and, with the negative controls role, leaves them out). This changes your working copy",
         "of the project, which only you see, as the browser's confirmation screen changes a tab's; save_project",
         "saves it into the project." ),
       permission  = "viewer",

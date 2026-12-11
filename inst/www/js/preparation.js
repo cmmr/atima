@@ -193,7 +193,7 @@ export async function editPreparation(prep, { allowPage = true, notes = [], auto
         : h('p.hint', `This project holds ${state.data_type === 'proportions' ? 'proportions' : 'abundances that are not counts'}, which are used as they are.`),
       dropped,
       h('h3', 'Samples'),
-      (state.roles || {}).control ? h('p.hint', 'Control samples are left out, as the project\'s roles say. Until you choose a depth, the depth is the default, chosen from the samples that are not controls.') : null,
+      (state.roles || {}).control ? h('p.hint', 'Negative controls are left out, as the project\'s roles say. Until you choose a depth, the depth is the default, chosen from the other samples.') : null,
       condBox, adder, selectedLine ],
     buttons: [
       { label: 'Cancel', value: null },

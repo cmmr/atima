@@ -121,7 +121,7 @@ plot_descriptions <- list(
       "threshold sits in the gap between a low hump of contaminants and the rest."),
     `contaminants/scatter` = paste(
       "Each point is a feature, placed by how often it is found in the negative controls (up) and in the true samples",
-      "(across). Contaminants sit above the diagonal, more common in the controls; highlighted features were called",
+      "(across). Contaminants sit above the diagonal, more common in the negative controls; highlighted features were called",
       "contaminants. Check that they are taxa you would expect from reagents or the lab."),
     `noncontaminants/histogram` = paste(
       "How many features have each score of decontam's test for features that are not contaminants, with the threshold",

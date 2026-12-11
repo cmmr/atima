@@ -334,7 +334,7 @@ function wizard(firstFile, several = false) {
       h('section', h('h2', { id: 'wizard-rarefying' }, 'Rarefying'),
         counts
           ? [h('div.prep-row', { role: 'group', 'aria-labelledby': 'wizard-rarefying' }, depth.line), depth.dropped,
-             h('p.hint', 'The depth filled in is the one atima suggests, from the reads of the samples that are not controls (name them below). ',
+             h('p.hint', 'The depth filled in is the one atima suggests, from the reads of the samples that are not negative controls (name them below). ',
                'Every analysis page starts from it, and it can be changed later, above any figure.')]
           : h('p.hint', 'The values are not counts, so they are used as they are, without rarefying.')),
       h('div.confirm', roles.rolesSection) ];

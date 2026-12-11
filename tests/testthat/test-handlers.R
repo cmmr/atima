@@ -166,9 +166,9 @@ test_that("atima's own sentences name the samples kept, and a result without tex
   expect_null(methods_step_call(list(mieco::bray(rbiom::hmp50)), "rarefy"))
   state$roles$control <- list(column = "Type", levels = c("blank", "water"))
   expect_identical(prep_methods(list(), state, list(start = 10, kept = 8, rarefied = 8)),
-    c("Control samples (Type 'blank' or 'water') were left out, leaving 8 of the 10 samples.", "The counts were not rarefied."))
+    c("Negative controls (Type 'blank' or 'water') were left out, leaving 8 of the 10 samples.", "The counts were not rarefied."))
   expect_identical(prep_methods(list(samples = list(Sex = c("F", "M"))), state, list(start = 10, kept = 6, rarefied = 6))[[1]],
-    "Only samples whose Sex was 'F' or 'M' were analysed, and control samples (Type 'blank' or 'water') were left out, leaving 6 of the 10 samples.")
+    "Only samples whose Sex was 'F' or 'M' were analysed, and negative controls (Type 'blank' or 'water') were left out, leaving 6 of the 10 samples.")
   # A page that uses the counts before rarefying says why, where the
   # project rarefies.
   state$preparation <- list(depth = list(route = "rarefy", depth = 1000))

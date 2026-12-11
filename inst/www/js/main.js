@@ -11,6 +11,7 @@ import { startSession, loadSchema, startHeartbeat, call } from './api.js';
 import { showError, showCrash, bugReport, errorText, isFailure, menu } from './widgets.js';
 import { saveProject, signIn, signOut, afterSignIn, followSignIns } from './actions.js';
 import { openUpload } from './upload.js';
+import { ROLES } from './roles.js';
 import { openPart, projectButtons } from './modals.js';
 import { startSearch } from './search.js';
 import { loadStars, pageStarred, areaStarred, togglePage, unstarArea } from './stars.js';
@@ -80,9 +81,12 @@ function unmet(page, biom) {
   if (types.length && !types.includes(state.data_type)) return `Needs ${types.join(' or ')}.`;
   if (needs.tree && !(biom && biom.tree)) return 'Needs a phylogenetic tree.';
   const roles = (needs.roles || []).filter(r => !(state.roles || {})[r]);
-  if (roles.length) return `Needs the ${roles.join(' and ')} role${roles.length > 1 ? 's' : ''}: set it under Roles.`;
+  // Roles by what the Roles screen calls them ("negative controls").
+  // (A role may come as a one-element array.)
+  const named = ids => ids.map(String).map(r => ((ROLES.find(x => x.id === r) || {}).label || r).replace(/^[A-Z](?=[a-z])/, c => c.toLowerCase()));
+  if (roles.length) return `Needs the ${named(roles).join(' and ')} role${roles.length > 1 ? 's' : ''}: set it under Roles.`;
   const any = needs.any_roles || [];
-  if (any.length && !any.some(r => (state.roles || {})[r])) return `Needs the ${any.join(' or ')} role: set one under Roles.`;
+  if (any.length && !any.some(r => (state.roles || {})[r])) return `Needs the ${named(any).join(' or ')} role: set one under Roles.`;
   return null;
 }
 

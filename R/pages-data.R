@@ -48,7 +48,7 @@ pages_data <- function () list(
     draw   = c("contaminants", "noncontaminants"),
     wired  = list(neg = role("control", made = "flag"), conc = role("concentration"), batch = role("batch")),
     prep   = prep_instead(
-      "Contaminants are found with the control samples, which other pages leave out, in the counts before rarefying.",
+      "Contaminants are found with the negative controls, which other pages leave out, in the counts before rarefying.",
       depth = "as_is", controls = "keep" ),
     aspect = 1.4 ),
 

@@ -39,7 +39,7 @@ test_that("the Data check pages are built, and say what they need", {
   expect_match(page_unmet(page_def("reads"), data_state(summary, data_type = "proportions")), "whole-number counts")
 
   # Contaminants: the control samples or the DNA concentration.
-  expect_match(page_schema("contaminants", summary, plain)$unmet, "control samples or DNA concentration")
+  expect_match(page_schema("contaminants", summary, plain)$unmet, "negative controls or DNA concentration")
   expect_null(page_unmet(page_def("contaminants"), data_state(summary, roles = list(concentration = "BMI"))))
   expect_null(page_unmet(page_def("contaminants"), data_state(summary, roles = list(control = fake_controls))))
   overview <- unlist(lapply(pages_overview(), `[[`, "pages"), recursive = FALSE)
@@ -50,7 +50,7 @@ test_that("the Data check pages are built, and say what they need", {
   # column that marks them; `neg` is not a control of the page.
   state  <- data_state(summary, roles = list(control = fake_controls, concentration = "BMI"))
   schema <- page_schema("contaminants", summary, state)
-  expect_match(schema$preparation, "controls kept")
+  expect_match(schema$preparation, "negative controls kept")
   step <- data_step(schema, "contaminants")
   expect_false("neg" %in% vapply(step$params, `[[`, "", "name"))
   expect_identical(Filter(function (p) p$name == "conc", step$params)[[1]]$default, "BMI")
@@ -106,9 +106,9 @@ test_that("Contaminants runs with controls, with the DNA concentration, and with
 
   # The prevalence test, with the control samples kept.
   page_check_state(op, roles = list(control = fake_controls), preparation = list(rank = "Genus"))
-  body <- page_check(op, "contaminants", text = c("decontam", "Control samples were those"),
+  body <- page_check(op, "contaminants", text = c("decontam", "Negative controls were the samples whose"),
     code = c("biom <- rbiom::mutate(biom, is_control = `Body Site` %in% \"Anterior nares\")", "decontam(genera,", "neg = \"is_control\"", "data = biom"))
-  expect_match(body$preparation, "controls kept")
+  expect_match(body$preparation, "negative controls kept")
   expect_no_match(body$code, "rarefy(", fixed = TRUE)
   expect_true(any(grepl("prev_neg", unlist(body$tables[[1]]$columns))))
 

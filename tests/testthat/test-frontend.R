@@ -1292,3 +1292,23 @@ test_that("stars keep their rules in the browser, and a page opens on its starre
   for (path in unique(all_matches(stars, "call\\('\\K/api/[a-z/]+(?=')")))
     expect_false(is.null(match_route("POST", path)), info = path)
 })
+
+
+test_that("the control role is called \"Negative controls\" wherever it is named to the user", {
+
+  roles <- read_text(www("js", "roles.js"))
+  expect_match(roles, "{ id: 'control',    kind: 'levels', label: 'Negative controls', help: 'Blanks processed alongside the samples", fixed = TRUE)
+  expect_match(roles, "Not mock communities, and not a study\\u2019s control group.", fixed = TRUE)
+  expect_no_match(roles, "label: 'Controls'", fixed = TRUE)
+
+  # A page's needs name roles as the Roles screen does.
+  main <- read_text(www("js", "main.js"))
+  expect_match(main, "const named = ids => ids.map(String).map(r => ((ROLES.find(x => x.id === r) || {}).label || r)", fixed = TRUE)
+  expect_match(main, "return `Needs the ${named(any).join(' or ')} role: set one under Roles.`;", fixed = TRUE)
+
+  for (file in c("js/preparation.js", "js/upload.js"))
+    expect_match(read_text(www(file)), "negative controls", ignore.case = TRUE, info = file)
+  expect_identical(state_role_labels[["control"]], "negative controls")
+  low <- jsonlite::fromJSON(system.file("workflows", "low-biomass.json", package = "atima"))
+  expect_identical(low$title, "Check low-biomass samples against negative controls")
+})
