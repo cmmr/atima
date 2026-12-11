@@ -33,6 +33,7 @@ param_labels <- c(
   metric      = "Metric",
   method      = "Method",
   test        = "Test",
+  taxonomy    = "Test every clade",
   norm        = "Transform",
   groups      = "Groups",
   given       = "Adjust for",
@@ -122,7 +123,7 @@ param_label <- function (name, fn = NULL) {
 # everything else in mieco's order.
 control_main <- c(
   "y", "groups", "treatment", "time", "control", "subjects", "states", "batch", "conc",
-  "given", "sets", "parts", "numerator", "denominator", "feature_groups", "annotations",
+  "given", "taxonomy", "sets", "parts", "numerator", "denominator", "feature_groups", "annotations",
   "method", "metric", "index", "incidence", "detection", "prevalence", "coverage",
   "threshold", "sign", "removal", "effect_size", "sizes", "power",
   "covariate", "parameter", "feature", "group", "which", "importance", "pairs", "by",
@@ -170,7 +171,8 @@ present_params <- function (params, sel = NULL, method = FALSE) {
   for (name in names(params)) {
     p    <- params[[name]]
     when <- when_params(p[['when']])
-    main <- identical(name, sel) || isTRUE(p[['wired']]) || (!is.null(sel) && sel %in% when) ||
+    # A switch is on show, a method's too: it changes what is tested.
+    main <- identical(name, sel) || isTRUE(p[['wired']]) || isTRUE(p[['switch']]) || (!is.null(sel) && sel %in% when) ||
       (!method && (name %in% control_main ||
                    (p[['type']] %in% control_data_types && !name %in% control_more) ||
                    (identical(name, "formula") && !"given" %in% names(params))))
@@ -207,6 +209,8 @@ when_params <- function (when) {
 #' matching. A default from the project's roles says so.
 #' @noRd
 control_tip <- function (p) {
+  # A switch says what it does in atima's words (`switch_tips`).
+  if (isTRUE(p[['switch']]) && !is.null(p[['tip']])) return (p[['tip']])
   text <- gsub("`", "", p[['desc']] %||% "", fixed = TRUE)
   text <- split_sentences(text)[1]
   if (is.na(text)) text <- ""

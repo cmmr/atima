@@ -66,7 +66,7 @@ pages_da <- function () list(
     label  = "Sensitivity",
     needs  = page_needs(roles = "group"),
     chain  = list(
-      sensitivity = step("da_sensitivity", defaults = list(test = "ancombc2"), hide = c("term")) ),
+      sensitivity = step("da_sensitivity", defaults = list(test = "ancombc2"), hide = c("term", "taxonomy")) ),
     result = "sensitivity",
     wired  = da_wired(),
     prep   = da_prep(),
@@ -84,7 +84,7 @@ pages_da <- function () list(
     label  = "Log ratios",
     needs  = page_needs(roles = "group"),
     chain  = list(
-      ranking = step("da_test", defaults = list(test = "linda"), hide = c("term"), unavailable = da_unsigned),
+      ranking = step("da_test", defaults = list(test = "linda"), hide = c("term", "taxonomy"), unavailable = da_unsigned),
       ratio   = step(c("log_ratio", "balance"),
         defaults_from = from_result("ranking", "log_ratio_features", c("numerator", "denominator"))) ),
     result = "ratio",

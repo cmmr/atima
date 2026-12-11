@@ -651,3 +651,80 @@ test_that("Log ratios run on the demo data: of a ranking's ends, of chosen featu
   expect_identical(attr(env$ratio, "numerator"), genera[[1]])
   expect_false(genera[[1]] %in% attr(env$ratio, "denominator"))
 })
+
+
+test_that("LEfSe tests every clade of the taxonomy by default, and draws its cladogram first", {
+
+  summary <- da_hmp50()
+  state   <- da_state(summary, roles = list(group = "Sex"))
+  args    <- function (given = list(), st = state, page = "da-test", step = "test")
+    check_page_request(page, list(steps = stats::setNames(list(c(list(test = "lefse"), given)), step)), summary, st)$steps[[step]]$args
+
+  # mieco's `taxonomy`, which only an R caller gives, also takes TRUE (the
+  # taxonomy the rbiom object holds): a yes/no on the page, on by default.
+  schema <- page_schema("da-test", summary, state)
+  sw     <- Find(function (p) p$name == "taxonomy", da_step(schema, "test")$methods$lefse)
+  expect_identical(sw[c("type", "default", "switch", "label")], list(type = "logical", default = TRUE, switch = TRUE, label = "Test every clade"))
+  expect_null(sw$off)
+  expect_match(sw$tip, "cladogram")
+  expect_identical(switch_names(), "taxonomy")
+
+  # On: atima passes TRUE itself; off, nothing; other methods never.
+  expect_true(args()$taxonomy)
+  expect_null(args(list(taxonomy = FALSE))$taxonomy)
+  expect_true(args(list(taxonomy = TRUE))$taxonomy)
+  expect_null(check_page_request("da-test", list(steps = list(test = list(test = "linda"))), summary, state)$steps$test$args$taxonomy)
+  # Not on the Sensitivity page.
+  expect_null(Find(function (p) p$name == "taxonomy", da_step(page_schema("sensitivity", summary, state), "sensitivity")$methods$lefse))
+  expect_null(args(page = "sensitivity", step = "sensitivity")$taxonomy)
+
+  # The features summed to a rank hold no taxonomy: off, with why; and a
+  # project without a taxonomy has none to test.
+  genus <- utils::modifyList(state, list(preparation = list(rank = "Genus")), keep.null = TRUE)
+  sw    <- Find(function (p) p$name == "taxonomy", da_step(page_schema("da-test", summary, genus), "test")$methods$lefse)
+  expect_false(sw$default)
+  expect_match(sw$off, "summed to Genus")
+  expect_null(args(st = genus)$taxonomy)
+  bare <- summary
+  bare$ranks <- list(".otu")
+  sw <- Find(function (p) p$name == "taxonomy", da_step(page_schema("da-test", bare, da_state(bare, roles = list(group = "Sex"))), "test")$methods$lefse)
+  expect_match(sw$off, "no taxonomy")
+
+  # The cladogram is the switch's: the browser does not ask for it with
+  # the switch off; the switch is on show, a method's control as it is.
+  tree <- Find(function (p) p$type == "tree", schema$plots)
+  expect_identical(tree$switch, "taxonomy")
+  expect_null(Find(function (p) p$type == "bar", schema$plots)$switch)
+  expect_identical(Find(function (p) p$name == "taxonomy", da_step(schema, "test")$methods$lefse)$tier, "main")
+})
+
+
+test_that("LEfSe on every clade runs on the demo data: the cladogram first, its layout, and code that is what ran", {
+
+  op <- local_open_project()
+  da_set_state(op, roles = list(group = list("Sex")))
+
+  body <- da_run(op, "da-test", list(steps = list(test = list(test = "lefse"))))
+  expect_identical(body$plot, list(step = "test", type = "tree"))
+  expect_identical(unlist(body$plots[[1]]$types), c("tree", "bar"))
+  expect_gt(file.size(da_image(op, body)), 5000)
+  # A row per clade: names joined by "|".
+  tab <- body$tables[[1]]
+  expect_true(all(c("rank", "clade") %in% unlist(tab$columns)))
+  expect_match(body$code, "lefse\\(biom,[^)]*taxonomy = TRUE", perl = TRUE)
+  expect_match(body$code, "plot_tree(test", fixed = TRUE)
+  env <- da_eval_code(op, body$code)
+  expect_identical(nrow(as.data.frame(env$test)), tab$n_rows)
+
+  # Another layout; the bars.
+  lay <- da_run(op, "da-test", list(steps = list(test = list(test = "lefse")), plot = list(step = "test", type = "tree", args = list(layout = "rectangular"))))
+  expect_identical(lay$plot$type, "tree")
+  bar <- da_run(op, "da-test", list(steps = list(test = list(test = "lefse")), plot = list(step = "test", type = "bar")))
+  expect_identical(bar$plot$type, "bar")
+
+  # Off: the features, the bars only; a cladogram asked for is drawn as bars.
+  off <- da_run(op, "da-test", list(steps = list(test = list(test = "lefse", taxonomy = FALSE)), plot = list(step = "test", type = "tree")))
+  expect_identical(off$plot$type, "bar")
+  expect_identical(unlist(off$plots[[1]]$types), "bar")
+  expect_no_match(off$code, "taxonomy", fixed = TRUE)
+})

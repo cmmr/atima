@@ -207,9 +207,11 @@ const editors = {
     return dropdown(opts, value === UNSET ? def : value, v => emit(S.same(v, def) ? UNSET : v), id);
   },
 
+  // A switch the project or the preparation cannot have on (`off`, the
+  // server's reason) is shown off, and cannot be changed.
   logical(p, env, value, emit, id) {
     const def = S.defaultOf(p);
-    return h('input', { id, type: 'checkbox', checked: value === UNSET ? def === true : value === true,
+    return h('input', { id, type: 'checkbox', checked: p.off ? false : value === UNSET ? def === true : value === true, disabled: !!p.off,
       onchange: e => emit(e.target.checked === (def === true) ? UNSET : e.target.checked) });
   },
 
@@ -369,7 +371,7 @@ export function control(p, { value, set, active = true, why = null, env }) {
   const editor = editors[p.type];
   if (!editor) return null;
   const id   = newId('ctl');
-  const help = [p.tip || (p.desc ? `${noDot(p.desc)}.` : null), why].filter(Boolean).join(' ');
+  const help = [p.tip || (p.desc ? `${noDot(p.desc)}.` : null), why, p.off].filter(Boolean).join(' ');
   const row  = controlRow({
     id, label: p.label || p.name, help: help || null,
     reset: value === UNSET ? null : { title: 'Back to the default', onclick: () => set(UNSET) } });

@@ -1777,8 +1777,9 @@ most of the gaps atima had worked around (the list sent to mieco, items
   the plot on screen turns the page's tab into the plot's. A starred plot's
   tab opens its page on that plot.
 - **The plot last viewed**: each page remembers, in this browser, the plot
-  last viewed on it (`atima.lastPlot`), and opens on it: after the address's
-  and the one chosen in this tab, before the first starred plot.
+  last viewed on it (`atima.lastPlot`), and opens on it: after the address's,
+  the one chosen in this tab and the first starred plot (see LEfSe's
+  cladogram below for the order).
 
 - **2026-12-11, save, tabs, cog, controls.** The save button is disabled with
   nothing to save, enabled with something, and highlighted only when the
@@ -1800,3 +1801,20 @@ most of the gaps atima had worked around (the list sent to mieco, items
   replacement, then Download, on the right), the tree (with its layout and
   tip names, no lead-in), the Report, Sharing's and AI apps' addresses, the
   citation, the usage numbers. The figure's own download stays as it is.
+
+- **2026-12-11, LEfSe's cladogram.** mieco's `lefse()` tests every clade of a
+  taxonomy with `taxonomy`, an argument only an R caller gives, which also
+  takes `TRUE` (the taxonomy the rbiom object holds). Such an argument (a
+  "switch", `R/schema-switches.R`: `r_only` with mieco's "logical" form;
+  today only this one) is offered as a yes/no, "Test every clade", on show,
+  on by default; atima passes `TRUE` itself (`switch_args()`), so the R code
+  reads `lefse(biom, groups = ..., taxonomy = TRUE, data = biom)`. It is off,
+  with why, when the project has no taxonomy, or when the page's rank sums
+  the features (a summed table holds no taxonomy, and the clades cover the
+  ranks anyway). With it, LEfSe's result has a row per clade and the "tree"
+  plot, the cladogram, which comes first (`result_types()`), with its layout
+  (`layout`); without it, the bars only, and the browser does not ask for
+  the tree (the plot's `switch` in the schema). Not on Sensitivity or the
+  Log ratios' ranking (hidden there). Which plot a page shows: the one
+  chosen or drawn last, if the result can have it; else the first starred;
+  else the one last viewed on the page; else the result's first.

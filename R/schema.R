@@ -185,7 +185,7 @@ fn_selector_param <- function (step) {
 
 
 #' The arguments of a function that a page offers: all but the ones only an
-#' R caller can give, the `...`, those no page offers (`page_hidden`,
+#' R caller can give (less the switches, `is_switch()`), the `...`, those no page offers (`page_hidden`,
 #' `control_hidden`, the function's `control_fn_hidden`) and those hidden
 #' by the page.
 #' @param fn  The function (or plot function) whose arguments they are, for
@@ -196,7 +196,10 @@ fn_selector_param <- function (step) {
 offered_params <- function (params, hide = character(0), fn = NULL) {
   hidden <- c(page_hidden, control_hidden, if (!is.null(fn)) control_fn_hidden[[fn]], hide)
   params <- Filter(x = params, function (p) {
-    !isTRUE(p[['r_only']]) && !identical(p[['type']], "dots") && !(p[['name']] %in% hidden) })
+    (!isTRUE(p[['r_only']]) || is_switch(p)) && !identical(p[['type']], "dots") && !(p[['name']] %in% hidden) })
+  # An argument only an R caller can give that also takes TRUE is a
+  # yes/no that atima passes itself (`R/schema-switches.R`).
+  params <- lapply(params, function (p) if (is_switch(p)) as_switch(p) else p)
   names(params) <- vapply(params, function (p) p[['name']], character(1))
   lapply(params, function (p) c(list(name = p[['name']], label = param_label(p[['name']], fn)), p[setdiff(names(p), "name")]))
 }
@@ -1019,10 +1022,10 @@ page_schema <- function (id, summary, state) {
     preparation = page_preparation_text(def, state),
     preparation_short = page_preparation_short(def, state, sizes = prep_sizes(summary, prep_state)),
     preparation_facts = as.list(page_preparation_facts(def, state, sizes = prep_sizes(summary, prep_state))),
-    steps       = unname(lapply(names(def[['chain']]), function (name) c(
+    steps       = said_switches(unname(lapply(names(def[['chain']]), function (name) c(
       step_schema(name, def[['chain']][[name]], ctx, wired, calls[[name]]),
-      list(unmet = step_unmet(def[['chain']][[name]], state, ctx[['tree']])) ))),
-    plots       = plots,
+      list(unmet = step_unmet(def[['chain']][[name]], state, ctx[['tree']])) ))), data),
+    plots       = said_plot_switches(plots),
     chosen      = chosen,
     role_args   = role_args(def[['wired']]) ))
 }
@@ -1215,7 +1218,7 @@ check_data <- function (summary, state, made = list()) {
       if (exact) list(features = features, n_features = as.integer(n_feat)),
       if (length(n) == 1 && !is.na(n)) list(n_samples = as.integer(n)),
       if (values %in% c("counts", "proportions", "abundances")) list(values = values) ),
-    features = features, n_samples = summary[['n_samples']] )
+    features = features, n_samples = summary[['n_samples']], rank = rank )
 }
 
 
@@ -1632,6 +1635,8 @@ step_call <- function (step, given, wired, data, ctx, state = list()) {
   fns <- fn_selected(step)
 
   given  <- renamed_args(given, unique(unlist(lapply(step[['fn']], function (f) names(formals(getExportedValue("mieco", f)))))))
+  # A switch is not mieco's to judge: atima passes it (`check_step()`).
+  given  <- given[setdiff(names(given), switch_names())]
   hidden <- intersect(names(given), c(page_hidden, step[['hide']], names(step[['fixed']])))
   if (length(hidden) > 0) stop("`", hidden[[1]], "` is not an argument this page offers")
 
@@ -1836,7 +1841,8 @@ check_step <- function (step, given, wired, data, ctx, state = list()) {
   list(
     fn       = call[['fn']],
     own      = call[['own']],
-    args     = c(checked, fixed[intersect(names(fixed), call[['r_only']])]),
+    # With the switches that are on and in force (`R/schema-switches.R`).
+    args     = c(checked, fixed[intersect(names(fixed), call[['r_only']])], switch_args(step, call, given, data)),
     derive   = call[['derive']],
     withhold = call[['withhold']],
     wired_here = call[['wired_here']] )

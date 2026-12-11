@@ -191,7 +191,7 @@ work_page_run <- function (ctx, file, out_dir, page, def, request, state, image,
     result_title(def, name, results[[name]], drawing = name %in% names(drawing)))
   plots  <- lapply(drawn, function (name) {
     types <- if (name %in% names(drawing)) sub("^plot_", "", request[['steps']][[name]][['fn']])
-             else as.character(unlist(attr(results[[name]], ".mieco")[['plots']]))
+             else result_types(results[[name]])
     c(list(step = unbox(name), title = unbox(titles[[name]]), types = types),
       if (!name %in% names(drawing)) list(choices = result_choices(results[[name]], types)) )
   })
@@ -315,7 +315,8 @@ unclass_counts <- function (counts) {
 #' @noRd
 rejudge_step <- function (def, name, s, call_args, from, known, supplies = character(0)) {
   params <- mieco_entry(s[['fn']])[['params']]
-  r_only <- vapply(Filter(function (p) isTRUE(p[['r_only']]), params), `[[`, "", "name")
+  # (And the switches atima passes itself, a method's too: `R/schema-switches.R`.)
+  r_only <- c(vapply(Filter(function (p) isTRUE(p[['r_only']]), params), `[[`, "", "name"), switch_names())
   args   <- c(s[['args']], call_args[intersect(names(call_args), s[['derive']])])
   args   <- args[setdiff(names(args), c(r_only, from))]
   r      <- mieco_resolve(s[['fn']], args, known, supplies = setdiff(supplies, c(names(args), s[['derive']])),
@@ -672,7 +673,7 @@ hash_key <- function (prefix, values) {
 #' @noRd
 result_plot <- function (plot, result, fn) {
 
-  own <- as.character(unlist(attr(result, ".mieco")[['plots']]))
+  own <- result_types(result)
   if (length(own) == 0 || identical(plot[['type']], own[[1]]) || (isTRUE(plot[['chosen']]) && plot[['type']] %in% own))
     return (plot)
 
@@ -689,6 +690,18 @@ result_plot <- function (plot, result, fn) {
   if (isTRUE(plot[['chosen']]))
     attr(out, "note") <- sprintf("This result has no %s plot, so it is drawn as %s.", plot[['type']], type)
   out
+}
+
+
+#' The plots a result has, in the order of its tabs, its default first:
+#' mieco's order, but LEfSe's cladogram (a result tested on every clade,
+#' `lefse(taxonomy = )`) before its bars, as LEfSe draws it first.
+#' @noRd
+result_types <- function (result) {
+  own <- as.character(unlist(attr(result, ".mieco")[['plots']]))
+  if ("tree" %in% own && "lefse" %in% as.character(unlist(attr(result, ".mieco")[['kind']])))
+    own <- c("tree", setdiff(own, "tree"))
+  own
 }
 
 

@@ -304,7 +304,20 @@ export function show(container, id, settings = null, embed = null) {
     const p = pl && S.plotFor(schema, pl.step, pl.type);
     if (!p) return false;
     const m = plotMethod(pl.step);
-    return !(m && p.methods && !p.methods.includes(m));
+    if (m && p.methods && !p.methods.includes(m)) return false;
+    // A plot that only a switch makes (LEfSe's cladogram, of every clade).
+    return !p.switch || switchOn(pl.step, p.switch);
+  }
+
+  /** Is a step's switch on: the user's choice, else its default (off when the project cannot have it). */
+  function switchOn(stepName, name) {
+    const step = schema.steps.find(s => s.name === stepName);
+    if (!step) return false;
+    const m = plotMethod(stepName);
+    const p = [...(step.params || []), ...((step.methods || {})[m] || [])].find(q => q.name === name && q.switch);
+    if (!p || p.off) return false;
+    const v = (st.values[stepName] || {})[name];
+    return v === undefined ? p.default === true : v === true;
   }
 
   /** A plot's name, for its tab: by its type, and the kind of result it draws. */
@@ -314,16 +327,19 @@ export function show(container, id, settings = null, embed = null) {
 
   /**
    * The plot to ask for: the user's (or the address's), else the one last
-   * drawn, else the one last viewed on this page (in this browser, kept
-   * with the recent pages), else the page's first starred plot that it can
-   * draw, else none (the result's first).
+   * drawn, when the result can have them; else the page's first starred
+   * plot that it can draw; else the one last viewed on this page (in this
+   * browser, kept with the recent pages); else none: the result's own
+   * first (`result_types()` on the server: LEfSe's cladogram before its
+   * bars).
    */
   function askedPlot() {
     if (available(st.plot)) return st.plot;
     if (available(shown)) return shown;
+    const starred = openingPlot(store.get('stars') || { pages: [], plots: [] }, id, schema ? schema.plots : [], null, available);
+    if (starred) return starred;
     const last = embed ? null : lastPlot(id);
-    if (available(last)) return last;
-    return openingPlot(store.get('stars') || { pages: [], plots: [] }, id, schema ? schema.plots : [], null, available);
+    return available(last) ? last : null;
   }
 
   function currentPlot() {

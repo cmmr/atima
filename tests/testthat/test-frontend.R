@@ -1281,7 +1281,8 @@ test_that("stars keep their rules in the browser, and a page opens on its starre
   expect_match(page, "const said = `${on ? 'Unstar' : 'Star'} the ${label} plot`;", fixed = TRUE)
   expect_match(page, "type: 'button', class: on ? 'on' : null, 'aria-pressed': String(on), 'aria-label': said,", fixed = TRUE)
   expect_match(page, "onclick: e => { e.stopPropagation(); togglePlot(id, key); } },\n      icon('chart-simple'), icon('star'));", fixed = TRUE)
-  expect_match(page, "if (available(st.plot)) return st.plot;\n    if (available(shown)) return shown;\n    const last = embed ? null : lastPlot(id);\n    if (available(last)) return last;\n    return openingPlot(", fixed = TRUE)
+  expect_match(page, "if (available(st.plot)) return st.plot;\n    if (available(shown)) return shown;\n    const starred = openingPlot(", fixed = TRUE)
+  expect_match(page, "if (starred) return starred;\n    const last = embed ? null : lastPlot(id);\n    return available(last) ? last : null;", fixed = TRUE)
   # Every star's tooltip says the same.
   expect_match(read_text(www("js", "stars.js")), "export const STAR_TIP = 'Remember for later';", fixed = TRUE)
   expect_match(page, "      title: STAR_TIP,", fixed = TRUE)
@@ -1580,4 +1581,17 @@ test_that("Download and Copy look and read the same everywhere, at the right of 
     expect_match(read_text(www("js", file)), "copyButton(", fixed = TRUE, info = file)
   expect_match(css, ".table-tools-end { margin-left: auto;", fixed = TRUE)
   expect_match(css, ".code-head { display: flex; justify-content: flex-end; margin-bottom: 4px; }", fixed = TRUE)
+})
+
+
+test_that("a switch is a checkbox, off with the server's reason where it cannot be on; a plot only a switch makes is not asked for without it", {
+
+  controls <- read_text(www("js", "controls.js"))
+  page     <- read_text(www("js", "pages", "analysis.js"))
+
+  expect_match(controls, "checked: p.off ? false : value === UNSET ? def === true : value === true, disabled: !!p.off,", fixed = TRUE)
+  expect_match(controls, "why, p.off].filter(Boolean).join(' ');", fixed = TRUE)
+  expect_match(page, "return !p.switch || switchOn(pl.step, p.switch);", fixed = TRUE)
+  expect_match(page, "if (!p || p.off) return false;", fixed = TRUE)
+  expect_match(page, "return v === undefined ? p.default === true : v === true;", fixed = TRUE)
 })
