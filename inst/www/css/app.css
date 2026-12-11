@@ -184,7 +184,7 @@ body.nav-closed #nav { display: none; }
    (js/save.js). A long title is cut short; the cog and save stay. */
 .topbar-project { display: flex; align-items: center; gap: 6px; min-width: 0; flex: 0 1 auto; }
 .project-title { color: #fff; text-decoration: none; font-size: 15px; line-height: 1.3; font-weight: 650; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
-.project-settings { display: flex; align-items: center; gap: 8px; min-width: 0; flex: 0 1 auto; margin-left: -9px; padding: 4px 8px; border: 1px solid transparent; border-radius: var(--radius); background: none; color: #fff; font: inherit; cursor: pointer; }
+.project-settings { display: flex; align-items: center; gap: 11px; min-width: 0; flex: 0 1 auto; margin-left: -9px; padding: 4px 8px; border: 1px solid transparent; border-radius: var(--radius); background: none; color: #fff; font: inherit; cursor: pointer; }
 .project-settings:hover, .project-settings:focus-visible { border-color: rgb(255 255 255 / 40%); background: rgb(255 255 255 / 8%); }
 .project-settings:focus-visible { outline: 2px solid var(--accent-soft); outline-offset: 1px; }
 .project-cog { flex: none; font-size: 13px; opacity: .5; }
@@ -466,9 +466,6 @@ label.inline { display: flex; align-items: center; gap: 7px; font-weight: 400; f
 .plot-page { display: grid; grid-template-columns: minmax(0, 1fr) var(--controls-width); height: 100%; }
 .plot-main { min-width: 0; min-height: 0; display: flex; flex-direction: column; }
 .plot-controls { background: var(--card); border-left: 1px solid var(--line); padding: 8px 6px 40px 16px; overflow-y: auto; overflow-x: hidden; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
-.plot-controls-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-right: 4px; }
-.plot-controls-head h2 { margin: 0; font-size: 14px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.plot-controls-head .btn { padding: 4px 7px; font-size: 11px; flex: none; }
 .plot-controls .hint { margin: 0 4px 4px 0; font-size: 12px; }
 
 .tabbed { display: flex; flex-direction: column; min-height: 0; flex: 1; }
@@ -489,6 +486,8 @@ label.inline { display: flex; align-items: center; gap: 7px; font-weight: 400; f
 .prep-line.has-tip { cursor: pointer; text-decoration: none; }
 .prep-line:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; background: #eef2f8; }
 .prep-line > .fa-filter { margin-left: auto; color: var(--navy-3); flex: none; }
+/* Every control back to its default: at the end of the preparation's line. */
+.prep-box > .btn.reset-all { flex: none; margin-left: 4px; padding: 4px 7px; font-size: 11px; }
 .prep-line.own > .fa-filter { color: var(--accent); }
 /* Two lines, never cut: the table, then what was done to it. */
 .prep-text { flex: 0 1 auto; min-width: 0; line-height: 1.3; overflow-wrap: anywhere; }
@@ -672,6 +671,11 @@ dialog.wide:has(.roles-dialog) { width: min(760px, 94vw); }
 .tabs.compact button[role="tab"][aria-selected="false"] > span { display: none; }
 .tabs.compact button[role="tab"] { padding-left: 10px; padding-right: 10px; }
 .tabs.compact .plot-tab > button[role="tab"] { padding-left: 35px; }
+/* A plot's tab cut to its icon shows its whole name while the pointer is
+   on it: over the tabs beside it, so that nothing moves, and letting the
+   pointer through, so that the tab under the pointer is the one named. */
+.tabs.compact .plot-tab:hover > button[role="tab"][aria-selected="false"] > span { display: flex; align-items: center; position: absolute; left: 31px; top: 0; bottom: 1px; z-index: 2; padding: 0 14px 0 4px; background: var(--card); color: var(--navy-2); white-space: nowrap; pointer-events: none; box-shadow: 8px 0 8px -8px rgb(0 30 64 / 35%); animation: tab-peek .12s ease-out; }
+@keyframes tab-peek { from { opacity: 0; } to { opacity: 1; } }
 .plot-tools select { width: auto; }
 .pane { flex: 1; min-height: 0; overflow: auto; padding: 14px; }
 .figure-pane { display: flex; flex-direction: column; overflow: hidden; }
@@ -1032,6 +1036,7 @@ body.dropping::after {
   dialog.modal.large { width: 100vw; max-width: 100vw; height: 100dvh; max-height: 100dvh; border-radius: 0; }
   .page { padding: 16px 14px 48px; }
   .tabs button[role="tab"][aria-selected="false"] > span { display: none; }
+  .tabs .plot-tab:hover > button[role="tab"][aria-selected="false"] > span { display: flex; align-items: center; position: absolute; left: 31px; top: 0; bottom: 1px; z-index: 2; padding: 0 14px 0 4px; background: var(--card); color: var(--navy-2); white-space: nowrap; pointer-events: none; box-shadow: 8px 0 8px -8px rgb(0 30 64 / 35%); animation: tab-peek .12s ease-out; }
 }
 
 @media (max-width: 759px) {

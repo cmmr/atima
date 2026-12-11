@@ -179,6 +179,13 @@ export function show(container, id, settings = null, embed = null) {
   // Right: controls
 
   const aside = h('aside.plot-controls');
+  // Every control back to its default (in a workflow's step, to the
+  // suggested settings): a small button at the end of the preparation's
+  // line, at the top of the controls.
+  const resetBtn = embed
+    ? button('', resetSettings, { icon: 'rotate-left', kind: 'reset-all', title: 'Put every control back to the suggested settings' })
+    : button('', () => { st = { ...blank(), preparation: st.preparation }; shown = null; drawControls(); changed(); },
+      { icon: 'rotate-left', kind: 'reset-all', title: 'Put every control of this page back to its default' });
 
   //___________________________________________________________________________
   // Settings
@@ -336,7 +343,7 @@ export function show(container, id, settings = null, embed = null) {
   function drawPrep(text = null, short = null, facts = null) {
     if (text) prepSaid = { text, short, facts };
     else if (!prepSaid) prepSaid = { text: schema.preparation, short: schema.preparation_short, facts: schema.preparation_facts };
-    fill(prepBox, prepLine(prepSaid.text, changePreparation, { short: prepSaid.short, own: !!st.preparation, notes: prepNotes.length, facts: prepSaid.facts }));
+    fill(prepBox, prepLine(prepSaid.text, changePreparation, { short: prepSaid.short, own: !!st.preparation, notes: prepNotes.length, facts: prepSaid.facts }), resetBtn);
   }
 
   /** The tabs: one for each plot the last result has, then Table, Methods and R code. */
@@ -576,12 +583,6 @@ export function show(container, id, settings = null, embed = null) {
     fill(aside,
       // The preparation first, level with the tabs beside it.
       prepBox,
-      h('div.plot-controls-head',
-        h('h2', { title: schema.title || schema.label }, schema.title || schema.label),
-        embed
-          ? button('', resetSettings, { icon: 'rotate-left', title: 'Put every control back to the suggested settings' })
-          : button('', () => { st = { ...blank(), preparation: st.preparation }; shown = null; drawControls(); changed(); },
-            { icon: 'rotate-left', title: 'Put every control of this page back to its default' })),
       steps, plotBox);
     markNeeds();
   }

@@ -2,9 +2,10 @@
 // control in two parts. The left saves the project: its working copy, with
 // the changes made since it was saved, becomes the saved project
 // (`/api/project/save`, for its editors). Someone who cannot change the
-// project saves a copy of their own instead (`saveCopy()`). It is quiet
-// and disabled when there is nothing to save, marked when there is, and
-// shows a tick for a moment once saved. The right opens a menu: "Save as"
+// project saves a copy of their own instead (`saveCopy()`). It is disabled
+// when there is nothing to save, enabled when there is, highlighted when
+// there is and the user is signed in and an editor of the project, and
+// shows a tick for a moment once saved. The menu is always there. The right opens a menu: "Save as"
 // (a copy, `saveCopy()`), "Export" (a file of the working copy,
 // `openExport()`) and "Report" (the Report window, `openPart('report')`).
 
@@ -28,13 +29,15 @@ export function saveControl(biom, redraw) {
 
   const unsaved = !biom.is_saved;
   const ticked  = Date.now() - savedAt < TICK_MS;
+  // Highlighted for whom saving is the thing to do: a signed-in editor.
+  const urgent  = unsaved && biom.is_editor && store.hasAccount();
   const said = ticked ? 'Saved'
     : !unsaved ? 'Saved: nothing to save'
     : biom.is_editor ? 'Save: your working copy has changes that are not saved'
     : 'Save a copy: your working copy has changes, and only this project\'s editors can save it';
 
   const save = h('button.save-main', {
-    type: 'button', class: unsaved ? 'unsaved' : null, title: said, 'aria-label': said,
+    type: 'button', class: urgent ? 'unsaved' : null, title: said, 'aria-label': said,
     disabled: !unsaved || ticked,
     onclick: async () => {
       const done = biom.is_editor ? await saveProject() : await saveCopy();

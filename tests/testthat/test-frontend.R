@@ -1429,11 +1429,13 @@ test_that("the project's title and cog open its settings, a window of tabs; the 
     expect_no_match(read_text(www(file)), "openRoles|under Roles, beneath|Roles page", info = file)
 
   # Save: the working copy becomes the saved project for an editor, a copy
-  # for anyone else; disabled with nothing to save, marked with something,
-  # a tick for a moment once saved.
+  # for anyone else; disabled with nothing to save, enabled with something,
+  # highlighted when the user is a signed-in editor; a tick for a moment
+  # once saved. The menu is always there.
   expect_match(save, "const done = biom.is_editor ? await saveProject() : await saveCopy();", fixed = TRUE)
   expect_match(save, "disabled: !unsaved || ticked,", fixed = TRUE)
-  expect_match(save, "type: 'button', class: unsaved ? 'unsaved' : null,", fixed = TRUE)
+  expect_match(save, "const urgent  = unsaved && biom.is_editor && store.hasAccount();", fixed = TRUE)
+  expect_match(save, "type: 'button', class: urgent ? 'unsaved' : null,", fixed = TRUE)
   expect_match(save, "icon(ticked ? 'check' : 'floppy-disk')", fixed = TRUE)
   expect_match(read_text(www("js", "actions.js")), "call('/api/project/save',\n    { title: title ?? biom.title, description: description ?? (biom.description || '') })", fixed = TRUE)
   expect_match(read_text(www("js", "actions.js")), "call('/api/project/save_as', { title: title.value.trim(), description: desc.html() })", fixed = TRUE)
@@ -1532,4 +1534,23 @@ test_that("tests, methods and metrics are starred in their lists, and the starre
   expect_match(controls, "const starsOf = p => ({ on: v => choiceStarred(p.name, v), toggle: v => toggleChoice(p.name, v) });", fixed = TRUE)
   expect_identical(lengths(regmatches(controls, gregexpr("star: starsOf(p)", controls, fixed = TRUE))), 2L)
   expect_match(css, ".picker-star { position: absolute; top: 3px; right: 4px;", fixed = TRUE)
+})
+
+
+test_that("a compressed plot tab shows its name on hover; more room for the cog; no heading over the controls", {
+
+  page <- read_text(www("js", "pages", "analysis.js"))
+  css  <- read_text(www("css", "app.css"))
+
+  # A compressed plot tab shows its name over its neighbours while the
+  # pointer is on it, letting the pointer through: nothing moves.
+  expect_match(css, ".tabs.compact .plot-tab:hover > button[role=\"tab\"][aria-selected=\"false\"] > span { display: flex; align-items: center; position: absolute;", fixed = TRUE)
+  expect_match(css, "pointer-events: none;", fixed = TRUE)
+  # More room between the title and the cog.
+  expect_match(css, ".project-settings { display: flex; align-items: center; gap: 11px;", fixed = TRUE)
+
+  # No heading over the controls; "back to the defaults" ends the preparation's line.
+  expect_no_match(paste(page, css), "plot-controls-head", fixed = TRUE)
+  expect_match(page, "fill(prepBox, prepLine(", fixed = TRUE)
+  expect_match(page, "facts: prepSaid.facts }), resetBtn);", fixed = TRUE)
 })

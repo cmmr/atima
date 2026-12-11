@@ -1779,3 +1779,13 @@ most of the gaps atima had worked around (the list sent to mieco, items
 - **The plot last viewed**: each page remembers, in this browser, the plot
   last viewed on it (`atima.lastPlot`), and opens on it: after the address's
   and the one chosen in this tab, before the first starred plot.
+
+- **2026-12-11, save, tabs, cog, controls.** The save button is disabled with
+  nothing to save, enabled with something, and highlighted only when the
+  user is signed in (`store.hasAccount()`) and an editor of the project; its
+  menu is always there. A plot tab cut to its icon shows its whole name
+  while the pointer is on it, over the tabs beside it and letting the
+  pointer through (so nothing moves and the tab under the pointer is the
+  one named). More room between the title and the cog. The heading over
+  an analysis page's controls is gone; "back to the defaults" ends the
+  preparation's line.
