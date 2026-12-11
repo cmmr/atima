@@ -140,8 +140,10 @@ test_that("the state route stores what the user confirmed, in the working copy",
   expect_false(BIOM$is_saved)
 
   # Pages take it from there: the groups' default, the shared preparation.
+  # (Ordination: the features, as every beta diversity page; the rest of the shared preparation.)
   schema <- response_json(op$post("/api/page/schema", list(page = "ordination")))$page
-  expect_identical(schema$preparation, BIOM$preparation)
+  expect_identical(schema$preparation, sub("^Genus", "Features as uploaded", BIOM$preparation))
+  expect_identical(response_json(op$post("/api/page/schema", list(page = "stacked-bars")))$page$preparation, BIOM$preparation)
   test <- Filter(function (s) s$name == "test", schema$steps)[[1]]
   expect_identical(Filter(function (p) p$name == "groups", test$params)[[1]]$default, "Body Site")
 

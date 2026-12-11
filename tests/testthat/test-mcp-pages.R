@@ -390,6 +390,9 @@ test_that("set_project_state makes the route's checks and changes the caller's w
   # Pages now take their defaults from the roles: the test has its groups.
   ran <- mcp$call("run_page", list(project = key, page = "alpha", request = json_empty()))$structuredContent
   expect_null(ran$needs)
+  # Alpha diversity: the features, whatever the project's rank; elsewhere, Genus.
+  expect_match(ran$preparation, "^Features as uploaded")
+  ran <- mcp$call("run_page", list(project = key, page = "stacked-bars", request = json_empty()))$structuredContent
   expect_match(ran$preparation, "^Genus")
 
   # Saved, the project has it, and the save is in the record.
