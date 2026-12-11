@@ -623,7 +623,33 @@ input.auto::placeholder { color: var(--text); opacity: .8; }
 /* The data type and roles, in a dialog over the page. */
 dialog.wide:has(.roles-dialog) { width: min(760px, 94vw); }
 .roles-dialog section { margin: 8px 0 10px; }
-.role-ask { margin-top: 10px; }
+.role-ask { margin-top: 14px; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; font-size: 13px; }
+.role-ask select { width: auto; }
+
+/* The box that offers a choice on a page to its role (js/roles.js,
+   `offerDefault()`): to the left of the control's label, pointing at it,
+   over the page, taking no room and no focus. Its "x" has a ring that
+   counts down 5 seconds; the pointer or the keyboard on the box stops it.
+   Its second row ("Never", "Always") shows on hover or focus, and always
+   on a screen without a pointer. */
+.role-offer { position: fixed; z-index: 55; display: flex; flex-direction: column; gap: 4px; padding: 5px 7px; background: #fff; border: 1px solid var(--line); border-radius: var(--radius); box-shadow: 0 4px 14px rgb(0 20 45 / 18%); font-size: 12.5px; animation: tab-peek .15s ease-out; }
+.role-offer::after { content: ''; position: absolute; right: -6px; top: 11px; width: 10px; height: 10px; background: #fff; border-right: 1px solid var(--line); border-top: 1px solid var(--line); transform: rotate(45deg); }
+.role-offer.below::after { right: auto; left: 14px; top: -6px; transform: rotate(-45deg); }
+.role-offer-row { display: flex; align-items: center; gap: 6px; }
+.role-offer-second { display: none; justify-content: flex-end; }
+.role-offer:hover .role-offer-second, .role-offer:focus-within .role-offer-second { display: flex; }
+@media (hover: none) { .role-offer-second { display: flex; } }
+.role-offer-x { position: relative; flex: none; width: 24px; height: 24px; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--text-soft); font-size: 11px; cursor: pointer; }
+.role-offer-x:hover { background: var(--line-soft); color: var(--text); }
+.role-offer-ring { position: absolute; inset: 0; pointer-events: none; }
+.role-offer-ring svg { width: 24px; height: 24px; transform: rotate(-90deg); }
+.role-offer-ring circle { fill: none; stroke: var(--accent); stroke-width: 2; stroke-dasharray: 66; stroke-dashoffset: 0; animation: role-offer-count 5s linear forwards; }
+.role-offer.held .role-offer-ring { display: none; }
+@keyframes role-offer-count { to { stroke-dashoffset: 66; } }
+.role-offer-make { flex: none; padding: 3px 10px; border: 1px solid var(--accent); border-radius: var(--radius); background: var(--accent); color: #fff; font: inherit; font-weight: 600; cursor: pointer; }
+.role-offer-make:hover { background: #3b82f6; }
+.role-offer-more { padding: 1px 7px; border: 1px solid transparent; border-radius: var(--radius); background: none; color: var(--text-soft); font: inherit; font-size: 12px; cursor: pointer; }
+.role-offer-more:hover { border-color: var(--line); color: var(--text); }
 
 /* The confirmation screen, and the dialog: a row for the data type and
    one for each role, its name, a control no wider than a column's name

@@ -26,7 +26,7 @@ import { localTable } from '../tables.js';
 import { chooseTable, tableKey } from '../table-fit.js';
 import { codeBlock, methodsBlock, tableRows } from '../results.js';
 import { prepLine, editPreparation, savePreparation } from '../preparation.js';
-import { followChoice, confirmRole } from '../roles.js';
+import { followChoice, confirmRole, closeOffer } from '../roles.js';
 import { recentBar, viewedPlot, lastPlot } from '../recent.js';
 import { editGroupColors } from '../group-colors.js';
 import { openSettings } from '../modals.js';
@@ -230,6 +230,8 @@ export function show(container, id, settings = null, embed = null) {
    * column; the project's state changed, and the page follows (`onBiom`).
    */
   async function followRole(name, value) {
+    // A box still offering another choice goes, as its "x" would.
+    closeOffer();
     if (!schema || value === UNSET || value === null) return;
     // The column of a role atima guessed, picked: that role is the user's
     // now, for every page (the page keeps the pick as its own setting).
@@ -237,7 +239,10 @@ export function show(container, id, settings = null, embed = null) {
       .concat((schema.plots || []).flatMap(pl => pl.params));
     const guess = all.find(p => p.name === name && p.wired_from && p.wired_from.from === 'guessed' && S.same(p.default, value));
     if (guess) { await confirmRole(guess.wired_from.role, value); return; }
-    if (!(await followChoice(schema, name, value)) || gone) return;
+    // The box that asks points at the control's label (not modal: the run
+    // of the new value does not wait for it).
+    const label = () => (gone ? null : [...aside.querySelectorAll(`.control[data-param="${CSS.escape(name)}"] .control-label`)].find(l => l.offsetParent) || null);
+    if (!(await followChoice(schema, name, value, label)) || gone) return;
     const strip = byKey => Object.fromEntries(Object.entries(byKey).map(([key, mine]) => {
       if (!S.same(mine[name], value)) return [key, mine];
       const rest = { ...mine };
@@ -1082,6 +1087,7 @@ export function show(container, id, settings = null, embed = null) {
     destroy() {
       gone = true;
       seq++;
+      closeOffer();
       offStars();
       schedule.cancel(); scheduleResolve.cancel(); resized.cancel();
       watcher.disconnect();

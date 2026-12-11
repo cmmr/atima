@@ -5,13 +5,14 @@
 // A column chosen for such a control (Groups, say) is offered to the role:
 // a role that is not set yet takes it, and every page then starts from it;
 // a role that is set to another column is changed only if the user says
-// so, and they can say not to be asked again. The roles are part of the
-// project's state, saved with the working copy, as the Roles dialog saves
-// them (`pages/confirm.js`).
+// so, in a small box beside the control's label (`offerDefault()`), which
+// goes by itself, and they can say once for all: always, or never. The
+// roles are part of the project's state, saved with the working copy, as
+// the Roles tab of the settings saves them (`settings.js`).
 
-import { h } from './dom.js';
+import { h, icon } from './dom.js';
 import { call } from './api.js';
-import { dialog, notify, showError } from './widgets.js';
+import { notify, showError } from './widgets.js';
 import * as S from './schema.js';
 import * as store from './store.js';
 
@@ -34,19 +35,29 @@ export const ROLES = [
 
 
 //_____________________________________________________________________________
-// Whether to ask before a choice on a page changes a role. Kept in this
-// browser; the Roles dialog can switch it back on.
+// What to do when a choice on a page differs from a role that is set:
+// "ask" (the default), "always" make it the role, or "never". Kept in this
+// browser, as the user's other choices of how the app behaves are; the
+// Roles tab of the settings changes it.
 
 const ASK_KEY = 'atima.askRoles';
 
-/** Is the user asked before a choice on a page changes a role that is set? */
-export function askingOn() {
-  try { return window.localStorage.getItem(ASK_KEY) !== 'no'; } catch { return true; }
+/** "ask", "always" or "never". (An older "no", don't ask, is "never".) */
+export function roleChoice() {
+  let v = null;
+  try { v = window.localStorage.getItem(ASK_KEY); } catch { /* not remembered */ }
+  return v === 'always' ? 'always' : v === 'never' || v === 'no' ? 'never' : 'ask';
 }
 
-export function setAsking(on) {
-  try { if (on) window.localStorage.removeItem(ASK_KEY); else window.localStorage.setItem(ASK_KEY, 'no'); } catch { /* not remembered */ }
+export function setRoleChoice(v) {
+  try { if (v === 'always' || v === 'never') window.localStorage.setItem(ASK_KEY, v); else window.localStorage.removeItem(ASK_KEY); } catch { /* not remembered */ }
 }
+
+/** The choices, as the Roles tab offers them. */
+export const ROLE_CHOICES = [
+  { id: 'ask',    label: 'Ask each time' },
+  { id: 'always', label: 'Always make it the default' },
+  { id: 'never',  label: 'Never make it the default' } ];
 
 
 //_____________________________________________________________________________
@@ -120,10 +131,11 @@ export async function confirmRole(roleId, cols) {
  * @param {object} schema  The page schema (its `role_args`).
  * @param {string} name    The argument.
  * @param {*} value        The value chosen; UNSET (undefined) or null are not offered.
+ * @param {function(): ?Element} anchor  The control's label, for the box that asks.
  * @return {Promise<boolean>} true when the role now gives this value, so
  *   that the page can put the control back to its default.
  */
-export async function followChoice(schema, name, value) {
+export async function followChoice(schema, name, value, anchor = () => null) {
 
   const link = ((schema && schema.role_args) || {})[name];
   const role = link && ROLES.find(r => r.id === link.role && r.kind !== 'levels');
@@ -140,20 +152,12 @@ export async function followChoice(schema, name, value) {
 
   const label = role.label.toLowerCase();
   if (now !== null) {
-    if (!askingOn()) return false;
-    const never = h('input', { type: 'checkbox' });
-    const yes = await dialog({
-      title: `Make ${quoted(cols)} the default?`,
-      body: [
-        h('p', `The project's ${label} ${[].concat(now).length > 1 ? 'are' : 'is'} ${quoted([].concat(now))}, which every analysis page starts from.`),
-        h('p', `Make ${quoted(cols)} the ${label} instead, so that the other pages start from ${cols.length > 1 ? 'them' : 'it'} too?`),
-        h('label.inline.role-ask', never, 'Don\'t ask me again'),
-        h('p.hint', 'The roles are under Settings \u203a Roles (the cog beside the project\'s title), where asking can be switched back on.') ],
-      buttons: [
-        { label: 'Only this page', value: false },
-        { label: 'Make it the default', value: true, kind: 'primary' } ] });
-    if (never.checked) setAsking(false);
-    if (!yes) return false;
+    const choice = roleChoice();
+    if (choice === 'never') return false;
+    if (choice === 'ask') {
+      const said = `Make ${quoted(cols)} the project's ${label}, which every page starts from? It is ${quoted([].concat(now))} now.`;
+      if (!(await offerDefault(anchor, said))) return false;
+    }
   }
 
   const state = { ...(biom.state || {}), roles: rolesWith(biom, link, cols) };
@@ -163,4 +167,100 @@ export async function followChoice(schema, name, value) {
     ? `${quoted(cols)} ${cols.length > 1 ? 'are' : 'is'} now the project's ${label}: every page starts from ${cols.length > 1 ? 'them' : 'it'}. Change it under Settings \u203a Roles.`
     : `The project's ${label} ${cols.length > 1 ? 'are' : 'is'} now ${quoted(cols)}.`, 'ok');
   return true;
+}
+
+
+//_____________________________________________________________________________
+// The box that offers a choice to the role
+
+let shown = null;   // the box on screen: {el, done(result)}
+
+/** Take the box away, if any, as its "x" does: this page only, ask again next time. */
+export function closeOffer() { if (shown) shown.done(false); }
+
+/**
+ * A small box to the left of a control's label, pointing at it, that
+ * offers to make the choice the default ("Make default"), or not ("x").
+ * It is not modal: nothing waits for it, it takes no focus, and the page
+ * goes on under it. It goes by itself after 5 seconds, which a ring round
+ * its "x" counts down, unless the pointer (or the keyboard) comes to it,
+ * which keeps it until it is answered. On it, a second row says once for
+ * all: "Never", "Always". One at a time: a newer box answers the older's
+ * "x". Escape, inside it, is its "x".
+ *
+ * @param {function(): ?Element} anchor  The control's label (asked again as the controls are drawn again).
+ * @param {string} said      What it offers, for screen readers and its tooltip.
+ * @return {Promise<boolean>} true to make it the default.
+ */
+export function offerDefault(anchor, said) {
+  closeOffer();
+  if (!anchor()) return Promise.resolve(false);
+
+  return new Promise(resolve => {
+    const SECONDS = 5;
+    let timer = null, held = false, finished = false;
+
+    const NS   = 'http://www.w3.org/2000/svg';
+    const svg  = document.createElementNS(NS, 'svg');
+    const dial = document.createElementNS(NS, 'circle');
+    svg.setAttribute('viewBox', '0 0 24 24');
+    for (const [k, v] of [['cx', 12], ['cy', 12], ['r', 10.5]]) dial.setAttribute(k, v);
+    svg.append(dial);
+    const ring = h('span.role-offer-ring', { 'aria-hidden': 'true' }, svg);
+    const x     = h('button.role-offer-x', { type: 'button', title: 'Not now: this page only', 'aria-label': 'Not now: this page only',
+      onclick: () => done(false) }, ring, icon('xmark'));
+    const make  = h('button.role-offer-make', { type: 'button', title: said, onclick: () => done(true) }, 'Make default');
+    const never = h('button.role-offer-more', { type: 'button', title: 'Never make a choice on a page the default, and do not ask again',
+      onclick: () => { setRoleChoice('never'); done(false); } }, 'Never');
+    const always = h('button.role-offer-more', { type: 'button', title: 'Always make a choice on a page the default, without asking',
+      onclick: () => { setRoleChoice('always'); done(true); } }, 'Always');
+    const el = h('div.role-offer', { role: 'group', 'aria-label': 'Make it the default?' },
+      h('span.sr-only', { 'aria-live': 'polite' }, said),
+      h('div.role-offer-row', x, make),
+      h('div.role-offer-row.role-offer-second', never, always));
+
+    // The pointer or the keyboard on it keeps it: the countdown stops for good.
+    const hold = () => { if (held) return; held = true; clearTimeout(timer); el.classList.add('held'); };
+    el.addEventListener('mouseenter', hold);
+    el.addEventListener('focusin', hold);
+    el.addEventListener('keydown', e => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); done(false); } });
+
+    function place() {
+      const at = anchor();
+      if (!at) { done(false); return; }
+      const r = at.getBoundingClientRect(), w = el.offsetWidth, hgt = el.offsetHeight;
+      const left = r.left - w - 10;
+      // To the left of the label, pointing at it; below it when there is no room.
+      if (left >= 4) {
+        el.classList.remove('below');
+        Object.assign(el.style, { left: `${left}px`, top: `${Math.max(4, r.top + r.height / 2 - 16)}px` });
+      } else {
+        el.classList.add('below');
+        Object.assign(el.style, { left: `${Math.max(4, Math.min(r.left, window.innerWidth - w - 4))}px`, top: `${Math.min(r.bottom + 10, window.innerHeight - hgt - 4)}px` });
+      }
+    }
+    const moved = () => place();
+
+    function done(result) {
+      if (finished) return;
+      finished = true;
+      clearTimeout(timer);
+      window.removeEventListener('scroll', moved, true);
+      window.removeEventListener('resize', moved);
+      el.remove();
+      if (shown && shown.el === el) shown = null;
+      resolve(result);
+    }
+
+    document.body.append(el);
+    place();
+    window.addEventListener('scroll', moved, true);
+    window.addEventListener('resize', moved);
+    // The controls are drawn again as results come (the label moves, or is
+    // another element): it follows them, a frame at a time, while it shows.
+    const follow = () => { if (finished) return; place(); requestAnimationFrame(follow); };
+    requestAnimationFrame(follow);
+    timer = setTimeout(() => done(false), SECONDS * 1000);
+    shown = { el, done };
+  });
 }

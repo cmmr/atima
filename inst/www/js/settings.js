@@ -23,7 +23,7 @@ import { call } from './api.js';
 import { notify, showError, confirm } from './widgets.js';
 import { descriptionEditor, saveProject, busy } from './actions.js';
 import { rolesEditor } from './pages/confirm.js';
-import { askingOn, setAsking } from './roles.js';
+import { roleChoice, setRoleChoice, ROLE_CHOICES } from './roles.js';
 import * as datatable from './pages/datatable.js';
 import * as tree      from './pages/tree.js';
 import * as sharing   from './pages/sharing.js';
@@ -181,9 +181,13 @@ function rolesTab(pane) {
     const biom = store.get('biom');
     ed    = rolesEditor(biom);
     start = JSON.stringify(ed.stateFor(true));
-    const ask = h('label.inline.role-ask', { title: 'When you choose a column for a control that a role sets, such as Groups' },
-      h('input', { type: 'checkbox', checked: askingOn(), onchange: e => setAsking(e.target.checked) }),
-      'Ask before a choice on a page changes these roles');
+    // What a page does when a column chosen there differs from the role's
+    // (`offerDefault()` in roles.js): kept in this browser.
+    const askId = newId('role-ask');
+    const ask = h('div.role-ask',
+      h('label', { for: askId }, 'When I choose another column for a role on a page'),
+      h('select', { id: askId, onchange: e => setRoleChoice(e.target.value) },
+        ROLE_CHOICES.map(c => h('option', { value: c.id, selected: c.id === roleChoice() }, c.label))));
     const store_ = async full => {
       if (full && ed.problem()) { notify(ed.problem(), 'error'); return; }
       const state = ed.stateFor(full);

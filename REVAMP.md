@@ -1818,3 +1818,17 @@ most of the gaps atima had worked around (the list sent to mieco, items
   Log ratios' ranking (hidden there). Which plot a page shows: the one
   chosen or drawn last, if the result can have it; else the first starred;
   else the one last viewed on the page; else the result's first.
+
+- **2026-12-11, offering a page's choice to its role.** A column chosen on a
+  page for a control a role sets (Groups, say), when the role is set to
+  another, is no longer asked in a dialog: a small box appears to the left of
+  the control's label, pointing at it (`offerDefault()` in `js/roles.js`),
+  with "Make default" and an "x" (this page only, ask again), whose ring
+  counts down 5 seconds before it goes by itself. The pointer or the
+  keyboard on it stops the countdown for good and shows "Never" and
+  "Always" (always shown without a pointer). It is not modal: the page's
+  run does not wait for it, it takes no focus, one shows at a time and it
+  goes with the page. "Make default" sets the role in the working copy;
+  "Never"/"Always" are kept in this browser (as the old "don't ask" was),
+  and Settings > Roles changes them back ("When I choose another column
+  for a role on a page: Ask each time / Always / Never").

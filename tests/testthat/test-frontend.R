@@ -1595,3 +1595,52 @@ test_that("a switch is a checkbox, off with the server's reason where it cannot 
   expect_match(page, "if (!p || p.off) return false;", fixed = TRUE)
   expect_match(page, "return v === undefined ? p.default === true : v === true;", fixed = TRUE)
 })
+
+
+test_that("a column chosen on a page for a role is offered as the default in a small box by the label, not a dialog", {
+
+  roles    <- read_text(www("js", "roles.js"))
+  page     <- read_text(www("js", "pages", "analysis.js"))
+  settings <- read_text(www("js", "settings.js"))
+  css      <- read_text(www("css", "app.css"))
+
+  # No dialog: a box that waits for nothing, takes no focus, goes by itself.
+  expect_no_match(roles, "dialog(", fixed = TRUE)
+  expect_match(roles, "if (!(await offerDefault(anchor, said))) return false;", fixed = TRUE)
+  expect_match(roles, "timer = setTimeout(() => done(false), SECONDS * 1000);", fixed = TRUE)
+  expect_match(roles, "const SECONDS = 5;", fixed = TRUE)
+  # The pointer or the keyboard on it keeps it; Escape inside is its "x".
+  expect_match(roles, "el.addEventListener('mouseenter', hold);", fixed = TRUE)
+  expect_match(roles, "el.addEventListener('focusin', hold);", fixed = TRUE)
+  expect_match(roles, "if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); done(false); }", fixed = TRUE)
+  expect_no_match(roles, "\\.focus\\(\\)")
+  # "Make default", the "x"; "Never" and "Always" once for all.
+  expect_match(roles, "'Make default'", fixed = TRUE)
+  expect_match(roles, "onclick: () => { setRoleChoice('never'); done(false); } }, 'Never');", fixed = TRUE)
+  expect_match(roles, "onclick: () => { setRoleChoice('always'); done(true); } }, 'Always');", fixed = TRUE)
+  expect_match(roles, "if (choice === 'never') return false;", fixed = TRUE)
+  # One at a time, gone with the page; it points at the control's label.
+  expect_match(roles, "export function offerDefault(anchor, said) {\n  closeOffer();", fixed = TRUE)
+  expect_match(page, "const label = () => (gone ? null : [...aside.querySelectorAll(`.control[data-param=\"${CSS.escape(name)}\"] .control-label`)]", fixed = TRUE)
+  expect_match(page, "seq++;\n      closeOffer();", fixed = TRUE)
+  # Over the page, to the left of the label; the second row on hover or focus, always without a pointer.
+  expect_match(css, ".role-offer { position: fixed;", fixed = TRUE)
+  expect_match(css, ".role-offer:hover .role-offer-second, .role-offer:focus-within .role-offer-second { display: flex; }", fixed = TRUE)
+  expect_match(css, "@media (hover: none) { .role-offer-second { display: flex; } }", fixed = TRUE)
+  expect_match(css, "animation: role-offer-count 5s linear forwards;", fixed = TRUE)
+  # The choice once for all is changed back in Settings > Roles.
+  expect_match(settings, "h('select', { id: askId, onchange: e => setRoleChoice(e.target.value) },", fixed = TRUE)
+
+  # "ask" by default; an older "no" (don't ask) is "never".
+  ctx <- V8::v8()
+  ctx$eval("let kept = null; const window = { localStorage: { getItem: () => kept, setItem: (k, v) => { kept = v; }, removeItem: () => { kept = null; } } };")
+  for (f in c("roleChoice", "setRoleChoice")) {
+    def <- regmatches(roles, regexpr(sprintf("(?s)export function %s\\(.*?\\n\\}", f), roles, perl = TRUE))
+    ctx$eval(sub("^export ", "", def))
+  }
+  ctx$eval("const ASK_KEY = 'atima.askRoles';")
+  expect_identical(ctx$get("roleChoice()"), "ask")
+  ctx$eval("kept = 'no';");     expect_identical(ctx$get("roleChoice()"), "never")
+  ctx$eval("setRoleChoice('always');"); expect_identical(ctx$get("roleChoice()"), "always")
+  ctx$eval("setRoleChoice('ask');");    expect_identical(ctx$get("kept"), NULL)
+})

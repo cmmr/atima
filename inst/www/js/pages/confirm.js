@@ -16,7 +16,7 @@
 import { h, fill, icon, newId } from '../dom.js';
 import { picker } from '../widgets.js';
 import { confirmDue } from '../actions.js';
-import { ROLES, askingOn, setAsking } from '../roles.js';
+import { ROLES } from '../roles.js';
 
 export const TYPES = [
   { id: 'counts',      label: 'Counts',               help: 'Whole numbers of reads for each feature. They can be rarefied, and every method applies.' },
