@@ -11,7 +11,7 @@
 // Names of networks, institutions, AI apps and referring sites come from
 // outside: everything is inserted as text.
 
-import { h, fill, button, downloadText } from '../dom.js';
+import { h, fill, button, downloadButton, copyButton, downloadText } from '../dom.js';
 import { call } from '../api.js';
 import { showError, spinner } from '../widgets.js';
 import { controlRow } from '../controls.js';
@@ -89,8 +89,8 @@ const plural = (n, one, many = one + 's') => `${fmt(n)} ${Number(n) === 1 ? one 
 function card(title, csv, ...body) {
   return h('section.card',
     h('div.card-head', h('h2', title),
-      csv && csv.rows.length ? button('CSV', () => downloadText(toCsv(csv.rows, csv.columns), `atima-usage-${csv.name}.csv`),
-        { icon: 'download', title: 'Download these numbers as a CSV file' }) : null),
+      csv && csv.rows.length ? downloadButton(() => downloadText(toCsv(csv.rows, csv.columns), `atima-usage-${csv.name}.csv`),
+        { format: 'CSV', title: 'Download these numbers as a CSV file' }) : null),
     body);
 }
 
@@ -504,7 +504,7 @@ export function show(container) {
       h('h2.usage-part', 'Summary for a report'),
       h('section.card',
         h('div.card-head', h('h2', 'This period in words'),
-          button('Copy', () => copyText(text.join('\n\n'), 'Summary copied.'), { icon: 'copy', title: 'Copy the summary' })),
+          copyButton(() => copyText(text.join('\n\n'), 'Summary copied.'), { title: 'Copy the summary' })),
         text.map(p => h('p', p))),
 
       h('h2.usage-part', 'Reach'),         h('div.usage-grid', reachCards(data, state.group)),

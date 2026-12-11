@@ -56,6 +56,20 @@ export function icon(name, extra = '') {
   return h('i', { class: `fa-solid fa-${name} ${extra}`.trim(), 'aria-hidden': 'true' });
 }
 
+/**
+ * A Download button, as every one in the app is: "Download", with its
+ * format in parentheses when it has one ("Download (CSV)"). It goes at the
+ * right end of the row of its content's tools, or just above the content.
+ */
+export function downloadButton(onclick, { format = null, title = null } = {}) {
+  return button(format ? `Download (${format})` : 'Download', onclick, { icon: 'download', kind: 'small file-action', title });
+}
+
+/** A Copy button, as every one in the app is, placed as a Download button is. */
+export function copyButton(onclick, { title = null } = {}) {
+  return button('Copy', onclick, { icon: 'copy', kind: 'small file-action', title });
+}
+
 /** A button with an optional icon. */
 export function button(label, onclick, { icon: ico, kind = '', title, disabled } = {}) {
   return h('button', { type: 'button', class: `btn ${kind}`.trim(), onclick, title, disabled },

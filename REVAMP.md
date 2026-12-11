@@ -1789,3 +1789,14 @@ most of the gaps atima had worked around (the list sent to mieco, items
   one named). More room between the title and the cog. The heading over
   an analysis page's controls is gone; "back to the defaults" ends the
   preparation's line.
+
+- **2026-12-11, Download and Copy.** One look and one label set
+  (`downloadButton()`, `copyButton()` in `js/dom.js`): "Download", with its
+  format in parentheses when it has one ("Download (CSV)", "(TSV)",
+  "(Newick)", "(HTML)", "(Word)", "(zip)"), and "Copy", small, each at the
+  right end of its content's row of tools, or just above the content: a
+  result's table (search on the left), the R code (Copy above it, as the
+  Methods'), the metadata and taxonomy (search on the left; Upload
+  replacement, then Download, on the right), the tree (with its layout and
+  tip names, no lead-in), the Report, Sharing's and AI apps' addresses, the
+  citation, the usage numbers. The figure's own download stays as it is.

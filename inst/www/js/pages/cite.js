@@ -2,7 +2,7 @@
 // server runs, ready to copy. The methods text beside a result cites ATIMA
 // in the same words (`atima_reference()`, R/methods-text.R).
 
-import { h, fill, button } from '../dom.js';
+import { h, fill, copyButton } from '../dom.js';
 import { copyText } from '../actions.js';
 
 const SITES = {
@@ -11,7 +11,7 @@ const SITES = {
 };
 
 function reference(text) {
-  return h('div.reference', h('p', text), button('Copy', () => copyText(text, 'Citation copied.'), { icon: 'copy' }));
+  return h('div.reference', h('p', text), copyButton(() => copyText(text, 'Citation copied.'), { title: 'Copy the citation' }));
 }
 
 export function show(container) {

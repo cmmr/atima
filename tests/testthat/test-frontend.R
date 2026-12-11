@@ -1050,14 +1050,18 @@ test_that("the Metadata, Taxonomy and Tree download their part and take a replac
   actions   <- read_text(www("js", "actions.js"))
 
   # Tables as tab-separated text, the tree as Newick, from the working copy.
-  expect_match(datatable, "metadata: { label: 'Download (TSV)', body: { what: 'metadata', format: 'tab' } },", fixed = TRUE)
-  expect_match(datatable, "taxonomy: { label: 'Download (TSV)', body: { what: 'taxonomy', format: 'tab' } },", fixed = TRUE)
-  expect_match(datatable, "tree:     { label: 'Download (Newick)', body: { what: 'tree' } } };", fixed = TRUE)
+  expect_match(datatable, "metadata: { format: 'TSV', body: { what: 'metadata', format: 'tab' } },", fixed = TRUE)
+  expect_match(datatable, "taxonomy: { format: 'TSV', body: { what: 'taxonomy', format: 'tab' } },", fixed = TRUE)
+  expect_match(datatable, "tree:     { format: 'Newick', body: { what: 'tree' } } };", fixed = TRUE)
+  # "Download (TSV)", at the right of the table's search; the tree's at the
+  # right of its layout and tip names, with no lead-in.
+  expect_match(datatable, "}, { format: downloads[what].format, title:", fixed = TRUE)
   expect_match(datatable, "{ ...downloads[what].body, source: 'copy' }", fixed = TRUE)
   # A replacement is for the project's editors; a tree is added the same way.
   expect_match(datatable, "biom.is_editor ? button(have ? 'Upload replacement' : 'Add a tree', () => uploadComponent(what)", fixed = TRUE)
-  expect_match(datatable, "componentButtons(what, store.get('biom'))", fixed = TRUE)
-  expect_match(tree, "componentButtons('tree', biom)", fixed = TRUE)
+  expect_match(datatable, "tools: componentButtons(what, store.get('biom')) });", fixed = TRUE)
+  expect_match(tree, "h('div.tree-controls', controls, h('span.table-tools-end', componentButtons('tree', biom)))", fixed = TRUE)
+  expect_no_match(tree, "which UniFrac, Faith\\'s PD and the other phylogenetic methods use", fixed = TRUE)
 
   # Nothing but the buttons and the table: no lead-in text, no "A file to
   # start from"; the table's pages are as long as fits, so the modal never
@@ -1067,8 +1071,8 @@ test_that("the Metadata, Taxonomy and Tree download their part and take a replac
   shown <- sub("(?s)^.*export function show\\(container, what\\) \\{(.*?)\n  function addOrderButtons.*$", "\\1", datatable, perl = TRUE)
   expect_lt(nchar(shown), nchar(datatable))
   expect_no_match(shown, "p.hint", fixed = TRUE)
-  expect_match(datatable, "fill(container, h('div.page.datatable-page',\n    h('div.page-head',\n      h('h1', page.title),\n      componentButtons(what, store.get('biom'))),\n    h('div.card', table)));", fixed = TRUE)
-  expect_match(datatable, "serverTable({ pageRoute: `/api/${what}/table`, headRoute: `/api/${what}/thead`, onhead, fit: true })", fixed = TRUE)
+  expect_match(datatable, "fill(container, h('div.page.datatable-page', h('div.card', { 'aria-label': page.title }, table)));", fixed = TRUE)
+  expect_match(datatable, "serverTable({ pageRoute: `/api/${what}/table`, headRoute: `/api/${what}/thead`, onhead, fit: true,", fixed = TRUE)
   tables <- read_text(www("js", "tables.js"))
   expect_match(tables, "const size   = fit ? null : h('select', { 'aria-label': 'Rows per page'", fixed = TRUE)
   expect_match(tables, "const refit = fit ? fitter(holder, table, tbody, state, () => page(), 150) : () => false;", fixed = TRUE)
@@ -1346,10 +1350,10 @@ test_that("the Table tab shows one table at a time, as long as fits, with its CS
   expect_match(page, "if (tables.length === 1) return h('h3.table-title', { title: tables[0].title }, tables[0].title);", fixed = TRUE)
   expect_match(page, "if (tables.length > 4)\n        return h('select.table-choice'", fixed = TRUE)
   expect_match(page, "return h('div.table-switch', { role: 'group', 'aria-label': 'Table' }", fixed = TRUE)
-  expect_match(page, "const csv = button('CSV', () => downloadPart('table', at + 1),", fixed = TRUE)
-  expect_match(page, "localTable(tableRows(t), { fit: true, lead: [switcher(), csv], total:", fixed = TRUE)
+  expect_match(page, "const csv = downloadButton(() => downloadPart('table', at + 1), { format: 'CSV',", fixed = TRUE)
+  expect_match(page, "localTable(tableRows(t), { fit: true, lead: switcher(), tools: csv, total:", fixed = TRUE)
   expect_match(page, "fill(tableBody, h('p.empty', 'This result has no table.'))", fixed = TRUE)
-  expect_match(tables, "h('div.table-tools', lead, filter), holder, h('div.table-foot', status, prev, next));", fixed = TRUE)
+  expect_match(tables, "h('div.table-tools', lead, filter, tools ? h('span.table-tools-end', tools) : null), holder, h('div.table-foot', status, prev, next));", fixed = TRUE)
   expect_match(tables, "const refit = fit ? fitter(holder, table, tbody, state, () => draw()) : () => false;", fixed = TRUE)
   expect_no_match(tables, "downloadText", fixed = TRUE)                     # no CSV of the rows on screen
   # Paged to fit when the tab is shown and when a table is drawn: a hidden
@@ -1378,8 +1382,8 @@ test_that("the Table tab shows one table at a time, as long as fits, with its CS
   expect_no_match(css, "download-choice", fixed = TRUE)
   # What left it is in its tab: the Methods and the R code are copied there.
   results <- read_text(www("js", "results.js"))
-  expect_match(results, "button('Copy', () => copyText(plain, 'Methods copied.')", fixed = TRUE)
-  expect_match(results, "button('Copy', () => copyText(text, 'Code copied.')", fixed = TRUE)
+  expect_match(results, "copyButton(() => copyText(plain, 'Methods copied.')", fixed = TRUE)
+  expect_match(results, "h('div.code-head', copyButton(() => copyText(text, 'Code copied.')", fixed = TRUE)
 })
 
 
@@ -1553,4 +1557,27 @@ test_that("a compressed plot tab shows its name on hover; more room for the cog;
   expect_no_match(paste(page, css), "plot-controls-head", fixed = TRUE)
   expect_match(page, "fill(prepBox, prepLine(", fixed = TRUE)
   expect_match(page, "facts: prepSaid.facts }), resetBtn);", fixed = TRUE)
+})
+
+
+test_that("Download and Copy look and read the same everywhere, at the right of their content's tools", {
+
+  css <- read_text(www("css", "app.css"))
+
+  # One Download and one Copy button (js/dom.js): "Download (FORMAT)" and
+  # "Copy", small, with their icons; no other is made.
+  dom <- read_text(www("js", "dom.js"))
+  expect_match(dom, "return button(format ? `Download (${format})` : 'Download', onclick, { icon: 'download', kind: 'small file-action', title });", fixed = TRUE)
+  expect_match(dom, "return button('Copy', onclick, { icon: 'copy', kind: 'small file-action', title });", fixed = TRUE)
+  for (file in setdiff(own_files("\\.js$"), "js/dom.js")) {
+    text <- read_text(www(file))
+    expect_no_match(text, "button\\('(Copy|CSV|Download[^']*)'", info = file)
+    expect_no_match(text, "button\\('', \\(\\) => copyText", info = file)
+  }
+  for (file in c("pages/analysis.js", "pages/datatable.js", "pages/usage.js", "pages/report.js"))
+    expect_match(read_text(www("js", file)), "downloadButton(", fixed = TRUE, info = file)
+  for (file in c("results.js", "pages/sharing.js", "pages/apps.js", "pages/cite.js", "pages/usage.js"))
+    expect_match(read_text(www("js", file)), "copyButton(", fixed = TRUE, info = file)
+  expect_match(css, ".table-tools-end { margin-left: auto;", fixed = TRUE)
+  expect_match(css, ".code-head { display: flex; justify-content: flex-end; margin-bottom: 4px; }", fixed = TRUE)
 })

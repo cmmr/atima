@@ -13,7 +13,7 @@
 // App names come from the apps themselves, and project titles from users:
 // everything is inserted as text.
 
-import { h, fill, icon, button } from '../dom.js';
+import { h, fill, icon, button, copyButton } from '../dom.js';
 import { call } from '../api.js';
 import { confirm, showError, spinner, notify } from '../widgets.js';
 import { copyText, signIn, busy } from '../actions.js';
@@ -116,7 +116,7 @@ export function show(container) {
         : h('p', `Give an AI app on this computer the address below, as an MCP server. There is nothing to approve: any app that has the address can ${conf.mcp_writes
             ? 'see, change and delete your projects' : 'see your projects and run analyses, and cannot change anything'}.`),
       h('div.link-row', h('code', conf.mcp_url),
-        button('', () => copyText(conf.mcp_url, 'Address copied.'), { icon: 'copy', title: 'Copy' })),
+        copyButton(() => copyText(conf.mcp_url, 'Address copied.'), { title: 'Copy the address' })),
       h('p.hint', 'What an app reads from your projects is passed to the company that provides the app, under that company\'s terms. ',
         h('a', { href: DOCS_URL, target: '_blank', rel: 'noopener noreferrer' }, 'How to connect an app, and what it can do'), '.')),
 

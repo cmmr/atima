@@ -6,7 +6,7 @@
 // settings (`/api/report/view`) and makes the downloads: a page that stands
 // alone, a zip of everything, and a Word document.
 
-import { h, fill, icon, button, download } from '../dom.js';
+import { h, fill, icon, button, downloadButton, download } from '../dom.js';
 import { call } from '../api.js';
 import { notify, showError, spinner, confirm } from '../widgets.js';
 import { codeBlock, methodsBlock } from '../results.js';
@@ -35,9 +35,9 @@ export function show(container) {
     h('label.inline.report-tried', { title: 'List the settings that were run on these pages and not kept, failures too' },
       triedBox, 'Include what else was tried'),
     h('span.report-downloads',
-      button('Page (HTML)', () => save('html'), { icon: 'file-code', title: 'One HTML file with the figures in it' }),
-      button('Everything (zip)', () => save('zip'), { icon: 'file-zipper', title: 'The page, each figure as PNG, SVG and PDF, the tables as CSV, the Methods and one R script' }),
-      button('Word', () => save('docx'), { icon: 'file-word', title: 'A Word document of the page, made by pandoc' })));
+      downloadButton(() => save('html'), { format: 'HTML', title: 'The report: one HTML file with the figures in it' }),
+      downloadButton(() => save('docx'), { format: 'Word', title: 'The report as a Word document, made by pandoc' }),
+      downloadButton(() => save('zip'), { format: 'zip', title: 'Everything: the page, each figure as PNG, SVG and PDF, the tables as CSV, the Methods and one R script' })));
 
   fill(container, h('div.page.report-page',
     h('div.report-head', h('h1', 'Report'), tools),

@@ -2,16 +2,16 @@
 // the Methods paragraph. Every part is inserted as text, but for the code,
 // which highlight.js escapes.
 
-import { h, button, serverHtml } from './dom.js';
+import { h, copyButton, serverHtml } from './dom.js';
 import { copyText } from './actions.js';
 import { methodsParts } from './methods.js';
 
-/** A block of highlighted R code with a copy button. */
+/** A block of highlighted R code, with its Copy button above it on the right. */
 export function codeBlock(text) {
   const code = h('code.language-r');
   serverHtml(code, window.hljs.highlight(text, { language: 'r' }).value);
   return h('div.code-block',
-    button('Copy', () => copyText(text, 'Code copied.'), { icon: 'copy' }),
+    h('div.code-head', copyButton(() => copyText(text, 'Code copied.'), { title: 'Copy the R code' })),
     h('pre', code));
 }
 
@@ -44,7 +44,7 @@ export function methodsBlock(methods) {
     : p.kind === 'cite' ? h('span.cite', p.text)
     : p.text);
   return h('div.methods',
-    h('div.methods-head', button('Copy', () => copyText(plain, 'Methods copied.'), { icon: 'copy', title: 'Copy the paragraph and its references as plain text' })),
+    h('div.methods-head', copyButton(() => copyText(plain, 'Methods copied.'), { title: 'Copy the paragraph and its references as plain text' })),
     h('p.methods-text', parts),
     refs.length ? [h('h3', 'References'), h('ol.methods-refs', items)] : null);
 }

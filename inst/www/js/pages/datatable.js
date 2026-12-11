@@ -1,10 +1,10 @@
 // The metadata and taxonomy tables of the working copy, each with a button
 // to download it and, for the project's editors, one to upload a
-// replacement (`componentButtons()`, which the Tree uses too). Nothing but
-// those buttons and the table: the table's pages are as long as fits in the
-// modal (`serverTable({ fit: true })`), which never scrolls.
+// replacement (`componentButtons()`, which the Tree uses too), at the right
+// of the table's search. Nothing but the table: its pages are as long as
+// fits in the window (`serverTable({ fit: true })`), which never scrolls.
 
-import { h, fill, button, download } from '../dom.js';
+import { h, fill, button, downloadButton, download } from '../dom.js';
 import { call } from '../api.js';
 import { serverTable } from '../tables.js';
 import { dialog, notify } from '../widgets.js';
@@ -24,26 +24,27 @@ const pages = {
 // What each part downloads as: tables as tab-separated text, the tree as
 // Newick; each as the upload of a replacement reads it.
 const downloads = {
-  metadata: { label: 'Download (TSV)', body: { what: 'metadata', format: 'tab' } },
-  taxonomy: { label: 'Download (TSV)', body: { what: 'taxonomy', format: 'tab' } },
-  tree:     { label: 'Download (Newick)', body: { what: 'tree' } } };
+  metadata: { format: 'TSV', body: { what: 'metadata', format: 'tab' } },
+  taxonomy: { format: 'TSV', body: { what: 'taxonomy', format: 'tab' } },
+  tree:     { format: 'Newick', body: { what: 'tree' } } };
 
 /**
- * Download and replace one part of the project: its metadata, taxonomy or
- * tree. The download is the working copy's, as shown; a replacement goes
- * into the working copy, and only the project's editors are offered one
- * (a tree is added the same way). A project without a tree has nothing to
- * download.
+ * Replace and download one part of the project: its metadata, taxonomy or
+ * tree, at the right end of the row of its table's (or tree's) controls,
+ * the download last. The download is the working copy's, as shown; a
+ * replacement goes into the working copy, and only the project's editors
+ * are offered one (a tree is added the same way). A project without a tree
+ * has nothing to download.
  */
 export function componentButtons(what, biom) {
   const have = what !== 'tree' || !!biom.tree;
-  return h('div.card-actions',
-    have ? button(downloads[what].label, async () => {
+  return [
+    biom.is_editor ? button(have ? 'Upload replacement' : 'Add a tree', () => uploadComponent(what),
+      { icon: 'upload', kind: have ? 'small' : 'primary', title: have ? `Replace the ${what} with a file` : 'Upload a phylogenetic tree: a Newick file with a tip for every feature' }) : null,
+    have ? downloadButton(async () => {
       const done = await busy('Preparing the file...', () => call('/api/project/export', { ...downloads[what].body, source: 'copy' }));
       if (done) download(done.download_url);
-    }, { icon: 'download', title: `Download the ${what === 'tree' ? 'tree' : what} as it is here` }) : null,
-    biom.is_editor ? button(have ? 'Upload replacement' : 'Add a tree', () => uploadComponent(what),
-      { icon: 'upload', kind: have ? '' : 'primary', title: have ? `Replace the ${what} with a file` : 'Upload a phylogenetic tree: a Newick file with a tip for every feature' }) : null);
+    }, { format: downloads[what].format, title: `Download the ${what === 'tree' ? 'tree' : what} as it is here` }) : null ];
 }
 
 export function show(container, what) {
@@ -67,13 +68,10 @@ export function show(container, what) {
     if (what === 'metadata') addOrderButtons(thead);
   };
 
-  const table = serverTable({ pageRoute: `/api/${what}/table`, headRoute: `/api/${what}/thead`, onhead, fit: true });
+  const table = serverTable({ pageRoute: `/api/${what}/table`, headRoute: `/api/${what}/thead`, onhead, fit: true,
+    tools: componentButtons(what, store.get('biom')) });
 
-  fill(container, h('div.page.datatable-page',
-    h('div.page-head',
-      h('h1', page.title),
-      componentButtons(what, store.get('biom'))),
-    h('div.card', table)));
+  fill(container, h('div.page.datatable-page', h('div.card', { 'aria-label': page.title }, table)));
 
   // An "Order" button under each column of categories with more than one
   // value, and a "Colors" button. The project's fields are in the table's

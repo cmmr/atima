@@ -24,7 +24,7 @@ import { rowsThatFit, pageStart } from './table-fit.js';
  *                         a long value cut short, in full as its tooltip.
  * @return {HTMLElement} with `.reload()` (header and rows again).
  */
-export function serverTable({ pageRoute, headRoute, onhead = () => {}, fit = false }) {
+export function serverTable({ pageRoute, headRoute, onhead = () => {}, fit = false, tools = null }) {
 
   const state = { start: 0, length: 25, search: '', column: 0, dir: 'asc', draw: 0, total: 0, filtered: 0 };
 
@@ -38,7 +38,9 @@ export function serverTable({ pageRoute, headRoute, onhead = () => {}, fit = fal
   const size   = fit ? null : h('select', { 'aria-label': 'Rows per page', onchange: () => { state.length = Number(size.value); state.start = 0; page(); } },
     [10, 25, 50, 100].map(n => h('option', { value: n, selected: n === state.length }, `${n} rows`)));
   const holder = h('div.table-scroll', spinner('Loading...'));
-  const root   = h('div.table-wrap', { class: fit ? 'fit' : null }, h('div.table-tools', search, size), holder, h('div.table-foot', status, prev, next));
+  // The search on the left; the table's own buttons (its download) on the right.
+  const root   = h('div.table-wrap', { class: fit ? 'fit' : null },
+    h('div.table-tools', search, size, tools ? h('span.table-tools-end', tools) : null), holder, h('div.table-foot', status, prev, next));
 
   // Each new length asks the server for a page: after the size settles.
   const refit = fit ? fitter(holder, table, tbody, state, () => page(), 150) : () => false;
@@ -157,13 +159,14 @@ function cellText(value) {
  * @param {Array<object>} rows   One object per row.
  * @param {object} opts          `tooltips`: {column: text}; `lead`: what goes first in
  *                               the row of tools (the table's title, or the choice of
- *                               table); `total`: the rows of the whole table, when
+ *                               table), then the search, then `tools` at its right end
+ *                               (the table's download); `total`: the rows of the whole table, when
  *                               `rows` are its first ones only (the CSV of `lead` has them all); `fit`: pages as long as
  *                               fit in the table's box (as `serverTable()`'s), rows of
  *                               one line, a long value cut short with its whole text as
  *                               its tooltip.
  */
-export function localTable(rows, { tooltips = {}, lead = null, total = null, fit = false } = {}) {
+export function localTable(rows, { tooltips = {}, lead = null, total = null, fit = false, tools = null } = {}) {
 
   const columns = rows.length ? Object.keys(rows[0]) : [];
   const state   = { sort: null, dir: 1, filter: '', start: 0, length: 25 };
@@ -223,7 +226,7 @@ export function localTable(rows, { tooltips = {}, lead = null, total = null, fit
   const table  = h('table.data', h('thead', h('tr', heads)), tbody);
   const holder = h('div.table-scroll', table);
   const root   = h('div.table-wrap', { class: fit ? 'fit' : null },
-    h('div.table-tools', lead, filter), holder, h('div.table-foot', status, prev, next));
+    h('div.table-tools', lead, filter, tools ? h('span.table-tools-end', tools) : null), holder, h('div.table-foot', status, prev, next));
   const refit = fit ? fitter(holder, table, tbody, state, () => draw()) : () => false;
 
   draw();

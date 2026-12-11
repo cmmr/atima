@@ -18,7 +18,7 @@
 // "Reset" goes back to the suggested settings, and each run and kept result
 // says which workflow and step it came from.
 
-import { h, fill, icon, button, debounce, download, newId } from '../dom.js';
+import { h, fill, icon, button, downloadButton, debounce, download, newId } from '../dom.js';
 import { call, abortJobs } from '../api.js';
 import { notify, showError, spinner, dialog, bugReport, errorText, isFailure } from '../widgets.js';
 import { controlList, selector, UNSET } from '../controls.js';
@@ -804,7 +804,7 @@ export function show(container, id, settings = null, embed = null) {
    * The Table tab: one of the result's tables at a time, as long as fits in
    * the pane, which never scrolls (`localTable({ fit: true })`). With
    * several, their titles are a choice in the tab's top row, beside the
-   * search: buttons, or a list when there are more than four. The table
+   * search, and its download at the right: buttons, or a list when there are more than four. The table
    * chosen is remembered for the page (`chooseTable()`); else the plotted
    * step's. Its CSV button downloads it whole.
    */
@@ -829,9 +829,9 @@ export function show(container, id, settings = null, embed = null) {
     };
     const show = () => {
       const t = tables[at];
-      // Its CSV: the whole table, in the top row, beside its title and the search.
-      const csv = button('CSV', () => downloadPart('table', at + 1), { icon: 'download', kind: 'small', title: 'Download this table, all its rows, as CSV' });
-      fill(tableBody, localTable(tableRows(t), { fit: true, lead: [switcher(), csv], total: t.n_rows > (t.rows || []).length ? t.n_rows : null }));
+      // Its download: the whole table as CSV, at the right end of the top row.
+      const csv = downloadButton(() => downloadPart('table', at + 1), { format: 'CSV', title: 'Download this table, all its rows, as CSV' });
+      fill(tableBody, localTable(tableRows(t), { fit: true, lead: switcher(), tools: csv, total: t.n_rows > (t.rows || []).length ? t.n_rows : null }));
       refitTable();
     };
     show();

@@ -22,7 +22,9 @@ export function show(container) {
   let type = null, labels = 'auto', types = [], seq = 0, gone = false;
 
   const figure   = h('div.tree-figure');
-  const controls = h('div.tree-controls');
+  // The layout and tip names on the left; replacing and downloading the
+  // tree at the right of the same row.
+  const controls = h('span.tree-selects');
 
   function drawControls() {
     if (!types.length) { fill(controls); return; }
@@ -62,15 +64,14 @@ export function show(container) {
   function draw() {
     const biom = store.get('biom');
     fill(container, h('div.page.tree-page',
-      h('div.page-head', h('h1', 'Phylogenetic tree'), componentButtons('tree', biom)),
       biom.tree
-        ? [h('p.hint', 'The tree of the project\'s features, which UniFrac, Faith\'s PD and the other phylogenetic methods use.'),
-           controls, figure]
+        ? [h('div.tree-controls', controls, h('span.table-tools-end', componentButtons('tree', biom))), figure]
         : h('div.card.tree-none',
             h('p', icon('circle-info'), ' This project has no phylogenetic tree.'),
             h('p.hint', biom.is_editor
               ? 'Add one to use UniFrac, Faith\'s PD and the other methods that need a tree: a Newick file with a tip for every feature of the project, named as its features are.'
-              : 'Only its editors can add one. UniFrac, Faith\'s PD and the other methods that need a tree are not offered without it.'))));
+              : 'Only its editors can add one. UniFrac, Faith\'s PD and the other methods that need a tree are not offered without it.'),
+            h('div.card-actions', componentButtons('tree', biom)))));
     if (biom.tree) render();
   }
 

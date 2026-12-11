@@ -7,7 +7,7 @@
 // Names, affiliations, email addresses and ORCID iDs come from the
 // identity provider: they are inserted as text.
 
-import { h, fill, button, debounce } from '../dom.js';
+import { h, fill, button, copyButton, debounce } from '../dom.js';
 import { call } from '../api.js';
 import { confirm, showError, spinner } from '../widgets.js';
 import { newShareLink, publishProject, copyText, projectUrl, signIn, busy } from '../actions.js';
@@ -32,7 +32,7 @@ function publicCard(biom) {
   return biom.is_public ? h('div.card.share-public',
     h('div.link-row',
       h('span.hint', 'Public address'), h('code', projectUrl(biom.public_key)),
-      button('', () => copyText(projectUrl(biom.public_key), 'Link copied.'), { icon: 'copy', title: 'Copy' }))) : null;
+      copyButton(() => copyText(projectUrl(biom.public_key), 'Link copied.'), { title: 'Copy the public address' }))) : null;
 }
 
 export function show(container) {
@@ -138,7 +138,7 @@ export function show(container) {
         h('h2', 'Share link'),
         h('p.hint', 'Anyone who has this link can open and download the saved project, without signing in.'),
         h('div.link-row', h('code', projectUrl(biom.access_key)),
-          button('', () => copyText(projectUrl(biom.access_key), 'Link copied.'), { icon: 'copy', title: 'Copy' }),
+          copyButton(() => copyText(projectUrl(biom.access_key), 'Link copied.'), { title: 'Copy the share link' }),
           biom.is_editor ? button('New link', newShareLink, { icon: 'rotate' }) : null)) : null));
     load();
   }
