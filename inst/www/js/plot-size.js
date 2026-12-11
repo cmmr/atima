@@ -7,8 +7,8 @@
 // here are pure but the user's choice kept in this browser, so that the
 // tests can run them.
 
-/** Where the browser keeps the size every plot takes. */
-export const SIZE_KEY = 'atima.plotSize';
+/** The preference that keeps the size every plot takes (js/prefs.js). */
+export const SIZE_KEY = 'plot_size';
 
 /** The smallest a dragged plot gets; the most any side can be. */
 export const MIN_DRAG = 200;
@@ -96,15 +96,5 @@ export function toUnit(px, unit) {
 /** CSS pixels from a length in a unit. */
 export function fromUnit(v, unit) { return Math.round(Number(v) * (UNITS[unit] || 1)); }
 
-/** The size every plot takes, as this browser keeps it, or null: fitted to the box. */
-export function readSize() {
-  try { return cleanSize(JSON.parse(window.localStorage.getItem(SIZE_KEY))); } catch { return null; }
-}
-
-/** Keep the size every plot takes; null fits them to their box again. */
-export function writeSize(size) {
-  try {
-    const s = cleanSize(size);
-    if (s) window.localStorage.setItem(SIZE_KEY, JSON.stringify(s)); else window.localStorage.removeItem(SIZE_KEY);
-  } catch { /* not remembered */ }
-}
+/** The size every plot takes, from the preference kept (`plot_size`), or null: fitted to the box. */
+export const readSize = kept => cleanSize(kept);

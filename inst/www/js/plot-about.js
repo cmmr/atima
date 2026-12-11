@@ -6,7 +6,7 @@
 // page, no imports), so the tests can run them; `pages/analysis.js` draws it.
 
 /** Where the browser keeps how much of the description shows. */
-export const ABOUT_KEY = 'atima.plotAbout';
+export const ABOUT_KEY = 'plot_about';
 
 /**
  * How much shows: 1, one line (the default); 2, all of it. (A 0 kept from

@@ -318,6 +318,8 @@ get_session_data <- function (REQ) {
     body <- list(
       tree        = tree_data(REQ),
       BIOM        = BIOM,
+      # The person's preferences (`R/prefs.R`), for the first page drawn.
+      PREFS       = prefs_of(REQ[['DB']], REQ[['SESSION']][['user_id']]),
       CONF        = c(
         list(
           auth      = unbox(REQ[['CONFIG']][['auth']]),

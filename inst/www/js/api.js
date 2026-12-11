@@ -40,6 +40,8 @@ function externalReferrer() {
 function absorb(data) {
   if (!data || typeof data !== 'object') return;
   if (data.CONF) store.set('conf', data.CONF);
+  if (data.PREFS && typeof data.PREFS === 'object' && !Array.isArray(data.PREFS)) store.set('prefs', data.PREFS);
+  else if (Array.isArray(data.PREFS)) store.set('prefs', {});
   if (data.tree) store.set('tree', data.tree);
   if (data.tree_node) {
     const tree = store.get('tree');

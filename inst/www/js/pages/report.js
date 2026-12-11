@@ -8,18 +8,16 @@
 
 import { h, fill, icon, button, downloadButton, download } from '../dom.js';
 import { call } from '../api.js';
+import { getPref, setPref } from '../prefs.js';
 import { notify, showError, spinner, confirm } from '../widgets.js';
 import { codeBlock, methodsBlock } from '../results.js';
 
-const TRIED_KEY = 'atima.report.tried';
+// Whether the results tried and not kept show: a preference (js/prefs.js).
+const TRIED_KEY = 'report_tried';
 
-function readTried() {
-  try { return localStorage.getItem(TRIED_KEY) !== 'off'; } catch { return true; }
-}
+function readTried() { return getPref(TRIED_KEY, true) !== false; }
 
-function saveTried(on) {
-  try { localStorage.setItem(TRIED_KEY, on ? 'on' : 'off'); } catch { /* a private window */ }
-}
+function saveTried(on) { setPref(TRIED_KEY, !!on); }
 
 export function show(container) {
 

@@ -10,6 +10,7 @@
 // roles are part of the project's state, saved with the working copy, as
 // the Roles tab of the settings saves them (`settings.js`).
 
+import { getPref, setPref } from './prefs.js';
 import { h, icon } from './dom.js';
 import { call } from './api.js';
 import { notify, showError } from './widgets.js';
@@ -36,24 +37,19 @@ export const ROLES = [
 
 //_____________________________________________________________________________
 // What to do when a choice on a page differs from a role that is set:
-// "ask" (the default), "always" make it the role, or "never". Kept in this
-// browser, as the user's other choices of how the app behaves are; the
-// Roles tab of the settings changes it.
+// "ask" (the default), "always" make it the role, or "never". A preference
+// of the person's (js/prefs.js); the Roles tab of the settings changes it.
 
-const ASK_KEY = 'atima.askRoles';
-
-/** "ask", "always" or "never". (An older "no", don't ask, is "never".) */
+/** "ask", "always" or "never": the person's preference (js/prefs.js). */
 export function roleChoice() {
-  let v = null;
-  try { v = window.localStorage.getItem(ASK_KEY); } catch { /* not remembered */ }
-  return v === 'always' ? 'always' : v === 'never' || v === 'no' ? 'never' : 'ask';
+  const v = getPref('ask_roles', 'ask');
+  return v === 'always' || v === 'never' ? v : 'ask';
 }
 
 export function setRoleChoice(v) {
-  try { if (v === 'always' || v === 'never') window.localStorage.setItem(ASK_KEY, v); else window.localStorage.removeItem(ASK_KEY); } catch { /* not remembered */ }
+  setPref('ask_roles', v === 'always' || v === 'never' ? v : null);
 }
 
-/** The choices, as the Roles tab offers them. */
 export const ROLE_CHOICES = [
   { id: 'ask',    label: 'Ask' },
   { id: 'always', label: 'Always make it the default' },

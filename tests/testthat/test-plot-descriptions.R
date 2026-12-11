@@ -92,7 +92,7 @@ test_that("a description takes the choices on screen, and leaves out cleanly wha
 test_that("how much of the description shows is the user's choice, kept for every page", {
 
   js <- about_js()
-  expect_identical(js$get("ABOUT_KEY"), "atima.plotAbout")
+  expect_identical(js$get("ABOUT_KEY"), "plot_about")
   # One line, or all of it; a 0 kept from when it could be folded away to
   # nothing is one line now.
   expect_identical(js$get("[aboutState(null), aboutState(undefined), aboutState(0), aboutState(1), aboutState(2), aboutState(7), aboutState('x')]"), c(1L, 1L, 1L, 1L, 2L, 1L, 1L))
@@ -102,7 +102,7 @@ test_that("how much of the description shows is the user's choice, kept for ever
   # row the figure's tools end; "more..." and "less" are buttons that say
   # what they do, and "more..." shows only when the line is cut short.
   src <- paste(readLines(system.file("www", "js", "pages", "analysis.js", package = "atima"), warn = FALSE), collapse = "\n")
-  expect_match(src, "window.localStorage.setItem(ABOUT_KEY, JSON.stringify(aboutState(n)));", fixed = TRUE)
+  expect_match(src, "setPref(ABOUT_KEY, aboutState(n));", fixed = TRUE)
   expect_match(src, "h('div.pane.figure-pane', warnings, figureHead, figureBox)", fixed = TRUE)
   expect_match(src, "figureHead.append(h('div.plot-tools', embed ? null : keepBtn, sizeBtn, downloadSplit));", fixed = TRUE)
   expect_match(src, "'aria-controls': aboutId, 'aria-expanded': 'false',", fixed = TRUE)

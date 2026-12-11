@@ -1973,3 +1973,20 @@ most of the gaps atima had worked around (the list sent to mieco, items
   page", as the palette's. The windows (`modal()`: Settings, Projects,
   Report, the new project's steps) keep their x and their own foot (the
   steps: Cancel at the left, Back and Next at the right).
+
+- **2026-12-11, preferences with the account.** A person's preferences are
+  kept with their account (`user_prefs`, migration 019; a guest's too, and
+  the single "Local" user's on a server without accounts), checked by
+  their rules (`pref_rules`, R/prefs.R) when written and again when read,
+  and sent with the session (`PREFS`), so the first page drawn uses them:
+  plot_size (every plot's size and text scale), download (format and
+  dpi), ask_roles (Ask / Always / Never), plot_about (how much of a
+  description shows), report_tried, export (the export chosen last),
+  last_plot (the plot last viewed on each page) and recent_rows. A change
+  is kept in the browser at once (`atima.prefs`) and sent 600 ms later
+  (`/api/prefs/set`, the newest value of each); a failed send is tried
+  again after 30 s, a refused one dropped. The account's win; one the
+  account lacks and this browser has is given to it once (after signing
+  in for the first time, say). Kept in the browser only, as the state of
+  this device: the list of recent pages, the navigation open or closed,
+  the table chosen on each page, and a tab's own session.

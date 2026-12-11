@@ -11,6 +11,7 @@
 
 import { h, icon, download } from './dom.js';
 import { call } from './api.js';
+import { getPref, setPref } from './prefs.js';
 import { dialog, menu } from './widgets.js';
 import { saveProject, saveCopy, busy } from './actions.js';
 import { openPart } from './modals.js';
@@ -93,7 +94,8 @@ export function exportMissing(item, biom) {
   return null;
 }
 
-const EXPORT_KEY = 'atima.export';
+// The export chosen last: a preference (js/prefs.js).
+const EXPORT_KEY = 'export';
 
 /**
  * The Export window: one file of the working copy, unsaved changes and
@@ -105,8 +107,7 @@ export async function openExport() {
   const biom   = store.get('biom');
   const can    = new Set(((store.get('schema') || {}).exports || []).map(String));
   const groups = EXPORTS.map(g => ({ ...g, items: g.items.filter(it => can.has(it.what)) })).filter(g => g.items.length);
-  let   chosen = null;
-  try { chosen = window.localStorage.getItem(EXPORT_KEY); } catch { /* none */ }
+  let   chosen = getPref(EXPORT_KEY, null);
   const usable = groups.flatMap(g => g.items).filter(it => !exportMissing(it, biom));
   if (!usable.some(it => it.id === chosen)) chosen = (usable[0] || {}).id || null;
 
@@ -130,7 +131,7 @@ export async function openExport() {
       validate: () => (chosen ? null : 'Choose what to export.') }] });
   if (!ok || !chosen) return;
 
-  try { window.localStorage.setItem(EXPORT_KEY, chosen); } catch { /* not remembered */ }
+  setPref(EXPORT_KEY, chosen);
   const it   = groups.flatMap(g => g.items).find(x => x.id === chosen);
   const args = { what: it.what, source: 'copy', ...(it.format ? { format: it.format } : {}) };
   const done = await busy('Preparing the file...', () => call('/api/project/export', args));

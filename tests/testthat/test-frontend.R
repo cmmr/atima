@@ -1517,7 +1517,7 @@ test_that("the recent bar has pages, and starred plots in place of their pages; 
   expect_null(js$get("lastPlotOf(null, 'a')"))
 
   recent <- read_text(www("js", "recent.js"))
-  expect_match(recent, "write(PLOT_KEY, { ...read(PLOT_KEY, {}), [id]: plot });", fixed = TRUE)
+  expect_match(recent, "setPref(PLOT_KEY, { ...(getPref(PLOT_KEY, {}) || {}), [id]: plot });", fixed = TRUE)
   expect_match(recent, "save(R.visit(tabs(), id, Date.now(), plot, label, plotStarred(id, plot)));", fixed = TRUE)
   expect_match(recent, "if (t.id === current) { e.preventDefault(); choose(t.plot); return; }", fixed = TRUE)
   expect_match(recent, "const offStars = store.on('stars', draw);", fixed = TRUE)
@@ -1635,16 +1635,15 @@ test_that("a column chosen on a page for a role is offered as the default in a s
   # The choice once for all is changed back in Settings > Roles.
   expect_match(settings, "h('select', { id: askId, onchange: e => { setRoleChoice(e.target.value); askNote.saved(); } },", fixed = TRUE)
 
-  # "ask" by default; an older "no" (don't ask) is "never".
+  # "ask" by default: a preference of the person's (js/prefs.js).
   ctx <- V8::v8()
-  ctx$eval("let kept = null; const window = { localStorage: { getItem: () => kept, setItem: (k, v) => { kept = v; }, removeItem: () => { kept = null; } } };")
+  ctx$eval("let kept = null; const getPref = (k, d) => kept ?? d; const setPref = (k, v) => { kept = v; };")
   for (f in c("roleChoice", "setRoleChoice")) {
     def <- regmatches(roles, regexpr(sprintf("(?s)export function %s\\(.*?\\n\\}", f), roles, perl = TRUE))
     ctx$eval(sub("^export ", "", def))
   }
-  ctx$eval("const ASK_KEY = 'atima.askRoles';")
   expect_identical(ctx$get("roleChoice()"), "ask")
-  ctx$eval("kept = 'no';");     expect_identical(ctx$get("roleChoice()"), "never")
+  ctx$eval("kept = 'nonsense';"); expect_identical(ctx$get("roleChoice()"), "ask")
   ctx$eval("setRoleChoice('always');"); expect_identical(ctx$get("roleChoice()"), "always")
   ctx$eval("setRoleChoice('ask');");    expect_identical(ctx$get("kept"), NULL)
 })
@@ -1695,9 +1694,9 @@ test_that("a plot's size set by hand: dragged from its corner, by a ratio, or in
 
   page <- read_text(www("js", "pages", "analysis.js"))
   # Every plot's, kept in this browser; a bookmark's own wins; Fit clears it.
-  expect_match(page, "function manualSize() { return st.size || Z.readSize(); }", fixed = TRUE)
+  expect_match(page, "function manualSize() { return st.size || Z.readSize(getPref(Z.SIZE_KEY)); }", fixed = TRUE)
   expect_match(page, "h('label', { for: sId }, 'Text scale'), h('div.size-scale', sIn, pts)),", fixed = TRUE)
-  expect_match(page, "if (st.size && Z.sameSize(st.size, Z.readSize())) st = { ...st, size: null };", fixed = TRUE)
+  expect_match(page, "if (st.size && Z.sameSize(st.size, Z.readSize(getPref(Z.SIZE_KEY)))) st = { ...st, size: null };", fixed = TRUE)
   expect_match(page, "r: st.preparation, s: manualSize() }));", fixed = TRUE)
   expect_match(page, "if (m) return { format: fmt, width: m.w, height: m.h, ratio, zoom: m.z };", fixed = TRUE)
   expect_match(page, "onclick: () => applySize(null) }, 'Fit'));", fixed = TRUE)
@@ -1729,4 +1728,30 @@ test_that("every dialog has one layout: the way out at the lower left, the actio
     expect_no_match(read_text(f), "'OK'", fixed = TRUE, info = f)
     expect_no_match(read_text(f), "'This page only'", fixed = TRUE, info = f)
   }
+})
+
+
+test_that("preferences are the account's, kept here too: a change is sent once after a moment, and what only this browser has is given once", {
+  src <- read_text(www("js", "prefs.js"))
+  ctx <- V8::v8()
+  ctx$eval(paste(
+    "let stored = {}; const window = { localStorage: { getItem: k => stored[k] ?? null, setItem: (k, v) => { stored[k] = v; } } };",
+    "const sent = []; const call = async (path, body) => { sent.push(body); return {}; };",
+    "let pending = null; const setTimeout = f => { pending = f; return 1; }; const clearTimeout = () => { pending = null; };",
+    "const tick = () => { const f = pending; pending = null; if (f) f(); };",
+    "const subs = []; const state = { prefs: null };",
+    "const store = { get: k => state[k], on: (k, f) => subs.push(f), set: (k, v) => { state[k] = v; subs.forEach(f => f(v)); } };",
+    sep = "\n"))
+  ctx$eval(gsub("(^|\n)import [^\n]*", "", gsub("(^|\n)export ", "\\1", src)))
+  # Before the session: this browser's, else the default.
+  expect_identical(ctx$get("getPref('ask_roles', 'ask')"), "ask")
+  ctx$eval("setPref('ask_roles', 'never'); setPref('ask_roles', 'always');")
+  ctx$eval("tick();")
+  expect_identical(ctx$get("JSON.stringify(sent)"), '[{"key":"ask_roles","value":"always"}]')
+  # The session brings the account's: they win; what only this browser has goes to the account once.
+  ctx$eval("sent.length = 0; store.set('prefs', { download: { format: 'svg', dpi: 300 } });")
+  ctx$eval("tick();")
+  expect_identical(ctx$get("getPref('download').format"), "svg")
+  expect_identical(ctx$get("JSON.stringify(sent)"), '[{"key":"ask_roles","value":"always"}]')
+  expect_identical(ctx$get("JSON.parse(stored['atima.prefs']).download.format"), "svg")
 })

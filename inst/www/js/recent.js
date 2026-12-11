@@ -10,12 +10,15 @@
 
 import { h, fill, icon } from './dom.js';
 import * as store from './store.js';
+import { getPref, setPref } from './prefs.js';
 import * as R from './recent-model.js';
 import { plotStarred } from './stars.js';
 
 const LIST_KEY = 'atima.recent';
-const ROWS_KEY = 'atima.recentRows';
-const PLOT_KEY = 'atima.lastPlot';
+// The rows shown and the plot last viewed on each page are preferences of
+// the person's (js/prefs.js); the list of tabs is this browser's.
+const ROWS_KEY = 'recent_rows';
+const PLOT_KEY = 'last_plot';
 const MAX_TABS = 30;    // tabs remembered
 const MAX_ROWS = 6;
 // Said to this tab's bars when the list changes here (another browser tab
@@ -41,7 +44,7 @@ function save(list) {
 }
 
 function rows() {
-  const n = Number(read(ROWS_KEY, 1));
+  const n = Number(getPref(ROWS_KEY, 1));
   return Number.isInteger(n) ? Math.max(0, Math.min(MAX_ROWS, n)) : 1;
 }
 
@@ -65,12 +68,12 @@ export function visited(id) {
  */
 export function viewedPlot(id, plot, label) {
   if (!pageInfo(id)) return;
-  write(PLOT_KEY, { ...read(PLOT_KEY, {}), [id]: plot });
+  setPref(PLOT_KEY, { ...(getPref(PLOT_KEY, {}) || {}), [id]: plot });
   save(R.visit(tabs(), id, Date.now(), plot, label, plotStarred(id, plot)));
 }
 
 /** The plot last viewed on a page, `{step, type}`, or null. */
-export function lastPlot(id) { return R.lastPlotOf(read(PLOT_KEY, {}), id); }
+export function lastPlot(id) { return R.lastPlotOf(getPref(PLOT_KEY, {}) || {}, id); }
 
 /**
  * Open a page on a plot: the page's settings in this tab and the plot it
@@ -78,7 +81,7 @@ export function lastPlot(id) { return R.lastPlotOf(read(PLOT_KEY, {}), id); }
  */
 function openOn(id, plot) {
   const [step, type] = plot.split('/');
-  write(PLOT_KEY, { ...read(PLOT_KEY, {}), [id]: plot });
+  setPref(PLOT_KEY, { ...(getPref(PLOT_KEY, {}) || {}), [id]: plot });
   const pages = store.get('pages');
   store.set('pages', { ...pages, [id]: { ...(pages[id] || {}), plot: { step, type } } });
 }
@@ -103,7 +106,7 @@ export function recentBar(current, { plot = () => null, choose = () => {} } = {}
   let shown = [];   // [{id, plot, seen, el}]
 
   function setRows(n) {
-    write(ROWS_KEY, Math.max(0, Math.min(MAX_ROWS, n)));
+    setPref(ROWS_KEY, Math.max(0, Math.min(MAX_ROWS, n)));
     layout();
   }
 

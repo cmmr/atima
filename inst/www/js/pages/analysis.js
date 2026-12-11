@@ -38,6 +38,7 @@ import * as store from '../store.js';
 import { plotStarred, togglePlot, STAR_TIP } from '../stars.js';
 import { openingPlot, plotsStarredFirst } from '../stars-model.js';
 import * as Z from '../plot-size.js';
+import { getPref, setPref } from '../prefs.js';
 
 // What a step is called in the controls: its title in the registry, else
 // by its name in the chain.
@@ -47,10 +48,9 @@ const stepTitle = step => step.title || STEP_TITLES[step.name] || step.name.char
 /** A button that is only an icon; what it does is its tooltip and its name. */
 const iconButton = (ico, label, onclick) => h('button.btn.icon-only', { type: 'button', title: label, 'aria-label': label, onclick }, icon(ico));
 
-// Where the browser keeps the figure's download format and, for a PNG or
-// TIFF, its resolution, for every page and every visit (PNG at 300 dpi
-// until chosen).
-const DOWNLOAD_KEY = 'atima.download';
+// The figure's download format and, for a PNG or TIFF, its resolution: a
+// preference of the person's (js/prefs.js), PNG at 300 dpi until chosen.
+const DOWNLOAD_KEY = 'download';
 const FORMATS = ['png', 'svg', 'pdf', 'tiff'];
 const RASTER  = ['png', 'tiff'];
 const DPIS    = [300, 600];
@@ -63,9 +63,8 @@ const DOWNLOAD_CHOICES = [
 const MAX_PIXELS = 50e6;
 
 function downloadPrefs() {
-  let saved = null;
-  try { saved = JSON.parse(window.localStorage.getItem(DOWNLOAD_KEY)); } catch { /* no storage */ }
-  saved = saved || {};
+  let saved = getPref(DOWNLOAD_KEY, {});
+  saved = saved && typeof saved === 'object' ? saved : {};
   return { format: FORMATS.includes(saved.format) ? saved.format : 'png', dpi: DPIS.includes(saved.dpi) ? saved.dpi : 300 };
 }
 
@@ -75,7 +74,7 @@ export const downloadFormat = () => downloadPrefs().format;
 export const downloadDpi = () => downloadPrefs().dpi;
 
 function setDownloadPrefs(change) {
-  try { window.localStorage.setItem(DOWNLOAD_KEY, JSON.stringify({ ...downloadPrefs(), ...change })); } catch { /* not remembered */ }
+  setPref(DOWNLOAD_KEY, { ...downloadPrefs(), ...change });
 }
 
 /** A fresh set of settings. */
@@ -110,7 +109,7 @@ export function show(container, id, settings = null, embed = null) {
     st = { ...blank(), ...(fromAddress || saved || {}) };
     // A size the address carries is the page's own only when it is not
     // the size every plot takes now (`js/plot-size.js`).
-    if (st.size && Z.sameSize(st.size, Z.readSize())) st = { ...st, size: null };
+    if (st.size && Z.sameSize(st.size, Z.readSize(getPref(Z.SIZE_KEY)))) st = { ...st, size: null };
   }
   // What a run and a kept result say of where they came from.
   const from = embed && embed.workflow ? { workflow: embed.workflow, workflow_step: embed.step } : {};
@@ -485,11 +484,11 @@ export function show(container, id, settings = null, embed = null) {
   // What the figure is for
 
   function aboutNow() {
-    try { return aboutState(JSON.parse(window.localStorage.getItem(ABOUT_KEY))); } catch { return 1; }
+    return aboutState(getPref(ABOUT_KEY, 1));
   }
 
   function setAbout(n) {
-    try { window.localStorage.setItem(ABOUT_KEY, JSON.stringify(aboutState(n))); } catch { /* not remembered */ }
+    setPref(ABOUT_KEY, aboutState(n));
     drawAbout();
     (n === 2 ? aboutLess : aboutMore.hidden ? aboutLess : aboutMore).focus();
   }
@@ -686,7 +685,7 @@ export function show(container, id, settings = null, embed = null) {
   }
 
   /** The plot's size set by hand: this page's own (a bookmark's), else every plot's; null to fill the box. */
-  function manualSize() { return st.size || Z.readSize(); }
+  function manualSize() { return st.size || Z.readSize(getPref(Z.SIZE_KEY)); }
 
   /**
    * The image settings of a download: what is on screen (`imageArgs()`),
@@ -801,7 +800,7 @@ export function show(container, id, settings = null, embed = null) {
    * the image changes.
    */
   function applySize(size) {
-    Z.writeSize(size);
+    setPref(Z.SIZE_KEY, Z.cleanSize(size));
     st = { ...st, size: null };
     keep();
     placeSizer();

@@ -15,6 +15,7 @@ valid_args <- list(
   "POST /api/tree/create"              = list(node_id = "#"),
   "POST /api/tree/rename"              = list(node_id = "C1", text = "New name"),
   "POST /api/stars/set"                = list(page = "ternary", on = TRUE),
+  "POST /api/prefs/set"                = list(key = "ask_roles", value = "never"),
   "POST /api/tree/leave"               = list(node_id = "P1"),
   "POST /api/tree/delete"              = list(node_id = "C1"),
   "POST /api/tree/restore"             = list(node_id = "P1"),

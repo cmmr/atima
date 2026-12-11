@@ -93,6 +93,11 @@ route_table <- function () {
     # The pages, plots, tests, methods and metrics the caller starred, in
     # every project (`R/stars.R`).
     route("POST /api/stars/list", "api_stars_list", "session", "fast"),
+    # A person's preferences (`R/prefs.R`).
+    route("POST /api/prefs/set", "api_prefs_set", "session", "fast", args = list(
+      key   = arg_string(min = 1L, max = 40L),
+      value = arg_json(optional = TRUE) )),
+
     route("POST /api/stars/set", "api_stars_set", "session", "fast", args = list(
       on   = arg_bool(),
       page = arg_string(max = 60L, pattern = "^[a-z0-9-]+$", optional = TRUE),
