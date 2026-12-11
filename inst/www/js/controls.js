@@ -262,7 +262,16 @@ const editors = {
     const other = typeof shown === 'string' && shown !== AUTO && !cols.some(c => c.name === shown)
       ? S.columns(env.biom).find(c => c.name === shown) : null;
     if (other) opts.push({ value: other.name, label: other.name, title: `${other.name} (${other.cls})` });
-    return dropdown(opts, shown, v => emit(v === AUTO ? UNSET : (!auto && S.same(v, def)) ? UNSET : v), id);
+    const select = dropdown(opts, shown, v => emit(v === AUTO ? UNSET : (!auto && S.same(v, def)) ? UNSET : v), id);
+    if (!env.palette) return select;
+    // Its colors and order (`js/palette.js`), for the column chosen: a
+    // button of its own, which does not open the list.
+    const col = shown === AUTO ? def : shown;
+    const has = typeof col === 'string' && S.columns(env.biom).some(c => c.name === col);
+    return h('span.with-palette', select,
+      h('button.palette-btn', { type: 'button', disabled: !has, title: has ? `Colors and order of "${col}"` : 'Choose a column first',
+        'aria-label': has ? `Colors and order of "${col}"` : 'Colors and order: choose a column first',
+        onclick: e => { e.preventDefault(); e.stopPropagation(); if (has) env.palette(col); } }, icon('palette')));
   },
 
   // Several metadata columns. A default (from the roles) is shown; clearing

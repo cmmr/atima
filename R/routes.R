@@ -258,7 +258,8 @@ route_table <- function () {
     route("POST /api/metadata/colors", "api_metadata_colors", "viewer", "compute", usage = "manage", args = list(
       field  = arg_string(min = 1L, max = 200L, trim = FALSE),
       colors = arg_colors(optional = TRUE),
-      reset  = arg_bool(default = FALSE) )),
+      reset  = arg_bool(default = FALSE),
+      gradient = arg_string(max = 40L, pattern = "^[a-z0-9_]*$", optional = TRUE) )),
 
     route("POST /api/taxonomy/table", "api_taxonomy_dt", "viewer", "compute", usage = "table", supersede = TRUE, args = dt_args),
 

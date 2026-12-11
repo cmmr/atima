@@ -1867,3 +1867,24 @@ most of the gaps atima had worked around (the list sent to mieco, items
   inches (`image.zoom`, R/figures.R), so the pixels stay and the text
   grows; the Download dialog's "As on screen" is this size, and its print
   sizes keep the zoom.
+
+- **2026-12-11, a column's colors and order: one dialog.** A palette button
+  sits beside every control that picks one metadata column (disabled with
+  none chosen; it does not open the list) and under each column of the
+  Metadata table in Settings, where it replaces "Order" and "Colors"
+  (`js/palette.js`). For a categorical column: a palette (Default, the
+  plots' own, then R's `palette.colors()` sets, Okabe-Ito first; or
+  Custom), each group's swatch choosing among the palette's colors, or
+  under Custom a colour picker and a hex field; groups in order by
+  dragging, the arrows, or Alt+Up/Down. Groups of one colour are marked
+  with a warning, and allowed. A palette shorter than the groups starts
+  again from its first colour (so those are marked). Under Default the
+  colours go by position, and saving Default with nothing picked by hand
+  removes the project's own colours. For a numeric column: a gradient of
+  mieco's, kept in the project beside the group colours (`.gradients` in
+  the colors attribute) and given to `plot_scatter()` as `colors =
+  "roma"`, the only plot of mieco's that takes a gradient's name for a
+  numeric `groups` (the others draw their own). Buttons: Cancel, Only this
+  page (from a page, when the plot on screen takes `colors`: the plot's
+  own, no new order, which is the project's), Save (the working copy).
+  "Use the project's" appears when the page has its own.

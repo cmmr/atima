@@ -4,15 +4,15 @@
 // of the table's search. Nothing but the table: its pages are as long as
 // fits in the window (`serverTable({ fit: true })`), which never scrolls.
 
-import { h, fill, button, downloadButton, download } from '../dom.js';
+import { h, fill, icon, button, downloadButton, download } from '../dom.js';
 import { call } from '../api.js';
 import { serverTable } from '../tables.js';
-import { dialog, notify } from '../widgets.js';
+import { notify } from '../widgets.js';
 import { uploadComponent, busy } from '../actions.js';
 import * as store from '../store.js';
-import { editGroupColors } from '../group-colors.js';
+import { editPalette } from '../palette.js';
 
-// A field with more groups than this gets no "Colors" button: a color for
+// A field with more groups than this gets no palette button: a color for
 // each of hundreds of groups is not something to pick by hand.
 const MAX_COLOR_GROUPS = 100;
 
@@ -65,7 +65,7 @@ export function show(container, what) {
         else if (done.notes && done.notes.length) notify(done.notes.join(' '), 'info');
       });
     });
-    if (what === 'metadata') addOrderButtons(thead);
+    if (what === 'metadata') addPaletteButtons(thead);
   };
 
   const table = serverTable({ pageRoute: `/api/${what}/table`, headRoute: `/api/${what}/thead`, onhead, fit: true,
@@ -73,22 +73,21 @@ export function show(container, what) {
 
   fill(container, h('div.page.datatable-page', h('div.card', { 'aria-label': page.title }, table)));
 
-  // An "Order" button under each column of categories with more than one
-  // value, and a "Colors" button. The project's fields are in the table's
-  // column order, sample names first; the name is compared as well, in
-  // case the two disagree.
-  function addOrderButtons(thead) {
+  // A palette button under each column of categories (their order and
+  // colors) and each numeric column (its gradient): `js/palette.js`. The
+  // project's fields are in the table's column order, sample names first;
+  // the name is compared as well, in case the two disagree.
+  function addPaletteButtons(thead) {
     const names = [...thead.querySelectorAll('tr:first-child th')].map(th => th.textContent.trim());
     const cells = thead.querySelectorAll('tr:nth-child(2) td');
     (store.get('biom').fields || []).forEach((f, i) => {
+      if (i === 0 || !cells[i] || names[i] !== f.name.trim()) return;
       const n = (f.levels || []).length;
-      if (i === 0 || f.class !== 'categorical' || n < 1 || !cells[i] || names[i] !== f.name.trim()) return;
-      if (n >= 2)
-        cells[i].append(' ', button('Order', e => { e.stopPropagation(); orderLevels(f); },
-          { kind: 'level-order', title: `Put the values of "${f.name}" in order` }));
-      if (n <= MAX_COLOR_GROUPS)
-        cells[i].append(' ', button('Colors', e => { e.stopPropagation(); groupColors(f); },
-          { kind: 'group-colors', title: `Choose a color for each value of "${f.name}"` }));
+      if (f.class === 'categorical' && (n < 1 || n > MAX_COLOR_GROUPS)) return;
+      if (f.class !== 'categorical' && f.class !== 'numeric') return;
+      cells[i].append(' ', h('button.palette-btn', { type: 'button', title: f.class === 'numeric' ? `The gradient of "${f.name}"` : `Colors and order of "${f.name}"`,
+        'aria-label': f.class === 'numeric' ? `The gradient of "${f.name}"` : `Colors and order of "${f.name}"`,
+        onclick: e => { e.stopPropagation(); editPalette(f); } }, icon('palette')));
     });
   }
 
@@ -99,61 +98,4 @@ export function show(container, what) {
           JSON.stringify(biom.ranks) !== JSON.stringify(before.ranks)) table.reload();
     },
   };
-}
-
-
-/**
- * Let the user put a categorical field's values in order, and send the
- * new order. Figures follow it: groups along an axis, in a legend, in facets.
- */
-async function orderLevels(f) {
-
-  const order = [...f.levels];
-  const list  = h('ol.level-order');
-
-  // A button that cannot move its value further is marked, not disabled:
-  // a disabled button would lose the keyboard focus at the end of a run of
-  // presses, and the next press would go to another button.
-  function draw(focus = null) {
-    fill(list, order.map((level, i) => {
-      const up   = button('', () => move(i, -1), { icon: 'arrow-up', title: 'Earlier' });
-      const down = button('', () => move(i, +1), { icon: 'arrow-down', title: 'Later' });
-      up.setAttribute('aria-label', `Move "${level}" earlier`);
-      down.setAttribute('aria-label', `Move "${level}" later`);
-      if (i === 0) up.setAttribute('aria-disabled', 'true');
-      if (i === order.length - 1) down.setAttribute('aria-disabled', 'true');
-      return h('li', h('span.level-name', level === '' ? '(empty)' : level), up, down);
-    }));
-    // Keep the keyboard on the button that moved the value.
-    if (focus) list.children[focus[0]]?.querySelectorAll('button')[focus[1] < 0 ? 0 : 1]?.focus();
-  }
-
-  function move(i, dir) {
-    const j = i + dir;
-    if (j < 0 || j >= order.length) return;
-    [order[i], order[j]] = [order[j], order[i]];
-    draw([j, dir]);
-  }
-
-  draw();
-
-  const save = await dialog({
-    title: `Order of "${f.name}"`,
-    body: [h('p.hint', 'Figures show the groups in this order: along an axis, in a legend and in facets.'), list],
-    buttons: [{ label: 'Cancel', value: false }, { label: 'Save', value: true, kind: 'primary' }],
-  });
-
-  if (!save || order.every((level, i) => level === f.levels[i])) return;
-
-  await busy('Changing the order...', () => call('/api/metadata/level_order', { field: f.name, levels: order }));
-}
-
-
-/**
- * Let the user pick a color for each group of a categorical field, kept
- * with the project (in its stored file): the editor every page shares
- * (`js/group-colors.js`), which saves them.
- */
-function groupColors(f) {
-  return editGroupColors(f);
 }

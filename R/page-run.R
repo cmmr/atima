@@ -12,12 +12,16 @@
 
 #' The page registry, for the navigation: areas and their pages, with what
 #' each needs. The same for every project.
-#' @return list(areas, exports, mieco)
+#' @return list(areas, exports, palettes, gradients, mieco)
 #' @noRd
 api_schema <- function (REQ) {
   list(
     areas   = pages_overview(),
     exports = as.list(export_choices()),
+    # The colors a field's groups can take, by palette, and the gradients a
+    # numeric field can (the palette dialog, js/palette.js).
+    palettes  = discrete_palettes(),
+    gradients = gradient_choices(),
     mieco   = unbox(as.character(utils::packageVersion("mieco"))) )
 }
 

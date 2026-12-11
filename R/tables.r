@@ -115,9 +115,11 @@ api_metadata_level_order <- function (REQ, field, levels) {
 #' @param field   The field's name.
 #' @param colors  Group name to color; see `work_group_colors()`.
 #' @param reset   Remove the field's colors first.
+#' @param gradient  For a numeric field instead: its gradient's id, or ""
+#'                  to take it away.
 #' @return list(BIOM)
 #' @noRd
-api_metadata_colors <- function (REQ, field, colors = character(0), reset = FALSE) {
+api_metadata_colors <- function (REQ, field, colors = character(0), reset = FALSE, gradient = NULL) {
 
   job(
     fn   = "work_group_colors",
@@ -126,7 +128,8 @@ api_metadata_colors <- function (REQ, field, colors = character(0), reset = FALS
       file   = biom_path(REQ, REQ[['SESSION']][['bf_id']]),
       field  = field,
       colors = colors,
-      reset  = reset ),
+      reset  = reset,
+      gradient = gradient ),
     finish = function (result) {
       notes <- update_draft(REQ, result[['file']], result[['data']])
       list(BIOM = biom_reply(REQ, result[['data']]), notes = as.character(notes))

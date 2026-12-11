@@ -172,8 +172,37 @@ read_colors <- function (path) {
   if (!is.list(x) || is.null(names(x))) return (list())
 
   x <- x[nzchar(names(x)) & !duplicated(names(x))]
+  # The gradients of numeric fields, by field (`gradients_key`), are kept
+  # with the colors: a gradient's id each.
+  grads <- check_field_gradients(x[[gradients_key]])
+  x <- x[setdiff(names(x), gradients_key)]
   x <- lapply(x, function (cols) tryCatch(check_group_colors(cols), error = function (e) NULL))
-  Filter(length, x)
+  x <- Filter(length, x)
+  if (length(grads) > 0) x[[gradients_key]] <- grads
+  x
+}
+
+
+# Where the colors keep the gradients of numeric fields: no field's name,
+# which cannot start with a dot.
+gradients_key <- ".gradients"
+
+
+#' The gradients of numeric fields as kept: a named character vector of
+#' gradient ids (mieco's `list_gradients()`), the bad ones left out.
+#' @noRd
+check_field_gradients <- function (x) {
+  if (is.null(x) || length(x) == 0 || is.null(names(x))) return (character(0))
+  x <- unlist(lapply(x, function (v) if (is_scalar_character(v)) v else NA_character_))
+  x[!is.na(x) & grepl("^[a-z0-9_]{1,40}$", x) & nzchar(names(x))]
+}
+
+
+#' A numeric field's gradient, as kept (`read_colors()`), or NULL.
+#' @noRd
+field_gradient <- function (colors, field) {
+  g <- colors[[gradients_key]][field]
+  if (length(g) == 1 && !is.na(g)) unname(g) else NULL
 }
 
 
@@ -218,4 +247,36 @@ field_colors <- function (colors, field, values) {
   cols   <- cols[intersect(levels, names(cols))]
 
   if (length(cols) == 0) NULL else cols
+}
+
+
+#______________________________________________________________________________
+#' The palettes a field's groups can be given (the palette dialog): R's own
+#' (`grDevices::palette.colors()`), Okabe-Ito first, as mieco's default is.
+#' @return A list of `list(id, name, colors)`.
+#' @noRd
+discrete_palettes <- function () {
+  schema_once("discrete_palettes", {
+    ids <- intersect(c("Okabe-Ito", "Tableau 10", "Set 2", "Dark 2", "Set 1", "Paired", "Set 3", "Pastel 1", "Accent",
+                       "R4", "Classic Tableau", "Alphabet", "Polychrome 36"), grDevices::palette.pals())
+    lapply(ids, function (id) list(
+      id     = unbox(id),
+      name   = unbox(id),
+      colors = toupper(substr(unname(grDevices::palette.colors(palette = id)), 1, 7)) ))
+  })
+}
+
+
+#' The gradients a numeric field can be given: mieco's, as its heat maps
+#' offer them (`from = "gradients"`); none with a mieco that has none.
+#' @return A list of `list(id, name, kind, colors)`.
+#' @noRd
+gradient_choices <- function () {
+  schema_once("gradient_choices", {
+    p <- Find(function (p) identical(p[['name']], "colors") && identical(p[['from']], "gradients"),
+              tryCatch(mieco_entry("plot_abundance")[['params']], error = function (e) list()))
+    lapply(Filter(function (ch) is.list(ch) && is_scalar_character(ch[['id']]), p[['choices']] %||% list()), function (ch)
+      list(id = unbox(ch[['id']]), name = unbox(ch[['name']] %||% ch[['id']]), kind = unbox(ch[['kind']] %||% "sequential"),
+           colors = as.character(unlist(ch[['colors']]))) )
+  })
 }

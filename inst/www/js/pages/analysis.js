@@ -28,7 +28,7 @@ import { codeBlock, methodsBlock, tableRows } from '../results.js';
 import { prepLine, editPreparation, savePreparation } from '../preparation.js';
 import { followChoice, confirmRole, closeOffer } from '../roles.js';
 import { recentBar, viewedPlot, lastPlot } from '../recent.js';
-import { editGroupColors } from '../group-colors.js';
+import { editPalette } from '../palette.js';
 import { openSettings } from '../modals.js';
 import * as S from '../schema.js';
 import * as A from '../address.js';
@@ -546,14 +546,36 @@ export function show(container, id, settings = null, embed = null) {
     const col  = (own && S.valueOf(own, pv)) || (of && S.valueOf(of, st.values[step.name] || {}));
     const f    = typeof col === 'string' && ((store.get('biom') || {}).fields || []).find(x => x.name === col && x.class === 'categorical');
     if (!f || !(f.levels || []).length) return null;
-    return { field: f, edit: page => editGroupColors(f, { allowPage: true, page }) };
+    return { field: f, edit: page => editPalette(f, { allowPage: true, page }) };
+  }
+
+  /**
+   * The colors and order of a column (the palette button beside a control
+   * that picks one): "Only this page" gives them to the plot on screen (its
+   * `colors`: a color by group, or a gradient for a scatter plot colored by
+   * a numeric column); "Save" is the project's (the page follows it); "Use
+   * the project's" takes the page's own away. One run follows, no more.
+   */
+  async function openPalette(col) {
+    const f  = ((store.get('biom') || {}).fields || []).find(x => x.name === col);
+    if (!f || !schema) return;
+    const pl = currentPlot();
+    const p  = pl && S.plotFor(schema, pl.step, pl.type);
+    const cp = p && (p.params || []).find(q => q.name === 'colors' && q.from !== 'gradients');
+    const key = pl ? `${pl.step}/${pl.type}` : null;
+    const own = key ? (st.plotValues[key] || {}).colors : undefined;
+    const pageOk = !!cp && (f.class !== 'numeric' || p.fn === 'plot_scatter');
+    const got = await editPalette(f, { allowPage: pageOk, page: pageOk ? own ?? null : null });
+    if (!got || gone) return;
+    if (got.scope === 'page') setPlotValue(key, 'colors', f.class === 'numeric' ? got.gradient : got.colors);
+    else if (key && own !== undefined) setPlotValue(key, 'colors', UNSET);
   }
 
   function drawControls() {
     drawAbout();
     const biom = store.get('biom');
     const rank = (st.preparation || (biom.state || {}).preparation || {}).rank || '.otu';
-    const env  = { biom, features: (biom.taxa || {})[rank] || [], ranks: S.coarserRanks(biom, rank) };
+    const env  = { biom, features: (biom.taxa || {})[rank] || [], ranks: S.coarserRanks(biom, rank), palette: openPalette };
     const ans  = said();
 
     const steps = schema.steps.map(plain => {

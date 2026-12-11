@@ -705,6 +705,11 @@ result_types <- function (result) {
 }
 
 
+# The plots that draw a numeric column's colors by a gradient's name
+# (`colors = "roma"`): those mieco's other plots take are colors by group.
+gradient_plots <- c("plot_scatter")
+
+
 #' The plot's colors: given by the page (a color for each group, by name,
 #' "this page only"), or, where the plot takes `colors` and is colored by
 #' a categorical column with colors of its own, the project's
@@ -724,7 +729,13 @@ with_group_colors <- function (plot, metadata, step_args, colors) {
   }
   if (!is.null(given)) return (plot)
   col <- plot[['args']][['groups']] %||% step_args[['groups']]
-  if (!is_scalar_character(col) || !col %in% names(metadata) || is.numeric(metadata[[col]])) return (plot)
+  if (!is_scalar_character(col) || !col %in% names(metadata)) return (plot)
+  # A numeric field's gradient, where the plot draws one by name.
+  if (is.numeric(metadata[[col]])) {
+    grad <- field_gradient(colors, col)
+    if (!is.null(grad) && plot[['fn']] %in% gradient_plots) plot[['args']][['colors']] <- grad
+    return (plot)
+  }
   own <- plot_group_colors(colors, col, metadata[[col]])
   if (!is.null(own)) plot[['args']][['colors']] <- own
   plot

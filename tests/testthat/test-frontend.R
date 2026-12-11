@@ -1068,7 +1068,7 @@ test_that("the Metadata, Taxonomy and Tree download their part and take a replac
   # scrolls (it is laid out to give the table the rest of its height).
   for (gone in c("hint:", "file:", "template:", "A file to start from", "unsaved changes"))
     expect_no_match(datatable, gone, fixed = TRUE, info = gone)
-  shown <- sub("(?s)^.*export function show\\(container, what\\) \\{(.*?)\n  function addOrderButtons.*$", "\\1", datatable, perl = TRUE)
+  shown <- sub("(?s)^.*export function show\\(container, what\\) \\{(.*?)\n  function addPaletteButtons.*$", "\\1", datatable, perl = TRUE)
   expect_lt(nchar(shown), nchar(datatable))
   expect_no_match(shown, "p.hint", fixed = TRUE)
   expect_match(datatable, "fill(container, h('div.page.datatable-page', h('div.card', { 'aria-label': page.title }, table)));", fixed = TRUE)

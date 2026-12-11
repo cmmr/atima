@@ -1187,21 +1187,7 @@ svg.chart .dot.muted, .swatch.muted { fill: var(--series-muted); background: var
 .rank-bar { display: block; height: 100%; min-width: 2px; border-radius: 0 3px 3px 0; background: var(--series-1); }
 .rank-value { font-variant-numeric: tabular-nums; color: var(--text-soft); min-width: 3ch; text-align: right; }
 
-/* The order of a categorical field's values (the metadata page). */
-table.data thead td .btn.level-order,
-table.data thead td .btn.group-colors { padding: 1px 7px; font-size: 12px; min-height: 24px; margin-left: 4px; }
-ol.level-order { list-style: none; margin: 0; padding: 0; max-height: 50vh; overflow-y: auto; border: 1px solid var(--line-soft); border-radius: var(--radius); }
-ol.level-order li { display: flex; align-items: center; gap: 6px; padding: 4px 8px; border-bottom: 1px solid var(--line-soft); }
-ol.level-order li:last-child { border-bottom: 0; }
-ol.level-order .level-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-ol.level-order .btn { padding: 2px 8px; }
-ol.level-order .btn[aria-disabled="true"] { opacity: .4; cursor: default; }
-ul.group-colors { list-style: none; margin: 0; padding: 0; max-height: 50vh; overflow-y: auto; border: 1px solid var(--line-soft); border-radius: var(--radius); }
-ul.group-colors li { border-bottom: 1px solid var(--line-soft); }
-ul.group-colors li:last-child { border-bottom: 0; }
-ul.group-colors label { display: flex; align-items: center; gap: 8px; padding: 4px 8px; cursor: pointer; }
-ul.group-colors input[type="color"] { width: 36px; height: 24px; padding: 0; border: 1px solid var(--line); border-radius: 4px; background: none; cursor: pointer; flex: none; }
-ul.group-colors .level-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+table.data thead td .palette-btn { width: 24px; height: 22px; margin-left: 4px; }
 
 
 /* The Report (pages/report.js). */
@@ -1290,3 +1276,32 @@ ul.group-colors .level-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 
 .report-workflow, .report-workflows { margin: 0 0 8px; font-size: 13px; color: var(--navy-3); }
 .report-changed { margin: 0 0 8px; font-size: 13px; color: var(--warn); }
+
+/* The palette button beside a control that picks one column, and under a
+   column of the metadata (js/controls.js, js/pages/datatable.js); its
+   dialog (js/palette.js): the palette, then a row for each group, in
+   order, with a handle, its color and its name, a mark when another group
+   has the same color, and arrows to move it. */
+.with-palette { display: flex; align-items: center; gap: 4px; min-width: 0; }
+.with-palette > select, .with-palette > .picker { flex: 1 1 auto; min-width: 0; }
+.palette-btn { flex: none; width: 26px; height: 26px; padding: 0; border: 1px solid var(--line); border-radius: var(--radius); background: #fff; color: var(--navy-3); font-size: 12px; cursor: pointer; }
+.palette-btn:hover:not(:disabled) { background: #eef2f8; color: var(--navy-2); }
+.palette-btn:disabled { opacity: .4; cursor: default; }
+.palette-head { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
+.palette-head > label { font-weight: 600; }
+.palette-head .picker { flex: 0 1 18em; }
+ol.palette-groups { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 3px; max-height: 55vh; overflow: auto; }
+ol.palette-groups > li { display: flex; align-items: center; gap: 8px; padding: 3px 6px; border: 1px solid var(--line-soft); border-radius: var(--radius); background: #fff; }
+.palette-handle { color: var(--text-soft); cursor: grab; }
+.palette-pick { position: relative; }
+.palette-swatch { width: 26px; height: 20px; border: 1px solid rgb(0 0 0 / 20%); border-radius: 4px; cursor: pointer; padding: 0; }
+.palette-choices { position: absolute; z-index: 5; top: 24px; left: 0; display: grid; grid-template-columns: repeat(6, 22px); gap: 3px; padding: 5px; background: #fff; border: 1px solid var(--line); border-radius: var(--radius); box-shadow: 0 4px 14px rgb(0 20 45 / 18%); }
+.palette-choice { width: 22px; height: 18px; border: 1px solid rgb(0 0 0 / 20%); border-radius: 3px; cursor: pointer; padding: 0; }
+.palette-custom { display: flex; align-items: center; gap: 4px; }
+.palette-color { width: 30px; height: 22px; padding: 0; border: 1px solid var(--line); border-radius: 4px; }
+.palette-hex { width: 6.5em; font-family: var(--mono); font-size: 12px; padding: 2px 5px; }
+ol.palette-groups .level-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.palette-same { color: var(--warn); font-size: 12px; }
+.palette-moves { display: flex; gap: 2px; }
+.palette-move { width: 24px; height: 22px; padding: 0; border: 1px solid var(--line); border-radius: 4px; background: #fff; cursor: pointer; font-size: 10px; }
+.palette-move[aria-disabled="true"] { opacity: .35; }

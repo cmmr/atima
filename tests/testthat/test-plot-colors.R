@@ -49,13 +49,14 @@ test_that("the project's group colors color a plot colored by that field, and th
       `Anterior nares` = "#111111", `Buccal mucosa` = "#222222")))))))
   expect_match(body$code, "Stool = \"#000000\"", fixed = TRUE)
 
-  # The browser: the Sample metadata page and the plot's control open one
-  # editor, which offers "This page only" from a plot.
+  # The browser: the metadata table, the palette button by a column's
+  # control and the plot's Colors control open one dialog, which offers
+  # "Only this page" from a plot.
   www <- function (...) paste(readLines(system.file("www", "js", ..., package = "atima"), warn = FALSE), collapse = "\n")
-  expect_match(www("pages", "datatable.js"), "return editGroupColors(f);", fixed = TRUE)
-  expect_match(www("pages", "analysis.js"), "edit: page => editGroupColors(f, { allowPage: true, page })", fixed = TRUE)
+  expect_match(www("pages", "datatable.js"), "onclick: e => { e.stopPropagation(); editPalette(f); } }, icon('palette')));", fixed = TRUE)
+  expect_match(www("pages", "analysis.js"), "edit: page => editPalette(f, { allowPage: true, page })", fixed = TRUE)
   expect_match(www("controls.js"), "if (p.name === 'colors' && env.groupColors) return colorsButton(env.groupColors, value, emit, id);", fixed = TRUE)
-  expect_match(www("group-colors.js"), "...(allowPage ? [{ label: 'This page only', value: 'page' }] : []),", fixed = TRUE)
+  expect_match(www("palette.js"), "...(allowPage ? [{ label: 'Only this page', value: 'page' }] : []),", fixed = TRUE)
   expect_no_match(www("pages", "datatable.js"), "PALETTE", fixed = TRUE)
 })
 
@@ -67,4 +68,51 @@ test_that("a plot's control with nothing to choose in the result is left out, as
   expect_false(body$plot_idle$metric$active)
   expect_match(www_text <- paste(readLines(system.file("www", "js", "pages", "analysis.js", package = "atima"), warn = FALSE), collapse = "\n"),
                "resultIdle.key === key && resultIdle.params[it.p.name]", fixed = TRUE)
+})
+
+
+test_that("a numeric column's gradient is the project's, and colors a scatter plot colored by it", {
+
+  op <- local_open_project()
+  set_roles(op, list(group = "Age"))
+  ids <- vapply(gradient_choices(), function (g) g$id, "")
+  expect_true(all(c("viridis", "roma") %in% ids))
+  expect_true(length(discrete_palettes()) >= 10)
+  expect_identical(discrete_palettes()[[1]]$colors[1:2], c("#000000", "#E69F00"))
+
+  r <- op$post("/api/metadata/colors", list(field = "Age", gradient = "roma"))
+  expect_identical(r$status, 200L)
+  age <- Find(function (f) f$name == "Age", response_json(r)$BIOM$fields)
+  expect_identical(age$gradient, "roma")
+  body <- response_json(op$post("/api/page/run", list(page = "ordination", request = list())))
+  expect_match(body$code, "groups = \"Age\", colors = \"roma\"", fixed = TRUE)
+
+  # Not a gradient of mieco's, nor one for a categorical column.
+  expect_match(response_json(op$post("/api/metadata/colors", list(field = "Age", gradient = "nope")))$error$message, "no gradient called 'nope'", fixed = TRUE)
+  expect_match(response_json(op$post("/api/metadata/colors", list(field = "Sex", gradient = "roma")))$error$message, "is categorical", fixed = TRUE)
+
+  # "" takes it away.
+  age <- Find(function (f) f$name == "Age", response_json(op$post("/api/metadata/colors", list(field = "Age", gradient = "")))$BIOM$fields)
+  expect_null(age$gradient)
+
+  # Kept beside the colors, which a bad gradient does not spoil.
+  expect_identical(check_field_gradients(list(Age = "roma", BMI = 3, X = "Bad Name")), c(Age = "roma"))
+  expect_identical(field_gradient(list(.gradients = c(Age = "roma")), "Age"), "roma")
+  expect_null(field_gradient(list(), "Age"))
+})
+
+
+test_that("the palette dialog marks groups of one color, and a short palette starts again", {
+  js <- V8::v8()
+  js$eval(gsub("(^|\n)export ", "\\1", paste(readLines(system.file("www", "js", "group-colors.js", package = "atima"), warn = FALSE), collapse = "\n")))
+  expect_identical(js$get("sharedColors(['#112233', '#445566', '#112233ff'])"), c(TRUE, FALSE, TRUE))
+  expect_identical(js$get("paletteFor(['#000000', '#ffffff'], 3)"), c("#000000", "#ffffff", "#000000"))
+
+  www <- function (...) paste(readLines(system.file("www", "js", ..., package = "atima"), warn = FALSE), collapse = "\n")
+  pal <- www("palette.js")
+  # Moved by dragging, by its arrows, or with Alt+Up and Alt+Down.
+  expect_match(pal, "if (e.altKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown'))", fixed = TRUE)
+  expect_match(pal, "{ id: 'custom', name: 'Custom', colors: [] } ];", fixed = TRUE)
+  # The button by a column's control does not open its list.
+  expect_match(www("controls.js"), "onclick: e => { e.preventDefault(); e.stopPropagation(); if (has) env.palette(col); } }, icon('palette')));", fixed = TRUE)
 })

@@ -316,13 +316,16 @@ biom_summary <- function (biom, colors = list()) {
 
     if (is.numeric(values)) {
       values <- values[is.finite(values)]
-      return (list(
+      grad <- field_gradient(colors, name)
+      return (c(list(
         name      = unbox(name),
         class     = unbox("numeric"),
         min       = unbox(if (length(values) > 0) min(values) else NA),
         max       = unbox(if (length(values) > 0) max(values) else NA),
         n_missing = unbox(missing),
-        n_distinct = unbox(length(unique(values))) ))
+        n_distinct = unbox(length(unique(values))) ),
+        # Its gradient of the project's, where a figure colors by it.
+        if (!is.null(grad)) list(gradient = unbox(grad)) ))
     }
 
     cols   <- field_colors(colors, name, values)
@@ -1049,7 +1052,7 @@ work_level_order <- function (ctx, file, field, levels) {
 #' @return list(file, data, colors): `colors` is what the field's groups
 #'         now have, in the order of its levels.
 #' @noRd
-work_group_colors <- function (ctx, file, field, colors = character(0), reset = FALSE) {
+work_group_colors <- function (ctx, file, field, colors = character(0), reset = FALSE, gradient = NULL) {
 
   worker_init(ctx)
 
@@ -1060,6 +1063,22 @@ work_group_colors <- function (ctx, file, field, colors = character(0), reset = 
     stop_user("This project has no metadata field called '", log_truncate(field, 60L), "'.")
 
   values <- md[[field]]
+
+  # A numeric field's gradient ("" takes it away): kept with the colors.
+  if (!is.null(gradient)) {
+    if (!is.numeric(values))
+      stop_user("The field '", field, "' is categorical: its groups are given colors, not a gradient.")
+    if (!is.null(why <- hdf5_problem(biom))) stop_user(why)
+    known <- vapply(gradient_choices(), function (g) as.character(g[['id']]), "")
+    if (nzchar(gradient) && !gradient %in% known)
+      stop_user("There is no gradient called '", log_truncate(gradient, 40L), "'.")
+    all_colors <- read_colors(file)
+    grads      <- all_colors[[gradients_key]] %||% character(0)
+    grads      <- grads[setdiff(names(grads), field)]
+    if (nzchar(gradient)) grads[[field]] <- gradient
+    all_colors[[gradients_key]] <- if (length(grads) > 0) grads
+    return (c(store_project(ctx, biom, all_colors), list(gradient = if (nzchar(gradient)) gradient)))
+  }
 
   if (is.numeric(values))
     stop_user("The field '", field, "' is numeric. Make it categorical first; then its groups can be given colors.")
