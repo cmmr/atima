@@ -12,10 +12,9 @@
 import { h, fill, icon, button, serverHtml } from '../dom.js';
 import { call } from '../api.js';
 import { tabs, confirm, prompt, dialog, notify, showError } from '../widgets.js';
-import { uploadHelp, openProject, reopenDefault, busy, saveProject } from '../actions.js';
+import { uploadHelp, openProject, reopenDefault, busy, saveCopy } from '../actions.js';
 import { openUpload } from '../upload.js';
-import { closePart } from '../modals.js';
-import { openRoles } from './confirm.js';
+import { closePart, openSettings } from '../modals.js';
 import * as store from '../store.js';
 
 const isCollection = node => node.id.startsWith('C');
@@ -121,9 +120,12 @@ export function show(container) {
       : 'There are no public projects.'));
   }
 
-  /** Open a project; the window closes, and the page on screen follows it. */
+  /**
+   * Open a project; the window closes, and the page on screen follows it.
+   * One never confirmed opens its settings on Roles instead.
+   */
   async function openIt(nodeId) {
-    if (await openProject(nodeId, openRoles)) closePart();
+    if (await openProject(nodeId, () => { closePart('projects'); openSettings('roles'); })) closePart('projects');
   }
 
   function toggle(id) { if (closed.has(id)) closed.delete(id); else closed.add(id); }
@@ -262,8 +264,9 @@ export function show(container) {
       h('div.card-actions',
         isOpen ? button('Go to this project', closePart, { icon: 'arrow-right', kind: 'primary', title: 'It is open: back to the page you were on' })
           : button('Open', () => openIt(node.id), { icon: 'arrow-right', kind: 'primary' }),
-        // The open project, as your own new one (with its unsaved changes).
-        isOpen ? button('Save a copy', () => saveProject({ copy: true }), { icon: 'copy', title: 'Save the open project, as it is in your working copy, as a new project of your own' }) : null,
+        // The open project, as your own new one (with its unsaved changes):
+        // the save button's "Save as".
+        isOpen ? button('Save a copy', () => saveCopy(), { icon: 'copy', title: 'Save the open project, as it is in your working copy, as a new project of your own (Save as)' }) : null,
         own && node.editor ? button('Rename', () => rename(kind, node), { icon: 'pen' }) : null,
         // Where a project is listed in the public tree is the administrators' to say.
         arranges(kind) ? button('Move', () => moveDialog(kind, node), { icon: 'arrow-right-to-bracket' }) : null,

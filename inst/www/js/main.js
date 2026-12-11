@@ -9,10 +9,11 @@
 import { h, fill, icon, button } from './dom.js';
 import { startSession, loadSchema, startHeartbeat, call } from './api.js';
 import { showError, showCrash, bugReport, errorText, isFailure, menu } from './widgets.js';
-import { saveProject, showDetails, signIn, signOut, afterSignIn, followSignIns } from './actions.js';
+import { signIn, signOut, afterSignIn, followSignIns } from './actions.js';
 import { openUpload } from './upload.js';
 import { ROLES } from './roles.js';
-import { openPart, projectButtons } from './modals.js';
+import { openPart, openSettings } from './modals.js';
+import { saveControl } from './save.js';
 import { startSearch } from './search.js';
 import { loadStars, pageStarred, areaStarred, togglePage, unstarArea } from './stars.js';
 import * as A from './address.js';
@@ -30,9 +31,10 @@ import * as guided    from './pages/guided.js';
 import { watchLabels } from './label-align.js';
 import { visited } from './recent.js';
 
-// The pages. The open project's own parts (its Metadata, Taxonomy, Tree,
-// Roles, Sharing and Report) and the Projects are not pages: they open
-// over the page on screen, from the bar across the top (`modals.js`).
+// The pages. The open project's settings (its description, metadata,
+// taxonomy, tree, roles and sharing), its Report and the Projects are not
+// pages: they open over the page on screen, from the bar across the top
+// (`modals.js`).
 const pages = {
   home:     { show: home.show },
   page:     { show: analysis.show },
@@ -89,9 +91,9 @@ function unmet(page, biom) {
   // Roles by what the Roles screen calls them ("negative controls").
   // (A role may come as a one-element array.)
   const named = ids => ids.map(String).map(r => ((ROLES.find(x => x.id === r) || {}).label || r).replace(/^[A-Z](?=[a-z])/, c => c.toLowerCase()));
-  if (roles.length) return `Needs the ${named(roles).join(' and ')} role${roles.length > 1 ? 's' : ''}: set it under Roles.`;
+  if (roles.length) return `Needs the ${named(roles).join(' and ')} role${roles.length > 1 ? 's' : ''}: set it under Settings \u203a Roles.`;
   const any = needs.any_roles || [];
-  if (any.length && !any.some(r => (state.roles || {})[r])) return `Needs the ${named(any).join(' or ')} role: set one under Roles.`;
+  if (any.length && !any.some(r => (state.roles || {})[r])) return `Needs the ${named(any).join(' or ')} role: set one under Settings \u203a Roles.`;
   return null;
 }
 
@@ -291,19 +293,13 @@ function buildTopbar() {
   fill(topbar,
     h('button.nav-toggle', { type: 'button', title: 'Show or hide the navigation', 'aria-label': 'Navigation',
       'aria-controls': 'nav', 'aria-expanded': String(navIsOpen()), onclick: () => setNav(!navIsOpen()) }, icon('bars')),
-    // The open project: its title, and under it a row of quiet buttons for
-    // its parts, which open over the page (`modals.js`).
+    // The open project: its title and a cog, one button that opens its
+    // settings (`settings.js`), framed while the pointer or the keyboard is
+    // on it; then the save button and its menu (`save.js`).
     biom ? h('div.topbar-project',
-      h('div.topbar-title',
-        // Someone who can edit the project changes its title and description
-        // from here; for anyone else the title opens the project's summary.
-        biom.is_editor
-          ? h('button.project-title', { type: 'button', title: `${biom.title}: edit the title and description`,
-              onclick: () => saveProject({ details: true }) }, h('span', biom.title), icon('pen', 'project-title-edit'))
-          : h('button.project-title', { type: 'button', title: `${biom.title}: its title and description`, onclick: () => showDetails() }, h('span', biom.title)),
-        biom.is_saved ? null : h('button.tag.warn', { type: 'button', title: 'Your working copy has changes that are not saved. Click to save.',
-          onclick: () => saveProject({ copy: !biom.is_editor }) }, 'unsaved')),
-      projectButtons(biom)) : h('span.topbar-project', h('span.project-title', 'No project is open')),
+      h('button.project-settings', { type: 'button', title: `${biom.title}: project settings`, 'aria-label': `Project settings: ${biom.title}`,
+        onclick: () => openSettings() }, h('span.project-title', biom.title), icon('gear', 'project-cog')),
+      saveControl(biom, buildTopbar)) : h('span.topbar-project', h('span.project-title', 'No project is open')),
     h('span.topbar-space'),
     button('Upload', () => openUpload(), { icon: 'upload', kind: 'on-dark', title: 'Make a new project from your files' }),
     button('Projects', () => openPart('projects'), { icon: 'folder-open', kind: 'on-dark', title: 'Your projects and the public ones' }),

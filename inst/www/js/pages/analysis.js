@@ -29,7 +29,7 @@ import { prepLine, editPreparation, savePreparation } from '../preparation.js';
 import { followChoice, confirmRole } from '../roles.js';
 import { recentBar } from '../recent.js';
 import { editGroupColors } from '../group-colors.js';
-import { openRoles } from './confirm.js';
+import { openSettings } from '../modals.js';
 import * as S from '../schema.js';
 import * as A from '../address.js';
 import { ABOUT_KEY, aboutState, fillDescription } from '../plot-about.js';
@@ -999,7 +999,7 @@ export function show(container, id, settings = null, embed = null) {
         h('div.page.narrow',
           h('h1', schema.title || schema.label),
           h('p.warning', icon('circle-info'), ' ', schema.unmet),
-          button('Set the roles', openRoles, { icon: 'tags', kind: 'primary' })),
+          button('Set the roles', () => openSettings('roles'), { icon: 'tags', kind: 'primary' })),
         recent ? recent.el : null));
       return;
     }

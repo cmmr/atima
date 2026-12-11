@@ -19,11 +19,10 @@ import { h, fill, icon, button, debounce } from '../dom.js';
 import { call } from '../api.js';
 import { showError, spinner } from '../widgets.js';
 import { go, landing } from '../actions.js';
-import { openPart } from '../modals.js';
+import { openPart, openSettings } from '../modals.js';
 import * as A from '../address.js';
 import * as store from '../store.js';
 import * as analysis from './analysis.js';
-import { openRoles } from './confirm.js';
 
 
 /**
@@ -203,7 +202,7 @@ function showQuestions(container, id) {
 
       h('section.card.guided-project',
         h('div.card-head', h('h2', 'Your data'),
-          button('Correct', openRoles, { icon: 'tags', title: 'Change the data type or the roles of the columns' })),
+          button('Correct', () => openSettings('roles'), { icon: 'tags', title: 'Change the data type or the roles of the columns' })),
         h('ul.guided-facts',
           h('li', `${Number(project.n_samples).toLocaleString()} samples of ${project.data_words}.`),
           h('li', project.tree ? 'With a phylogenetic tree.' : 'No phylogenetic tree, so methods that need one are not suggested.'),

@@ -254,10 +254,11 @@ mcp_tool_table <- function () {
         title       = "Export data",
         description = paste(
           "Write part of a project to a file and return a link to download it: `biom` (the whole dataset as a BIOM",
-          "file), `xlsx` (an Excel workbook of counts, metadata and taxonomy), `metadata` or `taxonomy` (CSV), `tree`",
-          "(Newick), `qiime2` or `mothur` (a zip of the text files that program reads: counts, and metadata, taxonomy",
-          "and tree where the project has them) or `phyloseq` (a phyloseq object for R, as an .rds file). `what`",
-          "lists the ones this server can make.",
+          "file), `xlsx` (an Excel workbook of counts, metadata and taxonomy), `counts` (tab-separated, a feature to a",
+          "row), `metadata` or `taxonomy` (CSV), `tree` (Newick), `qiime2` or `mothur` (a zip of the text files that",
+          "program reads: counts, and metadata, taxonomy and tree where the project has them), or for R, as an .rds",
+          "file, `phyloseq`, `se` (a SummarizedExperiment) or `tse` (a TreeSummarizedExperiment). `what` lists the",
+          "ones this server can make.",
           "The link works for a day." ),
         permission  = "viewer",
         args        = list(

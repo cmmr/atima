@@ -87,7 +87,7 @@ export function show(container) {
       list(
         'A project is private until you share it or publish it.',
         ['Share link. Every project has a link with a random key in it. Anyone who has the link can open the project and download its data, without signing in, ',
-         'and the project is added to their own list. "New link" on the Sharing page replaces the key, so that every link handed out before stops working.'],
+         'and the project is added to their own list. "New link" under Settings \u203a Sharing replaces the key, so that every link handed out before stops working.'],
         ['Sharing by name. If you have signed in, you can give other people who have signed in view or edit access to a project. ',
          'People who can edit a project can change it, share it and publish it. People who can view it can let others view it.'],
         ['Being found. Anyone who has signed in can search for other people who have signed in, in order to share with them. ',

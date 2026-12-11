@@ -1,13 +1,13 @@
-// The open project, to take away and to share: Export (a BIOM file of the
-// working copy, unsaved changes and all, on every server) and the public
-// address of a public project; then, on a server with accounts, the people
-// who have it, by name, publishing and the share link, for people who have
-// signed in.
+// The open project, to share (the Sharing tab of its settings,
+// `js/settings.js`): the public address of a public project; then, on a
+// server with accounts, the people who have it, by name, publishing and the
+// share link, for people who have signed in. (Export is the save button's
+// menu's: `js/save.js`.)
 //
 // Names, affiliations, email addresses and ORCID iDs come from the
 // identity provider: they are inserted as text.
 
-import { h, fill, icon, button, debounce, download } from '../dom.js';
+import { h, fill, button, debounce } from '../dom.js';
 import { call } from '../api.js';
 import { confirm, showError, spinner } from '../widgets.js';
 import { newShareLink, publishProject, copyText, projectUrl, signIn, busy } from '../actions.js';
@@ -27,33 +27,22 @@ function person(user) {
     identifier(user));
 }
 
-/**
- * Export, and the public address of a public project: a row each, with no
- * more words than they need. Export is a BIOM file of the working copy.
- */
-function exportCard(biom) {
-  let format = 'hdf5';
-  const exportBiom = async () => {
-    const done = await busy('Preparing the file...', () => call('/api/project/export', { what: 'biom', format, source: 'copy' }));
-    if (done) download(done.download_url);
-  };
-  return h('div.card.share-export',
-    h('div.download-row',
-      button('Export', exportBiom, { icon: 'download', kind: 'primary', title: 'Download the project as it is here, unsaved changes and all' }),
-      h('select', { 'aria-label': 'Format', onchange: e => { format = e.target.value; } },
-        h('option', { value: 'hdf5' }, 'BIOM (HDF5)'), h('option', { value: 'json' }, 'BIOM (JSON)'), h('option', { value: 'tab' }, 'Tab-separated'))),
-    biom.is_public ? h('div.link-row',
+/** The public address of a public project, a row with no more words than it needs; null for any other. */
+function publicCard(biom) {
+  return biom.is_public ? h('div.card.share-public',
+    h('div.link-row',
       h('span.hint', 'Public address'), h('code', projectUrl(biom.public_key)),
-      button('', () => copyText(projectUrl(biom.public_key), 'Link copied.'), { icon: 'copy', title: 'Copy' })) : null);
+      button('', () => copyText(projectUrl(biom.public_key), 'Link copied.'), { icon: 'copy', title: 'Copy' }))) : null;
 }
 
 export function show(container) {
 
-  // Without accounts, or before signing in: Export (and the address) only.
+  // Without accounts, or before signing in: the public address only (the
+  // settings have no Sharing tab without accounts for another project).
   if (!store.hasAccounts() || !store.hasAccount()) {
     const drawPlain = () => fill(container, h('div.page.narrow',
       h('div.page-head', h('h1', 'Sharing')),
-      exportCard(store.get('biom')),
+      publicCard(store.get('biom')),
       store.hasAccounts() ? h('div.card',
         h('p', 'Sign in to share it with other people by name.'),
         h('div.card-actions', button('Sign in', signIn, { icon: 'right-to-bracket', kind: 'primary' }))) : null));
@@ -123,7 +112,7 @@ export function show(container) {
     fill(container, h('div.page.narrow',
       h('div.page-head', h('h1', 'Sharing')),
 
-      exportCard(biom),
+      publicCard(biom),
 
       h('div.card',
         h('h2', 'People with access'),

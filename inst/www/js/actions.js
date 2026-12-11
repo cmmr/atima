@@ -192,7 +192,7 @@ export async function uploadComponent(component) {
 }
 
 /** A small rich-text box for descriptions. The server sanitizes what it is sent. */
-function descriptionEditor(html) {
+export function descriptionEditor(html) {
   const box = serverHtml(h('div.rich-text', { contentEditable: 'true', role: 'textbox', 'aria-multiline': 'true', 'aria-label': 'Description' }), html);
   const cmd = (name, arg) => () => { box.focus(); document.execCommand(name, false, arg); };
   const bar = h('div.rich-bar',
@@ -206,58 +206,57 @@ function descriptionEditor(html) {
   return { el: h('div.rich', bar, box), html: () => box.innerHTML };
 }
 
+/** The tree shows titles too: the open project's node follows the project. */
+function renameInTree() {
+  const b = store.get('biom'), tree = store.get('tree');
+  if (!b || !tree) return;
+  store.set('tree', { public: tree.public, private: tree.private.map(n =>
+    (n.id === b.node_id ? { ...n, text: b.title, info: { ...n.info, description: b.description } } : n)) });
+}
+
 /**
- * Save the working copy over the project, or (with `copy`) as a new private
- * project. The same dialog is where a project's title and description are
- * changed; `details` opens it for that, worded accordingly.
+ * Save: the working copy becomes the saved project, with the title and
+ * description given (by default the project's own), for its editors (the
+ * save button in the top bar, and the Description tab of the settings).
+ * Resolves to the server's answer, or null when it failed (and said so).
  */
-export async function saveProject({ copy = false, details = false } = {}) {
+export async function saveProject({ title = null, description = null } = {}) {
+  const biom = store.get('biom');
+  const done = await busy('Saving...', () => call('/api/project/save',
+    { title: title ?? biom.title, description: description ?? (biom.description || '') }));
+  if (done) renameInTree();
+  return done;
+}
+
+/**
+ * Save as: the working copy as a new private project of the user's,
+ * which then is the one open; its title and description are asked first.
+ * (The save button's menu, and the open project's card in Projects.)
+ */
+export async function saveCopy() {
 
   const biom  = store.get('biom');
   const id    = newId('title');
-  const title = h('input', { id, type: 'text', maxLength: 100, value: copy ? `Copy of ${biom.title}`.slice(0, 100) : biom.title });
+  const title = h('input', { id, type: 'text', maxLength: 100, value: `Copy of ${biom.title}`.slice(0, 100) });
   const desc  = descriptionEditor(biom.description);
 
   const ok = await dialog({
-    title: copy ? 'Save a copy' : details ? 'Edit title and description' : 'Save project',
+    title: 'Save as',
     wide: true,
     body: [
-      h('p.hint', copy
-        ? 'The copy is a new private project of yours, made from your working copy.'
-        : !details ? 'This replaces the saved project with your working copy.'
-        : biom.is_saved ? 'This changes the saved project\'s title and description.'
-        : 'Your working copy has changes that are not saved. Saving the title and description saves those changes too.'),
+      h('p.hint', 'A new private project of yours, made from your working copy, unsaved changes and all. It opens in place of this one, which stays as it was saved.'),
       h('label', { for: id }, 'Title'), title,
       h('label', 'Description'), desc.el ],
     buttons: [
       { label: 'Cancel', value: false },
-      { label: copy ? 'Save a copy' : 'Save', kind: 'primary', value: true,
+      { label: 'Save as', kind: 'primary', value: true,
         validate: () => (title.value.trim().length < 3 ? 'The title needs at least 3 characters.' : null) } ],
   });
-  if (!ok) return;
+  if (!ok) return null;
 
-  const done = await busy('Saving...', () => call(copy ? '/api/project/save_as' : '/api/project/save',
-    { title: title.value.trim(), description: desc.html() }));
-  if (done) {
-    // The tree shows titles too.
-    const b = store.get('biom'), tree = store.get('tree');
-    store.set('tree', { public: tree.public, private: tree.private.map(n =>
-      (n.id === b.node_id ? { ...n, text: b.title, info: { ...n.info, description: b.description } } : n)) });
-    notify(copy ? 'Saved as a new project.' : 'Saved.', 'ok');
-  }
-}
-
-/**
- * The open project's title and description, for someone who cannot change
- * them (its editors change them with `saveProject({ details: true })`).
- */
-export async function showDetails() {
-  const biom = store.get('biom');
-  await dialog({
-    title: biom.title, wide: true,
-    body: [serverHtml(h('div.description'), biom.description || '<p><em>No description.</em></p>'),
-      h('p.hint', 'Only its editors can change these. Save a copy (under Projects) to have one of your own.')],
-    buttons: [{ label: 'Close', value: true, kind: 'primary' }] });
+  const done = await busy('Saving...', () => call('/api/project/save_as', { title: title.value.trim(), description: desc.html() }));
+  if (done) { renameInTree(); notify('Saved as a new project, which is open now.', 'ok'); }
+  return done;
 }
 
 /** Publish, change or unpublish the open project. For signed-in editors. */
@@ -394,7 +393,7 @@ export async function signOut() {
  * the Home page the project opens on its first analysis page. A project of
  * the user's own that was never confirmed (one imported from an older
  * atima) opens with its data type and roles to check (`checkRoles`, the
- * caller's `openRoles()`); whoever cannot save it is not asked.
+ * caller's: the Roles tab of the settings); whoever cannot save it is not asked.
  */
 export async function openProject(nodeId, checkRoles = null) {
   const done = await busy('Opening...', () => call('/api/tree/select', { node_id: nodeId }));

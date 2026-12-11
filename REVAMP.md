@@ -1719,3 +1719,39 @@ most of the gaps atima had worked around (the list sent to mieco, items
   line). The row is as high as the tools with or without a description or
   a result, so the figure's box keeps its size: one `/api/page/run` per
   visit.
+
+### Settings and the save button (2026-12-11)
+
+- **Header**: one line. The project's title and a cog are one button
+  (framed on hover and keyboard focus; the cog faint until then) that opens
+  the project's **Settings** (`js/settings.js`, `openPart('settings', {
+  tab })`, `openSettings(tab)`). The row of links under the title
+  (Metadata, Taxonomy, Tree, Roles, Sharing, Report) is gone.
+- **Settings**: one large window of tabs: Description, Metadata, Taxonomy,
+  Tree, Roles, Sharing. A tab is drawn the first time it is chosen and kept
+  while the window is open; the window keeps its size. Description: the
+  title and description, saved with a button (`/api/project/save`, which
+  saves the working copy too, as the title's dialog did); read only for
+  viewers. Metadata, Taxonomy and Tree: as their windows were, changes
+  applied at once to the working copy. Roles: the Roles dialog's editor,
+  saved with a button into the working copy, "Skip for now" for a project
+  never confirmed, which opens on that tab. Sharing: as before without
+  Export; without accounts only a public project has the tab (its address).
+  Description or Roles with changes not saved ask before the window closes.
+  Texts that named the old places say "Settings > Roles" and so on.
+- **Save** (`js/save.js`): a split button. Its left saves: the working copy
+  becomes the saved project for an editor (`/api/project/save` with the
+  title and description as they are); anyone else saves a copy. Disabled
+  with nothing to save, marked with something, a tick for a moment after.
+  Its arrow opens a menu: Save as (a copy, title and description asked,
+  which opens: `/api/project/save_as`; Projects' "Save a copy" is the same
+  code), Export, Report (the Report window).
+- **Export**: a file of the working copy (`source = "copy"`), grouped: the
+  whole project (BIOM HDF5, JSON, tab-separated; Excel; QIIME 2 and mothur
+  zips), one part (counts, metadata, taxonomy, tree) and R objects
+  (phyloseq, and new: SummarizedExperiment and TreeSummarizedExperiment
+  through rbiom's `convert_to_SE()` and `convert_to_TSE()`); new also
+  `counts` (`rbiom::write_counts()`, which `read_biom()` reads back). Only
+  what the server can make (`export_choices()`); a part the project lacks,
+  disabled with why. The Excel workbook of the working copy is rarefied at
+  the working copy's depth.

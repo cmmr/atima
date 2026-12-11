@@ -7,7 +7,7 @@
   "requires": {
     "columns": [
       { "class": "numeric", "says": "a numeric column that measures the gradient",
-        "how": "Add the measurement to the sample metadata (Metadata, beneath the project's title, then Replace the metadata), or on the Roles page read the column as numbers rather than categories." }
+        "how": "Add the measurement to the sample metadata (Settings \u203a Metadata, then Upload replacement), or under Settings \u203a Roles read the column as numbers rather than categories." }
     ]
   },
   "asks": [

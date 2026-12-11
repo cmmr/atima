@@ -215,14 +215,16 @@ api_tree_plot <- function (REQ, type = NULL, labels = "auto") {
 #______________________________________________________________________________
 # Everything `api_export()` can be asked for.
 export_whats <- c(
-  "metadata", "taxonomy", "tree", "biom", "xlsx", "qiime2", "mothur", "phyloseq" )
+  "metadata", "taxonomy", "tree", "biom", "counts", "xlsx", "qiime2", "mothur", "phyloseq", "se", "tse" )
 
 # What the exports that need a package make, as an error message calls it.
 export_makes <- list(
   xlsx     = "Excel files",
   qiime2   = "zip files",
   mothur   = "zip files",
-  phyloseq = "phyloseq files" )
+  phyloseq = "phyloseq files",
+  se       = "SummarizedExperiment files",
+  tse      = "TreeSummarizedExperiment files" )
 
 
 #' The packages an export needs that atima does not import.
@@ -235,6 +237,8 @@ export_needs <- function (what) {
     qiime2   = "zip",
     mothur   = "zip",
     phyloseq = "phyloseq",
+    se       = c("SummarizedExperiment", "S4Vectors"),
+    tse      = c("TreeSummarizedExperiment", "S4Vectors"),
     character(0) )
 }
 
@@ -257,10 +261,13 @@ export_ext <- function (what, format = "json") {
     EXPR     = what,
     tree     = "tre",
     biom     = format,
+    counts   = "tsv",
     xlsx     = "xlsx",
     qiime2   = "zip",
     mothur   = "zip",
     phyloseq = "rds",
+    se       = "rds",
+    tse      = "rds",
     "csv" )
 }
 
@@ -268,10 +275,12 @@ export_ext <- function (what, format = "json") {
 #______________________________________________________________________________
 #' Write part of the open project to a file the browser can download.
 #'
-#' @param what    `metadata`, `taxonomy`, `tree`, `biom`, `xlsx` (an Excel
-#'                workbook of the data), `qiime2` or `mothur` (a zip of the
-#'                files that program reads) or `phyloseq` (a phyloseq
-#'                object, as `.rds`).
+#' @param what    `metadata`, `taxonomy`, `tree`, `biom`, `counts` (the
+#'                counts as tab-separated text, a feature to a row),
+#'                `xlsx` (an Excel workbook of the data), `qiime2` or
+#'                `mothur` (a zip of the files that program reads), or for
+#'                R, as `.rds`: `phyloseq`, `se` (a SummarizedExperiment)
+#'                or `tse` (a TreeSummarizedExperiment).
 #' @param format  For `biom`: `json`, `hdf5` or `tab`. For `metadata` and
 #'                `taxonomy`: `tab` for tab-separated text, else CSV.
 #' @param source  `saved`: the saved project; `copy`: the caller's working
@@ -298,10 +307,12 @@ api_export <- function (REQ, what, format = "json", source = "saved") {
 
   biom_file_id <- if (source == "copy") REQ[['SESSION']][['bf_id']] else project[['bf_id']]
 
-  # The workbook's rarefied sheets are at the project's preparation depth.
+  # The workbook's rarefied sheets are at the preparation depth of the
+  # project exported: the saved one's, or the working copy's.
   depth <- NULL
   if (what == "xlsx") {
-    prep  <- state_parse(project[['state']])[['preparation']][['depth']]
+    state <- if (source == "copy") REQ[['SESSION']][['state']] else project[['state']]
+    prep  <- state_parse(state)[['preparation']][['depth']]
     depth <- if (identical(prep[['route']], "rarefy")) as.integer(prep[['depth']])
   }
 

@@ -6,19 +6,17 @@
 // the Metadata page.
 //
 // A new upload confirms them among its steps (`upload.js`, which uses the
-// editor here); afterwards they are changed in a dialog over whatever page
-// is open (`openRoles()`, the Roles button under the project's title), so
+// editor here); afterwards they are changed in the Roles tab of the
+// project's settings, over whatever page is open (`js/settings.js`), so
 // that the user does not lose their place. A project that was never
-// confirmed (one imported from an older atima) opens on that dialog, with
+// confirmed (one imported from an older atima) opens on that tab, with
 // "Skip for now": the detected data type and no roles, and it is not asked
 // again.
 
 import { h, fill, icon, newId } from '../dom.js';
-import { call } from '../api.js';
-import { picker, showError, notify, dialog } from '../widgets.js';
+import { picker } from '../widgets.js';
 import { confirmDue } from '../actions.js';
 import { ROLES, askingOn, setAsking } from '../roles.js';
-import * as store from '../store.js';
 
 export const TYPES = [
   { id: 'counts',      label: 'Counts',               help: 'Whole numbers of reads for each feature. They can be rarefied, and every method applies.' },
@@ -27,7 +25,7 @@ export const TYPES = [
 
 
 /**
- * What the screen and the dialog show: the data type and the roles, as
+ * What the new project's steps and the Roles tab show: the data type and the roles, as
  * they are edited. Each is a row: its name, its control, and what it is.
  * @return {{sections, typeSection, rolesSection, stateFor(full), problem(),
  *   fresh, setType(type)}}
@@ -176,40 +174,4 @@ export function rolesEditor(biom) {
   const setType = t => { if (TYPES.some(x => x.id === t)) type = t; };
 
   return { sections: [typeSection, rolesSection], typeSection, rolesSection, stateFor, problem, fresh, setType };
-}
-
-
-/**
- * The data type and the roles, in a dialog over the page that is open: a
- * page that depends on them follows the change (`onBiom`), keeping its own
- * settings. Saving confirms them. A project never confirmed is offered
- * "Skip for now" too, which stores the detected data type and no roles.
- * Resolves to true when the roles were saved.
- */
-export async function openRoles() {
-
-  const biom = store.get('biom');
-  if (!biom) return false;
-
-  const ed  = rolesEditor(biom);
-  const ask = h('label.inline.role-ask', { title: 'When you choose a column for a control that a role sets, such as Groups' },
-    h('input', { type: 'checkbox', checked: askingOn(), onchange: e => setAsking(e.target.checked) }),
-    'Ask before a choice on a page changes these roles');
-
-  const ok = await dialog({
-    title: ed.fresh ? `Check "${biom.title}"` : 'Data type and roles', wide: true,
-    body: h('div.confirm.roles-dialog',
-      h('p.hint', 'The analysis pages take their defaults from what you say here. A change is saved with your working copy, and the page you are on follows it.'),
-      ed.sections, ask),
-    buttons: [
-      ed.fresh ? { label: 'Skip for now', value: 'skip' } : { label: 'Cancel', value: false },
-      { label: 'Save', value: true, kind: 'primary', validate: () => ed.problem() } ] });
-  if (!ok) return false;
-
-  try {
-    await call('/api/project/state', { state: ed.stateFor(ok === true) });
-    notify(ok === true ? 'The roles were saved with your working copy.' : 'Skipped. The roles can be set later under Roles, beneath the project\'s title.', 'ok');
-    return true;
-  }
-  catch (err) { showError(err); return false; }
 }

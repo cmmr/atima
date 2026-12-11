@@ -724,7 +724,10 @@ work_export <- function (ctx, src, dest, what, format, title, description, depth
     xlsx     = export_xlsx(annotate_biom(biom, title, description), tmp, depth),
     qiime2   = export_zip(biom, tmp, what, title),
     mothur   = export_zip(biom, tmp, what, title),
-    phyloseq = saveRDS(as_phyloseq(biom), tmp) )))
+    counts   = rbiom::write_counts(biom, tmp, col.names = NA),
+    phyloseq = saveRDS(as_phyloseq(biom), tmp),
+    se       = saveRDS(rbiom::convert_to_SE(biom), tmp),
+    tse      = saveRDS(rbiom::convert_to_TSE(biom), tmp) )))
 
   NULL
 }

@@ -7,7 +7,7 @@
   "requires": {
     "columns": [
       { "class": "categorical", "min_levels": 2, "says": "a column that tells the negative controls (blanks) apart from the samples",
-        "how": "Add a column to the sample metadata (Metadata, beneath the project's title, then Replace the metadata) with a value such as \"blank\" for each negative control and \"sample\" for the rest." }
+        "how": "Add a column to the sample metadata (Settings \u203a Metadata, then Upload replacement) with a value such as \"blank\" for each negative control and \"sample\" for the rest." }
     ]
   },
   "asks": [

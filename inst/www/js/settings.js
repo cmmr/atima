@@ -1,0 +1,227 @@
+// The open project's settings, in one window over the page (`openPart(
+// 'settings')` in `js/modals.js`), which the project's title and its cog
+// in the top bar open: a tab each for its Description (the title and the
+// description), Metadata, Taxonomy, Tree, Roles and Sharing. Each tab is
+// drawn the first time it is chosen, and kept while the window is open, so
+// that what is typed in one is still there after a look at another.
+//
+// How each tab keeps a change:
+//   Description  its Save button saves the title and the description, and
+//                with them the working copy (`/api/project/save`), as the
+//                title's own dialog did; for an editor only.
+//   Metadata, Taxonomy, Tree
+//                at once, in the working copy: a column's class, the order
+//                and colors of groups, a replacement file.
+//   Roles        its Save button, into the working copy (`/api/project/
+//                state`); "Skip for now" for a project never confirmed.
+//   Sharing      at once, on the server: access, publishing, the link.
+// A Description or Roles with changes not saved asks before the window
+// closes.
+
+import { h, fill, icon, button, newId, serverHtml } from './dom.js';
+import { call } from './api.js';
+import { notify, showError, confirm } from './widgets.js';
+import { descriptionEditor, saveProject, busy } from './actions.js';
+import { rolesEditor } from './pages/confirm.js';
+import { askingOn, setAsking } from './roles.js';
+import * as datatable from './pages/datatable.js';
+import * as tree      from './pages/tree.js';
+import * as sharing   from './pages/sharing.js';
+import * as store from './store.js';
+
+/** The tabs, in order. */
+export const SETTINGS_TABS = [
+  { id: 'description', label: 'Description', icon: 'align-left' },
+  { id: 'metadata',    label: 'Metadata',    icon: 'table' },
+  { id: 'taxonomy',    label: 'Taxonomy',    icon: 'sitemap' },
+  { id: 'tree',        label: 'Tree',        icon: 'code-branch' },
+  { id: 'roles',       label: 'Roles',       icon: 'tags' },
+  { id: 'sharing',     label: 'Sharing',     icon: 'share-nodes' } ];
+
+/**
+ * Is there a Sharing tab? On a server with accounts, always (the people
+ * who have the project, its link; or signing in). Without accounts there
+ * is nothing to share but a public project's address: the tab is there
+ * only for a public project.
+ */
+export function hasSharing(biom) {
+  return store.hasAccounts() || !!(biom && biom.is_public);
+}
+
+/**
+ * Draw the settings in `container` (the window's body), on `tab`.
+ * @return {{showTab(id), canClose(), onBiom(biom, before), destroy()}}
+ */
+export function show(container, { tab = 'description' } = {}) {
+
+  const bar    = h('div.tabs.settings-tabs', { role: 'tablist', 'aria-label': 'Project settings' });
+  const panes  = h('div.settings-panes');
+  const built  = {};      // id: {pane, api}
+  let   now    = null;
+
+  fill(container, h('div.settings', bar, panes));
+
+  const tabs = () => SETTINGS_TABS.filter(t => t.id !== 'sharing' || hasSharing(store.get('biom')));
+
+  function drawBar() {
+    fill(bar, tabs().map(t => h('button', {
+      type: 'button', role: 'tab', id: `settings-tab-${t.id}`, 'aria-controls': `settings-pane-${t.id}`,
+      'aria-selected': String(t.id === now), tabindex: t.id === now ? 0 : -1,
+      onclick: () => showTab(t.id),
+      onkeydown: e => {
+        const all = tabs(), at = all.findIndex(x => x.id === t.id);
+        const to = e.key === 'ArrowRight' ? all[(at + 1) % all.length] : e.key === 'ArrowLeft' ? all[(at - 1 + all.length) % all.length]
+          : e.key === 'Home' ? all[0] : e.key === 'End' ? all[all.length - 1] : null;
+        if (!to) return;
+        e.preventDefault();
+        showTab(to.id);
+        bar.querySelector(`#settings-tab-${to.id}`).focus();
+      } }, icon(t.icon), h('span', t.label))));
+  }
+
+  /** Show a tab, drawing it the first time. */
+  function showTab(id) {
+    if (!tabs().some(t => t.id === id)) id = 'description';
+    now = id;
+    if (!built[id]) {
+      const pane = h('div.settings-pane', { id: `settings-pane-${id}`, role: 'tabpanel', 'aria-labelledby': `settings-tab-${id}`, class: `settings-${id}` });
+      panes.append(pane);
+      let api = {};
+      try { api = draw(id, pane) || {}; }
+      catch (err) { fill(pane, h('p.empty', 'This could not be shown.')); showError(err); }
+      built[id] = { pane, api };
+    }
+    for (const [key, b] of Object.entries(built)) b.pane.hidden = key !== id;
+    drawBar();
+  }
+
+  function draw(id, pane) {
+    if (id === 'description') return descriptionTab(pane);
+    if (id === 'metadata' || id === 'taxonomy') return datatable.show(pane, id);
+    if (id === 'tree') return tree.show(pane);
+    if (id === 'roles') return rolesTab(pane);
+    if (id === 'sharing') return sharing.show(pane);
+    return null;
+  }
+
+  showTab(tab);
+
+  return {
+    showTab,
+    // Changes typed and not saved, in a tab that saves with a button.
+    dirty: () => Object.entries(built).filter(([, b]) => b.api.dirty && b.api.dirty()).map(([id]) => id),
+    onBiom(biom, before) {
+      drawBar();
+      for (const b of Object.values(built)) if (b.api.onBiom) b.api.onBiom(biom, before);
+      if (!tabs().some(t => t.id === now)) showTab('description');
+    },
+    destroy() { for (const b of Object.values(built)) if (b.api.destroy) b.api.destroy(); },
+  };
+}
+
+
+//_____________________________________________________________________________
+// Description: the title and the description
+
+function descriptionTab(pane) {
+
+  let ed = null, start = null;
+
+  function drawIt() {
+    const biom = store.get('biom');
+    if (!biom.is_editor) {
+      ed = null;
+      fill(pane, h('div.page.narrow.settings-page',
+        h('h2.settings-title', biom.title),
+        serverHtml(h('div.description'), biom.description || '<p><em>No description.</em></p>'),
+        h('p.hint', 'Only its editors can change these. Save as (the arrow beside the save button) makes a copy of your own.')));
+      return;
+    }
+    const id    = newId('title');
+    const title = h('input', { id, type: 'text', maxLength: 100, value: biom.title });
+    const desc  = descriptionEditor(biom.description);
+    ed    = { title, desc };
+    start = JSON.stringify([biom.title, desc.html()]);
+    const save = button('Save', async () => {
+      const t = title.value.trim();
+      if (t.length < 3) { notify('The title needs at least 3 characters.', 'error'); title.focus(); return; }
+      const done = await saveProject({ title: t, description: desc.html() });
+      if (done) { start = JSON.stringify([t, desc.html()]); notify('Saved.', 'ok'); }
+    }, { icon: 'floppy-disk', kind: 'primary' });
+    fill(pane, h('div.page.narrow.settings-page',
+      h('label', { for: id }, 'Title'), title,
+      h('label', 'Description'), desc.el,
+      h('p.hint', biom.is_saved
+        ? 'Saving changes the saved project\'s title and description.'
+        : 'Your working copy has changes that are not saved. Saving the title and description saves those changes too.'),
+      h('div.button-row', save)));
+  }
+
+  drawIt();
+
+  return {
+    dirty: () => !!ed && JSON.stringify([ed.title.value.trim(), ed.desc.html()]) !== start,
+    // Another project, or this one saved: drawn again, unless something is typed.
+    onBiom(biom, before) {
+      if (ed && JSON.stringify([ed.title.value.trim(), ed.desc.html()]) !== start && before && biom.node_id === before.node_id) return;
+      drawIt();
+    },
+  };
+}
+
+
+//_____________________________________________________________________________
+// Roles: the data type and the roles of the metadata columns
+
+function rolesTab(pane) {
+
+  let ed = null, start = null;
+
+  function drawIt() {
+    const biom = store.get('biom');
+    ed    = rolesEditor(biom);
+    start = JSON.stringify(ed.stateFor(true));
+    const ask = h('label.inline.role-ask', { title: 'When you choose a column for a control that a role sets, such as Groups' },
+      h('input', { type: 'checkbox', checked: askingOn(), onchange: e => setAsking(e.target.checked) }),
+      'Ask before a choice on a page changes these roles');
+    const store_ = async full => {
+      if (full && ed.problem()) { notify(ed.problem(), 'error'); return; }
+      const state = ed.stateFor(full);
+      const done = await busy('Saving the roles...', () => call('/api/project/state', { state }));
+      if (!done) return;
+      start = JSON.stringify(ed.stateFor(true));
+      notify(full ? 'The roles were saved with your working copy.' : 'Skipped. The roles can be set later under Settings \u203a Roles.', 'ok');
+    };
+    fill(pane, h('div.page.settings-page.confirm.roles-dialog',
+      ed.fresh ? h('p.notice-line', icon('circle-info'), ' ', `The data type and roles of "${biom.title}" were never checked. Check them, or skip for now.`) : null,
+      h('p.hint', 'The analysis pages take their defaults from what you say here. Save puts them in your working copy, and the page you are on follows them.'),
+      ed.sections, ask,
+      h('div.button-row',
+        ed.fresh ? button('Skip for now', () => store_(false)) : null,
+        button('Undo changes', () => { if (dirty()) drawIt(); }, { title: 'Back to the roles as they are saved in your working copy' }),
+        button('Save', () => store_(true), { icon: 'floppy-disk', kind: 'primary' }))));
+  }
+
+  const dirty = () => !!ed && JSON.stringify(ed.stateFor(true)) !== start;
+
+  drawIt();
+
+  return {
+    dirty,
+    // The roles changed (saved here or elsewhere), a column changed, or
+    // another project: drawn again, unless something is chosen and not saved.
+    onBiom(biom, before) {
+      if (dirty() && before && biom.node_id === before.node_id) return;
+      drawIt();
+    },
+  };
+}
+
+
+/** Ask before closing settings with changes not saved. Resolves to true to close. */
+export function leaveUnsaved(tabs) {
+  const names = tabs.map(id => (SETTINGS_TABS.find(t => t.id === id) || {}).label || id);
+  return confirm('Close without saving?',
+    `${names.join(' and ')} ${names.length > 1 ? 'have' : 'has'} changes that are not saved. They are lost if you close now.`,
+    { ok: 'Close without saving', danger: true });
+}

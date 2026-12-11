@@ -290,3 +290,93 @@ test_that("the MCP export tool makes the same files", {
   expect_identical(data$file, "phyloseq.rds")
   expect_s4_class(readRDS(mcp_file(mcp, data$download_url)), "phyloseq")
 })
+
+
+test_that("every export is made from the working copy, with its unsaved changes, and reads back", {
+
+  s      <- local_open_project()
+  export <- local_export(s)
+  quiet  <- function (expr) withCallingHandlers(expr, warning = function (w) invokeRestart("muffleWarning"))
+
+  # An unsaved change: the metadata replaced with 38 of the 50 samples.
+  md <- export(what = "metadata", format = "tab", source = "copy")$file
+  meta <- utils::read.delim(md, check.names = FALSE)
+  file <- withr::local_tempfile(fileext = ".tsv")
+  utils::write.table(meta[1:38, ], file, sep = "\t", quote = FALSE, row.names = FALSE)
+  form <- multipart_body(list(component = "metadata", component_file = list(filename = "part.tsv", value = read_file_raw(file))))
+  resp <- suppressWarnings(handle_request(fake_request("POST", "/api/project/upload_component", form$body, s$session, content_type = form$content_type), s$app))
+  expect_identical(resp$status, 200L)
+
+  # What the Export window offers, by `what` (js/save.js, `EXPORTS`).
+  offered <- c("biom", "counts", "metadata", "taxonomy", "tree", "xlsx", "qiime2", "mothur", "phyloseq", "se", "tse")
+  expect_setequal(offered, export_whats)
+  for (what in setdiff(offered, export_choices())) message("not installed here: ", what)
+
+  n_samples <- function (what, path) switch(
+    EXPR     = what,
+    counts   = quiet(rbiom::read_biom(path))$n_samples,
+    metadata = nrow(utils::read.delim(path, check.names = FALSE)),
+    xlsx     = nrow(openxlsx::read.xlsx(path, sheet = "Sample Metadata")),
+    qiime2   = ncol(utils::read.delim(file.path(local_unzip(path), "qiime2_counts.tsv"), skip = 1, check.names = FALSE)) - 1L,
+    mothur   = ncol(utils::read.delim(file.path(local_unzip(path), "mothur_counts.tsv"), check.names = FALSE)) - 2L,
+    phyloseq = phyloseq::nsamples(readRDS(path)),
+    se       = ncol(readRDS(path)),
+    tse      = ncol(readRDS(path)),
+    NA_integer_ )
+
+  # Samples went, and with them the features they alone had.
+  otus <- quiet(rbiom::read_biom(export(what = "counts", source = "copy")$file))$otus
+  expect_lt(length(otus), rbiom::hmp50$n_otus)
+
+  for (what in intersect(offered, export_choices())) {
+    formats <- if (what == "biom") c("hdf5", "json", "tab") else if (what %in% c("metadata", "taxonomy")) "tab" else "json"
+    for (format in formats) {
+      info <- paste(what, format)
+      path <- export(what = what, format = format, source = "copy")$file
+      expect_true(file.exists(path) && file.size(path) > 0, info = info)
+      if (what == "biom") expect_identical(quiet(rbiom::read_biom(path))$n_samples, 38L, info = info)
+      else if (what == "tree") expect_setequal(rbiom::read_tree(path)$tip.label, otus)
+      else if (what == "taxonomy") expect_setequal(utils::read.delim(path, check.names = FALSE)[[".otu"]], otus)
+      else expect_identical(as.integer(n_samples(what, path)), 38L, info = info)
+    }
+  }
+
+  # The saved project is unchanged.
+  expect_identical(quiet(rbiom::read_biom(export(what = "counts")$file))$n_samples, 50L)
+})
+
+
+test_that("the counts, SummarizedExperiment and TreeSummarizedExperiment exports read back as the project", {
+
+  skip_if_not_installed("TreeSummarizedExperiment")
+  skip_if_not_installed("SummarizedExperiment")
+
+  s      <- local_open_project()
+  export <- local_export(s)
+  bf     <- db_query(s$DB, "SELECT bf_id FROM projects WHERE public_key = 'hmp50'", "T1")
+  want   <- rbiom::hmp50
+
+  out <- export(what = "counts")
+  expect_identical(out$url, sprintf("/tmp/%s/%i/counts_%i.tsv", s$session$session_key, bf, bf))
+  # A table rbiom reads as a project of the same counts: an empty first header.
+  expect_match(readLines(out$file, n = 1), "^\tHMP")
+  expect_identical(counts_of(rbiom::read_biom(out$file)), counts_of(want))
+
+  out <- export(what = "se")
+  expect_identical(out$url, sprintf("/tmp/%s/%i/se_%i.rds", s$session$session_key, bf, bf))
+  se <- readRDS(out$file)
+  expect_s4_class(se, "SummarizedExperiment")
+  expect_identical(dim(se), c(want$n_otus, want$n_samples))
+  back <- rbiom::as_rbiom(se)
+  expect_identical(counts_of(back), counts_of(want))
+  expect_setequal(back$fields, want$fields)
+
+  out <- export(what = "tse")
+  tse <- readRDS(out$file)
+  expect_s4_class(tse, "TreeSummarizedExperiment")
+  back <- rbiom::as_rbiom(tse)
+  expect_identical(counts_of(back), counts_of(want))
+  expect_setequal(back$tree$tip.label, want$otus)
+
+  expect_length(list.files(s$temp, pattern = "\\.tmp$", recursive = TRUE), 0)
+})

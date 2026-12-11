@@ -826,12 +826,13 @@ test_that("a project whose state was never confirmed opens with its roles to che
   expect_false(ctx$get("confirmDue({ stored: { confirmed: true, roles: {} } })"))
   expect_false(ctx$get("confirmDue(null)"))
 
-  # Opening a project its user can save shows the Roles dialog with the
-  # guesses and "Skip for now"; an upload confirms them among its steps.
+  # Opening a project its user can save shows the settings' Roles tab with
+  # the guesses and "Skip for now"; an upload confirms them among its steps.
   expect_match(actions, "if (checkRoles && biom && biom.is_editor && confirmDue(biom)) checkRoles();", fixed = TRUE)
-  expect_match(read_text(www("js", "pages", "projects.js")), "openProject(nodeId, openRoles)", fixed = TRUE)
+  expect_match(read_text(www("js", "pages", "projects.js")),
+    "if (await openProject(nodeId, () => { closePart('projects'); openSettings('roles'); })) closePart('projects');", fixed = TRUE)
   expect_match(confirm, "const fresh    = confirmDue(biom);", fixed = TRUE)
-  expect_match(confirm, "ed.fresh ? { label: 'Skip for now', value: 'skip' }", fixed = TRUE)
+  expect_match(read_text(www("js", "settings.js")), "ed.fresh ? button('Skip for now', () => store_(false)) : null,", fixed = TRUE)
   expect_match(upload, "roles = rolesEditor(biom);", fixed = TRUE)
   # No page of its own any more.
   expect_no_match(actions, "#/confirm", fixed = TRUE)
@@ -864,31 +865,21 @@ test_that("the sidebar holds the analysis; Home is under About; the project's pa
   expect_match(about, "^[^\n]*\n\\s*navLink\\('#/home', 'Home'", perl = TRUE)
   expect_match(read_text(www("js", "address.js")), "const [, page = 'home',", fixed = TRUE)
 
-  # The bar across the top: Upload, then Projects, in the same style; and
-  # under the project's title its parts, in this order, each opening over
-  # the page.
+  # The bar across the top: Upload, then Projects, in the same style. The
+  # project's settings, Report and the Projects open over the page.
   expect_match(main, "button('Upload', () => openUpload(), { icon: 'upload', kind: 'on-dark',", fixed = TRUE)
   expect_match(main, "button('Projects', () => openPart('projects'), { icon: 'folder-open', kind: 'on-dark',", fixed = TRUE)
   expect_lt(regexpr("button('Upload'", main, fixed = TRUE), regexpr("button('Projects'", main, fixed = TRUE))
-  expect_match(main, "projectButtons(biom)", fixed = TRUE)
-  items <- all_matches(modals, "item\\('[a-z]+', '\\K[A-Za-z]+(?=')")
-  expect_identical(items, c("Metadata", "Taxonomy", "Tree", "Roles", "Sharing", "Report"))
-  # Metadata, Taxonomy and Tree are there whether the project has them or
-  # not: that is where they are added.
-  expect_match(modals, "item('tree', 'Tree', biom.tree ?", fixed = TRUE)
-  # Sharing everywhere: it exports the project, with or without accounts.
-  expect_match(modals, "item('sharing', 'Sharing', store.hasAccounts() ?", fixed = TRUE)
+  expect_no_match(main, "projectButtons", fixed = TRUE)
   expect_no_match(modals, "summary", fixed = TRUE)
-  expect_match(modals, "() => openRoles()", fixed = TRUE)
 
-  # Each part is its page's own drawing, not a copy of it.
-  for (call in c("datatable.show(c, 'metadata')", "datatable.show(c, 'taxonomy')", "tree.show(c)", "sharing.show(c)",
-                 "report.show(c)", "projects.show(c)"))
+  # Each part is its module's own drawing, not a copy of it.
+  for (call in c("settings.show(c, opts)", "report.show(c)", "projects.show(c)"))
     expect_match(modals, call, fixed = TRUE, info = call)
   # It follows the project, cleans up after itself, and goes when a link
   # in it leads to another page.
   expect_match(modals, "store.on('biom'", fixed = TRUE)
-  expect_match(modals, "if (api.destroy) api.destroy();", fixed = TRUE)
+  expect_match(modals, "if (me.api.destroy) me.api.destroy();", fixed = TRUE)
   expect_match(modals, "window.addEventListener('hashchange', leave);", fixed = TRUE)
 
   # No page sends the user to a page that is gone.
@@ -916,8 +907,6 @@ test_that("a window over the page closes by its x, Escape and a click beside it,
   expect_match(css, ".modal-body { flex: 1 1 auto; min-height: 0; overflow: auto;", fixed = TRUE)
   expect_match(css, "dialog.modal.large { width: min(1240px, 96vw); height: calc(100dvh - 48px); }", fixed = TRUE)
   expect_match(css, "dialog.modal.large { width: 100vw;", fixed = TRUE)
-  # The parts' row scrolls sideways rather than overflowing the bar.
-  expect_match(css, ".project-parts { display: flex; gap: 2px; min-width: 0; margin-left: -6px; padding-right: 14px; overflow-x: auto;", fixed = TRUE)
 
   # What the page clicks for the user (a file chooser, a download) goes in
   # the dialog on top, since the page behind it is inert.
@@ -1027,36 +1016,30 @@ test_that("the upload's steps reuse the app's controls and routes, show refusals
 })
 
 
-test_that("the Summary is gone: the title edits the title and description, Sharing exports the working copy and shows the public address", {
+test_that("the Summary is gone: the title and description are the settings' Description, Sharing shows the public address", {
 
-  main    <- read_text(www("js", "main.js"))
-  actions <- read_text(www("js", "actions.js"))
-  sharing <- read_text(www("js", "pages", "sharing.js"))
+  main     <- read_text(www("js", "main.js"))
+  settings <- read_text(www("js", "settings.js"))
+  sharing  <- read_text(www("js", "pages", "sharing.js"))
 
-  # The project's title: its editors edit the title and description; others
-  # see them.
-  expect_match(main, "onclick: () => saveProject({ details: true }) }, h('span', biom.title), icon('pen', 'project-title-edit'))", fixed = TRUE)
-  expect_match(main, "onclick: () => showDetails() }, h('span', biom.title))", fixed = TRUE)
-  expect_match(actions, "export async function showDetails() {", fixed = TRUE)
+  # Editors edit the title and description in the settings; others see them.
+  expect_match(settings, "const done = await saveProject({ title: t, description: desc.html() });", fixed = TRUE)
+  expect_match(settings, "if (!biom.is_editor) {", fixed = TRUE)
   expect_match(read_text(www("js", "pages", "projects.js")), "call('/api/tree/rename'", fixed = TRUE)   # the route stays: Projects renames
   expect_match(main, "document.title = `${biom.title} | ATIMA`;", fixed = TRUE)
 
-  # Export: the working copy, in the formats the Summary offered; then the
-  # public address; with or without accounts, signed in or not.
-  expect_match(sharing, "call('/api/project/export', { what: 'biom', format, source: 'copy' })", fixed = TRUE)
-  expect_match(sharing, "button('Export', exportBiom,", fixed = TRUE)
-  for (fmt in c("value: 'hdf5' }, 'BIOM (HDF5)'", "value: 'json' }, 'BIOM (JSON)'", "value: 'tab' }, 'Tab-separated'"))
-    expect_match(sharing, fmt, fixed = TRUE, info = fmt)
-  expect_match(sharing, "biom.is_public ? h('div.link-row',", fixed = TRUE)
+  # Sharing: the public address, with or without accounts, signed in or
+  # not; Export moved to the save button's menu.
+  expect_match(sharing, "return biom.is_public ? h('div.card.share-public',", fixed = TRUE)
   expect_match(sharing, "if (!store.hasAccounts() || !store.hasAccount()) {", fixed = TRUE)
-  expect_match(sharing, "exportCard(store.get('biom')),", fixed = TRUE)
-  expect_match(sharing, "exportCard(biom),", fixed = TRUE)
+  expect_match(sharing, "publicCard(store.get('biom')),", fixed = TRUE)
+  expect_match(sharing, "publicCard(biom),", fixed = TRUE)
+  expect_no_match(sharing, "/api/project/export", fixed = TRUE)
   expect_no_match(sharing, "has no accounts, so there is nobody to share with", fixed = TRUE)
 
-  # What the Summary pointed to keeps its place: publishing under Sharing, a
-  # copy under Projects.
+  # Publishing under Sharing; a copy under Projects too, the same as Save as.
   expect_match(sharing, "button(biom.is_public ? 'Public settings' : 'Publish', publishProject", fixed = TRUE)
-  expect_match(read_text(www("js", "pages", "projects.js")), "button('Save a copy', () => saveProject({ copy: true })", fixed = TRUE)
+  expect_match(read_text(www("js", "pages", "projects.js")), "button('Save a copy', () => saveCopy(),", fixed = TRUE)
 })
 
 
@@ -1091,7 +1074,8 @@ test_that("the Metadata, Taxonomy and Tree download their part and take a replac
   expect_match(tables, "const refit = fit ? fitter(holder, table, tbody, state, () => page(), 150) : () => false;", fixed = TRUE)
   expect_match(tables, "new ResizeObserver(wait ? debounce(resized, wait) : resized).observe(holder);", fixed = TRUE)
   css <- read_text(www("css", "app.css"))
-  expect_match(css, "dialog.modal.part-metadata .modal-body, dialog.modal.part-taxonomy .modal-body { overflow: hidden;", fixed = TRUE)
+  expect_match(css, "dialog.modal.part-settings .modal-body { overflow: hidden; display: flex; flex-direction: column; }", fixed = TRUE)
+  expect_match(css, ".settings-pane.settings-metadata, .settings-pane.settings-taxonomy { overflow: hidden; display: flex; flex-direction: column; }", fixed = TRUE)
   expect_match(css, ".table-wrap.fit > .table-scroll { flex: 1 1 auto; min-height: 0; overflow: auto; }", fixed = TRUE)
 
   # The rows that fit: the space under the header in whole rows, at least
@@ -1315,7 +1299,7 @@ test_that("the control role is called \"Negative controls\" wherever it is named
   # A page's needs name roles as the Roles screen does.
   main <- read_text(www("js", "main.js"))
   expect_match(main, "const named = ids => ids.map(String).map(r => ((ROLES.find(x => x.id === r) || {}).label || r)", fixed = TRUE)
-  expect_match(main, "return `Needs the ${named(any).join(' or ')} role: set one under Roles.`;", fixed = TRUE)
+  expect_match(main, "return `Needs the ${named(any).join(' or ')} role: set one under Settings \\u203a Roles.`;", fixed = TRUE)
 
   for (file in c("js/preparation.js", "js/upload.js"))
     expect_match(read_text(www(file)), "negative controls", ignore.case = TRUE, info = file)
@@ -1371,6 +1355,77 @@ test_that("the Table tab shows one table at a time, as long as fits, with its CS
   results <- read_text(www("js", "results.js"))
   expect_match(results, "button('Copy', () => copyText(plain, 'Methods copied.')", fixed = TRUE)
   expect_match(results, "button('Copy', () => copyText(text, 'Code copied.')", fixed = TRUE)
+})
+
+
+test_that("the project's title and cog open its settings, a window of tabs; the save button saves, its menu saves as, exports and reports", {
+
+  main     <- read_text(www("js", "main.js"))
+  modals   <- read_text(www("js", "modals.js"))
+  settings <- read_text(www("js", "settings.js"))
+  save     <- read_text(www("js", "save.js"))
+  css      <- read_text(www("css", "app.css"))
+
+  # The header: one line. The title and a cog are one button, framed on
+  # hover or keyboard focus, named for what it opens; then the save button.
+  expect_match(main, "h('button.project-settings', { type: 'button', title: `${biom.title}: project settings`, 'aria-label': `Project settings: ${biom.title}`,", fixed = TRUE)
+  expect_match(main, "onclick: () => openSettings() }, h('span.project-title', biom.title), icon('gear', 'project-cog')),", fixed = TRUE)
+  expect_match(main, "saveControl(biom, buildTopbar)", fixed = TRUE)
+  for (gone in c("projectButtons", "project-parts", "project-part", "showDetails", "'unsaved'", "project-title-edit"))
+    expect_no_match(paste(main, modals, css), gone, fixed = TRUE, info = gone)
+  expect_match(css, ".project-settings:hover, .project-settings:focus-visible { border-color:", fixed = TRUE)
+  expect_match(css, ".project-cog { flex: none; font-size: 13px; opacity: .5; }", fixed = TRUE)
+  expect_false(file.exists(www("js", "pages", "summary.js")))
+
+  # The settings: six tabs in this order, each drawn once, from the module
+  # that drew its window before.
+  tabs <- all_matches(settings, "\\{ id: '\\K[a-z]+(?=',\\s+label: )")
+  expect_identical(tabs, c("description", "metadata", "taxonomy", "tree", "roles", "sharing"))
+  for (call in c("descriptionTab(pane)", "datatable.show(pane, id)", "tree.show(pane)", "rolesTab(pane)", "sharing.show(pane)"))
+    expect_match(settings, call, fixed = TRUE, info = call)
+  expect_match(settings, "if (!built[id]) {", fixed = TRUE)
+  expect_match(modals, "settings: { title: 'Project settings', show: (c, opts) => settings.show(c, opts) },", fixed = TRUE)
+  expect_match(modals, "export function openSettings(tab = 'description') { openPart('settings', { tab }); }", fixed = TRUE)
+  expect_match(modals, "if (open.id === id) { if (opts.tab && open.api.showTab) open.api.showTab(opts.tab); return; }", fixed = TRUE)
+  # Without accounts, Sharing is there only for a public project's address.
+  expect_match(settings, "return store.hasAccounts() || !!(biom && biom.is_public);", fixed = TRUE)
+  # Description and Roles save with a button and ask before closing with
+  # changes not saved; the old dialogs are gone.
+  expect_match(modals, "settings.leaveUnsaved(dirty).then(ok => { if (ok) { leaving = true; me.m.close(); } });", fixed = TRUE)
+  expect_match(settings, "dirty: () => !!ed && JSON.stringify([ed.title.value.trim(), ed.desc.html()]) !== start,", fixed = TRUE)
+  expect_match(settings, "const dirty = () => !!ed && JSON.stringify(ed.stateFor(true)) !== start;", fixed = TRUE)
+  expect_match(settings, "call('/api/project/state', { state })", fixed = TRUE)
+  expect_no_match(read_text(www("js", "pages", "confirm.js")), "export async function openRoles", fixed = TRUE)
+  expect_match(css, "dialog.modal.part-settings .modal-body { overflow: hidden; display: flex; flex-direction: column; }", fixed = TRUE)
+  # Whatever opened Roles before opens the settings on that tab.
+  for (file in c("pages/analysis.js", "pages/guided.js"))
+    expect_match(read_text(www("js", file)), "() => openSettings('roles')", fixed = TRUE, info = file)
+  for (file in own_files("\\.js$"))
+    expect_no_match(read_text(www(file)), "openRoles|under Roles, beneath|Roles page", info = file)
+
+  # Save: the working copy becomes the saved project for an editor, a copy
+  # for anyone else; disabled with nothing to save, marked with something,
+  # a tick for a moment once saved.
+  expect_match(save, "const done = biom.is_editor ? await saveProject() : await saveCopy();", fixed = TRUE)
+  expect_match(save, "disabled: !unsaved || ticked,", fixed = TRUE)
+  expect_match(save, "type: 'button', class: unsaved ? 'unsaved' : null,", fixed = TRUE)
+  expect_match(save, "icon(ticked ? 'check' : 'floppy-disk')", fixed = TRUE)
+  expect_match(read_text(www("js", "actions.js")), "call('/api/project/save',\n    { title: title ?? biom.title, description: description ?? (biom.description || '') })", fixed = TRUE)
+  expect_match(read_text(www("js", "actions.js")), "call('/api/project/save_as', { title: title.value.trim(), description: desc.html() })", fixed = TRUE)
+  # Its menu (a keyboard menu: `menu()` in widgets.js).
+  items <- all_matches(save, "\\{ label: '\\K[A-Za-z ]+(?=\\\\u2026')")
+  expect_identical(items, c("Save as", "Export", "Report"))
+  expect_match(save, "onclick: () => openPart('report') }", fixed = TRUE)
+
+  # Export: every file the server makes, of the working copy, those it can
+  # (`schema.exports`); one a project lacks a part for, disabled with why.
+  whats <- unique(all_matches(save, "what: '\\K[a-z0-9]+(?=')"))
+  expect_setequal(whats, export_whats)
+  expect_match(save, "const args = { what: it.what, source: 'copy', ...(it.format ? { format: it.format } : {}) };", fixed = TRUE)
+  expect_match(save, "const can    = new Set(((store.get('schema') || {}).exports || []).map(String));", fixed = TRUE)
+  for (why in c("'This project has no sample metadata.'", "'This project has no taxonomy.'", "'This project has no phylogenetic tree.'"))
+    expect_match(save, why, fixed = TRUE, info = why)
+  expect_match(save, "h('input', { type: 'radio', name, value: it.id, checked: it.id === chosen, disabled: !!why,", fixed = TRUE)
 })
 
 
