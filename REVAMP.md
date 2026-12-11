@@ -1990,3 +1990,25 @@ most of the gaps atima had worked around (the list sent to mieco, items
   in for the first time, say). Kept in the browser only, as the state of
   this device: the list of recent pages, the navigation open or closed,
   the table chosen on each page, and a tab's own session.
+
+- **2026-12-11, the rank atima chooses.** The features are summed by
+  default to the taxonomy's rank with the most distinct values (missing
+  and empty ones not counted; between two with as many, the finer), not
+  kept as uploaded: `auto_rank()` (R/worker.R), in the summary's
+  `detected$rank` (its key is "data13"). A project with no rank but the
+  features keeps them. The state in force says so (`rank_auto`); the
+  preparation reads "Genus (auto)", its box "auto: 179 Genera", and the
+  Preparation dialog offers "auto: Genus", "Features as uploaded" (".otu")
+  and the ranks. A stored rank is the user's: a rank's name, or ".otu"
+  (and `null` sent by the browser, the state in force for the features);
+  none stored is atima's. The browser sends the state back without the
+  rank when it is atima's (`stateToSend()`, js/store.js), so that it stays
+  so; a rank sent by name (a tool, the dialog) is the user's. A run that needs the features
+  themselves takes them in place of atima's rank (`request_needs_tree()`,
+  `tree_rank`): a function or a choice mieco says needs a tree (UniFrac,
+  Faith's PD and the other phylogenetic metrics, phylo-RPCA, the
+  phylogenetic assembly models, DPCoA, PhILR, ...), and LEfSe testing
+  every clade. So those stay on offer under atima's rank (`check_data()`
+  says there is a tree), and their R code shows the features (no
+  `count_rollup()`). A rank the user chose is kept, and a method that
+  needs a tree is not offered with it, as before.

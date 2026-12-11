@@ -82,12 +82,13 @@ state_default <- function (detected) {
     data_type   = detected[['data_type']] %||% "counts",
     roles       = guessed_group(detected),
     columns     = detected[['columns']] %||% list(),
-    preparation = preparation_default(detected[['data_type']] %||% "counts", detected[['depth']]) )
+    preparation = preparation_default(detected[['data_type']] %||% "counts", detected[['depth']], detected[['rank']]) )
   # The roles nobody chose, which a page that uses them says it chose for
   # the user (`wired_from()`), and whether the depth is atima's choice
   # (`page_auto_depth()`); not part of the state that is stored.
   attr(out, "guessed")    <- names(out[['roles']])
   attr(out, "depth_auto") <- identical(out[['preparation']][['depth']][['route']], "rarefy")
+  attr(out, "rank_auto")  <- !is.null(out[['preparation']][['rank']])
   out
 }
 
@@ -113,7 +114,8 @@ plain_detected <- function (detected) {
     data_type = if (!is.null(detected[['data_type']])) as.character(detected[['data_type']]),
     columns   = lapply(detected[['columns']], as.character),
     roles     = detected[['roles']],
-    depth     = if (!is.null(detected[['depth']])) as.integer(detected[['depth']]) )
+    depth     = if (!is.null(detected[['depth']])) as.integer(detected[['depth']]),
+    rank      = if (length(detected[['rank']]) == 1) as.character(detected[['rank']]) )
 }
 
 
@@ -122,10 +124,10 @@ plain_detected <- function (detected) {
 #' since only whole numbers can be rarefied).
 #' @param depth  The default depth (`default_depth()`).
 #' @noRd
-preparation_default <- function (data_type, depth = NULL) {
+preparation_default <- function (data_type, depth = NULL, rank = NULL) {
   list(
     samples = list(),
-    rank    = NULL,
+    rank    = rank,
     depth   = if (identical(data_type, "counts") && !is.null(depth))
       list(route = "rarefy", depth = as.integer(depth), seed = 0L)
     else
@@ -160,9 +162,17 @@ state_effective <- function (stored, detected) {
   out[['roles']] <- roles_not_ignored(out[['roles']], out[['columns']])
 
   if (!is.null(stored[['preparation']]))
-    for (key in c("samples", "rank", "depth"))
+    for (key in c("samples", "depth"))
       if (key %in% names(stored[['preparation']]))
         out[['preparation']][key] <- list(stored[['preparation']][[key]])
+
+  # The rank: one the user chose (".otu": the features as uploaded), else
+  # atima's (`auto_rank()`), which a run that needs the tree's tips takes
+  # back to the features (`request_needs_tree()`).
+  rank <- stored[['preparation']][['rank']]
+  if (is_scalar_character(rank) && nzchar(rank))
+    out[['preparation']]['rank'] <- list(if (identical(rank, ".otu")) NULL else rank)
+  rank_auto <- !(is_scalar_character(rank) && nzchar(rank)) && !is.null(out[['preparation']][['rank']])
 
   # A depth the user never chose is the default, and the default leaves the
   # control samples out of its choice (`state_default_depth()`).
@@ -176,6 +186,7 @@ state_effective <- function (stored, detected) {
     out[['preparation']][['depth']] <- list(route = "as_is")
 
   attr(out, "depth_auto") <- identical(out[['preparation']][['depth']][['route']], "rarefy") && depth_is_default(stored, detected)
+  attr(out, "rank_auto")  <- rank_auto
   out
 }
 
@@ -451,7 +462,7 @@ check_preparation <- function (prep, summary, type, fields = summary_fields(summ
   if (length(unknown) > 0) stop("has an unknown part of the preparation, '", log_truncate(unknown[[1]], 40L), "'")
 
   shown <- function (x) log_truncate(as.character(x), 60L)
-  out   <- list(samples = list(), rank = NULL)
+  out   <- list(samples = list())
 
   # Samples: a condition on each column they are chosen by (values of a
   # categorical column, a range of a numeric one; `R/prep-samples.R`).
@@ -463,13 +474,15 @@ check_preparation <- function (prep, summary, type, fields = summary_fields(summ
     out[['samples']][col] <- list(check_prep_condition(col, samples[[col]], fields[[col]], shown))
   }
 
-  # Rank: a taxonomic rank, or NULL for the features as uploaded.
+  # Rank: a taxonomic rank, or ".otu" for the features as uploaded (and
+  # `null`, as the state in force says it and as older settings did); left
+  # out, atima's (`auto_rank()`).
   rank <- prep[['rank']]
-  if (!is.null(rank) && !identical(rank, ".otu")) {
+  if (length(rank) > 0 && !identical(rank, ".otu")) {
     ranks <- setdiff(as.character(unlist(summary[['ranks']])), ".otu")
     if (!is_one_of(rank, ranks)) stop("has a rank that this project does not have")
-    out['rank'] <- list(rank)
   }
+  if (length(rank) > 0) out[['rank']] <- rank else if ("rank" %in% names(prep)) out[['rank']] <- ".otu"
 
   # Depth. Left out, it is the default: rarefied to the detected depth, for
   # counts.
@@ -629,7 +642,7 @@ preparation_text <- function (state, summary = NULL) {
   prep  <- state[['preparation']]
   parts <- character(0)
 
-  parts <- c(parts, if (is.null(prep[['rank']])) "Features as uploaded" else prep[['rank']])
+  parts <- c(parts, if (is.null(prep[['rank']])) "Features as uploaded" else if (isTRUE(attr(state, "rank_auto"))) paste0(prep[['rank']], " (auto)") else prep[['rank']])
 
   kept <- vapply(names(prep[['samples']]), FUN.VALUE = character(1), function (col) prep_condition_short(col, prep[['samples']][[col]]))
   parts <- c(parts, if (length(kept)) paste(paste(kept, collapse = ", "), "samples") else "all samples")
@@ -679,7 +692,9 @@ preparation_short <- function (prep, state, sizes = list(), auto = FALSE) {
       paste0("Rarefied to ", big(depth[['depth']]), if (!is.null(nk) && !is.null(ns)) sprintf(" (%s/%s)", big(nk), big(ns)))
     else if (identical(state[['data_type']], "counts")) "Not rarefied"
     else { type <- data_type_short(state[['data_type']]); paste0(toupper(substr(type, 1, 1)), substring(type, 2)) }
-  paste0(one, "\n", if (auto) "auto: ", two)
+  # The rank atima chose (`auto_rank()`) says so too.
+  rank_auto <- isTRUE(attr(state, "rank_auto")) && !is.null(prep[['rank']]) && identical(prep[['rank']], state[['preparation']][['rank']])
+  paste0(if (rank_auto) "auto: ", one, "\n", if (auto) "auto: ", two)
 }
 
 
@@ -947,3 +962,15 @@ guess_roles <- function (metadata) {
 
   out
 }
+
+
+#' The state with the features as uploaded in place of the rank atima chose
+#' (`auto_rank()`): for a run that needs the tree's tips.
+#' @noRd
+state_features <- function (state) {
+  if (!isTRUE(attr(state, "rank_auto"))) return (state)
+  state[['preparation']]['rank'] <- list(NULL)
+  attr(state, "rank_auto") <- FALSE
+  state
+}
+

@@ -80,7 +80,7 @@ test_that("Reads and rarefaction runs, by default and with other settings", {
   op <- local_open_project()
   page_check_state(op, roles = list(group = list("Body Site")))
 
-  body <- page_check(op, "reads", text = "Rarefaction", code = c("rarefaction_curve(biom", "plot_curve(rarefaction"))
+  body <- page_check(op, "reads", text = "Rarefaction", code = c("rarefaction_curve(genera", "plot_curve(rarefaction"))
   expect_no_match(body$code, "rarefy(", fixed = TRUE)          # the counts before rarefying
   expect_match(body$preparation, "before rarefying")
 
@@ -93,7 +93,7 @@ test_that("Zeros runs, by default and at another rank", {
 
   op <- local_open_project()
 
-  body <- page_check(op, "zeros", text = "Zero", code = c("zero_pattern(biom)", "plot_heatmap(zeros"))
+  body <- page_check(op, "zeros", text = "Zero", code = c("zero_pattern(genera)", "plot_heatmap(zeros"))
   expect_identical(unlist(body$tables[[1]]$columns), c("feature", "zero_fraction"))
   page_check(op, "zeros", list(preparation = list(rank = "Genus"), plot = list(type = "heatmap", args = list(n_features = 20))),
     code = c("genera <- count_rollup(biom, \"Genus\")", "zero_pattern(genera)", "n_features = 20"), formats = "png")

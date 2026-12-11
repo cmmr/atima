@@ -499,12 +499,15 @@ export function show(container, id, settings = null, embed = null) {
    * (`step.name` names the step); a method's or metric's name, a column's; a value chosen
    * automatically, once known. `.rank` is the preparation's rank.
    */
+  /** The rank in force: this page's own, else the project's (atima's, unless chosen); null for the features. */
+  function rankNow() {
+    const own  = (st.preparation || {}).rank;
+    const r    = own || ((store.get('biom').state || {}).preparation || {}).rank;
+    return r && r !== '.otu' ? r : null;
+  }
+
   function wordOf(name) {
-    const biom = store.get('biom');
-    if (name === '.rank') {
-      const r = (st.preparation || (biom.state || {}).preparation || {}).rank;
-      return r && r !== '.otu' ? r : null;
-    }
+    if (name === '.rank') return rankNow();
     const [only, param] = name.includes('.') ? name.split('.') : [null, name];
     const now  = currentPlot();
     const pl   = now && S.plotFor(schema, now.step, now.type);
@@ -602,7 +605,7 @@ export function show(container, id, settings = null, embed = null) {
   function drawControls() {
     drawAbout();
     const biom = store.get('biom');
-    const rank = (st.preparation || (biom.state || {}).preparation || {}).rank || '.otu';
+    const rank = rankNow() || '.otu';
     const env  = { biom, features: (biom.taxa || {})[rank] || [], ranks: S.coarserRanks(biom, rank), palette: openPalette };
     const ans  = said();
 
@@ -1227,7 +1230,10 @@ export function show(container, id, settings = null, embed = null) {
     // The depth is atima's when neither this page nor the project sets one.
     const autoDepth = !(st.preparation && st.preparation.depth) && !(((biom.stored || {}).preparation || {}).depth) &&
       (now.depth || {}).route === 'rarefy';
-    const done = await editPreparation(now, { notes: prepNotes, autoDepth });
+    // The rank is atima's when neither this page nor the project chose one.
+    const autoRank = !(st.preparation && st.preparation.rank) && !(((biom.stored || {}).preparation || {}).rank);
+    now.rank = rankNow();
+    const done = await editPreparation(now, { notes: prepNotes, autoDepth, autoRank });
     if (!done || gone) return;
     if (done.scope === 'page') { st = { ...st, preparation: done.preparation }; prepSaid = null; drawPrep(null); changed(); return; }
     st = { ...st, preparation: null };

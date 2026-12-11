@@ -285,7 +285,7 @@ test_that("Test runs on the demo data: figures, table, Methods and R code that g
   code <- body$code
   # (What mieco chose for an argument left to it, the pseudocount, is
   # written too, so the call may wrap.)
-  expect_match(code, "linda\\(biom,\\s+formula = \"~Sex \\+ Age\",\\s+term = \"Sex\"")
+  expect_match(code, "linda\\(genera,\\s+formula = \"~Sex \\+ Age\",\\s+term = \"Sex\"")
   expect_no_match(code, "rarefy(", fixed = TRUE)
   expect_no_match(code, "da_test(", fixed = TRUE)
   expect_match(code, "plot_volcano(test", fixed = TRUE)
@@ -322,7 +322,7 @@ test_that("Test runs other methods: a group method, ANCOM, ANCOM-BC2 and DESeq2,
   # A Wilcoxon test of two of the body sites, without the covariates.
   da_set_state(op, roles = list(group = list("Sex"), covariates = list("Age")))
   wil <- da_run(op, "da-test", list(steps = list(test = list(test = "da_wilcoxon"))))
-  expect_match(wil$code, "da_wilcoxon\\(biom,\\s+groups = \"Sex\"")
+  expect_match(wil$code, "da_wilcoxon\\(genera,\\s+groups = \"Sex\"")
   expect_no_match(wil$code, "Age", fixed = TRUE)
   expect_match(wil$methods$text, "Wilcoxon")
   env <- da_eval_code(op, wil$code)
@@ -338,7 +338,7 @@ test_that("Test runs other methods: a group method, ANCOM, ANCOM-BC2 and DESeq2,
 
   # ANCOM-BC2 with the covariate, and DESeq2 on the counts.
   bc2 <- da_run(op, "da-test", list(steps = list(test = list(test = "ancombc2"))))
-  expect_match(bc2$code, "ancombc2(biom", fixed = TRUE)
+  expect_match(bc2$code, "ancombc2(genera", fixed = TRUE)
   expect_match(bc2$code, "Age", fixed = TRUE)
   expect_true(any(grepl("Lin", unlist(bc2$methods$references))))
 
@@ -437,7 +437,7 @@ test_that("Sensitivity runs on the demo data with ANCOM-BC2, a Wilcoxon test and
   expect_true(any(grepl("Lin", unlist(body$methods$references))))
 
   # The code runs on its own, with the base run's groups and data.
-  expect_match(body$code, "da_sensitivity\\(biom,\\s+test = \"ancombc2\"")
+  expect_match(body$code, "da_sensitivity\\(genera,\\s+test = \"ancombc2\"")
   expect_match(body$code, "groups = \"Sex\"", fixed = TRUE)
   expect_match(body$code, "data = biom", fixed = TRUE)
   env <- da_eval_code(op, body$code)
@@ -457,7 +457,7 @@ test_that("Sensitivity runs on the demo data with ANCOM-BC2, a Wilcoxon test and
   # Other methods: a Wilcoxon test over pseudocounts, and the
   # Dirichlet-multinomial t-test over scale uncertainties.
   wil <- da_run(op, "sensitivity", list(steps = list(sensitivity = list(test = "da_wilcoxon", pseudocount = c(0.5, 1)))))
-  expect_match(wil$code, "da_sensitivity\\(biom,\\s+test = \"da_wilcoxon\"")
+  expect_match(wil$code, "da_sensitivity\\(genera,\\s+test = \"da_wilcoxon\"")
   expect_match(wil$methods$text, "Wilcoxon")
   env <- da_eval_code(op, wil$code)
   expect_identical(nrow(as.data.frame(env$sensitivity)), wil$tables[[1]]$n_rows)
@@ -470,7 +470,7 @@ test_that("Sensitivity runs on the demo data with ANCOM-BC2, a Wilcoxon test and
   # MaAsLin 2 takes no pseudocount: its zero replacements are varied
   # instead, chosen in a multiple choice.
   maas <- da_run(op, "sensitivity", list(steps = list(sensitivity = list(test = "maaslin2", zeros = c("mult", "czm")))))
-  expect_match(maas$code, "da_sensitivity\\(biom,\\s+test = \"maaslin2\"")
+  expect_match(maas$code, "da_sensitivity\\(genera,\\s+test = \"maaslin2\"")
   expect_true(any(grepl("^zeros = ", da_table_df(maas$tables[[1]])$setting)))
 })
 
@@ -516,12 +516,13 @@ test_that("Log ratios: the function is a choice, and the features come from a ra
   expect_identical(paste(schema$plots[[1]]$step, schema$plots[[1]]$type), "ratio log_ratio")
   expect_true("ranking rank" %in% vapply(schema$plots, function (p) paste(p$step, p$type), ""))
 
-  # Left empty, both sides are worked out; a side the user chose is kept.
+  # Left empty, both sides are worked out; a side the user chose (a genus:
+  # atima's rank) is kept.
   r <- check_page_request("log-ratios", list(), summary, state)
   expect_identical(r$needed, c("ranking", "ratio"))
   expect_identical(r$steps$ratio$derive, c("numerator", "denominator"))
   expect_identical(r$plot$args$groups, "Sex")
-  r <- check_page_request("log-ratios", list(steps = list(ratio = list(method = "balance", numerator = list("Unc01yki")))), summary, state)
+  r <- check_page_request("log-ratios", list(steps = list(ratio = list(method = "balance", numerator = list(as.character(summary$taxa$Genus[[1]]))))), summary, state)
   expect_identical(r$steps$ratio[c("fn", "derive")], list(fn = "balance", derive = "denominator"))
   expect_null(r$steps$ratio$args$method)
   expect_match(check_page_request("log-ratios", list(steps = list(ratio = list(numerator = list("No such feature")))), summary, state)$needs[[1]]$message, "No such feature")
@@ -680,7 +681,9 @@ test_that("LEfSe tests every clade of the taxonomy by default, and draws its cla
 
   # The features summed to a rank hold no taxonomy: off, with why; and a
   # project without a taxonomy has none to test.
+  # A rank the user chose (not atima's: `rank_auto`).
   genus <- utils::modifyList(state, list(preparation = list(rank = "Genus")), keep.null = TRUE)
+  attr(genus, "rank_auto") <- FALSE
   sw    <- Find(function (p) p$name == "taxonomy", da_step(page_schema("da-test", summary, genus), "test")$methods$lefse)
   expect_false(sw$default)
   expect_match(sw$off, "summed to Genus")

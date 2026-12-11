@@ -121,6 +121,7 @@ test_that("the Methods paragraph says what atima did, what mieco did, and cites 
   expect_match(text, paste0(
     "^Only samples whose Body Site was 'Saliva' or 'Stool' were analysed \\(20 of the 50 samples\\)\\. ",
     "Each sample's counts were rarefied to 1,183 reads \\(rarefy\\(depth = 1183\\)\\), which left out 1 sample with fewer reads\\. ",
+    "The counts of the features were summed by Genus, features with none being pooled as 'Unassigned' \\(count_rollup\\(\\)\\)\\. ",
     "This preparation was chosen for this analysis alone \\(the samples\\)\\. Dissimilarities" ))
   expect_match(text, "Bray-Curtis", fixed = TRUE)
   expect_match(text, "Permutational Multivariate Analysis of Variance", fixed = TRUE)

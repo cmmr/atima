@@ -64,6 +64,10 @@ work_page <- function (ctx, file, out_dir, page, request, state, image, checked 
 
   def <- page_def(page)
 
+  # A run that needs the tree's tips takes the features as uploaded, not
+  # the rank atima chose (`request_needs_tree()`).
+  if (isTRUE(request[['tree_rank']])) state <- state_features(state)
+
   # What the controls still need, found by the checks or by mieco when a
   # step or the plot ran (an input error): no figure, and no error.
   needing <- function (needs) list(

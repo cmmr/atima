@@ -17,6 +17,7 @@ import { h, fill, icon, newId } from '../dom.js';
 import { picker } from '../widgets.js';
 import { confirmDue } from '../actions.js';
 import { ROLES } from '../roles.js';
+import { stateToSend } from '../store.js';
 
 export const TYPES = [
   { id: 'counts',      label: 'Counts',               help: 'Whole numbers of reads for each feature. They can be rarefied, and every method applies.' },
@@ -152,7 +153,7 @@ export function rolesEditor(biom, { onchange = () => {} } = {}) {
   // Skipping stores the detected data type and no roles; it counts as
   // confirmed all the same, so that the screen is not shown again.
   function stateFor(full) {
-    const prep = state.preparation || {};
+    const prep = { ...(stateToSend(biom).preparation || {}) };
     const kind = full ? type : (detected.data_type || 'counts');
     return {
       confirmed: true, data_type: kind,

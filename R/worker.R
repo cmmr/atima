@@ -363,6 +363,8 @@ biom_summary <- function (biom, colors = list()) {
 
   detected <- detect_project(parts[['counts']], parts[['metadata']])
   D[['detected']] <- list(
+    # The rank the features are summed to by default (`auto_rank()`).
+    rank      = if (!is.null(r <- auto_rank(parts[['taxonomy']], biom$ranks))) unbox(r),
     data_type = unbox(detected[['data_type']]),
     columns   = lapply(detected[['columns']], unbox),
     roles     = lapply(detected[['roles']], function (x) if (is.list(x)) list(column = unbox(x[['column']]), levels = as.character(x[['levels']])) else as.character(x)),
@@ -380,13 +382,33 @@ biom_summary <- function (biom, colors = list()) {
 feature_unclassified <- "Unassigned"
 
 
+#' The rank the features are summed to by default: of the taxonomy's ranks
+#' other than the features themselves, the one with the most distinct
+#' values (missing and empty ones not counted); between two with as many,
+#' the finer (the later). NULL when the taxonomy has no rank but the
+#' features.
+#' @param taxonomy  The taxonomy, a data frame with `.otu` and a column a rank.
+#' @param ranks     The ranks, coarsest first (`.otu` among them).
+#' @noRd
+auto_rank <- function (taxonomy, ranks) {
+  ranks <- setdiff(intersect(as.character(ranks), names(taxonomy)), ".otu")
+  if (length(ranks) == 0) return (NULL)
+  n <- vapply(ranks, function (r) {
+    v <- as.character(taxonomy[[r]])
+    length(unique(v[!is.na(v) & nzchar(trimws(v))]))
+  }, numeric(1))
+  if (max(n) < 1) return (NULL)
+  ranks[[max(which(n == max(n)))]]
+}
+
+
 #' The cached summary of a stored file. The number in the key is the
 #' version of the summary's layout; change it when `biom_summary()` returns
 #' something different.
 #' @param file  The stored file: its path or its name in the store.
 #' @noRd
 cached_summary <- function (ctx, file, biom = NULL, colors = NULL) {
-  key <- sprintf("data12_%s", sub("\\.biom$", "", basename(file)))
+  key <- sprintf("data13_%s", sub("\\.biom$", "", basename(file)))
   with_cache(worker_cache(ctx), key, biom_summary(
     biom   = biom %||% read_biom(ctx, stored_path(ctx, file)),
     colors = colors %||% read_colors(stored_path(ctx, file)) ))

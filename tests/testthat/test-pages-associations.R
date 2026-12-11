@@ -47,14 +47,14 @@ test_that("Network draws the network of the associations, and tables its feature
   body <- expect_page_works(op, "network")
   expect_identical(body$plot$type, "network")
   expect_identical(body$tables[[1]]$columns[[1]], "feature")
-  expect_match(body$code, "<- sparcc(biom)", fixed = TRUE)
+  expect_match(body$code, "<- sparcc(genera)", fixed = TRUE)
   # The threshold mieco chose is written, as it ran.
   expect_match(body$code, "<- assoc_network(assoc", fixed = TRUE)
   expect_match(body$methods$text, "SparCC")
 
   # Another method, with an argument of its own.
   body <- expect_page_works(op, "network", list(steps = list(assoc = list(method = "rho_p"), net = list(threshold = 0.5))), plots = FALSE)
-  expect_match(body$code, "rho_p(biom", fixed = TRUE)
+  expect_match(body$code, "rho_p(genera", fixed = TRUE)
 })
 
 

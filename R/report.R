@@ -69,6 +69,7 @@ owner_sql <- function (sql, owner) gsub("{owner}", owner[['col']], sql, fixed = 
 visit_settings <- function (page, request, state) {
 
   def   <- page_def(page)
+  if (isTRUE(request[['tree_rank']])) state <- state_features(state)
   steps <- lapply(request[['steps']][request[['needed']]], function (s) list(fn = s[['fn']], args = s[['args']]))
   prep  <- page_preparation(def, state, request[['preparation']])
 

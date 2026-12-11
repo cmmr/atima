@@ -245,7 +245,9 @@ test_that("a composition plot groups its features at a coarser rank of the taxon
   bars <- comp_step(page_schema("stacked-bars", summary, state), "bars")
   expect_identical(comp_param(bars, "feature_groups")$type, "rank")
   expect_true("n_feature_groups" %in% vapply(bars$params, `[[`, "", "name"))
-  expect_identical(check_data(summary, state)$ranks, c("Kingdom", "Phylum", "Class", "Order", "Family", "Genus"))
+  # Coarser than the rank atima chose (Genus); with the features, every rank.
+  expect_identical(check_data(summary, state)$ranks, c("Kingdom", "Phylum", "Class", "Order", "Family"))
+  expect_identical(check_data(summary, comp_state(summary, preparation = list(rank = ".otu")))$ranks, c("Kingdom", "Phylum", "Class", "Order", "Family", "Genus"))
   expect_identical(check_data(summary, comp_state(summary, preparation = list(rank = "Family")))$ranks, c("Kingdom", "Phylum", "Class", "Order"))
 
   # The worker is told to give each feature's group at that rank.
@@ -279,12 +281,12 @@ test_that("Stacked bars by phylum, and Core features with the core's abundance t
   set_roles(op, list(group = "Body Site"))
 
   page_check(op, "stacked-bars", list(steps = list(bars = list(feature_groups = "Phylum", n_feature_groups = 3))), formats = "png", code = c(
-    "plot_composition(biom,", "feature_groups = \"Phylum\"", "n_feature_groups = 3"))
+    "plot_composition(genera,", "feature_groups = feature_groups", "n_feature_groups = 3"))
 
   body <- page_run(op, "core", list(steps = list(test = TRUE), plot = list(step = "test", type = "box")))
   expect_identical(body$plot, list(step = "test", type = "box"))
   expect_identical(vapply(body$plots, `[[`, "", "step"), c("core", "test"))
   expect_page_result(op, "core", body, c("core", "test"), refs = 1,
     words = "total relative abundance of the core features",
-    calls = c("<- core_abundance(biom)", "alpha_kruskal(abundance, groups = \"Body Site\", data = biom)"))
+    calls = c("<- core_abundance(genera)", "alpha_kruskal(abundance, groups = \"Body Site\", data = biom)"))
 })

@@ -56,7 +56,8 @@ switch_names <- function () {
 switch_off <- function (name, data) {
   rank <- attr(data, "rank") %||% ".otu"
   if (identical(name, "taxonomy")) {
-    if (!identical(rank, ".otu"))
+    # A rank of atima's choosing gives way to the features (`request_needs_tree()`).
+    if (!identical(rank, ".otu") && !isTRUE(attr(data, "rank_auto")))
       return (sprintf(paste(
         "Every clade is summed from the features as they are, and the features are summed to %s here:",
         "set the rank to the features themselves to test every clade." ), rank))

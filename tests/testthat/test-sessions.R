@@ -19,7 +19,7 @@ test_that("a first visit opens the oldest public project as a guest", {
   expect_identical(resp$status, 200L)
 
   body <- response_json(resp)
-  expect_named(body, c("tree", "BIOM", "CONF"))
+  expect_named(body, c("tree", "BIOM", "PREFS", "CONF"))
   expect_identical(body$CONF$auth, "oidc")
   expect_true(body$CONF$is_guest)
   expect_false(body$CONF$is_admin)

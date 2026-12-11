@@ -66,7 +66,7 @@ export function prepLine(text, onclick, { short = null, own = false, notes = 0, 
  *   and the roles), which the depth reads as "auto: <depth>" and which the
  *   user can go back to.
  */
-export async function editPreparation(prep, { allowPage = true, notes = [], autoDepth = false } = {}) {
+export async function editPreparation(prep, { allowPage = true, notes = [], autoDepth = false, autoRank = false } = {}) {
 
   const biom   = store.get('biom');
   const state  = biom.state || {};
@@ -88,9 +88,13 @@ export async function editPreparation(prep, { allowPage = true, notes = [], auto
   // Features and depth.
 
   const rankId = newId('rank');
+  // The rank: atima's ("auto: Genus", the rank with the most taxa, left out
+  // of what is kept), the features as uploaded (".otu"), or one chosen.
+  const autoR  = (biom.detected || {}).rank || null;
   const rank   = h('select.prep-rank', { id: rankId },
-    h('option', { value: '' }, 'Features as uploaded'),
-    ranks.map(r => h('option', { value: r, selected: prep.rank === r }, r)));
+    autoR ? h('option', { value: '', selected: autoRank }, `auto: ${autoR}`) : null,
+    h('option', { value: autoR ? '.otu' : '', selected: !autoRank && !prep.rank }, 'Features as uploaded'),
+    ranks.map(r => h('option', { value: r, selected: !autoRank && prep.rank === r }, r)));
 
   // Rarefying: its own control, which the upload's steps use too.
   const dc = depthControl({ biom, depth: prep.depth, autoDepth, counts, notes, samples });
@@ -180,7 +184,7 @@ export async function editPreparation(prep, { allowPage = true, notes = [], auto
   // this page only, the project's.
   const read = () => {
     const d = dc.read();
-    return { samples: samples(), rank: rank.value || null, ...(d ? { depth: d } : {}) };
+    return { samples: samples(), ...(rank.value ? { rank: rank.value } : {}), ...(d ? { depth: d } : {}) };
   };
   const check = dc.check;
 
@@ -337,7 +341,7 @@ export function depthControl({ biom, depth: given = null, autoDepth = false, cou
  * preparation. Resolves to true when it was stored.
  */
 export async function savePreparation(preparation) {
-  const state = { ...(store.get('biom').state || {}), preparation };
+  const state = { ...store.stateToSend(), preparation };
   try { await call('/api/project/state', { state }); return true; }
   catch (err) { showError(err); return false; }
 }

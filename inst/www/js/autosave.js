@@ -23,7 +23,7 @@ export function inTurn(fn) {
  */
 export function saveState(change) {
   return inTurn(async () => {
-    const state = change(structuredClone((store.get('biom') || {}).state || {}));
+    const state = change(store.stateToSend());
     await call('/api/project/state', { state });
     return true;
   });

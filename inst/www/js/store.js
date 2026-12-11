@@ -61,3 +61,16 @@ export function hasAccount() { return !!state.conf && !state.conf.is_guest; }
 
 /** Does this server have accounts at all? */
 export function hasAccounts() { return !!state.conf && state.conf.auth === 'oidc'; }
+
+
+/**
+ * The project's state in force, to send back changed (`/api/project/state`):
+ * without the rank when it is atima's choice (the stored state has none),
+ * so that it stays atima's (R/project-state.R, `auto_rank()`).
+ */
+export function stateToSend(biom = state.biom) {
+  const out  = structuredClone((biom && biom.state) || {});
+  const kept = ((biom && biom.stored) || {}).preparation || {};
+  if (out.preparation && !kept.rank) delete out.preparation.rank;
+  return out;
+}

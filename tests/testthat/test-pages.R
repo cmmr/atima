@@ -400,7 +400,9 @@ test_that("mieco is told only what the main process knows exactly of the prepara
   # Every sample, as it is: the samples, each level's, the features.
   expect_identical(as_is$n_samples, 50L)
   expect_identical(sum(site$n) + site$n_missing, 50)
-  expect_identical(as_is$n_features, 490L)
+  # The features at the rank atima chose (Genus), the tree still there for
+  # a method that needs it (the run then takes the features themselves).
+  expect_identical(as_is$n_features, as.integer(summary$n_taxa[["Genus"]]))
   expect_true(as_is$tree)
   expect_identical(as_is$values, "counts")
 

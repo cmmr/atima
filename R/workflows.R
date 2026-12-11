@@ -742,20 +742,24 @@ workflow_preset <- function (preset, def, summary, state, facts) {
   if (!is.null(p <- preset[['preparation']])) {
     prep  <- state[['preparation']][c("samples", "rank", "depth")]
     names(prep) <- c("samples", "rank", "depth")
+    # The project's rank, as a page's: ".otu" for the features; atima's own
+    # choice is left to the page (none given).
+    prep['rank'] <- list(if (isTRUE(attr(state, "rank_auto"))) NULL else (prep[['rank']] %||% ".otu"))
     given <- FALSE
     if (!is.null(p[['rank']])) {
       ranks <- as.character(unlist(summary[['ranks']]))
       hit   <- Find(function (r) r %in% ranks, as.character(unlist(p[['rank']])))
-      if (!is.null(hit)) { prep['rank'] <- list(if (hit == ".otu") NULL else hit); given <- TRUE }
+      if (!is.null(hit)) { prep['rank'] <- list(hit); given <- TRUE }
     }
     for (part in intersect(c("samples", "depth"), names(p))) { prep[[part]] <- p[[part]]; given <- TRUE }
-    if (identical(prep[['rank']], state[['preparation']][['rank']]) && !any(c("samples", "depth") %in% names(p))) given <- FALSE
+    if (identical(prep[['rank']], state[['preparation']][['rank']] %||% ".otu") && !isTRUE(attr(state, "rank_auto")) && !any(c("samples", "depth") %in% names(p))) given <- FALSE
     # A page that uses the counts before rarefying keeps doing so: a
     # preparation given for the page replaces the page's own.
     if (!is.null(def[['prep']][['depth']])) prep[['depth']] <- def[['prep']][['depth']]
     if (!given) prep <- NULL
   }
   prep_state <- if (is.null(prep)) state else utils::modifyList(state, list(preparation = page_preparation(def, state, prep)), keep.null = TRUE)
+  if (!is.null(prep)) attr(prep_state, "rank_auto") <- isTRUE(attr(state, "rank_auto")) && length(prep[['rank']]) == 0
   ctx        <- page_choice_context(def, summary, prep_state, prep)
   wired      <- wired_defaults(def[['wired']], state)
   data       <- check_data(summary, prep_state, role_columns(def, state))

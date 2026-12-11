@@ -109,7 +109,7 @@ const quoted = cols => cols.map(c => `"${c}"`).join(', ');
 export async function confirmRole(roleId, cols) {
   const biom = store.get('biom');
   if (!biom || !ROLES.some(r => r.id === roleId)) return false;
-  const state = { ...(biom.state || {}), roles: rolesWith(biom, { role: roleId, all: false }, [].concat(cols)) };
+  const state = { ...store.stateToSend(biom), roles: rolesWith(biom, { role: roleId, all: false }, [].concat(cols)) };
   try { await call('/api/project/state', { state }); }
   catch (err) { showError(err); return false; }
   return true;
@@ -156,7 +156,7 @@ export async function followChoice(schema, name, value, anchor = () => null) {
     }
   }
 
-  const state = { ...(biom.state || {}), roles: rolesWith(biom, link, cols) };
+  const state = { ...store.stateToSend(biom), roles: rolesWith(biom, link, cols) };
   try { await call('/api/project/state', { state }); }
   catch (err) { showError(err); return false; }
   notify(now === null

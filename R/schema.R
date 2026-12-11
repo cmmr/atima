@@ -1142,7 +1142,14 @@ page_preparation <- function (def, state, override = NULL) {
     if (!is.null(def[['prep']][['depth']])) prep[['depth']] <- def[['prep']][['depth']]
     return (prep)
   }
-  for (key in names(override)) prep[key] <- list(override[[key]])
+  for (key in names(override)) {
+    # A page's rank: ".otu", the features as uploaded; none, the shared one.
+    if (identical(key, "rank")) {
+      if (length(override[['rank']]) > 0) prep['rank'] <- list(if (identical(override[['rank']], ".otu")) NULL else override[['rank']])
+      next
+    }
+    prep[key] <- list(override[[key]])
+  }
   prep
 }
 
@@ -1213,12 +1220,15 @@ check_data <- function (summary, state, made = list()) {
         columns = columns,
         ranks   = taxonomy_ranks(summary[['ranks']], rank),
         # The features summed to a rank are not the tree's tips: that
-        # table has no tree (`prepare_table()`).
-        tree    = isTRUE(as.logical(summary[['tree']])) && identical(rank, ".otu") ),
+        # table has no tree (`prepare_table()`). A rank of atima's choosing
+        # gives way to the features where a method needs the tree
+        # (`request_needs_tree()`), so the tree is there for those.
+        tree    = isTRUE(as.logical(summary[['tree']])) && (identical(rank, ".otu") || isTRUE(attr(state, "rank_auto"))) ),
       if (exact) list(features = features, n_features = as.integer(n_feat)),
       if (length(n) == 1 && !is.na(n)) list(n_samples = as.integer(n)),
       if (values %in% c("counts", "proportions", "abundances")) list(values = values) ),
-    features = features, n_samples = summary[['n_samples']], rank = rank )
+    features = features, n_samples = summary[['n_samples']], rank = rank,
+    rank_auto = isTRUE(attr(state, "rank_auto")) )
 }
 
 
@@ -1424,13 +1434,46 @@ check_page_request <- function (id, request, summary, state) {
       chosen_columns(name, def[['chain']][[name]], wired, out[[name]][['wired_here']], out[[name]][['args']]))),
     chosen_columns("plot", NULL, wired, plot[['wired_here']], plot[['args']]) )
 
-  list(
-    steps       = out[needed],
-    needed      = needed,
-    plot        = plot,
-    preparation = preparation,
-    made        = made,
-    chosen      = chosen )
+  c(
+    list(
+      steps       = out[needed],
+      needed      = needed,
+      plot        = plot,
+      preparation = preparation,
+      made        = made,
+      chosen      = chosen ),
+    # A rank of atima's choosing gives way to the features themselves where
+    # a step needs the tree's tips (UniFrac, Faith's PD, ...): a table summed
+    # to a rank has no tree.
+    if (isTRUE(attr(x[['prep_state']], "rank_auto")) && request_needs_tree(c(out[needed], list(plot))))
+      list(tree_rank = TRUE) )
+}
+
+
+#' Does a request need the features as uploaded: a step (or the plot) whose
+#' function needs a tree, or that is given a choice that does (mieco's
+#' `needs`), or LEfSe testing every clade (its `taxonomy` switch, which
+#' sums the features itself)?
+#' @param steps  Checked steps (and the plot): `list(fn, args)` each.
+#' @noRd
+request_needs_tree <- function (steps) {
+  needs <- function (x) isTRUE(as.logical(x[['needs']][['tree']] %||% FALSE))
+  for (s in steps) {
+    fn <- s[['fn']]
+    if (!is_scalar_character(fn)) next
+    if (isTRUE(s[['args']][['taxonomy']])) return (TRUE)
+    entry <- tryCatch(mieco_entry(fn), error = function (e) NULL)
+    if (is.null(entry)) next
+    if (needs(entry)) return (TRUE)
+    params <- c(entry[['params']], unlist(lapply(entry[['kinds']], function (k) k[['args']]), recursive = FALSE))
+    for (p in params) {
+      v <- s[['args']][[p[['name']]]]
+      if (!is.list(p[['choices']]) || length(v) == 0) next
+      hit <- Filter(function (ch) is.list(ch) && needs(ch) && as.character(ch[['id']] %||% "") %in% as.character(unlist(v)), p[['choices']])
+      if (length(hit) > 0) return (TRUE)
+    }
+  }
+  FALSE
 }
 
 
@@ -1464,6 +1507,8 @@ page_request_setup <- function (id, request, summary, state) {
     preparation <- check_preparation(request[['preparation']], summary, state[['data_type']])
 
   prep_state <- utils::modifyList(state, list(preparation = page_preparation(def, state, preparation)), keep.null = TRUE)
+  # The rank is atima's (`auto_rank()`) unless the page or the project chose one.
+  attr(prep_state, "rank_auto") <- isTRUE(attr(state, "rank_auto")) && length(preparation[['rank']]) == 0
   made       <- role_columns(def, state)
 
   list(

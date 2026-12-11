@@ -1755,3 +1755,18 @@ test_that("preferences are the account's, kept here too: a change is sent once a
   expect_identical(ctx$get("JSON.stringify(sent)"), '[{"key":"ask_roles","value":"always"}]')
   expect_identical(ctx$get("JSON.parse(stored['atima.prefs']).download.format"), "svg")
 })
+
+
+test_that("the Preparation dialog offers atima's rank as auto, and the state goes back without it", {
+  prep <- read_text(www("js", "preparation.js"))
+  expect_match(prep, "autoR ? h('option', { value: '', selected: autoRank }, `auto: ${autoR}`) : null,", fixed = TRUE)
+  expect_match(prep, "h('option', { value: autoR ? '.otu' : '', selected: !autoRank && !prep.rank }, 'Features as uploaded'),", fixed = TRUE)
+  expect_match(prep, "return { samples: samples(), ...(rank.value ? { rank: rank.value } : {}), ...(d ? { depth: d } : {}) };", fixed = TRUE)
+  ctx <- V8::v8()
+  ctx$eval(gsub("(^|\n)export ", "\\1", sub("(?s)^.*?(export function stateToSend)", "\\1", read_text(www("js", "store.js")), perl = TRUE)))
+  ctx$eval("const state = {}; const structuredClone = x => JSON.parse(JSON.stringify(x));")
+  expect_identical(ctx$get("JSON.stringify(stateToSend({ state: { preparation: { rank: 'Genus', samples: {} } }, stored: {} }).preparation)"), '{"samples":{}}')
+  expect_identical(ctx$get("stateToSend({ state: { preparation: { rank: 'Family' } }, stored: { preparation: { rank: 'Family' } } }).preparation.rank"), "Family")
+  for (f in c("autosave.js", "preparation.js", "roles.js"))
+    expect_match(read_text(www("js", f)), "stateToSend(", fixed = TRUE, info = f)
+})
