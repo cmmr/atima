@@ -51,7 +51,7 @@ local_mcp <- function (env = parent.frame()) {
   REQ <- local_test_req(env, auth = "none")
   REQ$CONFIG$base_url <- "http://127.0.0.1:8080"
 
-  db_seed(REQ$DB, REQ$CONFIG)
+  test_seed(REQ$DB, REQ$CONFIG)
 
   app <- test_app(REQ)
 

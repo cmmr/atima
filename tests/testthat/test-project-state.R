@@ -232,7 +232,7 @@ test_that("a role cannot name an ignored column, and a role whose column is igno
 test_that("the state is saved with the project, and a copy keeps it", {
 
   REQ <- local_test_req(auth = "none")
-  db_seed(REQ$DB, REQ$CONFIG)
+  test_seed(REQ$DB, REQ$CONFIG)
   app <- test_app(REQ)
 
   resp    <- handle_request(fake_request("POST", "/api/session/init", list()), app)

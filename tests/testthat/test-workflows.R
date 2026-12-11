@@ -457,13 +457,15 @@ test_that("environmental gradient runs end to end on gems", {
 })
 
 
-test_that("what predicts an outcome runs end to end on gems", {
+test_that("what predicts an outcome resolves on gems, and its first step runs", {
+  # Its steps resolve to pages the data can use; only the first is run:
+  # the random forest and the log-ratio signature on all of gems took two
+  # minutes, and their pages are tested on their own (test-pages-prediction.R).
   op   <- local_gems_project()
-  done <- workflow_run_through(op, "predict-outcome", list(outcome = "diarrhea", signature = "yes"))
+  done <- workflow_run_through(op, "predict-outcome", list(outcome = "diarrhea", signature = "yes"), run = 1L)
   expect_identical(vapply(done$steps, `[[`, "", "page"), c("stacked-bars", "random-forest", "random-forest", "coda-lasso"))
-  for (s in done$steps) {
-    expect_identical(s$status, "ready", info = s$title)
-    expect_match(s$ran$image_url, "\\.png$", info = s$title)
-  }
-  expect_identical(done$steps[[2]]$ran$plot$type, "roc")
+  for (s in done$steps) expect_identical(s$status, "ready", info = s$title)
+  expect_match(done$steps[[1]]$ran$image_url, "\\.png$")
+  # The second step asks for the random forest's ROC curve.
+  expect_identical(done$steps[[2]]$request$plot$type, "roc")
 })

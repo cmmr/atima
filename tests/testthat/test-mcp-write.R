@@ -850,7 +850,7 @@ test_that("the per-account job limit holds an app that calls with a token", {
 
   pool <- local_test_pool(workers = 1L, time_limit = 60)
   REQ  <- local_test_req(auth = "oidc")
-  db_seed(REQ$DB, REQ$CONFIG)
+  test_seed(REQ$DB, REQ$CONFIG)
   app  <- test_app(REQ, pool)
 
   token <- add_test_grant(REQ$DB, add_test_user(REQ$DB, "Ada Lovelace"), "read")$access_token

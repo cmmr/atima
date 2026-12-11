@@ -5,7 +5,7 @@
 local_seeded_req <- function (env = parent.frame(), ...) {
   skip_if_not(pandoc::pandoc_available(), "pandoc is not installed")
   REQ <- local_test_req(env, ...)
-  db_seed(REQ$DB, REQ$CONFIG)
+  test_seed(REQ$DB, REQ$CONFIG)
   REQ
 }
 

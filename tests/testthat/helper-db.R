@@ -8,6 +8,38 @@ test_oidc <- list(
   admins        = NULL )
 
 
+# The demo projects, seeded into a test's database (`db_seed()`): their
+# import (`work_seed()`, about 3 s for the two) is made once per test run,
+# and each test after the first gets a copy of the stored files and cached
+# summaries it made, under the same names, and rows of its own. Only for a
+# seed in the test process (no pool): a pool's workers import for real.
+seed_store    <- new.env()
+seed_real     <- get("work_seed", asNamespace("atima"))
+
+cached_work_seed <- function (ctx, dataset) {
+  root <- dirname(ctx[['files_dir']])
+  hit  <- seed_store[[dataset]]
+  if (is.null(hit)) {
+    list_made <- function () list.files(root, recursive = TRUE, all.files = TRUE)
+    before <- list_made()
+    res    <- seed_real(ctx, dataset)
+    made   <- grep("^(files|cache)/", setdiff(list_made(), before), value = TRUE)
+    keep   <- file.path(tempfile(paste0("atima_seed_", dataset, "_")))
+    for (f in made) { dir.create(dirname(file.path(keep, f)), recursive = TRUE, showWarnings = FALSE); file.copy(file.path(root, f), file.path(keep, f)) }
+    hit <- seed_store[[dataset]] <- list(res = res, keep = keep, made = made)
+  } else {
+    for (f in hit$made) { dir.create(dirname(file.path(root, f)), recursive = TRUE, showWarnings = FALSE); file.copy(file.path(hit$keep, f), file.path(root, f)) }
+  }
+  hit$res
+}
+
+# `db_seed()` with the import made once per run (above).
+test_seed <- function (DB, config) {
+  testthat::local_mocked_bindings(work_seed = cached_work_seed, .package = "atima")
+  db_seed(DB, config)
+}
+
+
 # A new, fully migrated atima database in a temporary data directory, wrapped
 # in the `REQ` environment that request handlers expect. Everything is
 # removed when the calling test finishes.
@@ -296,7 +328,7 @@ local_open_project <- function (env = parent.frame()) {
   skip_if_not(pandoc::pandoc_available(), "pandoc is not installed")
 
   REQ <- local_test_req(env)
-  db_seed(REQ$DB, REQ$CONFIG)
+  test_seed(REQ$DB, REQ$CONFIG)
 
   app  <- test_app(REQ)
   resp <- handle_request(fake_request("POST", "/api/session/init", list()), app)

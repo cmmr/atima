@@ -12,7 +12,7 @@ alpha_request <- list(steps = list(test = list(groups = "Body Site")))
 local_sessions <- function (env = parent.frame()) {
   testthat::skip_if_not(pandoc::pandoc_available(), "pandoc is not installed")
   REQ <- local_test_req(env, auth = "oidc")
-  db_seed(REQ$DB, REQ$CONFIG)
+  test_seed(REQ$DB, REQ$CONFIG)
   list(REQ = REQ, DB = REQ$DB, app = test_app(REQ))
 }
 

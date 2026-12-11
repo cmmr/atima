@@ -246,7 +246,7 @@ test_that("a full cleanup removes an expired guest's upload and keeps everything
   REQ <- local_test_req()
   DB  <- REQ$DB
   app <- test_app(REQ)
-  db_seed(DB, REQ$CONFIG)
+  test_seed(DB, REQ$CONFIG)
 
   files_dir <- file.path(REQ$CONFIG$data_dir, "files")
   post      <- function (session, path, args) handle_request(fake_request("POST", path, args, session), app)

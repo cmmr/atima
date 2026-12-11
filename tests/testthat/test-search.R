@@ -64,25 +64,29 @@ test_that("the owner's examples are found, each where the page offers it", {
 
 test_that("every entry leads to a real page, control and choice", {
 
+  # Every entry is checked; what is wrong is collected and compared once
+  # (16,000 expectations, one an entry and a rule, took a minute and a half).
   x <- search_fixture()
+  bad <- character(0)
+  fail <- function (ok, info, rule) if (!isTRUE(ok)) bad <<- c(bad, paste0(info, ": ", rule))
   for (raw in x$entries) {
     e    <- plain(raw)
     page <- x$schemas[[e$page]]
     info <- paste(e$page, e$kind, e$id)
-    expect_false(is.null(page), info = info)
-    expect_true(e$kind %in% c("page", "method", "metric", "option", "plot", "function"), info = info)
-    expect_true(nzchar(e$label) && nzchar(e$page_label) && nzchar(e$area_label), info = info)
-    if (e$kind == "page") next
+    fail(!is.null(page), info, "no such page")
+    fail(e$kind %in% c("page", "method", "metric", "option", "plot", "function"), info, "kind")
+    fail(nzchar(e$label) && nzchar(e$page_label) && nzchar(e$area_label), info, "labels")
+    if (e$kind == "page" || is.null(page)) next
 
     step <- Find(function (s) identical(s$name, e$plot$step %||% e$step), page$steps)
-    expect_false(is.null(step), info = info)
+    fail(!is.null(step), info, "no such step")
+    if (is.null(step)) next
 
-    if (!is.null(e$plot)) {
-      expect_true(any(vapply(page$plots, function (p) identical(p$step, e$plot$step) && identical(p$type, e$plot$type), logical(1))), info = info)
-    }
+    if (!is.null(e$plot))
+      fail(any(vapply(page$plots, function (p) identical(p$step, e$plot$step) && identical(p$type, e$plot$type), logical(1))), info, "no such plot")
     if (!is.null(e$method)) {
-      expect_identical(e$method$param, step$selector, info = info)
-      expect_true(e$method$value %in% vapply(Find(function (p) identical(p$name, step$selector), step$params)$choices, `[[`, "", "id"), info = info)
+      fail(identical(e$method$param, step$selector), info, "method's control")
+      fail(e$method$value %in% vapply(Find(function (p) identical(p$name, step$selector), step$params)$choices, `[[`, "", "id"), info, "method's choice")
     }
     if (!is.null(e$param)) {
       # The control is the step's own, its method's, or its plot's; the
@@ -93,11 +97,14 @@ test_that("every entry leads to a real page, control and choice", {
       params <- if (!is.null(e$plot)) Find(function (p) identical(p$step, e$plot$step) && identical(p$type, e$plot$type), page$plots)$params
                 else c(step$params, if (!is.null(method)) step$methods[[method]])
       control <- Find(function (p) identical(p$name, e$param), params)
-      expect_false(is.null(control), info = info)
+      fail(!is.null(control), info, "no such control")
+      if (is.null(control)) next
       ids <- vapply(control$choices, function (ch) if (is.list(ch)) as.character(ch$id) else as.character(ch), "")
-      expect_true(e$value %in% ids, info = info)
+      fail(e$value %in% ids, info, "not one of the control's choices")
     }
   }
+  expect_gt(length(x$entries), 1000)
+  expect_identical(bad, character(0))
 })
 
 

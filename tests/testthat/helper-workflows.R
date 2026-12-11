@@ -80,12 +80,15 @@ workflow_post <- function (op, path, args = list()) {
 # Start a workflow with these answers and run each of its steps as the
 # stepper does, keeping each step's result for the Report. Returns the
 # started workflow, with each step's `ran`: the page run's body.
-workflow_run_through <- function (op, workflow, answers = NULL) {
+workflow_run_through <- function (op, workflow, answers = NULL, run = NULL) {
   started <- workflow_post(op, "/api/workflow/start", c(list(workflow = workflow), if (!is.null(answers)) list(answers = answers)))
   for (i in seq_along(started$steps)) {
     s <- started$steps[[i]]
     workflow_post(op, "/api/workflow/progress", list(workflow = workflow, step = s$number))
     if (!identical(s$status, "ready")) next
+    # `run`: only the steps whose numbers are given run (the others are
+    # resolved, as the browser would show them, but not computed).
+    if (!is.null(run) && !i %in% run) next
     ran <- workflow_post(op, "/api/page/run", list(page = s$page, request = s$request, workflow = workflow, workflow_step = s$number))
     if (!is.null(ran$visit_id))
       workflow_post(op, "/api/report/keep", list(page = s$page, request = s$request, visit_id = ran$visit_id, workflow = workflow, workflow_step = s$number))

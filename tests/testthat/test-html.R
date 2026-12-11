@@ -184,7 +184,7 @@ test_that("XSS payloads in an uploaded file come back escaped from every route",
   REQ <- local_test_req()
   DB  <- REQ$DB
   app <- test_app(REQ)
-  db_seed(DB, REQ$CONFIG)
+  test_seed(DB, REQ$CONFIG)
 
   session <- session_from(handle_request(fake_request("POST", "/api/session/init", list()), app))
   post    <- function (path, args = list()) handle_request(fake_request("POST", path, args, session), app)

@@ -74,7 +74,7 @@ test_that("in auth = \"none\" mode every browser is the one owner, with no accou
   REQ <- local_test_req(auth = "none")
   DB  <- REQ$DB
   app <- test_app(REQ)
-  db_seed(DB, REQ$CONFIG)
+  test_seed(DB, REQ$CONFIG)
 
   first <- handle_request(fake_request("POST", "/api/session/init", list()), app)
   expect_identical(first$status, 200L)
