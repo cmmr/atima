@@ -113,6 +113,9 @@ route_table <- function () {
 
     # How many samples the preparation dialog's choices keep, and their
     # read totals, for it to say how many a depth keeps.
+    # What the values of the table look like (Settings > Counts).
+    route("POST /api/project/counts", "api_project_counts", "viewer", "compute"),
+
     route("POST /api/project/depths", "api_project_depths", "viewer", "compute", args = list(
       samples = arg_prep_samples(optional = TRUE, default = list()) )),
 

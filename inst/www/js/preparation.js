@@ -245,7 +245,8 @@ export function depthControl({ biom, depth: given = null, autoDepth = false, cou
   const n      = h('input.prep-depth', { id: nId, type: 'number', min: 1, max: most, step: 1, 'aria-label': 'Reads to rarefy to',
     title: 'Up and down go to the next sample\u2019s reads; any number can be typed.',
     value: depth.route === 'rarefy' ? depth.depth : (autoN || '') });
-  const seed   = h('input.prep-seed', { type: 'number', min: 0, step: 1, value: depth.seed ?? 0, 'aria-label': 'Seed' });
+  const seedId = newId('seed');
+  const seed   = h('input.prep-seed', { id: seedId, type: 'number', min: 0, step: 1, value: depth.seed ?? 0, title: 'The seed of the random draws: the same seed, the same rarefied table' });
   const dropped = h('p.prep-dropped', { role: 'status', 'aria-live': 'polite' });
   const selectedLine = h('p.hint.prep-selected', { role: 'status', 'aria-live': 'polite' });
 
@@ -310,7 +311,9 @@ export function depthControl({ biom, depth: given = null, autoDepth = false, cou
   });
 
 
-  const line = h('div.prep-depth-line', route, n, h('span.unit', 'reads'), suggest ? null : [h('span.unit', 'seed'), seed]);
+  // The seed apart from the depth, with a label of its own (not "reads seed").
+  const line = h('div.prep-depth-line', route, n, h('span.unit', 'reads'),
+    suggest ? null : h('span.prep-seed-box', h('label', { for: seedId }, 'Seed'), seed));
 
   const read = () => (route.value === 'auto' ? undefined
     : route.value === 'rarefy' ? { route: 'rarefy', depth: Math.round(Number(n.value)), seed: suggest ? 0 : Math.round(Number(seed.value) || 0), chosen: true }

@@ -948,7 +948,7 @@ test_that("the upload's steps reuse the app's controls and routes, show refusals
   expect_no_match(upload, "`auto: ${Number(auto)", fixed = TRUE)
   prep_js <- read_text(www("js", "preparation.js"))
   expect_match(prep_js, "autoN && !suggest ? h('option', { value: 'auto', selected: autoDepth }", fixed = TRUE)
-  expect_match(prep_js, "suggest ? null : [h('span.unit', 'seed'), seed]", fixed = TRUE)
+  expect_match(prep_js, "suggest ? null : h('span.prep-seed-box', h('label', { for: seedId }, 'Seed'), seed)", fixed = TRUE)
   expect_match(prep_js, "seed: suggest ? 0 : Math.round(Number(seed.value) || 0), chosen: true }", fixed = TRUE)
   expect_match(read_text(www("js", "preparation.js")), "const dc = depthControl({ biom, depth: prep.depth, autoDepth, counts, notes, samples });", fixed = TRUE)
   expect_match(upload, "roles.rolesSection", fixed = TRUE)
@@ -1407,11 +1407,11 @@ test_that("the project's title and cog open its settings, a window of tabs; the 
   expect_match(css, ".project-cog { flex: none; font-size: 13px; opacity: .5; }", fixed = TRUE)
   expect_false(file.exists(www("js", "pages", "summary.js")))
 
-  # The settings: six tabs in this order, each drawn once, from the module
+  # The settings: seven tabs in this order, each drawn once, from the module
   # that drew its window before.
   tabs <- all_matches(settings, "\\{ id: '\\K[a-z]+(?=',\\s+label: )")
-  expect_identical(tabs, c("description", "metadata", "taxonomy", "tree", "roles", "sharing"))
-  for (call in c("descriptionTab(pane)", "datatable.show(pane, id)", "tree.show(pane)", "rolesTab(pane)", "sharing.show(pane)"))
+  expect_identical(tabs, c("description", "counts", "metadata", "taxonomy", "tree", "roles", "sharing"))
+  for (call in c("descriptionTab(pane)", "countsTab(pane)", "datatable.show(pane, id)", "tree.show(pane)", "rolesTab(pane)", "sharing.show(pane)"))
     expect_match(settings, call, fixed = TRUE, info = call)
   expect_match(settings, "if (!built[id]) {", fixed = TRUE)
   expect_match(modals, "settings: { title: 'Project settings', show: (c, opts) => settings.show(c, opts) },", fixed = TRUE)

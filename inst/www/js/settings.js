@@ -1,7 +1,8 @@
 // The open project's settings, in one window over the page (`openPart(
 // 'settings')` in `js/modals.js`), which the project's title and its cog
 // in the top bar open: a tab each for its Description (the title and the
-// description), Metadata, Taxonomy, Tree, Roles and Sharing. Each tab is
+// description), Counts (what the values are, rarefying), Metadata,
+// Taxonomy, Tree, Roles and Sharing. Each tab is
 // drawn the first time it is chosen, and kept while the window is open, so
 // that what is typed in one is still there after a look at another.
 //
@@ -9,6 +10,7 @@
 //   Description  its Save button saves the title and the description, and
 //                with them the working copy (`/api/project/save`), as the
 //                title's own dialog did; for an editor only.
+//   Counts       at once, in the working copy: the data type, rarefying.
 //   Metadata, Taxonomy, Tree
 //                at once, in the working copy: a column's class, the order
 //                and colors of groups, a replacement file.
@@ -27,11 +29,13 @@ import { roleChoice, setRoleChoice, ROLE_CHOICES } from './roles.js';
 import * as datatable from './pages/datatable.js';
 import * as tree      from './pages/tree.js';
 import * as sharing   from './pages/sharing.js';
+import { countsTab } from './counts.js';
 import * as store from './store.js';
 
 /** The tabs, in order. */
 export const SETTINGS_TABS = [
   { id: 'description', label: 'Description', icon: 'align-left' },
+  { id: 'counts',      label: 'Counts',      icon: 'hashtag' },
   { id: 'metadata',    label: 'Metadata',    icon: 'table' },
   { id: 'taxonomy',    label: 'Taxonomy',    icon: 'sitemap' },
   { id: 'tree',        label: 'Tree',        icon: 'code-branch' },
@@ -97,6 +101,7 @@ export function show(container, { tab = 'description' } = {}) {
 
   function draw(id, pane) {
     if (id === 'description') return descriptionTab(pane);
+    if (id === 'counts') return countsTab(pane);
     if (id === 'metadata' || id === 'taxonomy') return datatable.show(pane, id);
     if (id === 'tree') return tree.show(pane);
     if (id === 'roles') return rolesTab(pane);
@@ -190,16 +195,17 @@ function rolesTab(pane) {
         ROLE_CHOICES.map(c => h('option', { value: c.id, selected: c.id === roleChoice() }, c.label))));
     const store_ = async full => {
       if (full && ed.problem()) { notify(ed.problem(), 'error'); return; }
-      const state = ed.stateFor(full);
+      // The roles only: the data type and rarefying are the Counts tab's.
+      const state = full ? { ...(store.get('biom').state || {}), confirmed: true, roles: ed.stateFor(true).roles } : ed.stateFor(false);
       const done = await busy('Saving the roles...', () => call('/api/project/state', { state }));
       if (!done) return;
       start = JSON.stringify(ed.stateFor(true));
       notify(full ? 'The roles were saved with your working copy.' : 'Skipped. The roles can be set later under Settings \u203a Roles.', 'ok');
     };
     fill(pane, h('div.page.settings-page.confirm.roles-dialog',
-      ed.fresh ? h('p.notice-line', icon('circle-info'), ' ', `The data type and roles of "${biom.title}" were never checked. Check them, or skip for now.`) : null,
+      ed.fresh ? h('p.notice-line', icon('circle-info'), ' ', `The roles of "${biom.title}" were never checked. Check them (and its data type, under Counts), or skip for now.`) : null,
       h('p.hint', 'The analysis pages take their defaults from what you say here. Save puts them in your working copy, and the page you are on follows them.'),
-      ed.sections, ask,
+      ed.rolesSection, ask,
       h('div.button-row',
         ed.fresh ? button('Skip for now', () => store_(false)) : null,
         button('Undo changes', () => { if (dirty()) drawIt(); }, { title: 'Back to the roles as they are saved in your working copy' }),

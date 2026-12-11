@@ -1888,3 +1888,25 @@ most of the gaps atima had worked around (the list sent to mieco, items
   page (from a page, when the plot on screen takes `colors`: the plot's
   own, no new order, which is the project's), Save (the working copy).
   "Use the project's" appears when the page has its own.
+
+- **2026-12-11, Settings > Counts.** A tab after Description: four tiles
+  (values that are not zero, of how many; whole numbers or not; their
+  range and median; the samples' totals, or "All 1" / "All 100"), a
+  histogram of the values that are not zero (the values on a log scale,
+  four bins to a power of ten, when they are all above zero and span more
+  than one; the bars' heights on a log or linear scale, the user's
+  choice), and the first sample's first 20 values (each names its feature
+  on hover). The profile comes from `/api/project/counts`
+  (`counts_profile()`, R/counts-profile.R): read from the sparse table's
+  non-zero values only, cached for each stored file (`counts1_<file>`).
+  Under it the data type (moved from Roles; "detected" by the one the
+  values look like) and, for counts only, rarefying: the depth every page
+  starts from, with its seed apart, labelled "Seed" (the Preparation
+  dialog's line too, where it read "reads seed"). Both apply at once to
+  the working copy, one request after another (`js/autosave.js`), with a
+  tick that fades or what was wrong (a depth no sample reaches is not
+  stored); the depth on leaving the field or Enter, not at each key.
+  Leaving counts rarefies no more ("as is"); back to counts, atima's depth.
+  While the settings are open the page behind waits, and follows once,
+  when they close (`pageHold`, js/main.js), for every tab. The Roles tab
+  keeps the roles only and no longer writes the data type.

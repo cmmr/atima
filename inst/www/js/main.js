@@ -358,6 +358,21 @@ function projectChanged(biom, before, { page = true } = {}) {
   if (!current) return;
   buildTopbar();
   if (!page) return;
+  // While the settings are open, the page behind waits, and follows once
+  // when they close (`pageHeld()`), however many changes were made there.
+  if (store.get('pageHold')) { if (!pending) pending = { before }; return; }
+  if (current.onBiom) current.onBiom(biom, before); else showPage();
+}
+
+let pending = null;   // {before}: the project before the first change the page has not followed
+
+/** The settings closed: the page follows what changed while they were open, once. */
+function pageHeld(on) {
+  if (on || !pending) return;
+  const { before } = pending;
+  pending = null;
+  const biom = store.get('biom');
+  if (!current || !biom || held) return;
   if (current.onBiom) current.onBiom(biom, before); else showPage();
 }
 
@@ -388,6 +403,7 @@ async function start() {
 
   store.on('biom', projectChanged);
   store.on('wizard', holdPage);
+  store.on('pageHold', pageHeld);
   store.on('conf', () => { buildNav(); buildTopbar(); markNav(); loadStars(); });
   store.on('stars', markStars);
 

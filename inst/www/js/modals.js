@@ -49,11 +49,14 @@ export function openPart(id, opts = {}) {
       },
       onclose: () => {
         if (open === me) open = null;
+        if (id === 'settings') store.set('pageHold', false);
         window.removeEventListener('hashchange', leave);
         if (off) off();
         if (me.api.destroy) me.api.destroy();
       } }) };
   open = me;
+  // The page behind follows the settings' changes once, when they close (js/main.js).
+  if (id === 'settings') store.set('pageHold', true);
 
   try { me.api = part.show(me.m.body, opts) || {}; }
   catch (err) { fill(me.m.body, h('p.empty', 'This could not be shown.')); showError(err); }

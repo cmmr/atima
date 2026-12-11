@@ -534,7 +534,9 @@ label.inline { display: flex; align-items: center; gap: 7px; font-weight: 400; f
 .prep-depth-line { display: flex; align-items: center; gap: 6px; flex-wrap: nowrap; min-width: 0; }
 .prep-depth-line select.prep-route { width: auto; flex: none; }
 .prep-depth-line input.prep-depth { width: 10ch; flex: none; }
-.prep-depth-line input.prep-seed { width: 6ch; flex: none; }
+.prep-depth-line input.prep-seed { width: 7ch; flex: none; }
+.prep-seed-box { display: flex; align-items: center; gap: 6px; margin-left: 10px; padding-left: 12px; border-left: 1px solid var(--line); }
+.prep-seed-box > label { font-size: 13px; font-weight: 500; }
 .prep-dropped { margin: 0 0 4px; font-size: 12.5px; color: var(--warn); }
 .prep-dropped[hidden] { display: none; }
 .prep-dropped > span { display: block; }
@@ -1305,3 +1307,33 @@ ol.palette-groups .level-name { flex: 1; min-width: 0; overflow: hidden; text-ov
 .palette-moves { display: flex; gap: 2px; }
 .palette-move { width: 24px; height: 22px; padding: 0; border: 1px solid var(--line); border-radius: 4px; background: #fff; cursor: pointer; font-size: 10px; }
 .palette-move[aria-disabled="true"] { opacity: .35; }
+
+/* Settings > Counts (js/counts.js): tiles, the histogram, the first
+   sample's values, the data type and rarefying. */
+.counts-page { display: flex; flex-direction: column; gap: 14px; }
+.count-tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.count-tile { display: flex; flex-direction: column; gap: 1px; padding: 8px 10px; border: 1px solid var(--line-soft); border-radius: var(--radius); background: #fff; min-width: 0; }
+.count-tile > strong { font-size: 18px; font-weight: 600; color: var(--navy-2); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.count-label { font-size: 12px; color: var(--text-soft); }
+.count-sub { font-size: 12px; color: var(--text-soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.counts-chart-head { display: flex; align-items: center; gap: 8px; margin-top: 4px; font-size: 13px; font-weight: 500; }
+.counts-chart-head > span { flex: 1; }
+.counts-chart-head > label { font-weight: 400; color: var(--text-soft); font-size: 12px; }
+.counts-chart-head select { width: auto; padding: 1px 6px; font-size: 12px; }
+svg.counts-hist { max-width: 640px; }
+.counts-first { display: flex; flex-direction: column; gap: 4px; }
+.counts-strip { display: flex; flex-wrap: wrap; gap: 4px; }
+.counts-strip code { padding: 1px 6px; border: 1px solid var(--line-soft); border-radius: 4px; background: var(--surface-2, #f6f8fb); font-size: 12px; }
+.counts-page h3 { margin: 0 0 6px; font-size: 14px; }
+.counts-type .type-choices, .counts-rarefy-line { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 18px; }
+.counts-type .choice { display: flex; align-items: center; gap: 6px; font-size: 13px; }
+.counts-type .choice .tag { margin-left: 2px; }
+.counts-type, .counts-rarefy { border-top: 1px solid var(--line-soft); padding-top: 10px; }
+@media (max-width: 700px) { .count-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+/* A setting that applies at once (js/autosave.js): a quiet tick that
+   fades, or what was wrong. */
+.autosave-note { font-size: 12px; color: var(--text-soft); transition: opacity .6s; }
+.autosave-note.ok { color: var(--ok, #1a7f4b); }
+.autosave-note.fading { opacity: 0; }
+.autosave-note.error { color: var(--danger, #b3261e); }

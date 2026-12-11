@@ -437,7 +437,7 @@ workflow_missing <- function (wf, summary, state) {
 
   if (!is.null(r[['data_type']]) && !state[['data_type']] %in% r[['data_type']])
     add(sprintf("%s: this project holds %s", paste(data_type_words[r[['data_type']]], collapse = " or "), data_type_words[[state[['data_type']]]]),
-        "Upload a table of that kind as a new project, or correct the data type under Settings \u203a Roles if it was detected wrongly.")
+        "Upload a table of that kind as a new project, or correct the data type under Settings \u203a Counts if it was detected wrongly.")
 
   if (r[['tree']] && !tree)
     add("a phylogenetic tree", "Add one under Settings \u203a Tree (Add a tree).")

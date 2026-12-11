@@ -202,7 +202,7 @@ function showQuestions(container, id) {
 
       h('section.card.guided-project',
         h('div.card-head', h('h2', 'Your data'),
-          button('Correct', () => openSettings('roles'), { icon: 'tags', title: 'Change the data type or the roles of the columns' })),
+          button('Correct', () => openSettings('roles'), { icon: 'tags', title: 'Change the roles of the columns' })),
         h('ul.guided-facts',
           h('li', `${Number(project.n_samples).toLocaleString()} samples of ${project.data_words}.`),
           h('li', project.tree ? 'With a phylogenetic tree.' : 'No phylogenetic tree, so methods that need one are not suggested.'),

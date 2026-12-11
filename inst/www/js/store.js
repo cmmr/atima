@@ -20,10 +20,12 @@
 //   wizard      true while a new project is being made from the user's files
 //               (`upload.js`): the page on screen stays with the project
 //               that was open until then (main.js)
+//   pageHold    true while the settings are open: the page behind follows
+//               their changes once, when they close (main.js)
 
 const state = {
   conf: null, biom: null, tree: { public: [], private: [] }, schema: null, sessionKey: null,
-  pages: {}, route: { page: 'home', arg: null }, wizard: false, stars: { pages: [], plots: [], choices: [] },
+  pages: {}, route: { page: 'home', arg: null }, wizard: false, pageHold: false, stars: { pages: [], plots: [], choices: [] },
 };
 
 const listeners = new Map();   // key -> Set of functions
