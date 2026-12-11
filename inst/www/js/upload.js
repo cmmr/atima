@@ -7,8 +7,11 @@
 // The server reads the files as soon as they are chosen, so that the
 // later steps can say what it found: "Next" on the first step uploads the
 // counts (`/api/project/upload`), which makes the project and opens it in
-// this tab; "Next" on the second uploads the other files into its working
-// copy (`/api/project/upload_component`). What a file was refused for is
+// this tab; the first step takes one file, which may hold the metadata,
+// taxonomy and tree as well. The second says which of those the project
+// has, and from where (`partStatus()`, js/upload-parts.js), and uploads a
+// file the moment it is chosen into the working copy
+// (`/api/project/upload_component`). What a file was refused for is
 // shown on the step that sent it, in the server's words. Going back and
 // forth sends nothing again; a file changed or taken away makes the
 // project again from the counts, so that nothing of the old file stays.
@@ -27,6 +30,7 @@ import { chooseFile, uploadHelp, sizeProblem, refusalLines, go, landing } from '
 import { TYPES, rolesEditor } from './pages/confirm.js';
 import { depthControl } from './preparation.js';
 import { ROLES } from './roles.js';
+import { partStatus, partsPresent, statusLine } from './upload-parts.js';
 import * as store from './store.js';
 
 const STEPS = [
@@ -40,13 +44,17 @@ const STEPS = [
 // The files that can come with the counts, in the order they are sent:
 // the taxonomy and the tree name the features the counts have, and the
 // metadata the samples.
+// `help` is the button's tooltip: what such a file is.
 const PARTS = [
   { id: 'metadata', label: 'Sample metadata', template: 'metadata-template.csv',
     help: 'A table with the sample names in the first column, as CSV or tab-separated text. Samples it does not list leave the project.' },
   { id: 'taxonomy', label: 'Taxonomy',
     help: 'A table with the feature (OTU) names in the first column and a column for each rank, or one column of lineages ("Bacteria; Firmicutes; ..."). Features it does not list leave the project.' },
   { id: 'tree', label: 'Phylogenetic tree',
-    help: 'A Newick file with a tip for every feature. UniFrac and Faith\'s PD need one.' } ];
+    help: 'A Newick file with a tip for every feature.' } ];
+
+// Said when several files are dropped or chosen on the first step.
+const ONE_FILE = 'Choose one file here: the counts. Add the sample metadata, the taxonomy or a tree on the next step.';
 
 const size = bytes => (bytes < 1024 * 1024 ? `${Math.max(1, Math.round(bytes / 1024)).toLocaleString()} KB`
   : `${(bytes / 1024 / 1024).toFixed(1)} MB`);
@@ -55,16 +63,19 @@ let opened = null;   // the wizard on screen, if any
 
 /**
  * Open the steps; with a file (one dropped on the page), that file is the
- * counts. Only one at a time: a second call brings the first to the front.
+ * counts. Several files dropped are none: the first step says to choose
+ * one. Only one wizard at a time: a second call brings the first to the
+ * front.
  */
 export function openUpload(file = null) {
-  if (opened) { if (file instanceof File) opened.choose(file); return; }
-  try { opened = wizard(file instanceof File ? file : null); }
+  const files = file instanceof File ? [file] : file && typeof file.length === 'number' ? [...file] : [];
+  if (opened) { opened.chooseFiles(files); return; }
+  try { opened = wizard(files.length === 1 ? files[0] : null, files.length > 1); }
   catch (err) { opened = null; store.set('wizard', false); throw err; }
 }
 
 
-function wizard(firstFile) {
+function wizard(firstFile, several = false) {
 
   const before  = store.get('biom');
   const backTo  = before ? before.node_id : null;   // the project to go back to on Cancel
@@ -75,7 +86,8 @@ function wizard(firstFile) {
   const chosen  = { counts: firstFile, metadata: null, taxonomy: null, tree: null };
   const applied = { counts: null, metadata: null, taxonomy: null, tree: null };   // the File each is the project's from
   const notes   = { counts: [], metadata: [], taxonomy: [], tree: [] };
-  const problem = { file: null, more: null };       // {title, lines, id, err} of a refused file
+  const problem = { file: several ? { title: 'One file at a time', lines: [ONE_FILE] } : null, more: null };   // {title, lines, id, err} of a refused file
+  let fromFile = {};                                // what the counts file holds besides the counts (`partsPresent()`)
   let version  = 0;                                 // goes up when the project's data changes
 
   let name = '', named = false;                       // the name, and whether the user typed it
@@ -104,8 +116,7 @@ function wizard(firstFile) {
   m.el.addEventListener('dragover', e => { e.preventDefault(); e.stopPropagation(); });
   m.el.addEventListener('drop', e => {
     e.preventDefault(); e.stopPropagation();
-    const file = e.dataTransfer && e.dataTransfer.files[0];
-    if (file && STEPS[at].id === 'file' && !working) choose(file);
+    if (STEPS[at].id === 'file' && !working && e.dataTransfer) chooseFiles([...e.dataTransfer.files]);
   });
 
   //___________________________________________________________________________
@@ -172,10 +183,10 @@ function wizard(firstFile) {
   }
 
   // A file chosen; "read" once the server has it.
-  const fileLine = (file, onremove) => h('div.wizard-file',
+  const fileLine = (file, onremove, why = null) => h('div.wizard-file',
     icon('file-lines'), h('span.wizard-file-name', file.name), h('span.hint', size(file.size)),
     Object.values(applied).includes(file) ? h('span.wizard-read', icon('check'), ' read') : null,
-    onremove ? h('button.chip-x', { type: 'button', title: `Take "${file.name}" away`, 'aria-label': `Take "${file.name}" away`, onclick: onremove }, icon('xmark')) : null);
+    onremove ? h('button.chip-x', { type: 'button', title: why || `Take "${file.name}" away`, 'aria-label': `Take "${file.name}" away`, onclick: onremove }, icon('xmark')) : null);
 
   //___________________________________________________________________________
   // 1. The counts
@@ -189,14 +200,23 @@ function wizard(firstFile) {
     draw();
   }
 
+  /** Files dropped or chosen: one is the counts, replacing any chosen before; several are refused. */
+  function chooseFiles(files) {
+    if (working || !files.length) return;
+    if (files.length === 1) { choose(files[0]); return; }
+    if (STEPS[at].id !== 'file') show(0);
+    problem.file = { title: `${files.length} files: one at a time`, lines: [ONE_FILE] };
+    draw();
+  }
+
   function drawFile() {
     const pick = async () => { const f = await chooseFile(); if (f) choose(f); };
     const zone = h('div.wizard-drop', { onclick: e => { if (!e.target.closest('button')) pick(); } },
       icon('cloud-arrow-up', 'wizard-drop-icon'),
-      h('p', h('strong', 'Drop the file here'), ' or ', button('Choose a file', pick, { icon: 'folder-open' })),
-      chosen.counts ? fileLine(chosen.counts) : h('p.hint', 'No file chosen yet.'));
+      h('p', h('strong', 'Drop a file here'), ' or ', button('Choose a file', pick, { icon: 'folder-open' })),
+      chosen.counts ? fileLine(chosen.counts, () => { chosen.counts = null; problem.file = null; draw(); }) : h('p.hint', 'No file chosen yet.'));
     return [
-      h('p', 'The table of counts the project starts from: a BIOM file, or the counts as tab-separated text, with the taxa in rows and the samples in columns.'),
+      h('p', 'A file of the counts the project starts from: a BIOM file (which can hold the sample metadata, the taxonomy and a tree as well), or the counts as tab-separated text, with the taxa in rows and the samples in columns.'),
       zone,
       uploadHelp(),
       before && !before.is_saved ? h('p.warning', icon('triangle-exclamation'),
@@ -208,21 +228,32 @@ function wizard(firstFile) {
   //___________________________________________________________________________
   // 2. The other files
 
+  // A file chosen here, or one taken away, is sent at once, so that each
+  // part's status is the project's (`sendParts()`).
+  async function changeParts() { await sendParts(); draw(); }
+
   function drawMore() {
+    const biom = store.get('biom') || {};
     return [
-      h('p', 'If you have them, add the sample metadata, the taxonomy and a phylogenetic tree. They can also be added later, from Metadata, Taxonomy and the Summary.'),
+      h('p', 'What the project has besides the counts. Add or replace any of these now, or later from Metadata, Taxonomy and Tree.'),
       h('div.wizard-parts', PARTS.map(p => {
-        const file = chosen[p.id];
-        const pick = async () => { const f = await chooseFile(); if (!f) return; const big = sizeProblem(f);
+        const file  = applied[p.id] && applied[p.id] === chosen[p.id] ? applied[p.id] : null;
+        const s     = partStatus(p.id, biom, fromFile, file ? file.name : null);
+        const pick  = async () => { const f = await chooseFile(); if (!f) return; const big = sizeProblem(f);
           if (big) { problem.more = { title: `"${f.name}" is too large`, lines: big }; draw(); return; }
-          chosen[p.id] = f; problem.more = null; draw(); };
-        return h('section.wizard-part', { dataset: { part: p.id } },
+          chosen[p.id] = f; problem.more = null; await changeParts(); };
+        const action = s.action === 'Add\u2026' ? `Add ${p.id === 'tree' ? 'a tree' : p.id === 'metadata' ? 'metadata' : 'a taxonomy'}\u2026`
+          : `Replace\u2026`;
+        return h('section.wizard-part', { dataset: { part: p.id }, class: s.present ? 'present' : 'absent' },
           h('div.wizard-part-head',
-            h('h3', p.label, h('span.hint', ' (optional)')),
-            button(file ? 'Replace' : 'Choose a file', pick, { icon: 'folder-open', kind: 'small' })),
-          h('p.hint', p.help, p.template ? [' ', h('a', { href: `/www/templates/${p.template}`, download: p.template }, 'A file to start from'), '.'] : null),
-          file ? fileLine(file, () => { chosen[p.id] = null; draw(); }) : null,
-          file && applied[p.id] === file ? noted(notes[p.id], `"${file.name}" was added. Please note:`) : null);
+            h('h3', p.label),
+            h('span.wizard-part-status', { class: s.present ? 'present' : 'absent' },
+              icon(s.present ? 'circle-check' : 'circle-minus'), ' ', statusLine(s, file ? `"${file.name}"` : null)),
+            button(action, pick, { icon: s.present ? 'arrows-rotate' : 'plus', kind: 'small', title: p.help })),
+          s.need ? h('p.hint', s.need, p.template ? [' ', h('a', { href: `/www/templates/${p.template}`, download: p.template }, 'A file to start from'), '.'] : null) : null,
+          file ? fileLine(file, async () => { chosen[p.id] = null; await changeParts(); },
+            fromFile[p.id] ? 'Take it away: the counts file\u2019s own comes back' : 'Take it away') : null,
+          file ? noted(notes[p.id], `"${file.name}" was added. Please note:`) : null);
       })),
       refusal(problem.more) ];
   }
@@ -383,6 +414,7 @@ function wizard(firstFile) {
       for (const p of PARTS) applied[p.id] = null;
       for (const k of Object.keys(notes)) notes[k] = [];
       notes.counts = (done.notes || []).map(String);
+      fromFile = partsPresent(store.get('biom'));
       version++;
       type = 'auto';
       if (!named) name = store.get('biom').title || '';
@@ -499,5 +531,5 @@ function wizard(firstFile) {
   }
 
   show(0);
-  return { choose };
+  return { choose, chooseFiles };
 }

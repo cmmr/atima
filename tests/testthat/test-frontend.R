@@ -988,7 +988,40 @@ test_that("the upload's steps reuse the app's controls and routes, show refusals
   # Upload buttons and a file dropped on the page open the steps.
   for (file in c("js/main.js", "js/pages/home.js", "js/pages/projects.js"))
     expect_match(read_text(www(file)), "openUpload(", fixed = TRUE, info = file)
-  expect_match(main, "if (e.dataTransfer.files[0]) openUpload(e.dataTransfer.files[0]);", fixed = TRUE)
+  expect_match(main, "if (e.dataTransfer.files.length) openUpload(e.dataTransfer.files);", fixed = TRUE)
+
+  # The first step takes one file: several, dropped there or on the page,
+  # are refused with what to do instead; a new one replaces the one chosen,
+  # which can be taken away.
+  expect_match(upload, "const ONE_FILE = 'Choose one file here: the counts. Add the sample metadata, the taxonomy or a tree on the next step.';", fixed = TRUE)
+  expect_match(upload, "if (files.length === 1) { choose(files[0]); return; }", fixed = TRUE)
+  expect_match(upload, "problem.file = { title: `${files.length} files: one at a time`, lines: [ONE_FILE] };", fixed = TRUE)
+  expect_match(upload, "try { opened = wizard(files.length === 1 ? files[0] : null, files.length > 1); }", fixed = TRUE)
+  expect_match(upload, "chooseFiles([...e.dataTransfer.files])", fixed = TRUE)
+  expect_match(upload, "chosen.counts ? fileLine(chosen.counts, () => { chosen.counts = null; problem.file = null; draw(); })", fixed = TRUE)
+  expect_no_match(upload, "dataTransfer.files[0]", fixed = TRUE)
+  expect_match(read_text(www("js", "actions.js")), "const input = h('input', { type: 'file', accept, style: { display: 'none' } });", fixed = TRUE)   # no `multiple`
+
+  # The second step says what the project has of each part, and from where
+  # (the counts file, or a file added there), sends a file the moment it is
+  # chosen or taken away, and its buttons add or replace.
+  expect_match(upload, "const s     = partStatus(p.id, biom, fromFile, file ? file.name : null);", fixed = TRUE)
+  expect_match(upload, "fromFile = partsPresent(store.get('biom'));", fixed = TRUE)
+  expect_match(upload, "async function changeParts() { await sendParts(); draw(); }", fixed = TRUE)
+  expect_match(upload, "icon(s.present ? 'circle-check' : 'circle-minus'), ' ', statusLine(s,", fixed = TRUE)
+  parts <- local_js("upload-parts.js")
+  parts$eval("const full = { n_samples: 50, n_features: 490, tree: true, ranks: ['Kingdom', 'Phylum', 'Class', 'Order', 'Family', 'Genus', '.otu'],
+                             fields: [{ name: '.sample' }, { name: 'Age' }, { name: 'Body Site' }] };
+              const bare = { n_samples: 50, n_features: 490, tree: false, ranks: ['.otu'], fields: [{ name: '.sample' }] };")
+  expect_identical(parts$get("partsPresent(full)"), list(metadata = TRUE, taxonomy = TRUE, tree = TRUE))
+  expect_identical(parts$get("partsPresent(bare)"), list(metadata = FALSE, taxonomy = FALSE, tree = FALSE))
+  s <- parts$get("partStatus('metadata', full, partsPresent(full))")
+  expect_identical(s[c("present", "source", "fact", "need", "action")], list(present = TRUE, source = "file", fact = "50 samples \u00d7 2 columns", need = "", action = "Replace\u2026"))
+  expect_identical(parts$get("statusLine(partStatus('taxonomy', full, partsPresent(full)))"), "In your file: 6 ranks: Kingdom to Genus")
+  expect_identical(parts$get("statusLine(partStatus('tree', full, partsPresent(bare), 'my.nwk'), '\"my.nwk\"')"), "From \"my.nwk\": a tip for each of the 490 features")
+  s <- parts$get("partStatus('tree', bare, partsPresent(bare))")
+  expect_identical(s[c("present", "need", "action")], list(present = FALSE, need = "UniFrac and Faith\u2019s PD need one.", action = "Add\u2026"))
+  expect_identical(parts$get("statusLine(partStatus('metadata', bare, {}))"), "None yet")
 })
 
 

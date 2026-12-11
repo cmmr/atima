@@ -425,7 +425,7 @@ async function start() {
     if (!hasFile(e)) return;
     e.preventDefault();
     if (document.querySelector('dialog[open]')) return;
-    if (e.dataTransfer.files[0]) openUpload(e.dataTransfer.files[0]);
+    if (e.dataTransfer.files.length) openUpload(e.dataTransfer.files);   // several: the first step says to choose one
   });
 }
 
