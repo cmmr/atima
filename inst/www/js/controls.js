@@ -179,6 +179,7 @@ function numbersBox(p, value, emit, id, integer, env = null) {
 const editors = {
 
   choice(p, env, value, emit, id) {
+    if (p.from === 'gradients') return gradientPicker(p, value, emit, id);
     if (p.vary) return severalChoices(p, value, emit, id);
     const listed = fromResult(p, env, value, emit, id);
     if (listed) return listed;
@@ -433,6 +434,25 @@ function colorsButton(g, value, emit, id) {
     } },
     h('span.swatch', Object.values(colors).slice(0, 8).map(c => h('i', { style: { background: c } }))),
     h('span.colors-what', what));
+}
+
+/**
+ * A colour gradient, of mieco's (`from = "gradients"`: a heat map's, a
+ * tree's): each choice with a strip of its colours and its name, grouped
+ * Sequential, then Diverging; first "Default", the plot's own gradient.
+ */
+function gradientPicker(p, value, emit, id) {
+  const def   = S.defaultOf(p);
+  const kinds = ['sequential', 'diverging'];
+  const named = { sequential: 'Sequential', diverging: 'Diverging' };
+  const grads = (p.choices || []).filter(c => c && typeof c === 'object' && typeof c.id === 'string')
+    .map((c, i) => ({ c, i, k: kinds.includes(c.kind) ? kinds.indexOf(c.kind) : kinds.length }))
+    .sort((a, b) => a.k - b.k || a.i - b.i).map(({ c }) => c);
+  const opts = [{ value: null, label: 'Default', title: p.null ? noDot(p.null) : 'The plot\u2019s own gradient' },
+    ...grads.map(c => ({ value: c.id, label: c.name || c.id, group: named[c.kind] || 'Other',
+      gradient: (c.colors || []).length ? `linear-gradient(to right, ${c.colors.join(', ')})` : null }))];
+  return picker({ id, options: opts, value: value === UNSET ? def : value, label: p.label || p.name, placeholder: 'Default',
+    onchange: v => emit(S.same(v, def) ? UNSET : v) });
 }
 
 function choiceOption(c, group = null) {

@@ -342,6 +342,7 @@ export function picker({ options = [], value = null, multiple = false, iconOnly 
 
   const optionFace = (o, short = false) => [
     o.swatch ? h('span.swatch', o.swatch.map(c => h('i', { style: { background: c } }))) : null,
+    o.gradient ? h('span.picker-gradient', { style: { background: o.gradient }, 'aria-hidden': 'true' }) : null,
     o.image  ? h('img.picker-image', { src: o.image, alt: '' }) : null,
     h('span.picker-label', short && o.short ? o.short : o.label),
     o.note ? h('span.picker-note', o.note) : null ];

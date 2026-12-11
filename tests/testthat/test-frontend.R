@@ -1644,3 +1644,16 @@ test_that("a column chosen on a page for a role is offered as the default in a s
   ctx$eval("setRoleChoice('always');"); expect_identical(ctx$get("roleChoice()"), "always")
   ctx$eval("setRoleChoice('ask');");    expect_identical(ctx$get("kept"), NULL)
 })
+
+
+test_that("a colour gradient is chosen from a list of strips, Default first, Sequential then Diverging", {
+
+  controls <- read_text(www("js", "controls.js"))
+  widgets  <- read_text(www("js", "widgets.js"))
+  expect_match(controls, "if (p.from === 'gradients') return gradientPicker(p, value, emit, id);", fixed = TRUE)
+  expect_match(controls, "const opts = [{ value: null, label: 'Default',", fixed = TRUE)
+  expect_match(controls, "gradient: (c.colors || []).length ? `linear-gradient(to right, ${c.colors.join(', ')})` : null }))];", fixed = TRUE)
+  expect_match(controls, "const named = { sequential: 'Sequential', diverging: 'Diverging' };", fixed = TRUE)
+  expect_match(widgets, "o.gradient ? h('span.picker-gradient', { style: { background: o.gradient }, 'aria-hidden': 'true' }) : null,", fixed = TRUE)
+  expect_match(read_text(www("css", "app.css")), ".picker-gradient { flex: none; width: 64px; height: 12px;", fixed = TRUE)
+})

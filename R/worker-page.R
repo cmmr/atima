@@ -715,6 +715,8 @@ result_types <- function (result) {
 with_group_colors <- function (plot, metadata, step_args, colors) {
   kind <- mieco_entry(plot[['fn']])[['kinds']][[plot[['kind']]]]
   if (!"colors" %in% vapply(kind[['args']], `[[`, "", "name")) return (plot)
+  # A colour gradient (a heat map's) is chosen by name, not by group.
+  if (identical(Find(function (a) identical(a[['name']], "colors"), kind[['args']])[['from']], "gradients")) return (plot)
   given <- plot[['args']][['colors']]
   if (is.list(given)) {
     plot[['args']][['colors']] <- vapply(given, function (v) as.character(v)[[1]], "")

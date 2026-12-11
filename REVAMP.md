@@ -1832,3 +1832,13 @@ most of the gaps atima had worked around (the list sent to mieco, items
   "Never"/"Always" are kept in this browser (as the old "don't ask" was),
   and Settings > Roles changes them back ("When I choose another column
   for a role on a page: Ask each time / Always / Never").
+
+- **2026-12-11, colour gradients (mieco ea535f9).** A control mieco gives
+  `from = "gradients"` (a heat map's `colors`, a tree's, the core features')
+  is a list of mieco's gradients by name, each with a strip of its colours,
+  grouped Sequential then Diverging, first "Default" (the plot's own, which
+  the schema does not name). The R code says the one that ran (`colors =
+  "roma"`). The groups' colours are not sent to such a control
+  (`with_group_colors()`); they stay where colours are categorical. No
+  reversed gradients (mieco's check refuses "-name"). The gradients are
+  searchable by name, as every choice is.

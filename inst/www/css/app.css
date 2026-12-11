@@ -359,6 +359,8 @@ label.inline { display: flex; align-items: center; gap: 7px; font-weight: 400; f
 /* A test's, method's or metric's star (js/widgets.js, `picker({ star })`):
    in the upper-right corner of its row; outlined while the pointer or the
    cursor is on the row, filled and gold once starred. */
+/* A colour gradient's strip, before its name (js/controls.js, `gradientPicker()`). */
+.picker-gradient { flex: none; width: 64px; height: 12px; border-radius: 3px; border: 1px solid rgb(0 0 0 / 12%); }
 .picker-list li.starrable { position: relative; padding-right: 30px; }
 .picker-star { position: absolute; top: 3px; right: 4px; width: 22px; height: 22px; padding: 0; border: 0; border-radius: 4px; background: none; cursor: pointer; font-size: 11px; display: inline-flex; align-items: center; justify-content: center; visibility: hidden; --star-edge: var(--text-soft); }
 .picker-star > i { color: transparent; -webkit-text-stroke: 1.2px var(--star-edge); }
