@@ -154,7 +154,7 @@ test_that("each step is cached by the file, the preparation and its arguments", 
   op <- local_open_project()
 
   run_page(op)
-  prep  <- cache_keys(op, "prep3")
+  prep  <- cache_keys(op, "prep4")
   steps <- cache_keys(op, "step")
   expect_length(prep, 1L)
   expect_length(steps, 2L)                 # distances and ordination
@@ -166,7 +166,7 @@ test_that("each step is cached by the file, the preparation and its arguments", 
   run_page(op, list(steps = list(test = list(groups = "Body Site")), plot = list(step = "test", type = "null")))
   expect_length(setdiff(cache_keys(op, "step"), steps), 1L)
   steps <- cache_keys(op, "step")
-  expect_setequal(cache_keys(op, "prep3"), prep)
+  expect_setequal(cache_keys(op, "prep4"), prep)
 
   # Another ordination of the same distances: the distances are reused.
   run_page(op, list(steps = list(ord = list(method = "nmds"))))
@@ -175,7 +175,7 @@ test_that("each step is cached by the file, the preparation and its arguments", 
 
   # Another preparation: everything again.
   run_page(op, list(preparation = list(depth = list(route = "rarefy", depth = 1000, seed = 1))))
-  expect_length(setdiff(cache_keys(op, "prep3"), prep), 1L)
+  expect_length(setdiff(cache_keys(op, "prep4"), prep), 1L)
   expect_length(setdiff(cache_keys(op, "step"), steps), 2L)
 
   # A figure is drawn once for a result, a plot and an image size.

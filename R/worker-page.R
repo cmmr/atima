@@ -391,10 +391,11 @@ work_prep_depths <- function (ctx, file, state, samples) {
 #' @noRd
 prepare_table <- function (ctx, file, state, prep) {
 
-  # The version of the layout ("prep3": rarefied before summing to a rank,
-  # by rbiom), mieco's description and rbiom's version: a change of any of
-  # them gives other tables.
-  key <- hash_key("prep3", list(
+  # The version of the layout ("prep4": rarefied before summing to a rank,
+  # by rbiom; columns to ignore left out with rbiom::select()), mieco's
+  # description and rbiom's version: a change of any of them gives other
+  # tables.
+  key <- hash_key("prep4", list(
     mieco_schema_hash(), as.character(utils::packageVersion("rbiom")), basename(file), prep,
     state[['columns']], state[['roles']][['control']] ))
 
@@ -448,17 +449,20 @@ prepare_table <- function (ctx, file, state, prep) {
 }
 
 
-#' The samples a preparation keeps, as rbiom keeps them: the metadata with
-#' the column classes the user set and without the columns to ignore
-#' (`rbiom::mutate()`, `column_edits()`); then the samples that meet the
+#' The samples a preparation keeps, as rbiom keeps them: the metadata
+#' without the columns to ignore (`rbiom::select()` of those kept) and with
+#' the column classes the user set (`rbiom::mutate()`, `column_edits()`);
+#' then the samples that meet the
 #' conditions, less the controls (the role's) unless the page keeps them
 #' (`rbiom::subset_samples()`, `prep_keep_drop()`), which also leaves out
 #' the features none of them has.
-#' @return `list(biom, calls)`; `calls` is `list(edits, keep, drop)`, for
-#'         the R code.
+#' @return `list(biom, calls)`; `calls` is `list(select, edits, keep,
+#'         drop)`, for the R code.
 #' @noRd
 prepare_samples <- function (biom, state, prep) {
 
+  kept  <- columns_kept(biom$metadata, state[['columns']])
+  if (!is.null(kept)) biom <- rbiom_select(biom, kept)
   edits <- column_edits(biom$metadata, state[['columns']])
   if (length(edits) > 0) biom <- suppressWarnings(rbiom_mutate(biom, edits))
 
@@ -476,16 +480,37 @@ prepare_samples <- function (biom, state, prep) {
   if (biom$n_samples < 2)
     stop_user("The preparation keeps fewer than two samples. Choose other samples to keep.")
 
-  list(biom = biom, calls = list(edits = edits, keep = kd[['keep']], drop = kd[['drop']]))
+  list(biom = biom, calls = list(select = kept, edits = edits, keep = kd[['keep']], drop = kd[['drop']]))
+}
+
+
+#' The metadata columns to keep when some are to be ignored, in the
+#' project's order and without `.sample` (which `rbiom::select()` always
+#' keeps); `NULL` when none is ignored. When every column is ignored, none
+#' is kept: `rbiom::select(biom)` leaves only the sample names.
+#' @noRd
+columns_kept <- function (metadata, columns) {
+  fields  <- setdiff(names(metadata), ".sample")
+  ignored <- intersect(fields, names(Filter(function (k) identical(k, "ignore"), columns %||% list())))
+  if (length(ignored) == 0) return (NULL)
+  setdiff(fields, ignored)
+}
+
+
+#' `rbiom::select(biom, <field>, ...)`: the fields named, as symbols.
+#' @noRd
+rbiom_select <- function (biom, fields) {
+  eval(as.call(c(list(quote(rbiom::select), quote(biom)), lapply(fields, as.name))), list(biom = biom), baseenv())
 }
 
 
 #' The edits of the metadata that the column classes the user set make, as
 #' `rbiom::mutate()` takes them: by column, the expression of its new
-#' values, or `NULL` to leave it out (a column to ignore). A column taken as
-#' numeric that is not, as numbers (a factor's values, not its codes); one
-#' taken as categorical that is numeric or logical, as a factor.
-#' @return A named list of calls (and `NULL`s), in the columns' order.
+#' values. A column taken as numeric that is not, as numbers (a factor's
+#' values, not its codes); one taken as categorical that is numeric or
+#' logical, as a factor. (Columns to ignore are left out before, by
+#' `rbiom::select()`, `columns_kept()`.)
+#' @return A named list of calls, in the columns' order.
 #' @noRd
 column_edits <- function (metadata, columns) {
   out <- list()
@@ -494,9 +519,7 @@ column_edits <- function (metadata, columns) {
     kind <- columns[[col]]
     x    <- metadata[[col]]
     sym  <- as.name(col)
-    if (identical(kind, "ignore"))
-      out[col] <- list(NULL)
-    else if (identical(kind, "numeric") && !is.numeric(x))
+    if (identical(kind, "numeric") && !is.numeric(x))
       out[[col]] <- if (is.factor(x)) call("as.numeric", call("as.character", sym)) else call("as.numeric", sym)
     else if (identical(kind, "categorical") && (is.numeric(x) || is.logical(x)))
       out[[col]] <- call("factor", sym)

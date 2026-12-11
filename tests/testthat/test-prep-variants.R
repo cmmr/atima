@@ -63,7 +63,7 @@ test_that("column classes, ignored columns and controls: rbiom's mutate() and su
                    columns = list(Age = "categorical", BMI = "ignore"))
 
   body <- page_check(op, "ordination", list(steps = list(dist = list(metric = "bray"), test = list(groups = "Age"))), formats = "png",
-    code = c("biom <- rbiom::mutate(biom, Age = factor(Age), BMI = NULL)\nbiom <- rbiom::subset_samples(biom, drop = list(Sex = \"Male\"))\nbiom <- rbiom::rarefy(biom, depth = ",
+    code = c("biom <- rbiom::select(biom, Age, `Body Site`, Sex)\nbiom <- rbiom::mutate(biom, Age = factor(Age))\nbiom <- rbiom::subset_samples(biom, drop = list(Sex = \"Male\"))\nbiom <- rbiom::rarefy(biom, depth = ",
              "test <- permanova(dist, groups = \"Age\", data = biom)"))
   expect_match(body$methods$text, "Negative controls (Sex 'Male') were left out, leaving 30 of the 50 samples.", fixed = TRUE)
 
@@ -126,4 +126,42 @@ test_that("projects without metadata, taxonomy or a tree prepare and run", {
     if (v == "notree")
       expect_identical(page_check_run(op, "ordination", list(steps = list(dist = list(metric = "unweighted_unifrac"))))$needs[[1]]$param, "metric")
   }
+})
+
+
+test_that("columns to ignore are left out with one rbiom::select() of those kept, names with spaces and odd names in backticks", {
+
+  biom <- withCallingHandlers(rbiom::hmp50$clone(), warning = function (w) invokeRestart("muffleWarning"))
+  md <- as.data.frame(biom$metadata)
+  md[["Host body product"]] <- ifelse(md$Sex == "Male", "a", "b")
+  md[["Host body site"]]    <- as.character(md[["Body Site"]])
+  md[["1st visit"]]         <- md$Age + 1
+  md[["if"]]                <- md$BMI * 2
+  md[["Notes"]]             <- paste("note", seq_len(nrow(md)) %% 3)
+  biom$metadata <- md
+  file <- withr::local_tempfile(fileext = ".biom")
+  rbiom::write_biom(biom, file, format = "json")
+  op <- local_open_project()
+  expect_identical(op$upload(file, "many.biom")$status, 200L)
+
+  # Several ignored, one retyped: select the rest, in the project's order,
+  # never `.sample`; then the class.
+  page_check_state(op, roles = list(group = list("Body Site")),
+                   columns = list(`Host body product` = "ignore", `Host body site` = "ignore", Notes = "ignore", BMI = "ignore", Age = "categorical"))
+  body <- page_check(op, "ordination", list(steps = list(dist = list(metric = "bray"))), formats = "png",
+    code = "biom <- rbiom::select(biom, Age, `Body Site`, Sex, `1st visit`, `if`)\nbiom <- rbiom::mutate(biom, Age = factor(Age))\nbiom <- rbiom::rarefy(biom, depth = ")
+  expect_no_match(body$code, ".sample", fixed = TRUE)
+  expect_no_match(body$code, "= NULL", fixed = TRUE)
+
+  # None ignored: no select().
+  page_check_state(op, roles = list(group = list("Body Site")), columns = list(BMI = "numeric"))
+  body <- page_check(op, "ordination", list(steps = list(dist = list(metric = "bray"))), formats = "png")
+  expect_no_match(body$code, "rbiom::select(", fixed = TRUE)
+
+  # Every column ignored: select() of none leaves the sample names.
+  every <- stats::setNames(rep(list("ignore"), 9), c("Age", "BMI", "Body Site", "Sex", "Host body product", "Host body site", "1st visit", "if", "Notes"))
+  page_check_state(op, roles = json_empty(), columns = every)
+  body <- page_check(op, "ordination", list(steps = list(dist = list(metric = "bray"))), formats = "png",
+    code = "biom <- rbiom::read_biom(")
+  expect_match(body$code, "\nbiom <- rbiom::select(biom)\n", fixed = TRUE)
 })

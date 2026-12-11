@@ -17,8 +17,8 @@
 #'
 #' @param file     The BIOM file's address, for `rbiom::read_biom()`.
 #' @param calls    The preparation's calls, as the worker made them
-#'                 (`prepare_table()`): `list(edits, keep, drop, rarefy,
-#'                 rank)`.
+#'                 (`prepare_table()`): `list(select, edits, keep, drop,
+#'                 rarefy, rank)`.
 #' @param history  The prepared table's history (`attr(, ".mieco")$history`
 #'                 of its counts), which is the start of every step's.
 #' @param steps    For each step that ran, in order, by name:
@@ -45,11 +45,13 @@ page_code <- function (file, calls, history, steps, plot, made = list()) {
     "",
     sprintf("biom <- rbiom::read_biom(%s)", r_literal(file)) )
 
-  # The preparation as it ran (`prepare_table()`): the column classes and
-  # the columns to ignore; the samples kept, the controls among those left
+  # The preparation as it ran (`prepare_table()`): the columns kept (those
+  # not ignored) and their classes; the samples kept, the controls among those left
   # out; rarefying, which rbiom does with mieco, so that mieco's history
   # starts with it; and the features summed to a rank.
   prep <- character(0)
+  if (!is.null(calls[['select']]))
+    prep <- c(prep, prep_line("rbiom::select", vapply(calls[['select']], r_name, "", USE.NAMES = FALSE)))
   if (length(calls[['edits']]) > 0)
     prep <- c(prep, prep_line("rbiom::mutate", edits_code(calls[['edits']])))
   if (!is.null(calls[['keep']]) || !is.null(calls[['drop']]))
@@ -161,7 +163,7 @@ prep_line <- function (fn, args) {
 
 
 #' Edits of the metadata (`column_edits()`, `role_edits()`) as the
-#' arguments of `rbiom::mutate()`: `Age = as.numeric(Age)`, `Notes = NULL`.
+#' arguments of `rbiom::mutate()`: `Age = as.numeric(Age)`.
 #' @noRd
 edits_code <- function (edits) {
   vapply(names(edits), FUN.VALUE = "", USE.NAMES = FALSE, function (n) paste(r_name(n), "=",
