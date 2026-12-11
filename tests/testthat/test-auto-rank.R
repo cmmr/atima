@@ -88,9 +88,9 @@ test_that("the alpha and beta diversity pages always use the features; other pag
   reg <- page_registry()
   # (What drives it, SIMPER, a list of taxa: the project's rank.)
   expect_setequal(names(Filter(function (d) identical(d$rank, "features"), reg)),
-                  setdiff(names(Filter(function (d) d$area %in% c("alpha", "beta"), reg)), "drivers"))
-  expect_identical(reg$reads$auto_rank, "features")
-  expect_null(reg$reads$rank)
+                  c(setdiff(names(Filter(function (d) d$area %in% c("alpha", "beta"), reg)), "drivers"), "reads"))
+  expect_identical(reg$reads$rank_why, "Rarefaction curves count the features as uploaded.")
+  expect_identical(reg$ordination$rank_why, "Diversity is calculated on the features as uploaded.")
 })
 
 
@@ -130,9 +130,15 @@ test_that("SIMPER (What drives it) takes the project's rank: atima's, the user's
   expect_false(schema$rank_fixed)
   expect_identical(schema$auto_rank, "Genus")
 
-  # Family, chosen for the project.
+  # Family, chosen for the project: SIMPER on families; rarefaction curves on the features.
   expect_identical(state("Family")$status, 200L)
   expect_match(run("drivers")$code, "simper(families,", fixed = TRUE)
+  reads <- run("reads")
+  expect_no_match(reads$code, "count_rollup", fixed = TRUE)
+  expect_match(reads$code, "rarefaction_curve(biom", fixed = TRUE)
+  expect_true(response_json(op$post("/api/page/schema", list(page = "reads")))$page$rank_fixed)
+  named <- response_json(op$post("/api/page/run", list(page = "reads", request = list(preparation = list(rank = "Genus")))))
+  expect_no_match(named$code, "count_rollup", fixed = TRUE)
   expect_no_match(run("distances")$code, "count_rollup", fixed = TRUE)
 
   # The features, chosen.

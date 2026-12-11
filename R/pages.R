@@ -40,8 +40,10 @@ page_areas <- list(
   # Diversity is of the features themselves: these pages always use the
   # features as uploaded, whatever rank the project's preparation has
   # (`rank = "features"`, `page_preparation()`).
-  alpha        = list(label = "Alpha diversity",        icon = "seedling",        rank = "features"),
-  beta         = list(label = "Beta diversity",         icon = "diagram-project", rank = "features"),
+  alpha        = list(label = "Alpha diversity",        icon = "seedling",        rank = "features",
+                      rank_why = "Diversity is calculated on the features as uploaded."),
+  beta         = list(label = "Beta diversity",         icon = "diagram-project", rank = "features",
+                      rank_why = "Diversity is calculated on the features as uploaded."),
   da           = list(label = "Differential abundance", icon = "scale-unbalanced", short = "Diff. abundance"),
   longitudinal = list(label = "Longitudinal",           icon = "chart-line"),
   associations = list(label = "Associations",           icon = "circle-nodes"),
@@ -301,6 +303,7 @@ prep_instead <- function (why, depth = NULL, controls = NULL) {
 page <- function (area, label, needs = page_needs(), chain = NULL, result = NULL,
                   draw = result, wired = list(), prep = NULL, aspect = 1.25, fns = character(0),
                   plot_defaults = list(), title = label, rank = page_areas[[area]][['rank']],
+                  rank_why = if (!is.null(rank)) page_areas[[area]][['rank_why']],
                   auto_rank = if (identical(rank, "features")) "features" else "most") {
 
   stopifnot(is_one_of(area, names(page_areas)), is_scalar_character(label), is_scalar_character(title))
@@ -330,6 +333,8 @@ page <- function (area, label, needs = page_needs(), chain = NULL, result = NULL
     # whatever the preparation says; the diversity pages, as their area
     # says), or NULL: the preparation's.
     rank = if (!is.null(rank)) match.arg(rank, "features"),
+    # Why, in a sentence (the Preparation dialog).
+    rank_why = rank_why,
     # The rank atima chooses on the page, when the user chose none: "most",
     # the rank with the most taxa (`auto_rank()`), or "features".
     auto_rank = match.arg(auto_rank, c("most", "features")),

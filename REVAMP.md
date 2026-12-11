@@ -2032,3 +2032,9 @@ most of the gaps atima had worked around (the list sent to mieco, items
   rank like the pages of other areas (`rank = NULL` on the page), so its
   box reads "auto: 179 Genera", its dialog offers the ranks, and its code
   sums to the rank (`simper(genera, ...)`).
+  Rarefaction (Data check) is fixed to the features as well (it was so
+  only as atima's choice): its curves count the features as uploaded,
+  whatever the project's rank. The reason the dialog gives comes from the
+  page or its area (`rank_why`): "Rarefaction curves count the features as
+  uploaded." here, "Diversity is calculated on the features as uploaded."
+  on the diversity pages.

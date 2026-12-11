@@ -1241,7 +1241,7 @@ export function show(container, id, settings = null, embed = null) {
     // The rank is atima's when neither this page nor the project chose one.
     const autoRank = !(st.preparation && st.preparation.rank) && !(((biom.stored || {}).preparation || {}).rank);
     now.rank = rankNow();
-    const done = await editPreparation(now, { notes: prepNotes, autoDepth, autoRank, autoRankName: (schema || {}).auto_rank, rankFixed: !!(schema || {}).rank_fixed });
+    const done = await editPreparation(now, { notes: prepNotes, autoDepth, autoRank, autoRankName: (schema || {}).auto_rank, rankFixed: !!(schema || {}).rank_fixed, rankWhy: (schema || {}).rank_why });
     if (!done || gone) return;
     if (done.scope === 'page') { st = { ...st, preparation: done.preparation }; prepSaid = null; drawPrep(null); changed(); return; }
     st = { ...st, preparation: null };

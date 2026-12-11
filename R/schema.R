@@ -1024,6 +1024,7 @@ page_schema <- function (id, summary, state) {
     # the features (the Preparation dialog).
     auto_rank   = unbox(page_auto_rank_name(def, summary)),
     rank_fixed  = unbox(identical(def[['rank']], "features")),
+    rank_why    = if (!is.null(def[['rank_why']])) unbox(def[['rank_why']]),
     preparation_short = page_preparation_short(def, state, sizes = prep_sizes(summary, prep_state)),
     preparation_facts = as.list(page_preparation_facts(def, state, sizes = prep_sizes(summary, prep_state))),
     steps       = said_switches(unname(lapply(names(def[['chain']]), function (name) c(

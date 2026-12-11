@@ -1763,7 +1763,7 @@ test_that("the Preparation dialog offers atima's rank as auto, and the state goe
   expect_match(prep, "h('option', { value: autoR ? '.otu' : '', selected: !autoRank && !prep.rank }, 'Features as uploaded'),", fixed = TRUE)
   expect_match(prep, "return { samples: samples(), ...(kept ? { rank: kept } : {}), ...(d ? { depth: d } : {}) };", fixed = TRUE)
   # A diversity page: the rank fixed, the project's own kept on "All pages".
-  expect_match(prep, "h('select.prep-rank', { id: rankId, disabled: true, title: 'Diversity is calculated on the features as uploaded.' },", fixed = TRUE)
+  expect_match(prep, "h('select.prep-rank', { id: rankId, disabled: true, title: rankWhy || 'This page uses the features as uploaded.' },", fixed = TRUE)
   expect_match(prep, "const kept = rankFixed ? (((biom.stored || {}).preparation || {}).rank || '') : rank.value;", fixed = TRUE)
   ctx <- V8::v8()
   ctx$eval(gsub("(^|\n)export ", "\\1", sub("(?s)^.*?(export function stateToSend)", "\\1", read_text(www("js", "store.js")), perl = TRUE)))
