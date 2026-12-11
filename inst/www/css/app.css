@@ -740,9 +740,6 @@ table.people select { width: auto; }
 /* The summary: the title, which an editor changes in place, the
    description, the public address and the BIOM file, one card each. */
 .summary .card { max-width: 760px; }
-.summary-title { display: flex; align-items: center; gap: 8px; }
-.summary-title input { flex: 1; min-width: 0; font-size: 15px; font-weight: 600; }
-.summary-title-text { font-size: 15px; font-weight: 600; overflow-wrap: anywhere; margin-bottom: 4px; }
 
 /* The tree: its controls, then the figure, as wide as the window allows. */
 .tree-controls { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; margin: 6px 0 10px; }
@@ -767,6 +764,10 @@ table.data.wrap td:nth-child(2) { white-space: normal; min-width: 220px; max-wid
 .download-row select, .download-row .picker { width: 150px; flex: 0 1 auto; min-width: 0; }
 .download-row select, .download-row .picker-face { min-height: 28px; padding: 2px 8px; }
 .download-row .btn { padding: 5px 10px; }
+/* Sharing: Export and the public address, a line each (js/pages/sharing.js). */
+.share-export { display: flex; flex-direction: column; gap: 10px; }
+.share-export .download-row { justify-content: flex-start; border-top: 0; padding: 0; }
+.share-export .link-row .hint { flex-basis: auto; }
 .button-pair { display: inline-flex; }
 .button-pair .btn:first-child { border-radius: var(--radius) 0 0 var(--radius); }
 .button-pair .btn:last-child { border-radius: 0 var(--radius) var(--radius) 0; border-left: 0; }

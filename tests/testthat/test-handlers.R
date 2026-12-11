@@ -681,6 +681,17 @@ test_that("the metadata, taxonomy and tree download as they upload, and a replac
   # A new file, so nothing made from the old one is taken for it.
   expect_false(identical(bf, hmp_hash))
 
+  # Export (the Sharing modal) gives the working copy, unsaved changes and
+  # all: 38 samples without Sex; the saved project still has 50 with it.
+  for (format in c("json", "hdf5", "tab")) {
+    got <- withCallingHandlers(rbiom::read_biom(exported(what = "biom", format = format, source = "copy")),
+                               warning = function (w) invokeRestart("muffleWarning"))
+    expect_identical(got$n_samples, 38L, info = format)
+    if (format != "tab") expect_false("Sex" %in% got$fields, info = format)
+  }
+  saved <- withCallingHandlers(rbiom::read_biom(exported(what = "biom", format = "json")), warning = function (w) invokeRestart("muffleWarning"))
+  expect_identical(saved$n_samples, 50L)
+
   # A file that is not a table is refused in the import's words, and
   # changes nothing; nor does a tree that does not fit the features.
   resp <- component("taxonomy", charToRaw("\001\002\003"), "junk.bin", check = TRUE)

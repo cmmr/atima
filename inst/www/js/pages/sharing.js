@@ -1,10 +1,13 @@
-// Sharing the open project with other people by name. Only on a server
-// with accounts, and only for people who have signed in.
+// The open project, to take away and to share: Export (a BIOM file of the
+// working copy, unsaved changes and all, on every server) and the public
+// address of a public project; then, on a server with accounts, the people
+// who have it, by name, publishing and the share link, for people who have
+// signed in.
 //
 // Names, affiliations, email addresses and ORCID iDs come from the
 // identity provider: they are inserted as text.
 
-import { h, fill, icon, button, debounce } from '../dom.js';
+import { h, fill, icon, button, debounce, download } from '../dom.js';
 import { call } from '../api.js';
 import { confirm, showError, spinner } from '../widgets.js';
 import { newShareLink, publishProject, copyText, projectUrl, signIn, busy } from '../actions.js';
@@ -24,20 +27,38 @@ function person(user) {
     identifier(user));
 }
 
+/**
+ * Export, and the public address of a public project: a row each, with no
+ * more words than they need. Export is a BIOM file of the working copy.
+ */
+function exportCard(biom) {
+  let format = 'hdf5';
+  const exportBiom = async () => {
+    const done = await busy('Preparing the file...', () => call('/api/project/export', { what: 'biom', format, source: 'copy' }));
+    if (done) download(done.download_url);
+  };
+  return h('div.card.share-export',
+    h('div.download-row',
+      button('Export', exportBiom, { icon: 'download', kind: 'primary', title: 'Download the project as it is here, unsaved changes and all' }),
+      h('select', { 'aria-label': 'Format', onchange: e => { format = e.target.value; } },
+        h('option', { value: 'hdf5' }, 'BIOM (HDF5)'), h('option', { value: 'json' }, 'BIOM (JSON)'), h('option', { value: 'tab' }, 'Tab-separated'))),
+    biom.is_public ? h('div.link-row',
+      h('span.hint', 'Public address'), h('code', projectUrl(biom.public_key)),
+      button('', () => copyText(projectUrl(biom.public_key), 'Link copied.'), { icon: 'copy', title: 'Copy' })) : null);
+}
+
 export function show(container) {
 
-  if (!store.hasAccounts()) {
-    fill(container, h('div.page.narrow', h('h1', 'Sharing'), h('p.empty', 'This copy of atima has no accounts, so there is nobody to share with.')));
-    return {};
-  }
-
-  if (!store.hasAccount()) {
-    fill(container, h('div.page.narrow',
-      h('h1', 'Sharing'),
-      h('div.card',
-        h('p', 'Sign in to share projects with other people by name, and to keep your projects for longer than a guest can.'),
-        h('div.card-actions', button('Sign in', signIn, { icon: 'right-to-bracket', kind: 'primary' })))));
-    return {};
+  // Without accounts, or before signing in: Export (and the address) only.
+  if (!store.hasAccounts() || !store.hasAccount()) {
+    const drawPlain = () => fill(container, h('div.page.narrow',
+      h('div.page-head', h('h1', 'Sharing')),
+      exportCard(store.get('biom')),
+      store.hasAccounts() ? h('div.card',
+        h('p', 'Sign in to share it with other people by name.'),
+        h('div.card-actions', button('Sign in', signIn, { icon: 'right-to-bracket', kind: 'primary' }))) : null));
+    drawPlain();
+    return { onBiom: drawPlain };
   }
 
   let   members = new Set();     // user ids that already have the project
@@ -100,7 +121,9 @@ export function show(container) {
   function draw() {
     const biom = store.get('biom');
     fill(container, h('div.page.narrow',
-      h('div.page-head', h('h1', 'Sharing'), h('div.tags', h('span.tag', biom.title))),
+      h('div.page-head', h('h1', 'Sharing')),
+
+      exportCard(biom),
 
       h('div.card',
         h('h2', 'People with access'),
@@ -111,9 +134,7 @@ export function show(container) {
       // can let someone else edit it.
       biom.is_public && !biom.is_editor ? null : h('div.card',
         h('h2', 'Add someone'),
-        h('p.hint', biom.is_editor
-          ? 'Find a person who has signed in to this server before.'
-          : 'As a viewer you can let other people view this project, and take that back.'),
+        biom.is_editor ? null : h('p.hint', 'As a viewer you can let other people view this project, and take that back.'),
         search, results),
 
       // Publishing: anyone may open a public project, so it is sharing too.
@@ -121,8 +142,8 @@ export function show(container) {
         h('div.card-head', h('h2', 'Public'),
           button(biom.is_public ? 'Public settings' : 'Publish', publishProject, { icon: 'earth-americas' })),
         h('p.hint', biom.is_public
-          ? ['This project is public, at ', h('code', projectUrl(biom.public_key)), '.']
-          : 'Publish the project to let anyone who visits this server open and download it.')) : null,
+          ? 'Anyone who visits this server can open and download it.'
+          : 'Publish it to let anyone who visits this server open and download it.')) : null,
 
       biom.access_key ? h('div.card',
         h('h2', 'Share link'),

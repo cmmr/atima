@@ -839,7 +839,8 @@ test_that("a project whose state was never confirmed opens with its roles to che
   # back the classes in force.
   expect_no_match(confirm, "Metadata columns", fixed = TRUE)
   expect_match(confirm, "columns: state.columns || {},", fixed = TRUE)
-  expect_no_match(paste(actions, confirm, read_text(www("js", "pages", "summary.js"))), "Object.keys(biom.stored)", fixed = TRUE)
+  expect_no_match(paste(actions, confirm), "Object.keys(biom.stored)", fixed = TRUE)
+  expect_false(file.exists(www("js", "pages", "summary.js")))
 })
 
 
@@ -871,16 +872,17 @@ test_that("the sidebar holds the analysis; Home is under About; the project's pa
   expect_lt(regexpr("button('Upload'", main, fixed = TRUE), regexpr("button('Projects'", main, fixed = TRUE))
   expect_match(main, "projectButtons(biom)", fixed = TRUE)
   items <- all_matches(modals, "item\\('[a-z]+', '\\K[A-Za-z]+(?=')")
-  expect_identical(items, c("Summary", "Metadata", "Taxonomy", "Tree", "Roles", "Sharing", "Report"))
+  expect_identical(items, c("Metadata", "Taxonomy", "Tree", "Roles", "Sharing", "Report"))
   # Metadata, Taxonomy and Tree are there whether the project has them or
   # not: that is where they are added.
   expect_match(modals, "item('tree', 'Tree', biom.tree ?", fixed = TRUE)
-  # Sharing only where there are accounts, as its link was.
-  expect_match(modals, "store.hasAccounts() ? item('sharing'", fixed = TRUE)
+  # Sharing everywhere: it exports the project, with or without accounts.
+  expect_match(modals, "item('sharing', 'Sharing', store.hasAccounts() ?", fixed = TRUE)
+  expect_no_match(modals, "summary", fixed = TRUE)
   expect_match(modals, "() => openRoles()", fixed = TRUE)
 
   # Each part is its page's own drawing, not a copy of it.
-  for (call in c("summary.show(c)", "datatable.show(c, 'metadata')", "datatable.show(c, 'taxonomy')", "tree.show(c)", "sharing.show(c)",
+  for (call in c("datatable.show(c, 'metadata')", "datatable.show(c, 'taxonomy')", "tree.show(c)", "sharing.show(c)",
                  "report.show(c)", "projects.show(c)"))
     expect_match(modals, call, fixed = TRUE, info = call)
   # It follows the project, cleans up after itself, and goes when a link
@@ -1025,27 +1027,35 @@ test_that("the upload's steps reuse the app's controls and routes, show refusals
 })
 
 
-test_that("the Summary has the title, the description, the public address and the BIOM file, and nothing else", {
+test_that("the Summary is gone: the title edits the title and description, Sharing exports the working copy and shows the public address", {
 
-  summary <- read_text(www("js", "pages", "summary.js"))
+  main    <- read_text(www("js", "main.js"))
+  actions <- read_text(www("js", "actions.js"))
+  sharing <- read_text(www("js", "pages", "sharing.js"))
 
-  # The title is changed in place, by renaming the project's node, which
-  # leaves the working copy's changes unsaved; everything showing the title
-  # follows the store.
-  expect_match(summary, "call('/api/tree/rename', { node_id: biom.node_id, text: title })", fixed = TRUE)
-  expect_match(summary, "store.set('biom', { ...store.get('biom'), title: done.title || title });", fixed = TRUE)
-  expect_match(summary, "text: title } : n)) });", fixed = TRUE)
-  expect_false(is.null(match_route("POST", "/api/tree/rename")))
-  expect_match(read_text(www("js", "main.js")), "document.title = `${biom.title} | ATIMA`;", fixed = TRUE)
+  # The project's title: its editors edit the title and description; others
+  # see them.
+  expect_match(main, "onclick: () => saveProject({ details: true }) }, h('span', biom.title), icon('pen', 'project-title-edit'))", fixed = TRUE)
+  expect_match(main, "onclick: () => showDetails() }, h('span', biom.title))", fixed = TRUE)
+  expect_match(actions, "export async function showDetails() {", fixed = TRUE)
+  expect_match(read_text(www("js", "pages", "projects.js")), "call('/api/tree/rename'", fixed = TRUE)   # the route stays: Projects renames
+  expect_match(main, "document.title = `${biom.title} | ATIMA`;", fixed = TRUE)
 
-  for (kept in c("h2', 'Description'", "h2', 'Public address'", "h2', 'BIOM file'", "{ what: 'biom', format }"))
-    expect_match(summary, kept, fixed = TRUE, info = kept)
-  for (gone in c("tiles", "Guided Analysis", "openRoles", "publishProject", "newShareLink", "uploadComponent",
-                 "'xlsx'", "'qiime2'", "'metadata'", "'taxonomy'", "Save a copy'", "Links"))
-    expect_no_match(summary, gone, fixed = TRUE, info = gone)
+  # Export: the working copy, in the formats the Summary offered; then the
+  # public address; with or without accounts, signed in or not.
+  expect_match(sharing, "call('/api/project/export', { what: 'biom', format, source: 'copy' })", fixed = TRUE)
+  expect_match(sharing, "button('Export', exportBiom,", fixed = TRUE)
+  for (fmt in c("value: 'hdf5' }, 'BIOM (HDF5)'", "value: 'json' }, 'BIOM (JSON)'", "value: 'tab' }, 'Tab-separated'"))
+    expect_match(sharing, fmt, fixed = TRUE, info = fmt)
+  expect_match(sharing, "biom.is_public ? h('div.link-row',", fixed = TRUE)
+  expect_match(sharing, "if (!store.hasAccounts() || !store.hasAccount()) {", fixed = TRUE)
+  expect_match(sharing, "exportCard(store.get('biom')),", fixed = TRUE)
+  expect_match(sharing, "exportCard(biom),", fixed = TRUE)
+  expect_no_match(sharing, "has no accounts, so there is nobody to share with", fixed = TRUE)
 
-  # What left it has a place: publishing under Sharing, a copy under Projects.
-  expect_match(read_text(www("js", "pages", "sharing.js")), "button(biom.is_public ? 'Public settings' : 'Publish', publishProject", fixed = TRUE)
+  # What the Summary pointed to keeps its place: publishing under Sharing, a
+  # copy under Projects.
+  expect_match(sharing, "button(biom.is_public ? 'Public settings' : 'Publish', publishProject", fixed = TRUE)
   expect_match(read_text(www("js", "pages", "projects.js")), "button('Save a copy', () => saveProject({ copy: true })", fixed = TRUE)
 })
 

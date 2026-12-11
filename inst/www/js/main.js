@@ -9,7 +9,7 @@
 import { h, fill, icon, button } from './dom.js';
 import { startSession, loadSchema, startHeartbeat, call } from './api.js';
 import { showError, showCrash, bugReport, errorText, isFailure, menu } from './widgets.js';
-import { saveProject, signIn, signOut, afterSignIn, followSignIns } from './actions.js';
+import { saveProject, showDetails, signIn, signOut, afterSignIn, followSignIns } from './actions.js';
 import { openUpload } from './upload.js';
 import { ROLES } from './roles.js';
 import { openPart, projectButtons } from './modals.js';
@@ -30,7 +30,7 @@ import * as guided    from './pages/guided.js';
 import { watchLabels } from './label-align.js';
 import { visited } from './recent.js';
 
-// The pages. The open project's own parts (its Summary, Metadata, Taxonomy,
+// The pages. The open project's own parts (its Metadata, Taxonomy, Tree,
 // Roles, Sharing and Report) and the Projects are not pages: they open
 // over the page on screen, from the bar across the top (`modals.js`).
 const pages = {
@@ -294,7 +294,7 @@ function buildTopbar() {
         biom.is_editor
           ? h('button.project-title', { type: 'button', title: `${biom.title}: edit the title and description`,
               onclick: () => saveProject({ details: true }) }, h('span', biom.title), icon('pen', 'project-title-edit'))
-          : h('button.project-title', { type: 'button', title: `The open project: ${biom.title}`, onclick: () => openPart('summary') }, h('span', biom.title)),
+          : h('button.project-title', { type: 'button', title: `${biom.title}: its title and description`, onclick: () => showDetails() }, h('span', biom.title)),
         biom.is_saved ? null : h('button.tag.warn', { type: 'button', title: 'Your working copy has changes that are not saved. Click to save.',
           onclick: () => saveProject({ copy: !biom.is_editor }) }, 'unsaved')),
       projectButtons(biom)) : h('span.topbar-project', h('span.project-title', 'No project is open')),

@@ -247,6 +247,19 @@ export async function saveProject({ copy = false, details = false } = {}) {
   }
 }
 
+/**
+ * The open project's title and description, for someone who cannot change
+ * them (its editors change them with `saveProject({ details: true })`).
+ */
+export async function showDetails() {
+  const biom = store.get('biom');
+  await dialog({
+    title: biom.title, wide: true,
+    body: [serverHtml(h('div.description'), biom.description || '<p><em>No description.</em></p>'),
+      h('p.hint', 'Only its editors can change these. Save a copy (under Projects) to have one of your own.')],
+    buttons: [{ label: 'Close', value: true, kind: 'primary' }] });
+}
+
 /** Publish, change or unpublish the open project. For signed-in editors. */
 export async function publishProject() {
 

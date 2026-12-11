@@ -59,7 +59,7 @@ export function dialog({ title, body, buttons = [{ label: 'Close', value: null }
 }
 
 /**
- * A window over the page for work that takes a while: a project's Summary,
+ * A window over the page for work that takes a while: a project's Sharing,
  * its Metadata, the Projects, the upload's steps. A title with an x to
  * close it, a body that scrolls when its content is long, and a foot for
  * buttons (hidden until something is put in it). The x, Escape and a
