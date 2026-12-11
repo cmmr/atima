@@ -1759,9 +1759,12 @@ test_that("preferences are the account's, kept here too: a change is sent once a
 
 test_that("the Preparation dialog offers atima's rank as auto, and the state goes back without it", {
   prep <- read_text(www("js", "preparation.js"))
-  expect_match(prep, "autoR ? h('option', { value: '', selected: autoRank }, `auto: ${autoR}`) : null,", fixed = TRUE)
+  expect_match(prep, "autoR ? h('option', { value: '', selected: autoRank }, `auto: ${autoAs}`) : null,", fixed = TRUE)
   expect_match(prep, "h('option', { value: autoR ? '.otu' : '', selected: !autoRank && !prep.rank }, 'Features as uploaded'),", fixed = TRUE)
-  expect_match(prep, "return { samples: samples(), ...(rank.value ? { rank: rank.value } : {}), ...(d ? { depth: d } : {}) };", fixed = TRUE)
+  expect_match(prep, "return { samples: samples(), ...(kept ? { rank: kept } : {}), ...(d ? { depth: d } : {}) };", fixed = TRUE)
+  # A diversity page: the rank fixed, the project's own kept on "All pages".
+  expect_match(prep, "h('select.prep-rank', { id: rankId, disabled: true, title: 'Diversity is calculated on the features as uploaded.' },", fixed = TRUE)
+  expect_match(prep, "const kept = rankFixed ? (((biom.stored || {}).preparation || {}).rank || '') : rank.value;", fixed = TRUE)
   ctx <- V8::v8()
   ctx$eval(gsub("(^|\n)export ", "\\1", sub("(?s)^.*?(export function stateToSend)", "\\1", read_text(www("js", "store.js")), perl = TRUE)))
   ctx$eval("const state = {}; const structuredClone = x => JSON.parse(JSON.stringify(x));")

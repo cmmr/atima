@@ -43,29 +43,61 @@ test_that("atima's rank is in force until the user chooses one, '.otu' the featu
 })
 
 
-test_that("a method that needs the tree takes the features in place of atima's rank, and the R code says so", {
+test_that("the alpha and beta diversity pages always use the features; other pages take atima's rank or the user's", {
   op <- local_open_project()
   set_roles(op, list(group = "Body Site"))
-  run <- function (request) response_json(op$post("/api/page/run", list(page = "ordination", request = request)))
+  run <- function (page, request = list()) response_json(op$post("/api/page/run", list(page = page, request = request)))
 
-  bray <- run(list(steps = list(dist = list(metric = "bray"))))
-  expect_match(bray$code, "genera <- count_rollup(biom, \"Genus\")", fixed = TRUE)
-  expect_match(bray$code, "dist <- bray(genera)", fixed = TRUE)
-  expect_match(bray$preparation_short, "^auto: [0-9,]+ Genera")
+  # Beta diversity (and alpha): the features, with no rank of atima's to say.
+  bray <- run("ordination", list(steps = list(dist = list(metric = "bray"))))
+  expect_no_match(bray$code, "count_rollup", fixed = TRUE)
+  expect_match(bray$code, "dist <- bray(biom)", fixed = TRUE)
+  expect_match(bray$preparation_short, "^[0-9,]+ OTUs \u00d7")
+  expect_match(bray$preparation, "^Features as uploaded \u00b7")
+  schema <- response_json(op$post("/api/page/schema", list(page = "ordination")))$page
+  expect_identical(schema$auto_rank, ".otu")
+  expect_true(schema$rank_fixed)
+  expect_no_match(run("alpha")$code, "count_rollup", fixed = TRUE)
 
-  unifrac <- run(list(steps = list(dist = list(metric = "unweighted_unifrac"))))
-  expect_no_match(unifrac$code, "count_rollup", fixed = TRUE)
-  expect_match(unifrac$code, "dist <- unweighted_unifrac(biom)", fixed = TRUE)
-  expect_match(unifrac$preparation_short, "OTUs")
+  # Elsewhere: the rank with the most taxa.
+  bars <- run("stacked-bars")
+  expect_match(bars$code, "genera <- count_rollup(biom, \"Genus\")", fixed = TRUE)
+  expect_match(bars$preparation_short, "^auto: [0-9,]+ Genera")
+  bars_schema <- response_json(op$post("/api/page/schema", list(page = "stacked-bars")))$page
+  expect_identical(bars_schema$auto_rank, "Genus")
+  expect_false(bars_schema$rank_fixed)
 
-  # Faith's PD, a choice of the alpha page.
-  faith <- response_json(op$post("/api/page/run", list(page = "alpha", request = list(steps = list(alpha = list(metric = "faith"))))))
-  expect_no_match(faith$code, "count_rollup", fixed = TRUE)
+  # A rank named for a diversity page is left out, not refused: the features ran, UniFrac too.
+  named <- run("ordination", list(preparation = list(rank = "Genus"), steps = list(dist = list(metric = "bray"))))
+  expect_match(named$code, "dist <- bray(biom)", fixed = TRUE)
+  expect_no_match(named$preparation, "for this page only", fixed = TRUE)
+  expect_match(run("ordination", list(preparation = list(rank = "Genus"), steps = list(dist = list(metric = "unweighted_unifrac"))))$code,
+               "unweighted_unifrac(biom)", fixed = TRUE)
 
-  # A rank the user chose is kept: no tree, so UniFrac is not run.
-  chosen <- run(list(preparation = list(rank = "Genus"), steps = list(dist = list(metric = "unweighted_unifrac"))))
-  expect_null(chosen$code)
-  expect_gt(length(chosen$needs), 0)
+  # A rank the project chose: in force elsewhere, not on the diversity pages.
+  state <- list(confirmed = TRUE, roles = list(group = list("Body Site")), preparation = list(rank = "Family"))
+  expect_identical(op$post("/api/project/state", list(state = state))$status, 200L)
+  expect_no_match(run("alpha")$code, "count_rollup", fixed = TRUE)
+  expect_no_match(run("distances")$code, "count_rollup", fixed = TRUE)
+  expect_match(run("stacked-bars")$code, "families <- count_rollup(biom, \"Family\")", fixed = TRUE)
+  # A page outside these areas with a chosen rank: no tree there.
+  expect_false(isTRUE(run("stacked-bars")$tree_rank))
+
+  # Which pages: the Alpha and Beta diversity areas; Rarefaction keeps the
+  # features only as atima's choice.
+  reg <- page_registry()
+  expect_setequal(names(Filter(function (d) identical(d$rank, "features"), reg)), names(Filter(function (d) d$area %in% c("alpha", "beta"), reg)))
+  expect_identical(reg$reads$auto_rank, "features")
+  expect_null(reg$reads$rank)
+})
+
+
+test_that("a step that needs the tree's tips is known by mieco's needs, of the function or of a choice", {
+  expect_true(request_needs_tree(list(list(fn = "beta_div", args = list(metric = "unweighted_unifrac")))))
+  expect_false(request_needs_tree(list(list(fn = "beta_div", args = list(metric = "bray")))))
+  expect_true(request_needs_tree(list(list(fn = "faith", args = list()))))
+  expect_true(request_needs_tree(list(list(fn = "da_test", args = list(taxonomy = TRUE)))))
+  expect_false(request_needs_tree(list(NULL)))
 })
 
 

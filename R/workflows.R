@@ -758,8 +758,10 @@ workflow_preset <- function (preset, def, summary, state, facts) {
     if (!is.null(def[['prep']][['depth']])) prep[['depth']] <- def[['prep']][['depth']]
     if (!given) prep <- NULL
   }
-  prep_state <- if (is.null(prep)) state else utils::modifyList(state, list(preparation = page_preparation(def, state, prep)), keep.null = TRUE)
-  if (!is.null(prep)) attr(prep_state, "rank_auto") <- isTRUE(attr(state, "rank_auto")) && length(prep[['rank']]) == 0
+  prep_state <- if (is.null(prep)) state else page_state(def, state, prep)
+  # A diversity page's own rank under atima's choice: the features.
+  if (is.null(prep) && (identical(def[['rank']], "features") || (page_rank_auto(state) && identical(def[['auto_rank']], "features"))))
+    prep_state[['preparation']]['rank'] <- list(NULL)
   ctx        <- page_choice_context(def, summary, prep_state, prep)
   wired      <- wired_defaults(def[['wired']], state)
   data       <- check_data(summary, prep_state, role_columns(def, state))

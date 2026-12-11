@@ -37,8 +37,11 @@
 page_areas <- list(
   data         = list(label = "Data check",             icon = "magnifying-glass-chart"),
   composition  = list(label = "Composition",            icon = "chart-column"),
-  alpha        = list(label = "Alpha diversity",        icon = "seedling"),
-  beta         = list(label = "Beta diversity",         icon = "diagram-project"),
+  # Diversity is of the features themselves: these pages always use the
+  # features as uploaded, whatever rank the project's preparation has
+  # (`rank = "features"`, `page_preparation()`).
+  alpha        = list(label = "Alpha diversity",        icon = "seedling",        rank = "features"),
+  beta         = list(label = "Beta diversity",         icon = "diagram-project", rank = "features"),
   da           = list(label = "Differential abundance", icon = "scale-unbalanced", short = "Diff. abundance"),
   longitudinal = list(label = "Longitudinal",           icon = "chart-line"),
   associations = list(label = "Associations",           icon = "circle-nodes"),
@@ -297,7 +300,8 @@ prep_instead <- function (why, depth = NULL, controls = NULL) {
 #' @noRd
 page <- function (area, label, needs = page_needs(), chain = NULL, result = NULL,
                   draw = result, wired = list(), prep = NULL, aspect = 1.25, fns = character(0),
-                  plot_defaults = list(), title = label) {
+                  plot_defaults = list(), title = label, rank = page_areas[[area]][['rank']],
+                  auto_rank = if (identical(rank, "features")) "features" else "most") {
 
   stopifnot(is_one_of(area, names(page_areas)), is_scalar_character(label), is_scalar_character(title))
 
@@ -322,6 +326,13 @@ page <- function (area, label, needs = page_needs(), chain = NULL, result = NULL
     prep   = prep,
     aspect = aspect,
     fns    = fns,
+    # The rank the page always uses ("features": the features as uploaded,
+    # whatever the preparation says; the diversity pages, as their area
+    # says), or NULL: the preparation's.
+    rank = if (!is.null(rank)) match.arg(rank, "features"),
+    # The rank atima chooses on the page, when the user chose none: "most",
+    # the rank with the most taxa (`auto_rank()`), or "features".
+    auto_rank = match.arg(auto_rank, c("most", "features")),
     plot_defaults = plot_defaults )
 }
 

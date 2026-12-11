@@ -81,8 +81,7 @@ test_that("a page runs its chain on counts, and says what it did", {
   # Prepared with rbiom, the rbiom object handed to mieco: the script is
   # what ran (`prepare_table()`).
   expect_match(code, "\nbiom <- rbiom::rarefy(biom, depth = 1183)\n", fixed = TRUE)
-  expect_match(code, "genera <- count_rollup(biom, \"Genus\")", fixed = TRUE)   # the rank atima chose
-  expect_match(code, "jaccard(genera)", fixed = TRUE)
+  expect_match(code, "jaccard(biom)", fixed = TRUE)
   expect_match(code, "pcoa(dist, n_axes = 2)", fixed = TRUE)    # the page's two axes
   expect_match(code, "permanova(dist, groups = \"Body Site\", data = biom)", fixed = TRUE)
   expect_match(code, "plot_scatter(ord, groups = \"Body Site\", data = biom)", fixed = TRUE)
@@ -441,7 +440,8 @@ test_that("a depth atima chose is the preparation's \"auto\", and named under th
   body <- run_page(op)
   # The table the result came from, and the samples rarefying kept of those
   # selected (50, all of them).
-  expect_match(body$preparation_short, "^auto: [0-9,]+ Genera \u00d7 [0-9]+ Samples\nauto: Rarefied to [0-9,]+ \\([0-9]+/50\\)$")
+  # The features: a diversity page always uses them.
+  expect_match(body$preparation_short, "^[0-9,]+ OTUs \u00d7 [0-9]+ Samples\nauto: Rarefied to [0-9,]+ \\([0-9]+/50\\)$")
   expect_identical(body$auto_prep$label, "Rarefaction depth")
 
   # A depth the user chose is theirs.

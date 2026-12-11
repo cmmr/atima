@@ -642,7 +642,8 @@ preparation_text <- function (state, summary = NULL) {
   prep  <- state[['preparation']]
   parts <- character(0)
 
-  parts <- c(parts, if (is.null(prep[['rank']])) "Features as uploaded" else if (isTRUE(attr(state, "rank_auto"))) paste0(prep[['rank']], " (auto)") else prep[['rank']])
+  auto  <- if (isTRUE(attr(state, "rank_auto"))) " (auto)" else ""
+  parts <- c(parts, paste0(if (is.null(prep[['rank']])) "Features as uploaded" else prep[['rank']], auto))
 
   kept <- vapply(names(prep[['samples']]), FUN.VALUE = character(1), function (col) prep_condition_short(col, prep[['samples']][[col]]))
   parts <- c(parts, if (length(kept)) paste(paste(kept, collapse = ", "), "samples") else "all samples")
@@ -693,7 +694,7 @@ preparation_short <- function (prep, state, sizes = list(), auto = FALSE) {
     else if (identical(state[['data_type']], "counts")) "Not rarefied"
     else { type <- data_type_short(state[['data_type']]); paste0(toupper(substr(type, 1, 1)), substring(type, 2)) }
   # The rank atima chose (`auto_rank()`) says so too.
-  rank_auto <- isTRUE(attr(state, "rank_auto")) && !is.null(prep[['rank']]) && identical(prep[['rank']], state[['preparation']][['rank']])
+  rank_auto <- isTRUE(attr(state, "rank_auto"))
   paste0(if (rank_auto) "auto: ", one, "\n", if (auto) "auto: ", two)
 }
 

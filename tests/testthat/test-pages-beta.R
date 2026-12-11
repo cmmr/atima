@@ -19,7 +19,7 @@ test_that("Distances: a heat map of every pair, and the matrix", {
   # One row per pair of samples (mieco's table of a `dist`).
   expect_identical(unlist(dist$columns), c("item1", "item2", "bray"))
   expect_page_result(op, "distances", body, "dist",
-    words = "Bray-Curtis", calls = c("bray(genera)", "plot_heatmap(dist, groups = \"Body Site\", data = biom)"))
+    words = "Bray-Curtis", calls = c("bray(biom)", "plot_heatmap(dist, groups = \"Body Site\", data = biom)"))
   expect_page_formats(op, "distances")
 
   # Another metric, with a tree.
@@ -123,12 +123,12 @@ test_that("Turnover and nestedness: the partition of each pair's dissimilarity",
   part <- body$tables[[1]]
   expect_identical(unlist(part$columns), c("item1", "item2", "turnover", "nestedness", "total"))
   expect_page_result(op, "turnover", body, "part", refs = 1,
-    calls = c("beta_partition(genera)", "plot_scatter(part, groups = \"Body Site\", data = biom)"))
+    calls = c("beta_partition(biom)", "plot_scatter(part, groups = \"Body Site\", data = biom)"))
   expect_page_formats(op, "turnover")
 
   # Abundances, by Bray-Curtis.
   body <- page_run(op, "turnover", list(steps = list(part = list(index = "bray"))))
-  expect_page_result(op, "turnover", body, "part", refs = 1, calls = "beta_partition(genera, index = \"bray\")")
+  expect_page_result(op, "turnover", body, "part", refs = 1, calls = "beta_partition(biom, index = \"bray\")")
   expect_identical(unlist(body$tables[[1]]$columns)[3:4], c("balanced", "gradient"))
 })
 
@@ -148,7 +148,7 @@ test_that("What drives the difference: SIMPER between each pair of groups", {
   # The pairs the plot can show are the result's (mieco's `choices_in`).
   expect_identical(unlist(body$plots[[1]]$choices$pairs), "Female-Male")
   expect_page_result(op, "drivers", body, "contrib", refs = 1,
-    words = "SIMPER", calls = c("simper(genera, groups = \"Sex\", data = biom)", "plot_dotchart(contrib)"))
+    words = "SIMPER", calls = c("simper(biom, groups = \"Sex\", data = biom)", "plot_dotchart(contrib)"))
   expect_page_formats(op, "drivers")
 
   # Another grouping, fewer permutations, and fewer taxa in the plot.

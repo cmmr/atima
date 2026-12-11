@@ -499,10 +499,18 @@ export function show(container, id, settings = null, embed = null) {
    * (`step.name` names the step); a method's or metric's name, a column's; a value chosen
    * automatically, once known. `.rank` is the preparation's rank.
    */
-  /** The rank in force: this page's own, else the project's (atima's, unless chosen); null for the features. */
+  /**
+   * The rank in force: this page's own, else the project's; atima's when
+   * neither chose one, which is what the page says "auto" is here (the
+   * features on a diversity page: `schema.auto_rank`). Null for the features.
+   */
   function rankNow() {
+    // A diversity page always uses the features.
+    if ((schema || {}).rank_fixed) return null;
+    const biom = store.get('biom');
     const own  = (st.preparation || {}).rank;
-    const r    = own || ((store.get('biom').state || {}).preparation || {}).rank;
+    const kept = ((biom.stored || {}).preparation || {}).rank;
+    const r    = own || (kept ? ((biom.state || {}).preparation || {}).rank : ((schema || {}).auto_rank ?? ((biom.state || {}).preparation || {}).rank));
     return r && r !== '.otu' ? r : null;
   }
 
@@ -1233,7 +1241,7 @@ export function show(container, id, settings = null, embed = null) {
     // The rank is atima's when neither this page nor the project chose one.
     const autoRank = !(st.preparation && st.preparation.rank) && !(((biom.stored || {}).preparation || {}).rank);
     now.rank = rankNow();
-    const done = await editPreparation(now, { notes: prepNotes, autoDepth, autoRank });
+    const done = await editPreparation(now, { notes: prepNotes, autoDepth, autoRank, autoRankName: (schema || {}).auto_rank, rankFixed: !!(schema || {}).rank_fixed });
     if (!done || gone) return;
     if (done.scope === 'page') { st = { ...st, preparation: done.preparation }; prepSaid = null; drawPrep(null); changed(); return; }
     st = { ...st, preparation: null };

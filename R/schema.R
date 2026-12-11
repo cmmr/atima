@@ -995,7 +995,7 @@ page_schema <- function (id, summary, state) {
   # choices the project's data rule out, and the method that runs. A step
   # that cannot be called so (a role it fixes is not set) is judged by
   # its choices alone.
-  prep_state <- utils::modifyList(state, list(preparation = page_preparation(def, state)), keep.null = TRUE)
+  prep_state <- page_state(def, state)
   data       <- check_data(summary, prep_state, role_columns(def, state))
   call_of    <- function (step) tryCatch(
     expr  = step_call(step, list(), wired, data, ctx, state),
@@ -1020,6 +1020,10 @@ page_schema <- function (id, summary, state) {
     draw        = as.list(def[['draw']]),
     prep        = def[['prep']],
     preparation = page_preparation_text(def, state),
+    # What "auto" means for the rank here, and whether the page always uses
+    # the features (the Preparation dialog).
+    auto_rank   = unbox(page_auto_rank_name(def, summary)),
+    rank_fixed  = unbox(identical(def[['rank']], "features")),
     preparation_short = page_preparation_short(def, state, sizes = prep_sizes(summary, prep_state)),
     preparation_facts = as.list(page_preparation_facts(def, state, sizes = prep_sizes(summary, prep_state))),
     steps       = said_switches(unname(lapply(names(def[['chain']]), function (name) c(
@@ -1050,14 +1054,42 @@ role_args <- function (wired) {
 }
 
 
+#' Is a page's rank atima's choice: none chosen for the project, nor for
+#' the page (`override`)?
+#' @noRd
+page_rank_auto <- function (state, override = NULL) {
+  isTRUE(attr(state, "rank_auto")) && length(override[['rank']]) == 0
+}
+
+
+#' The state in force on a page, its preparation the page's, saying
+#' whether the rank is atima's (`rank_auto`), for the words about it.
+#' @noRd
+page_state <- function (def, state, override = NULL) {
+  out <- utils::modifyList(state, list(preparation = page_preparation(def, state, override)), keep.null = TRUE)
+  # A page that always uses the features has no rank of atima's choosing.
+  attr(out, "rank_auto") <- page_rank_auto(state, override) && !identical(def[['rank']], "features")
+  out
+}
+
+
+#' What "auto" means for the rank on a page: the rank atima chose, or
+#' ".otu", the features (`def$auto_rank`, `auto_rank()`).
+#' @noRd
+page_auto_rank_name <- function (def, summary) {
+  r <- summary[['detected']][['rank']]
+  if (identical(def[['rank']], "features")) return (".otu")
+  if (identical(def[['auto_rank']], "features") || length(r) == 0) ".otu" else as.character(r)
+}
+
+
 #' The preparation line of a page: the shared preparation, or what the page
 #' uses instead and why, or the user's override for the page.
 #' @param override  A preparation the user chose for this page alone.
 #' @noRd
 page_preparation_text <- function (def, state, override = NULL) {
 
-  prep <- page_preparation(def, state, override)
-  text <- preparation_text(utils::modifyList(state, list(preparation = prep), keep.null = TRUE))
+  text <- preparation_text(page_state(def, state, override))
 
   if (!is.null(override)) return (paste0(text, " (for this page only)"))
   if (!is.null(def[['prep']])) return (paste0(text, ". ", def[['prep']][['why']]))
@@ -1073,7 +1105,8 @@ page_preparation_text <- function (def, state, override = NULL) {
 #' @noRd
 page_preparation_short <- function (def, state, override = NULL, sizes = list()) {
   auto <- page_auto_depth(def, state, override) || (is.null(override[['depth']]) && !is.null(def[['prep']][['depth']]))
-  preparation_short(page_preparation(def, state, override), state, sizes, auto = auto)
+  ps <- page_state(def, state, override)
+  preparation_short(ps[['preparation']], ps, sizes, auto = auto)
 }
 
 
@@ -1137,6 +1170,11 @@ prep_unmarked <- function (prep) {
 #' @noRd
 page_preparation <- function (def, state, override = NULL) {
   prep <- prep_unmarked(state[['preparation']])
+  # The rank atima chose gives way to the features on a page whose own
+  # choice that is (`def$auto_rank`); a diversity page always uses them
+  # (`def$rank`).
+  if (identical(def[['rank']], "features") || (page_rank_auto(state, override) && identical(def[['auto_rank']], "features")))
+    prep['rank'] <- list(NULL)
   if (!is.null(def[['prep']][['controls']])) prep[['controls']] <- def[['prep']][['controls']]
   if (is.null(override)) {
     if (!is.null(def[['prep']][['depth']])) prep[['depth']] <- def[['prep']][['depth']]
@@ -1505,10 +1543,15 @@ page_request_setup <- function (id, request, summary, state) {
   preparation <- NULL
   if (!is.null(request[['preparation']]))
     preparation <- check_preparation(request[['preparation']], summary, state[['data_type']])
+  # A rank named for a page that always uses the features (older settings,
+  # a bookmark, a tool) is left out, not refused: the result says what ran.
+  if (identical(def[['rank']], "features") && !is.null(preparation[['rank']])) {
+    preparation[['rank']] <- NULL
+    if (length(preparation[['depth']]) == 0 && length(preparation[['samples']]) == 0) preparation <- NULL
+  }
 
-  prep_state <- utils::modifyList(state, list(preparation = page_preparation(def, state, preparation)), keep.null = TRUE)
   # The rank is atima's (`auto_rank()`) unless the page or the project chose one.
-  attr(prep_state, "rank_auto") <- isTRUE(attr(state, "rank_auto")) && length(preparation[['rank']]) == 0
+  prep_state <- page_state(def, state, preparation)
   made       <- role_columns(def, state)
 
   list(

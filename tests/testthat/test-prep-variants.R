@@ -11,9 +11,9 @@ test_that("rarefied, summed to a rank, with conditions, inverted ones and ranges
   # Rarefied to the default depth: the object read, rarefied by rbiom, and
   # handed to mieco, with `data = biom`.
   body <- page_check(op, "ordination", list(steps = list(dist = list(metric = "bray"), test = TRUE)), formats = "png",
-    code = c("biom <- rbiom::read_biom(", "\nbiom <- rbiom::rarefy(biom, depth = ", "genera <- count_rollup(biom, \"Genus\")", "dist <- bray(genera)",
+    code = c("biom <- rbiom::read_biom(", "\nbiom <- rbiom::rarefy(biom, depth = ", "dist <- bray(biom)",
              "test <- permanova(dist, groups = \"Body Site\", data = biom)", "plot_scatter(ord, groups = \"Body Site\", data = biom)"))
-  expect_no_match(body$code, "subset_samples|mutate|metadata|parts|droplevels")
+  expect_no_match(body$code, "count_rollup|subset_samples|mutate|metadata|parts|droplevels")
   # The Methods: the rarefying once, its call as mieco writes it.
   expect_identical(lengths(regmatches(body$methods$text, gregexpr("rarefied", body$methods$text))), 1L)
   expect_match(body$methods$text, "rarefied to 1,183 reads (rarefy(depth = 1183))", fixed = TRUE)
@@ -22,8 +22,9 @@ test_that("rarefied, summed to a rank, with conditions, inverted ones and ranges
   # Rarefied first, to another depth and seed, then summed to a rank.
   # (Family: not the rank atima chose, Genus.)
   prep <- list(rank = "Family", depth = list(route = "rarefy", depth = 1000, seed = 3))
-  body <- page_check(op, "ordination", list(preparation = prep, steps = list(dist = list(metric = "bray"))), formats = "png",
-    code = c("\nbiom <- rbiom::rarefy(biom, depth = 1000, seed = 3)\n\nfamilies <- count_rollup(biom, \"Family\")\n", "dist <- bray(families)"))
+  # (A composition page: the diversity pages always use the features.)
+  body <- page_check(op, "stacked-bars", list(preparation = prep), formats = "png",
+    code = c("\nbiom <- rbiom::rarefy(biom, depth = 1000, seed = 3)\n\nfamilies <- count_rollup(biom, \"Family\")\n", "plot_composition(families,"))
   expect_match(body$methods$text, "rarefied to 1,000 reads (rarefy(depth = 1000, seed = 3))", fixed = TRUE)
   expect_match(body$methods$text, "summed by Family, features with none being pooled as 'Unassigned'", fixed = TRUE)
   expect_lt(regexpr("rarefied to", body$methods$text), regexpr("summed by Family", body$methods$text))
@@ -46,7 +47,7 @@ test_that("rarefied, summed to a rank, with conditions, inverted ones and ranges
   # they are: no rarefying.
   prep <- list(samples = list(Age = list(min = 20, max = 30, invert = TRUE)), depth = list(route = "as_is"))
   body <- page_check(op, "ordination", list(preparation = prep, steps = list(dist = list(metric = "bray"))), formats = "png",
-    code = c("biom <- rbiom::subset_samples(biom, drop = list(Age = list(min = 20, max = 30)))\n", "dist <- bray(genera)"))
+    code = c("biom <- rbiom::subset_samples(biom, drop = list(Age = list(min = 20, max = 30)))\n", "dist <- bray(biom)"))
   expect_no_match(body$code, "rarefy(", fixed = TRUE)
   expect_match(body$methods$text, "The counts were not rarefied.", fixed = TRUE)
   expect_match(body$preparation_short, "Not rarefied", fixed = TRUE)
@@ -71,7 +72,7 @@ test_that("column classes, ignored columns and controls: rbiom's mutate() and su
 
   # A page that does not rarefy (Reads, before rarefying): the same
   # samples, and no rarefying.
-  body <- page_check(op, "reads", formats = "png", code = c("biom <- rbiom::subset_samples(biom, drop = list(Sex = \"Male\"))\n\ngenera <- count_rollup(biom, \"Genus\")\n\nrarefaction <- rarefaction_curve(genera)"))
+  body <- page_check(op, "reads", formats = "png", code = c("biom <- rbiom::subset_samples(biom, drop = list(Sex = \"Male\"))\n\nrarefaction <- rarefaction_curve(biom)"))
   expect_no_match(body$code, "rarefy(", fixed = TRUE)
 })
 
@@ -119,7 +120,7 @@ test_that("projects without metadata, taxonomy or a tree prepare and run", {
     expect_identical(resp$status, 200L, info = v)
     if (v == "nometa") page_check_state(op) else page_check_state(op, roles = list(group = list("Body Site")))
 
-    body <- page_check(op, "ordination", list(steps = list(dist = list(metric = "bray"))), formats = "png", code = if (v == "notax") "dist <- bray(biom)" else "dist <- bray(genera)")
+    body <- page_check(op, "ordination", list(steps = list(dist = list(metric = "bray"))), formats = "png", code = "dist <- bray(biom)")
     # Without metadata there are no groups to compare: the page says what
     # it needs, and does not fail.
     if (v == "nometa") expect_gt(length(page_check_run(op, "alpha")$needs), 0)

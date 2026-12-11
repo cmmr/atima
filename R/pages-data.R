@@ -19,6 +19,9 @@ pages_data <- function () list(
     result = "rarefaction",
     wired  = list(groups = role("group")),
     prep   = prep_instead("Rarefaction curves are drawn from the counts before rarefying.", depth = "as_is"),
+    # Curves of the features each sample shows: the features, unless the
+    # user chose a rank.
+    auto_rank = "features",
     aspect = 1.4 ),
 
   # Which features are zero in which samples, and how many samples share

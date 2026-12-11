@@ -66,7 +66,7 @@ export function prepLine(text, onclick, { short = null, own = false, notes = 0, 
  *   and the roles), which the depth reads as "auto: <depth>" and which the
  *   user can go back to.
  */
-export async function editPreparation(prep, { allowPage = true, notes = [], autoDepth = false, autoRank = false } = {}) {
+export async function editPreparation(prep, { allowPage = true, notes = [], autoDepth = false, autoRank = false, autoRankName = undefined, rankFixed = false } = {}) {
 
   const biom   = store.get('biom');
   const state  = biom.state || {};
@@ -90,11 +90,18 @@ export async function editPreparation(prep, { allowPage = true, notes = [], auto
   const rankId = newId('rank');
   // The rank: atima's ("auto: Genus", the rank with the most taxa, left out
   // of what is kept), the features as uploaded (".otu"), or one chosen.
+  // What auto means on the page the dialog was opened from (the features on
+  // a diversity page), else the project's.
   const autoR  = (biom.detected || {}).rank || null;
-  const rank   = h('select.prep-rank', { id: rankId },
-    autoR ? h('option', { value: '', selected: autoRank }, `auto: ${autoR}`) : null,
-    h('option', { value: autoR ? '.otu' : '', selected: !autoRank && !prep.rank }, 'Features as uploaded'),
-    ranks.map(r => h('option', { value: r, selected: !autoRank && prep.rank === r }, r)));
+  const autoAs = autoRankName === undefined ? autoR : (autoRankName === '.otu' ? 'Features as uploaded' : autoRankName);
+  // A diversity page always uses the features: no choice there.
+  const rank   = rankFixed
+    ? h('select.prep-rank', { id: rankId, disabled: true, title: 'Diversity is calculated on the features as uploaded.' },
+        h('option', { value: '' }, 'Features as uploaded'))
+    : h('select.prep-rank', { id: rankId },
+        autoR ? h('option', { value: '', selected: autoRank }, `auto: ${autoAs}`) : null,
+        h('option', { value: autoR ? '.otu' : '', selected: !autoRank && !prep.rank }, 'Features as uploaded'),
+        ranks.map(r => h('option', { value: r, selected: !autoRank && prep.rank === r }, r)));
 
   // Rarefying: its own control, which the upload's steps use too.
   const dc = depthControl({ biom, depth: prep.depth, autoDepth, counts, notes, samples });
@@ -184,7 +191,9 @@ export async function editPreparation(prep, { allowPage = true, notes = [], auto
   // this page only, the project's.
   const read = () => {
     const d = dc.read();
-    return { samples: samples(), ...(rank.value ? { rank: rank.value } : {}), ...(d ? { depth: d } : {}) };
+    // On a diversity page the project's own rank, if chosen, is kept as it is.
+    const kept = rankFixed ? (((biom.stored || {}).preparation || {}).rank || '') : rank.value;
+    return { samples: samples(), ...(kept ? { rank: kept } : {}), ...(d ? { depth: d } : {}) };
   };
   const check = dc.check;
 
@@ -193,6 +202,7 @@ export async function editPreparation(prep, { allowPage = true, notes = [], auto
     body: [
       h('p.hint', 'What every result starts from. Changing it here changes it for every page of this project, and is saved with the project; or for this page only.'),
       h('div.prep-row', h('label', { for: rankId }, 'Sum to rank'), rank),
+      rankFixed ? h('p.hint.role-help', 'Diversity is calculated on the features as uploaded.') : null,
       counts ? h('div.prep-row', h('label', { for: nId }, 'Rarefying'), dc.line)
         : h('p.hint', `This project holds ${state.data_type === 'proportions' ? 'proportions' : 'abundances that are not counts'}, which are used as they are.`),
       dropped,

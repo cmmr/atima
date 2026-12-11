@@ -2012,3 +2012,18 @@ most of the gaps atima had worked around (the list sent to mieco, items
   says there is a tree), and their R code shows the features (no
   `count_rollup()`). A rank the user chose is kept, and a method that
   needs a tree is not offered with it, as before.
+
+- **2026-12-11, the diversity pages use the features.** Every page of the
+  Alpha diversity and Beta diversity areas computes on the features as
+  uploaded, whatever rank the project's preparation has, chosen or atima's
+  (`rank = "features"` on the area, `page_preparation()`): their R code has
+  no `count_rollup()`, their box reads "421 OTUs x 49 Samples", and the
+  Preparation dialog opened from them shows "Features as uploaded",
+  disabled, with "Diversity is calculated on the features as uploaded"
+  ("All pages" keeps the project's own rank). A rank a request names for
+  such a page (older settings, a bookmark, a tool) is left out, not
+  refused, and the result says what ran; UniFrac and Faith's PD are always
+  on offer there. Rarefaction (Data check) keeps the features as atima's
+  choice only (`auto_rank = "features"`): a rank the user chose applies
+  there. Every other page keeps atima's rank (the most taxa) or the
+  user's, with the tree's tips taken where a method needs them.
