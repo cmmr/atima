@@ -37,6 +37,7 @@ import * as R from '../render.js';
 import * as store from '../store.js';
 import { plotStarred, togglePlot, STAR_TIP } from '../stars.js';
 import { openingPlot, plotsStarredFirst } from '../stars-model.js';
+import * as Z from '../plot-size.js';
 
 // What a step is called in the controls: its title in the registry, else
 // by its name in the chain.
@@ -50,7 +51,7 @@ const iconButton = (ico, label, onclick) => h('button.btn.icon-only', { type: 'b
 const DOWNLOAD_KEY = 'atima.download';
 
 /** A fresh set of settings. */
-const blank = () => ({ values: {}, on: {}, plot: null, plotValues: {}, preparation: null });
+const blank = () => ({ values: {}, on: {}, plot: null, plotValues: {}, preparation: null, size: null });
 
 
 /**
@@ -79,6 +80,9 @@ export function show(container, id, settings = null, embed = null) {
     const saved = store.get('pages')[id];
     const fromAddress = settings ? A.cleanState(A.decodeState(settings)) : null;
     st = { ...blank(), ...(fromAddress || saved || {}) };
+    // A size the address carries is the page's own only when it is not
+    // the size every plot takes now (`js/plot-size.js`).
+    if (st.size && Z.sameSize(st.size, Z.readSize())) st = { ...st, size: null };
   }
   // What a run and a kept result say of where they came from.
   const from = embed && embed.workflow ? { workflow: embed.workflow, workflow_step: embed.step } : {};
@@ -169,11 +173,13 @@ export function show(container, id, settings = null, embed = null) {
   let keptId = null, visitId = null;
   const keepBtn = iconButton('bookmark', 'Keep this result, with its settings, for the project\'s Report', toggleKeep);
   keepBtn.disabled = true;
+  // The plot's size by hand (the Size dialog; its corner is dragged too).
+  const sizeBtn = iconButton('ruler-combined', 'Size', () => openSizer());
   // The figure's tools, over it on the right: they are the figure's, not
   // the Table's, Methods' or R code's, which have their own CSV and Copy.
   // (Keeping keeps the whole result, its settings: from the figure's tab,
   // where a page opens.)
-  figureHead.append(h('div.plot-tools', embed ? null : keepBtn, downloadBtn));
+  figureHead.append(h('div.plot-tools', embed ? null : keepBtn, sizeBtn, downloadBtn));
 
   //___________________________________________________________________________
   // Right: controls
@@ -197,8 +203,9 @@ export function show(container, id, settings = null, embed = null) {
       return;
     }
     store.set('pages', { ...store.get('pages'), [id]: st });
+    // A bookmark carries the plot's size, when it was set by hand.
     const hash = A.buildHash('page', id, A.encodeState({
-      v: st.values, o: st.on, p: st.plot, q: st.plotValues, r: st.preparation }));
+      v: st.values, o: st.on, p: st.plot, q: st.plotValues, r: st.preparation, s: manualSize() }));
     if (window.location.hash !== hash)
       window.history.replaceState(null, '', window.location.pathname + window.location.search + hash);
   }
@@ -615,15 +622,180 @@ export function show(container, id, settings = null, embed = null) {
 
   function imageArgs(fmt = 'png') {
     const ratio = Math.min(4, Math.max(1, window.devicePixelRatio || 1));
-    const clamp = n => Math.max(150, Math.min(4000, Math.floor(n)));
-    return { format: fmt, width: clamp(figureBox.clientWidth - 2), height: clamp(figureBox.clientHeight - 2), ratio };
+    const m = manualSize();
+    if (m) return { format: fmt, width: m.w, height: m.h, ratio, zoom: m.z };
+    const box = boxSize();
+    return { format: fmt, width: box.w, height: box.h, ratio };
   }
 
-  /** The image settings of a download: the size chosen, at 96 CSS pixels to the inch. */
+  /** The size the figure's box gives a plot: what fills it, the default. */
+  function boxSize() {
+    const clamp = n => Math.max(Z.MIN_SIDE, Math.min(Z.MAX_SIDE, Math.floor(n)));
+    return { w: clamp(figureBox.clientWidth - 2), h: clamp(figureBox.clientHeight - 2) };
+  }
+
+  /** The plot's size set by hand: this page's own (a bookmark's), else every plot's; null to fill the box. */
+  function manualSize() { return st.size || Z.readSize(); }
+
+  /** The image settings of a download: the size chosen, at 96 CSS pixels to the inch, with the text's zoom. */
   function downloadImage(fmt) {
     const inches = SIZES[size.value];
     if (!inches) return imageArgs(fmt);
-    return { format: fmt, width: Math.round(inches[0] * 96), height: Math.round(inches[1] * 96), ratio: 300 / 96 };
+    const m = manualSize();
+    return { format: fmt, width: Math.round(inches[0] * 96), height: Math.round(inches[1] * 96), ratio: 300 / 96, ...(m ? { zoom: m.z } : {}) };
+  }
+
+  //___________________________________________________________________________
+  // The plot's size by hand: its lower-right corner dragged (the upper-left
+  // follows, so the plot stays in the middle), never larger than the box;
+  // a ratio; or the Size dialog, which may make it larger (the box then
+  // scrolls), and sets the zoom of its text. While dragging, the image on
+  // screen is scaled; one run follows the release. The bar of sizes sits
+  // under the plot, in the middle; where there is no room under it, over
+  // its bottom, and it goes after a moment without the pointer.
+
+  const grip     = h('div.size-grip', { title: 'Drag to change the plot\'s size', 'aria-hidden': 'true' });
+  const readout  = h('span.size-readout');
+  let   lockOn   = false;
+  const lockBtn  = h('button.size-lock', { type: 'button', 'aria-pressed': 'false', title: 'Keep the ratio of width to height while dragging',
+    onclick: () => { lockOn = !lockOn; drawLock(); } }, icon('lock-open'));
+  const ratioBtns = Z.RATIOS.map(([a, b]) => h('button.size-btn', { type: 'button', title: `The largest ${a}:${b} plot that fits`,
+    onclick: () => applySize({ ...Z.ratioSize(a, b, boxSize()), z: (manualSize() || {}).z || 1 }) }, `${a}:${b}`));
+  const sizeBar  = h('div.size-bar', { hidden: true, role: 'group', 'aria-label': 'Plot size' },
+    readout, lockBtn, ratioBtns,
+    h('button.size-btn', { type: 'button', title: 'Width, height, units and DPI', onclick: () => openSizer() }, 'Custom\u2026'),
+    h('button.size-btn', { type: 'button', title: 'Fill the box again, as every plot does by default', onclick: () => applySize(null) }, 'Fit'));
+  figureBox.append(grip, sizeBar);
+  let dragging = null, barTimer = null, barHover = false;
+
+  function drawLock() {
+    lockBtn.setAttribute('aria-pressed', String(lockOn));
+    lockBtn.classList.toggle('on', lockOn);
+    fill(lockBtn, icon(lockOn ? 'lock' : 'lock-open'));
+  }
+
+  /** The grip at the plot's lower-right corner, the bar under it, as the plot is now. */
+  function placeSizer(w = img.offsetWidth, ht = img.offsetHeight) {
+    const drawn = !img.hidden && w > 0;
+    grip.hidden = !drawn;
+    figureBox.classList.toggle('manual', !!manualSize());
+    if (!drawn) { sizeBar.hidden = true; return; }
+    // The plot is in the middle of the box, scrolled with it when larger.
+    const left = Math.max(0, (figureBox.clientWidth - w) / 2), top = Math.max(0, (figureBox.clientHeight - ht) / 2);
+    Object.assign(grip.style, { left: `${left + w - 14}px`, top: `${top + ht - 14}px` });
+    const m = manualSize() || {};
+    fill(readout, `${Math.round(w)} \u00d7 ${Math.round(ht)}`, m.z && m.z !== 1 ? h('span.size-dpi', ` \u00b7 ${Z.dpiOf(m.z)} dpi`) : null);
+    const barH = sizeBar.offsetHeight || 30;
+    const room = figureBox.clientHeight - (top + ht) >= barH + 8;
+    sizeBar.classList.toggle('over', !room);
+    const barTop = room ? top + ht + 6 : top + ht - barH - 6;
+    Object.assign(sizeBar.style, { top: `${Math.max(0, barTop)}px`, left: `${left + w / 2}px` });
+    // Shown while dragging; under the plot while its size is set by hand;
+    // over it only for a moment after the last use.
+    if (dragging) showBar(false);
+    else if (room && manualSize()) showBar(false);
+    else if (!room && !barHover && !sizeBar.hidden) hideBarSoon();
+    else if (!manualSize() && !barHover) hideBarSoon();
+  }
+
+  function showBar(soon = true) {
+    sizeBar.hidden = false;
+    clearTimeout(barTimer);
+    if (soon) hideBarSoon();
+  }
+
+  function hideBarSoon() {
+    clearTimeout(barTimer);
+    barTimer = setTimeout(() => { if (!dragging && !barHover) sizeBar.hidden = true; }, 2500);
+  }
+
+  sizeBar.addEventListener('mouseenter', () => { barHover = true; clearTimeout(barTimer); });
+  sizeBar.addEventListener('mouseleave', () => { barHover = false; placeSizer(); });
+  sizeBar.addEventListener('focusin', () => { barHover = true; clearTimeout(barTimer); });
+  sizeBar.addEventListener('focusout', () => { barHover = false; placeSizer(); });
+
+  grip.addEventListener('pointerdown', e => {
+    if (e.button !== 0 || img.hidden) return;
+    e.preventDefault();
+    grip.setPointerCapture(e.pointerId);
+    dragging = { x: e.clientX, y: e.clientY, w: img.offsetWidth, h: img.offsetHeight, box: boxSize() };
+    figureBox.classList.add('sizing');
+    showBar(false);
+  });
+  grip.addEventListener('pointermove', e => {
+    if (!dragging) return;
+    const s = Z.dragSize(dragging, e.clientX - dragging.x, e.clientY - dragging.y, dragging.box, lockOn);
+    dragging.now = s;
+    img.style.width = `${s.w}px`;
+    img.style.height = `${s.h}px`;
+    placeSizer(s.w, s.h);
+  });
+  const release = () => {
+    if (!dragging) return;
+    const s = dragging.now;
+    dragging = null;
+    figureBox.classList.remove('sizing');
+    if (s) applySize({ ...s, z: (manualSize() || {}).z || 1 });
+    else placeSizer();
+  };
+  grip.addEventListener('pointerup', release);
+  grip.addEventListener('pointercancel', release);
+
+  /**
+   * A size set by hand, or null to fill the box again: every plot's from
+   * now on (this page's own, from a bookmark, gives way); one run, when
+   * the image changes.
+   */
+  function applySize(size) {
+    Z.writeSize(size);
+    st = { ...st, size: null };
+    keep();
+    placeSizer();
+    const image = imageArgs();
+    const same = `${image.width}x${image.height}` === lastSize && (image.zoom || 1) === lastZoom;
+    if (!same) run(); else showResult0();
+  }
+
+  // What the image on screen was drawn at, beside its size (`lastSize`).
+  let lastZoom = 1;
+  // Back to the image as drawn: a drag that ended where it began.
+  function showResult0() {
+    const [w, hgt] = lastSize.split('x').map(Number);
+    if (w && hgt) { img.style.width = `${w}px`; img.style.height = `${hgt}px`; }
+    placeSizer();
+  }
+
+  /** The Size dialog: width and height in a unit, and the text's zoom as DPI. */
+  async function openSizer() {
+    const now  = manualSize() || { ...boxSize(), z: 1 };
+    let unit   = 'px';
+    const wId = newId('size-w'), hId = newId('size-h'), uId = newId('size-u'), dId = newId('size-dpi');
+    const wIn  = h('input', { id: wId, type: 'number', min: 0, step: 'any', value: Z.toUnit(now.w, unit) });
+    const hIn  = h('input', { id: hId, type: 'number', min: 0, step: 'any', value: Z.toUnit(now.h, unit) });
+    const uSel = h('select', { id: uId, onchange: () => {
+      const w = Z.fromUnit(wIn.value, unit), hh = Z.fromUnit(hIn.value, unit);
+      unit = uSel.value;
+      wIn.value = Z.toUnit(w, unit); hIn.value = Z.toUnit(hh, unit);
+    } }, Object.keys(Z.UNITS).map(u => h('option', { value: u }, u)));
+    const dIn  = h('input', { id: dId, type: 'number', min: 24, max: 384, step: 1, value: Z.dpiOf(now.z) });
+    const read = () => Z.cleanSize({ w: Z.fromUnit(wIn.value, unit), h: Z.fromUnit(hIn.value, unit), z: Z.zoomOf(dIn.value) });
+    const box  = boxSize();
+    const choice = await dialog({
+      title: 'Plot size',
+      body: h('div.size-dialog',
+        h('p.hint', `The box shows ${box.w} \u00d7 ${box.h} pixels; a larger plot scrolls in it. Every plot takes this size until you fit them again. DPI zooms the text: 96 is as it is, 192 twice as large.`),
+        h('div.size-fields',
+          h('label', { for: wId }, 'Width'), wIn,
+          h('label', { for: hId }, 'Height'), hIn,
+          h('label', { for: uId }, 'Units'), uSel,
+          h('label', { for: dId }, 'DPI'), dIn)),
+      buttons: [
+        { label: 'Fit to the box', value: 'fit' },
+        { label: 'Cancel', value: null },
+        { label: 'Apply', value: 'apply', kind: 'primary',
+          validate: () => (read() ? null : `Width and height between ${Z.MIN_SIDE} and ${Z.MAX_SIDE} pixels, and DPI between 24 and 384.`) } ] });
+    if (choice === 'fit') applySize(null);
+    else if (choice === 'apply') applySize(read());
   }
 
   // The clock ticks each second while a result is on its way.
@@ -790,6 +962,8 @@ export function show(container, id, settings = null, embed = null) {
     img.src = resp.image_url;
     img.style.width = `${image.width}px`;
     img.style.height = `${image.height}px`;
+    lastZoom = image.zoom || 1;
+    placeSizer(image.width, image.height);
     figureBox.classList.add('fitted');
     downloadBtn.disabled = false;
 
@@ -1056,6 +1230,7 @@ export function show(container, id, settings = null, embed = null) {
 
   const resized = debounce(() => {
     if (!schema || gone || figureBox.clientWidth === 0 || tab !== 'figure') return;
+    placeSizer();
     const image = imageArgs();
     if (`${image.width}x${image.height}` !== lastSize) run();
   }, 400);

@@ -641,7 +641,7 @@ test_that("an address that someone cut short or wrote by hand does no harm", {
   for (x in c("null", "undefined", "'text'", "[1, 2]"))
     expect_identical(
       js$get(sprintf("JSON.stringify(cleanState(%s))", x)),
-      '{"values":{},"on":{},"plot":null,"plotValues":{},"preparation":null}', info = x )
+      '{"values":{},"on":{},"plot":null,"plotValues":{},"preparation":null,"size":null}', info = x )
 })
 
 
@@ -1274,7 +1274,7 @@ test_that("stars keep their rules in the browser, and a page opens on its starre
   # no star beside the bookmark and the download; and the starred plot
   # after the address's and the one on screen.
   page <- read_text(www("js", "pages", "analysis.js"))
-  expect_match(page, "h('div.plot-tools', embed ? null : keepBtn, downloadBtn)", fixed = TRUE)
+  expect_match(page, "h('div.plot-tools', embed ? null : keepBtn, sizeBtn, downloadBtn)", fixed = TRUE)
   expect_match(page, "const plotTabs = plotsStarredFirst(store.get('stars') || { pages: [], plots: [] }, id,", fixed = TRUE)
   expect_no_match(page, "starBtn", fixed = TRUE)
   expect_match(page, "starButton(key, label, plotStarred(id, key)),\n        tabButton(key, label, null, () => choosePlot(pl), on, pl.title || null));", fixed = TRUE)
@@ -1663,4 +1663,48 @@ test_that("a method found by another of its names says so in its row", {
   search <- read_text(www("js", "search.js"))
   expect_match(search, "e.alias ? h('span.search-alias', marked(e.alias, q), ' \\u2192 ') : null", fixed = TRUE)
   expect_match(read_text(www("js", "search-match.js")), "return best > 0 && own === 0 ? which : null;", fixed = TRUE)
+})
+
+
+test_that("a plot's size set by hand: dragged from its corner, by a ratio, or in the Size dialog; every plot's until fitted again", {
+
+  js <- local_js("plot-size.js")
+  # The corner and its opposite move together: the plot stays in the middle.
+  expect_identical(js$get("JSON.stringify(dragSize({ w: 800, h: 600 }, -100, -50, { w: 800, h: 600 }))"), '{"w":600,"h":500}')
+  # Never larger than the box, nor smaller than the least.
+  expect_identical(js$get("JSON.stringify(dragSize({ w: 800, h: 600 }, 100, 100, { w: 800, h: 600 }))"), '{"w":800,"h":600}')
+  expect_identical(js$get("JSON.stringify(dragSize({ w: 800, h: 600 }, -1000, -1000, { w: 800, h: 600 }))"), '{"w":200,"h":200}')
+  # Locked: the ratio holds.
+  expect_identical(js$get("JSON.stringify(dragSize({ w: 800, h: 400 }, -100, 0, { w: 800, h: 600 }, true))"), '{"w":600,"h":300}')
+  # A ratio: the largest that fits.
+  expect_identical(js$get("JSON.stringify(ratioSize(1, 1, { w: 800, h: 600 }))"), '{"w":600,"h":600}')
+  expect_identical(js$get("JSON.stringify(ratioSize(16, 9, { w: 800, h: 600 }))"), '{"w":800,"h":450}')
+  # Units at 96 to the inch; DPI is the zoom of the text.
+  expect_equal(js$get("toUnit(960, 'in')"), 10)
+  expect_identical(js$get("fromUnit(2.54, 'cm')"), 96L)
+  expect_identical(js$get("[dpiOf(1), dpiOf(1.5), zoomOf(192)]"), c(96L, 144L, 2L))
+  expect_identical(js$get("JSON.stringify(cleanSize({ w: 2000.4, h: 1200, z: 1.5 }))"), '{"w":2000,"h":1200,"z":1.5}')
+  expect_null(js$get("cleanSize({ w: 100, h: 1200 })"))
+  expect_null(js$get("cleanSize({ w: 1000, h: 1200, z: 9 })"))
+
+  page <- read_text(www("js", "pages", "analysis.js"))
+  # Every plot's, kept in this browser; a bookmark's own wins; Fit clears it.
+  expect_match(page, "function manualSize() { return st.size || Z.readSize(); }", fixed = TRUE)
+  expect_match(page, "if (st.size && Z.sameSize(st.size, Z.readSize())) st = { ...st, size: null };", fixed = TRUE)
+  expect_match(page, "r: st.preparation, s: manualSize() }));", fixed = TRUE)
+  expect_match(page, "if (m) return { format: fmt, width: m.w, height: m.h, ratio, zoom: m.z };", fixed = TRUE)
+  expect_match(page, "onclick: () => applySize(null) }, 'Fit'));", fixed = TRUE)
+  # One run on release; the image on screen scaled while dragging.
+  expect_match(page, "grip.addEventListener('pointerup', release);", fixed = TRUE)
+  expect_match(page, "if (!same) run(); else showResult0();", fixed = TRUE)
+  # The Size button, between the bookmark and the download.
+  expect_match(page, "figureHead.append(h('div.plot-tools', embed ? null : keepBtn, sizeBtn, downloadBtn));", fixed = TRUE)
+  expect_match(page, "const sizeBtn = iconButton('ruler-combined', 'Size', () => openSizer());", fixed = TRUE)
+  css <- read_text(www("css", "app.css"))
+  expect_match(css, ".figure-box.manual { align-items: safe center; justify-content: safe center; }", fixed = TRUE)
+  expect_match(css, ".size-bar { position: absolute; z-index: 5; transform: translateX(-50%);", fixed = TRUE)
+  # An address keeps a size of its own.
+  addr <- local_js("address.js")
+  expect_identical(addr$get("JSON.stringify(cleanState({ s: { w: 640, h: 480, z: 1.5 } }).size)"), '{"w":640,"h":480,"z":1.5}')
+  expect_null(addr$get("cleanState({ s: { w: 40, h: 480 } }).size"))
 })

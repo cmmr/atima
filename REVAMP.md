@@ -1849,3 +1849,21 @@ most of the gaps atima had worked around (the list sent to mieco, items
   digits only. A row found by an alias, when its own names do not match,
   shows it: "aldex -> Dirichlet-Multinomial t-test". The index's key is
   "search2".
+
+- **2026-12-11, a plot's size by hand.** The figure's lower-right corner is
+  a grip: dragged, the plot shrinks or grows round its middle (the upper-left
+  corner follows), never smaller than 200 pixels nor larger than its box;
+  the image on screen is scaled while dragging, and one run follows the
+  release. A bar under the plot, in the middle (over its bottom when there
+  is no room, gone after 2.5 s without the pointer), reads W x H and offers
+  a lock of the ratio while dragging, 1:1, 4:3, 3:2, 16:9, 3:4 (the largest
+  that fits), Custom... and Fit. The Size button (between the bookmark and
+  the download) and Custom open a dialog: width and height in px, in, cm or
+  mm (96 px to the inch), and DPI, the zoom of the text (96 as it is); it
+  may make the plot larger than its box, which then scrolls. The size set
+  is every plot's, on every page, kept in this browser (`atima.plotSize`),
+  until Fit; a bookmark carries the size in force (`s` in the address), and
+  its own wins for that page. The server draws `width` / (96 x `zoom`)
+  inches (`image.zoom`, R/figures.R), so the pixels stay and the text
+  grows; the Download dialog's "As on screen" is this size, and its print
+  sizes keep the zoom.

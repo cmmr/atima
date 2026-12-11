@@ -2109,7 +2109,7 @@ check_image <- function (args) {
   if (!is_one_of(out[['format']], image_formats))
     stop("has a format that is not one of: ", paste(image_formats, collapse = ", "))
 
-  for (key in c("width", "height", "ratio")) {
+  for (key in c("width", "height", "ratio", "zoom")) {
     v <- out[[key]]
     if (!is.numeric(v) || length(v) != 1 || !is.finite(v)) stop("has an image setting '", key, "' that is not a number")
     out[[key]] <- as.numeric(v)
@@ -2118,10 +2118,13 @@ check_image <- function (args) {
   if (any(c(out[['width']], out[['height']]) < image_pixels[[1]] | c(out[['width']], out[['height']]) > image_pixels[[2]]))
     stop("asks for an image that is not between ", image_pixels[[1]], " and ", image_pixels[[2]], " pixels on each side")
   if (out[['ratio']] < 1 || out[['ratio']] > 4) stop("has a pixel ratio outside 1 to 4")
+  if (out[['zoom']] < 0.25 || out[['zoom']] > 4) stop("has a zoom outside 0.25 to 4")
 
   out
 }
 
 image_formats  <- c("png", "svg", "pdf")
-image_defaults <- list(format = "png", width = 720, height = 576, ratio = 1)
+# `zoom`: the text's size, the device's dots per inch over 96 (2 doubles
+# it against the same pixels: the plot is drawn at half the inches).
+image_defaults <- list(format = "png", width = 720, height = 576, ratio = 1, zoom = 1)
 image_pixels   <- c(150, 4000)

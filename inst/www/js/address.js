@@ -100,12 +100,19 @@ export function cleanState(state) {
   const p    = isObject(source.p) ? source.p : {};
   const plot = word(p.step) && word(p.type) ? { step: p.step, type: p.type } : null;
 
+  // The plot's size set by hand (`js/plot-size.js`): CSS pixels and zoom.
+  const s    = isObject(source.s) ? source.s : {};
+  const num  = (x, lo, hi) => typeof x === 'number' && Number.isFinite(x) && x >= lo && x <= hi;
+  const size = num(s.w, 150, 4000) && num(s.h, 150, 4000) && (s.z === undefined || num(s.z, 0.25, 4))
+    ? { w: Math.round(s.w), h: Math.round(s.h), z: s.z === undefined ? 1 : s.z } : null;
+
   return {
     values:      nested(source.v),
     on,
     plot,
     plotValues:  Object.fromEntries(Object.entries(nested(source.q)).filter(([k]) => /^[A-Za-z0-9_.]+\/[A-Za-z0-9_.]+$/.test(k))),
-    preparation: isObject(source.r) ? source.r : null };
+    preparation: isObject(source.r) ? source.r : null,
+    size };
 }
 
 /** "#/page/ordination/eyJ..." -> {page, arg, state}; state is still text. */

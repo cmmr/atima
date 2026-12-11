@@ -200,7 +200,7 @@ page_readme <- function (def, project, res, image, versions, frames, base) {
     "Settings",
     sprintf("  Preparation: %s", res[['preparation']]),
     steps,
-    sprintf("  Figure: the %s plot of %s, %i x %i pixels at 96 per inch", plot[['type']], plot[['step']], as.integer(image[['width']]), as.integer(image[['height']])),
+    sprintf("  Figure: the %s plot of %s, %i x %i pixels at %i per inch", plot[['type']], plot[['step']], as.integer(image[['width']]), as.integer(image[['height']]), as.integer(round(96 * (image[['zoom']] %||% 1)))),
     "",
     "Files",
     sprintf("  %s.png, %s.svg, %s.pdf: the figure", base, base, base),

@@ -59,21 +59,25 @@ has_cairo <- function () {
 #' Draw a figure to a file.
 #'
 #' @param path   The file to write.
-#' @param image  From `check_image()`: `list(format, width, height, ratio)`.
+#' @param image  From `check_image()`: `list(format, width, height, ratio,
+#'               zoom)`. The figure is drawn `width` / (96 x `zoom`) inches
+#'               wide, so a zoom of 2 draws its text twice as large against
+#'               the same pixels; a PNG has `ratio` pixels to each.
 #' @param draw   A function of no arguments that draws the figure.
 #' @return `path`, invisibly.
 #' @noRd
 draw_figure <- function (path, image, draw) {
 
-  w_in   <- image[['width']]  / 96
-  h_in   <- image[['height']] / 96
+  zoom   <- image[['zoom']] %||% 1
+  w_in   <- image[['width']]  / (96 * zoom)
+  h_in   <- image[['height']] / (96 * zoom)
   family <- figure_font()
 
   switch(
     EXPR = image[['format']],
     png  = ragg::agg_png(
       filename = path, units = "in", width = w_in, height = h_in,
-      res = 96 * image[['ratio']], background = "white" ),
+      res = 96 * zoom * image[['ratio']], background = "white" ),
     svg  = svglite::svglite(
       filename = path, width = w_in, height = h_in, bg = "white",
       system_fonts = list(sans = family) ),

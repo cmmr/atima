@@ -104,7 +104,7 @@ test_that("how much of the description shows is the user's choice, kept for ever
   src <- paste(readLines(system.file("www", "js", "pages", "analysis.js", package = "atima"), warn = FALSE), collapse = "\n")
   expect_match(src, "window.localStorage.setItem(ABOUT_KEY, JSON.stringify(aboutState(n)));", fixed = TRUE)
   expect_match(src, "h('div.pane.figure-pane', warnings, figureHead, figureBox)", fixed = TRUE)
-  expect_match(src, "figureHead.append(h('div.plot-tools', embed ? null : keepBtn, downloadBtn));", fixed = TRUE)
+  expect_match(src, "figureHead.append(h('div.plot-tools', embed ? null : keepBtn, sizeBtn, downloadBtn));", fixed = TRUE)
   expect_match(src, "'aria-controls': aboutId, 'aria-expanded': 'false',", fixed = TRUE)
   expect_match(src, "'aria-controls': aboutId, 'aria-expanded': 'true',", fixed = TRUE)
   expect_match(src, "onclick: () => setAbout(2) }, 'more\\u2026');", fixed = TRUE)
