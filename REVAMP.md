@@ -1961,3 +1961,15 @@ most of the gaps atima had worked around (the list sent to mieco, items
   are whole CSS pixels, so it reads 88.9 mm), and a 300 dpi download of it
   is 1,050 px wide (183 mm: 2,160). They are in the dialog only: the bar
   under the plot stays as it was.
+
+- **2026-12-11, one layout for every dialog.** `dialog()` (js/widgets.js)
+  lays out every dialog's foot the same: over a line, the button that
+  dismisses it (Cancel, Close, Keep going: a value of `null` or `false`)
+  at the lower left, quiet; the actions at the lower right, the main one
+  (primary, or danger) last, a secondary one just left of it. The focus
+  goes to the first field, else the main action, but never to one in the
+  danger style (then to the way out). `confirm()` and `prompt()` no longer
+  default to "OK"; the Preparation dialog's "This page only" is "Only this
+  page", as the palette's. The windows (`modal()`: Settings, Projects,
+  Report, the new project's steps) keep their x and their own foot (the
+  steps: Cancel at the left, Back and Next at the right).

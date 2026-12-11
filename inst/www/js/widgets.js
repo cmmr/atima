@@ -24,12 +24,21 @@ export function dialog({ title, body, buttons = [{ label: 'Close', value: null }
     const problem = h('p.dialog-problem', { hidden: true, role: 'alert' });
     let result = null;
 
-    const footer = h('div.dialog-buttons', buttons.map(b => button(b.label, async () => {
+    // One layout for every dialog: the button that dismisses it (Cancel,
+    // Close: `null` or `false`) at the lower left, quiet; the others at the
+    // lower right, in their order, the primary last.
+    const make = b => button(b.label, async () => {
       const complaint = b.validate ? await b.validate() : null;
       if (typeof complaint === 'string') { problem.textContent = complaint; problem.hidden = false; return; }
       result = typeof b.value === 'function' ? b.value() : b.value;
       el.close();
-    }, { kind: b.kind || '' })));
+    }, { kind: b.kind || '' });
+    const shown    = buttons.filter(Boolean);
+    const dismiss  = shown.filter(b => (b.value === null || b.value === false) && !b.validate);
+    const actions  = shown.filter(b => !dismiss.includes(b));
+    const ordered  = [...actions.filter(b => b.kind !== 'primary' && b.kind !== 'danger'), ...actions.filter(b => b.kind === 'primary' || b.kind === 'danger')];
+    const dismissEls = dismiss.map(make), actionEls = ordered.map(make);
+    const footer = h('div.dialog-buttons', h('div.dialog-buttons-start', dismissEls), h('div.dialog-buttons-end', actionEls));
 
     // The x in the corner dismisses it, as Escape does (`null`). It comes
     // last, so that the keyboard starts where it did before it was there.
@@ -56,6 +65,12 @@ export function dialog({ title, body, buttons = [{ label: 'Close', value: null }
     el.addEventListener('close', () => { el.remove(); resolve(result); });
     document.body.append(el);
     el.showModal();
+    // The focus: the first field, else the main action, but never one that
+    // destroys something (then the way out).
+    const field = el.querySelector('.dialog-body input:not([type=hidden]), .dialog-body select, .dialog-body textarea, .dialog-body [contenteditable="true"]');
+    const main  = ordered.length ? actionEls[actionEls.length - 1] : null;
+    const danger = ordered.length && ordered[ordered.length - 1].kind === 'danger';
+    (field || (main && !danger ? main : dismissEls[0] || main))?.focus();
   });
 }
 
@@ -117,7 +132,7 @@ export function modal({ title, size = 'large', className = '', canClose = null, 
 }
 
 /** Ask a yes/no question. Resolves to true or false. */
-export function confirm(title, message, { ok = 'OK', danger = false } = {}) {
+export function confirm(title, message, { ok = 'Continue', danger = false } = {}) {
   return dialog({
     title,
     body: [].concat(message).map(line => h('p', line)),
@@ -128,7 +143,7 @@ export function confirm(title, message, { ok = 'OK', danger = false } = {}) {
 }
 
 /** Ask for one line of text. Resolves to the text, or null. */
-export function prompt(title, { label = '', value = '', ok = 'OK', check = null, hint = null } = {}) {
+export function prompt(title, { label = '', value = '', ok = 'Continue', check = null, hint = null } = {}) {
   const id    = newId('prompt');
   const input = h('input', { id, type: 'text', value, autocomplete: 'off' });
   const done  = dialog({

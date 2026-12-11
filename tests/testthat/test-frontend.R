@@ -1714,3 +1714,18 @@ test_that("a plot's size set by hand: dragged from its corner, by a ratio, or in
   expect_identical(addr$get("JSON.stringify(cleanState({ s: { w: 640, h: 480, z: 1.5 } }).size)"), '{"w":640,"h":480,"z":1.5}')
   expect_null(addr$get("cleanState({ s: { w: 40, h: 480 } }).size"))
 })
+
+
+test_that("every dialog has one layout: the way out at the lower left, the actions at the right, the main one last", {
+  widgets <- read_text(www("js", "widgets.js"))
+  expect_match(widgets, "const dismiss  = shown.filter(b => (b.value === null || b.value === false) && !b.validate);", fixed = TRUE)
+  expect_match(widgets, "const footer = h('div.dialog-buttons', h('div.dialog-buttons-start', dismissEls), h('div.dialog-buttons-end', actionEls));", fixed = TRUE)
+  # The focus is never on a button that destroys something.
+  expect_match(widgets, "(field || (main && !danger ? main : dismissEls[0] || main))?.focus();", fixed = TRUE)
+  expect_match(read_text(www("css", "app.css")), ".dialog-buttons { display: flex; align-items: center; justify-content: space-between;", fixed = TRUE)
+  # No "OK": verbs that say what happens; one name for a page's own choice.
+  for (f in list.files(www("js"), pattern = "\\.js$", recursive = TRUE, full.names = TRUE)) {
+    expect_no_match(read_text(f), "'OK'", fixed = TRUE, info = f)
+    expect_no_match(read_text(f), "'This page only'", fixed = TRUE, info = f)
+  }
+})

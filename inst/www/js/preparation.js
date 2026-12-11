@@ -59,7 +59,7 @@ export function prepLine(text, onclick, { short = null, own = false, notes = 0, 
  * still be typed, and "auto" chosen.
  *
  * @param {object} prep   The preparation now in force.
- * @param {object} [opts] `allowPage`: offer "This page only"; `notes`: what
+ * @param {object} [opts] `allowPage`: offer "Only this page"; `notes`: what
  *   the last run said of the preparation (samples left out by rarefying),
  *   shown when the dialog cannot work it out itself; `autoDepth`: the depth
  *   is atima's choice (the project's default, which follows the samples
@@ -197,7 +197,7 @@ export async function editPreparation(prep, { allowPage = true, notes = [], auto
       condBox, adder, selectedLine ],
     buttons: [
       { label: 'Cancel', value: null },
-      allowPage ? { label: 'This page only', value: 'page', validate: check } : null,
+      allowPage ? { label: 'Only this page', value: 'page', validate: check } : null,
       { label: 'All pages', value: 'all', kind: 'primary', validate: check } ].filter(Boolean) });
 
   return scope ? { scope, preparation: read() } : null;

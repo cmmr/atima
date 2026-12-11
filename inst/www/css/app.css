@@ -911,7 +911,7 @@ table.data.wrap td:nth-child(2) { white-space: normal; min-width: 220px; max-wid
 dialog { border: 0; border-radius: 10px; padding: 20px 22px; width: min(460px, 92vw); box-shadow: 0 20px 60px rgb(0 0 0 / 35%); color: var(--text); }
 dialog.wide { width: min(640px, 94vw); }
 dialog::backdrop { background: rgb(0 20 45 / 45%); }
-dialog > h2 { font-size: 17px; margin-bottom: 12px; padding-right: 30px; }
+dialog > h2 { font-size: 17px; margin: 0 0 12px; padding-right: 30px; }
 /* The x that closes a dialog, in its corner. */
 .dialog-x, .modal-x { flex: none; border: 0; background: none; width: 30px; height: 30px; border-radius: var(--radius); color: var(--text-soft); font-size: 15px; cursor: pointer; }
 .dialog-x:hover, .modal-x:hover { background: var(--line-soft); color: var(--text); }
@@ -1022,7 +1022,11 @@ dialog.modal.large.part-projects { height: fit-content; }
 .dialog-body { display: flex; flex-direction: column; gap: 6px; }
 .dialog-body p { margin: 0 0 6px; white-space: pre-wrap; }
 .dialog-body label { margin-top: 6px; }
-.dialog-buttons { display: flex; justify-content: flex-end; gap: 8px; margin-top: 18px; }
+/* Every dialog's foot (js/widgets.js, `dialog()`): over a line, the way out
+   at the left, the actions at the right, the main one last. */
+.dialog-buttons { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 18px -22px 0; padding: 12px 22px 0; border-top: 1px solid var(--line-soft); }
+.dialog-buttons-start, .dialog-buttons-end { display: flex; gap: 8px; flex-wrap: wrap; }
+.dialog-buttons-end { margin-left: auto; justify-content: flex-end; }
 .dialog-problem { color: var(--danger); font-size: 13px; margin: 10px 0 0; }
 
 .rich { border: 1px solid var(--line); border-radius: var(--radius); }
