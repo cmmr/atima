@@ -826,6 +826,18 @@ dialog.modal.part .modal-body { padding: 0; background: var(--bg); }
 .modal-body .projects .pane { max-height: none; }
 /* The Projects and the Summary need no more height than they have. */
 dialog.modal.large.part-projects, dialog.modal.large.part-summary { height: fit-content; }
+/* The metadata and the taxonomy (js/pages/datatable.js): the buttons, then
+   the table, which takes the rest of the modal and never makes it scroll:
+   its pages are as long as fits (`serverTable({ fit: true })`), each row one
+   line, a long value cut short; the table's own box scrolls sideways. */
+dialog.modal.part-metadata .modal-body, dialog.modal.part-taxonomy .modal-body { overflow: hidden; display: flex; flex-direction: column; }
+.modal-body > .page.datatable-page { flex: 1 1 auto; min-height: 0; width: 100%; margin: 0; display: flex; flex-direction: column; padding-bottom: 16px; }
+.datatable-page > .page-head { flex: none; margin-bottom: 10px; }
+.datatable-page > .card { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; margin-bottom: 0; padding: 12px 14px; }
+.table-wrap.fit { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
+.table-wrap.fit > .table-tools, .table-wrap.fit > .table-foot { flex: none; }
+.table-wrap.fit > .table-scroll { flex: 1 1 auto; min-height: 0; overflow: auto; }
+.table-wrap.fit table.data tbody td { max-width: 22em; overflow: hidden; text-overflow: ellipsis; }
 dialog.modal.large.part-summary { width: min(820px, 94vw); }
 
 /* The steps of a new project (js/upload.js). */

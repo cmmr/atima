@@ -5,6 +5,7 @@
 import { h, fill, icon, button, serverHtml, debounce, download, downloadText } from './dom.js';
 import { call } from './api.js';
 import { showError, spinner } from './widgets.js';
+import { rowsThatFit, pageStart } from './table-fit.js';
 
 /**
  * A table paged by the server.
@@ -16,9 +17,14 @@ import { showError, spinner } from './widgets.js';
  * @param {object} opts
  *   pageRoute, headRoute  API paths.
  *   onhead(thead)         Called after the header is inserted, to wire controls in it.
+ *   fit                   Make each page as long as fits in the table's box (which
+ *                         the page lays out to fill its space), with no choice of
+ *                         rows per page, again when the box changes size: a modal
+ *                         that shows the table never scrolls. Each row is one line,
+ *                         a long value cut short, in full as its tooltip.
  * @return {HTMLElement} with `.reload()` (header and rows again).
  */
-export function serverTable({ pageRoute, headRoute, onhead = () => {} }) {
+export function serverTable({ pageRoute, headRoute, onhead = () => {}, fit = false }) {
 
   const state = { start: 0, length: 25, search: '', column: 0, dir: 'asc', draw: 0, total: 0, filtered: 0 };
 
@@ -29,10 +35,30 @@ export function serverTable({ pageRoute, headRoute, onhead = () => {} }) {
   const next   = button('Next', () => { state.start += state.length; page(); }, { icon: 'chevron-right' });
   const search = h('input', { type: 'search', placeholder: 'Search', 'aria-label': 'Search the table',
     oninput: debounce(() => { state.search = search.value; state.start = 0; page(); }, 300) });
-  const size   = h('select', { 'aria-label': 'Rows per page', onchange: () => { state.length = Number(size.value); state.start = 0; page(); } },
+  const size   = fit ? null : h('select', { 'aria-label': 'Rows per page', onchange: () => { state.length = Number(size.value); state.start = 0; page(); } },
     [10, 25, 50, 100].map(n => h('option', { value: n, selected: n === state.length }, `${n} rows`)));
   const holder = h('div.table-scroll', spinner('Loading...'));
-  const root   = h('div.table-wrap', h('div.table-tools', search, size), holder, h('div.table-foot', status, prev, next));
+  const root   = h('div.table-wrap', { class: fit ? 'fit' : null }, h('div.table-tools', search, size), holder, h('div.table-foot', status, prev, next));
+
+  // The rows that fit in the table's box under its header, measured: a
+  // row's height is the first row's, once there is one.
+  let rowHeight = 29;
+  const fitting = () => {
+    const thead = table.querySelector('thead');
+    const row   = tbody.querySelector('tr');
+    if (row && row.offsetHeight > 0) rowHeight = row.offsetHeight;
+    return rowsThatFit(holder.clientHeight, thead ? thead.offsetHeight : 0, rowHeight);
+  };
+  // A page of another length keeps the row it started with.
+  const refit = () => {
+    if (!fit || !holder.isConnected || holder.clientHeight === 0) return false;
+    const n = fitting();
+    if (n === state.length) return false;
+    state.length = n;
+    state.start  = pageStart(state.start, n);
+    return true;
+  };
+  if (fit) new ResizeObserver(debounce(() => { if (refit()) page(); }, 150)).observe(holder);
 
   async function head() {
     const data  = await call(headRoute);
@@ -71,8 +97,12 @@ export function serverTable({ pageRoute, headRoute, onhead = () => {} }) {
       fill(tbody, data.data.map(row => h('tr', row.map((cell, i) => {
         const td = h('td', { class: nums[i] ? 'num' : '' });
         td.innerHTML = window.DOMPurify.sanitize(String(cell ?? ''), { ALLOWED_TAGS: [] });
+        if (fit && td.textContent.length > 20) td.title = td.textContent;
         return td;
       }))));
+      // The first page tells a row's height: a page of another length if
+      // that changes what fits.
+      if (refit()) return page();
 
       table.querySelectorAll('thead tr:first-child th').forEach((th, i) =>
         th.setAttribute('aria-sort', i === state.column ? (state.dir === 'asc' ? 'ascending' : 'descending') : 'none'));
@@ -87,7 +117,7 @@ export function serverTable({ pageRoute, headRoute, onhead = () => {} }) {
   }
 
   root.reload = async () => {
-    try { await head(); await page(); } catch (err) { showError(err); fill(holder, h('p.empty', 'The table could not be loaded.')); }
+    try { await head(); refit(); await page(); } catch (err) { showError(err); fill(holder, h('p.empty', 'The table could not be loaded.')); }
   };
 
   root.reload();

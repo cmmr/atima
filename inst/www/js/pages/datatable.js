@@ -1,6 +1,8 @@
 // The metadata and taxonomy tables of the working copy, each with a button
 // to download it and, for the project's editors, one to upload a
-// replacement (`componentButtons()`, which the Tree uses too).
+// replacement (`componentButtons()`, which the Tree uses too). Nothing but
+// those buttons and the table: the table's pages are as long as fits in the
+// modal (`serverTable({ fit: true })`), which never scrolls.
 
 import { h, fill, button, download } from '../dom.js';
 import { call } from '../api.js';
@@ -15,17 +17,8 @@ import { editGroupColors } from '../group-colors.js';
 const MAX_COLOR_GROUPS = 100;
 
 const pages = {
-  metadata: {
-    title: 'Sample metadata',
-    hint:  'One row per sample. A column of numbers can be used as numbers (for trends and correlations) or as categories (for groups): choose under its name. Under a column of categories, "Order" sets the order of its values and "Colors" a color for each, which every figure follows.',
-    file:  'A replacement is a table with the sample names in the first column (CSV or tab-separated text), such as the file Download gives. Samples the table does not list leave the project.',
-    template: 'metadata-template.csv',
-  },
-  taxonomy: {
-    title: 'Taxonomy',
-    hint:  'One row per OTU, with its name at each taxonomic rank.',
-    file:  'A replacement is a table with the OTU names in the first column and a column for each rank (or one column of lineages, "Bacteria; Firmicutes; ..."), such as the file Download gives. OTUs the table does not list leave the project.',
-  },
+  metadata: { title: 'Sample metadata' },
+  taxonomy: { title: 'Taxonomy' },
 };
 
 // What each part downloads as: tables as tab-separated text, the tree as
@@ -74,18 +67,12 @@ export function show(container, what) {
     if (what === 'metadata') addOrderButtons(thead);
   };
 
-  const table = serverTable({ pageRoute: `/api/${what}/table`, headRoute: `/api/${what}/thead`, onhead });
+  const table = serverTable({ pageRoute: `/api/${what}/table`, headRoute: `/api/${what}/thead`, onhead, fit: true });
 
-  const unsaved = h('p.hint', { hidden: store.get('biom').is_saved }, 'This is your working copy, with its unsaved changes.');
-
-  fill(container, h('div.page',
+  fill(container, h('div.page.datatable-page',
     h('div.page-head',
       h('h1', page.title),
       componentButtons(what, store.get('biom'))),
-    h('p.hint', page.hint),
-    h('p.hint', page.file, page.template
-      ? [' ', h('a', { href: `/www/templates/${page.template}`, download: page.template }, 'A file to start from'), '.'] : null),
-    unsaved,
     h('div.card', table)));
 
   // An "Order" button under each column of categories with more than one
@@ -110,7 +97,6 @@ export function show(container, what) {
   return {
     // A new field, another class or another project: read the table again.
     onBiom(biom, before) {
-      unsaved.hidden = biom.is_saved;
       if (!before || biom.node_id !== before.node_id || JSON.stringify(biom.fields) !== JSON.stringify(before.fields) ||
           JSON.stringify(biom.ranks) !== JSON.stringify(before.ranks)) table.reload();
     },

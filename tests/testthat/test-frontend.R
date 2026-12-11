@@ -1033,6 +1033,37 @@ test_that("the Metadata, Taxonomy and Tree download their part and take a replac
   expect_match(datatable, "componentButtons(what, store.get('biom'))", fixed = TRUE)
   expect_match(tree, "componentButtons('tree', biom)", fixed = TRUE)
 
+  # Nothing but the buttons and the table: no lead-in text, no "A file to
+  # start from"; the table's pages are as long as fits, so the modal never
+  # scrolls (it is laid out to give the table the rest of its height).
+  for (gone in c("hint:", "file:", "template:", "A file to start from", "unsaved changes"))
+    expect_no_match(datatable, gone, fixed = TRUE, info = gone)
+  shown <- sub("(?s)^.*export function show\\(container, what\\) \\{(.*?)\n  function addOrderButtons.*$", "\\1", datatable, perl = TRUE)
+  expect_lt(nchar(shown), nchar(datatable))
+  expect_no_match(shown, "p.hint", fixed = TRUE)
+  expect_match(datatable, "fill(container, h('div.page.datatable-page',\n    h('div.page-head',\n      h('h1', page.title),\n      componentButtons(what, store.get('biom'))),\n    h('div.card', table)));", fixed = TRUE)
+  expect_match(datatable, "serverTable({ pageRoute: `/api/${what}/table`, headRoute: `/api/${what}/thead`, onhead, fit: true })", fixed = TRUE)
+  tables <- read_text(www("js", "tables.js"))
+  expect_match(tables, "const size   = fit ? null : h('select', { 'aria-label': 'Rows per page'", fixed = TRUE)
+  expect_match(tables, "if (fit) new ResizeObserver(debounce(() => { if (refit()) page(); }, 150)).observe(holder);", fixed = TRUE)
+  css <- read_text(www("css", "app.css"))
+  expect_match(css, "dialog.modal.part-metadata .modal-body, dialog.modal.part-taxonomy .modal-body { overflow: hidden;", fixed = TRUE)
+  expect_match(css, ".table-wrap.fit > .table-scroll { flex: 1 1 auto; min-height: 0; overflow: auto; }", fixed = TRUE)
+
+  # The rows that fit: the space under the header in whole rows, at least
+  # three; a page of another length keeps the row it started with.
+  fit <- local_js("table-fit.js")
+  expect_identical(fit$get("rowsThatFit(629, 65, 30)"), 18L)
+  expect_identical(fit$get("rowsThatFit(600, 65, 30)"), 17L)
+  expect_identical(fit$get("rowsThatFit(100, 65, 30)"), 3L)          # a very short window: the table's box scrolls
+  expect_identical(fit$get("rowsThatFit(100, 65, 30, 1)"), 1L)
+  expect_identical(fit$get("rowsThatFit(0, 65, 30)"), 3L)            # not laid out yet
+  expect_identical(fit$get("rowsThatFit(629, 0, 0)"), 3L)
+  expect_identical(fit$get("pageStart(36, 18)"), 36L)
+  expect_identical(fit$get("pageStart(36, 7)"), 35L)                 # row 37 is on the page 36-42
+  expect_identical(fit$get("pageStart(49, 25)"), 25L)
+  expect_identical(fit$get("pageStart(0, 9)"), 0L)
+
   # Read first, nothing changed; asked when samples, features or columns
   # would go; then sent again to replace.
   expect_match(actions, "if (check) form.append('check', 'true');", fixed = TRUE)
