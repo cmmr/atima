@@ -106,11 +106,14 @@ list(
     aspect = 1 ),
 
   # Which features contribute most to the dissimilarity between each pair
-  # of groups (SIMPER).
+  # of groups (SIMPER). A list of taxa, not a diversity: it takes the
+  # project's rank (atima's or the user's), not the features the other
+  # pages of the area always use (`rank = NULL`).
   drivers = page(
     area   = "beta",
     label  = "What drives it",
     title  = "What drives the difference",
+    rank   = NULL,
     needs  = page_needs(roles = "group"),
     chain  = list(
       contrib = step("simper", title = "Contributions") ),

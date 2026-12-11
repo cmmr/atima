@@ -86,7 +86,9 @@ test_that("the alpha and beta diversity pages always use the features; other pag
   # Which pages: the Alpha and Beta diversity areas; Rarefaction keeps the
   # features only as atima's choice.
   reg <- page_registry()
-  expect_setequal(names(Filter(function (d) identical(d$rank, "features"), reg)), names(Filter(function (d) d$area %in% c("alpha", "beta"), reg)))
+  # (What drives it, SIMPER, a list of taxa: the project's rank.)
+  expect_setequal(names(Filter(function (d) identical(d$rank, "features"), reg)),
+                  setdiff(names(Filter(function (d) d$area %in% c("alpha", "beta"), reg)), "drivers"))
   expect_identical(reg$reads$auto_rank, "features")
   expect_null(reg$reads$rank)
 })
@@ -108,4 +110,34 @@ test_that("LEfSe tests every clade under atima's rank, from the features", {
   expect_true(r$steps$test$args$taxonomy)
   expect_true(r$tree_rank)
   expect_null(check_page_request("da-test", list(steps = list(test = list(test = "linda"))), summary, state)$tree_rank)
+})
+
+
+test_that("SIMPER (What drives it) takes the project's rank: atima's, the user's, or the features", {
+  op <- local_open_project()
+  set_roles(op, list(group = "Sex"))
+  run <- function (page) response_json(op$post("/api/page/run", list(page = page, request = list())))
+  state <- function (rank) op$post("/api/project/state", list(state = c(list(confirmed = TRUE, roles = list(group = list("Sex"))),
+                                                                    if (!is.null(rank)) list(preparation = list(rank = rank)))))
+
+  # atima's rank (Genus), while a distance on the same area's pages stays on the features.
+  simper <- run("drivers")
+  expect_match(simper$code, "genera <- count_rollup(biom, \"Genus\")", fixed = TRUE)
+  expect_match(simper$code, "simper(genera,", fixed = TRUE)
+  expect_match(simper$preparation_short, "^auto: [0-9,]+ Genera")
+  expect_no_match(run("distances")$code, "count_rollup", fixed = TRUE)
+  schema <- response_json(op$post("/api/page/schema", list(page = "drivers")))$page
+  expect_false(schema$rank_fixed)
+  expect_identical(schema$auto_rank, "Genus")
+
+  # Family, chosen for the project.
+  expect_identical(state("Family")$status, 200L)
+  expect_match(run("drivers")$code, "simper(families,", fixed = TRUE)
+  expect_no_match(run("distances")$code, "count_rollup", fixed = TRUE)
+
+  # The features, chosen.
+  expect_identical(state(".otu")$status, 200L)
+  ft <- run("drivers")
+  expect_no_match(ft$code, "count_rollup", fixed = TRUE)
+  expect_match(ft$code, "simper(biom,", fixed = TRUE)
 })

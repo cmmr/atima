@@ -148,7 +148,7 @@ test_that("What drives the difference: SIMPER between each pair of groups", {
   # The pairs the plot can show are the result's (mieco's `choices_in`).
   expect_identical(unlist(body$plots[[1]]$choices$pairs), "Female-Male")
   expect_page_result(op, "drivers", body, "contrib", refs = 1,
-    words = "SIMPER", calls = c("simper(biom, groups = \"Sex\", data = biom)", "plot_dotchart(contrib)"))
+    words = "SIMPER", calls = c("genera <- count_rollup(biom, \"Genus\")", "simper(genera, groups = \"Sex\", data = biom)", "plot_dotchart(contrib)"))
   expect_page_formats(op, "drivers")
 
   # Another grouping, fewer permutations, and fewer taxa in the plot.

@@ -2027,3 +2027,8 @@ most of the gaps atima had worked around (the list sent to mieco, items
   choice only (`auto_rank = "features"`): a rank the user chose applies
   there. Every other page keeps atima's rank (the most taxa) or the
   user's, with the tree's tips taken where a method needs them.
+  The exception is What drives it (SIMPER, its only step): a list of the
+  taxa that drive a difference, not a diversity, it takes the project's
+  rank like the pages of other areas (`rank = NULL` on the page), so its
+  box reads "auto: 179 Genera", its dialog offers the ranks, and its code
+  sums to the rank (`simper(genera, ...)`).
