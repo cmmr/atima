@@ -499,11 +499,12 @@ test_that("Log ratios: the function is a choice, and the features come from a ra
   expect_match(da_param(ratio, "numerator")$wired_note, "log_ratio_features")
 
   # The controls both functions describe alike are the step's; each one's
-  # own pseudocount is its own (log_ratio() adds 0; balance() leaves it to
-  # mieco, "auto": none unless there are zeros).
+  # own pseudocount is its own, both "auto" (mieco e9f7437: log_ratio()
+  # adds none unless a numerator or denominator sums to 0, then half the
+  # smallest value above zero to every sample).
   expect_false("pseudocount" %in% vapply(ratio$params, `[[`, "", "name"))
   pc <- lapply(ratio$methods, function (m) Filter(function (p) p$name == "pseudocount", m)[[1]])
-  expect_identical(pc$log_ratio$default, 0)
+  expect_identical(pc$log_ratio$default, "auto")
   expect_identical(pc$balance$default, "auto")
 
   # A ranking needs effects with a direction.
@@ -576,7 +577,9 @@ test_that("Log ratios of a project of five features take two of each end; of a r
   body <- page_run(op, "log-ratios")
   expect_null(body$needs)
   expect_match(body$code, "numerator = c\\(\"F[0-9]\", \"F[0-9]\"\\),")
-  expect_match(body$code, "denominator = c\\(\"F[0-9]\", \"F[0-9]\"\\)\\)")
+  expect_match(body$code, "denominator = c\\(\"F[0-9]\", \"F[0-9]\"\\),")
+  # log_ratio()'s "auto" pseudocount: 0, as no sample's sum is 0; said so.
+  expect_match(body$code, "pseudocount = 0)", fixed = TRUE)
 
   # A ranking that has too few for even one of each end: what to choose,
   # in mieco's words, not a failed run.
