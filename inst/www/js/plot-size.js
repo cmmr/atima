@@ -1,7 +1,7 @@
 // The size of a plot set by hand (`pages/analysis.js`): by dragging the
 // figure's corner, by a ratio, or in the Size dialog, in CSS pixels on
-// screen, with a zoom of its text ("DPI": 96 is as it is; 192 doubles the
-// text, the plot's own sizes, against the same pixels). Once set, it is
+// screen (its physical size at 96 to the inch), with a scale of its text
+// (1 is as it is; 2 doubles the text and symbols against the same size). Once set, it is
 // every plot's size, on every page, until the user fits the plots to their
 // box again; a bookmark that carries a size of its own keeps it. The parts
 // here are pure but the user's choice kept in this browser, so that the
@@ -21,9 +21,28 @@ export const RATIOS = [[1, 1], [4, 3], [3, 2], [16, 9], [3, 4]];
 /** CSS pixels in one of each unit, at 96 to the inch. */
 export const UNITS = { px: 1, in: 96, cm: 96 / 2.54, mm: 96 / 25.4 };
 
-/** The zoom of the text as dots per inch, 96 for none; and back. */
-export const dpiOf  = zoom => Math.round(96 * (zoom || 1));
-export const zoomOf = dpi => Math.round((Number(dpi) / 96) * 100) / 100;
+/** The text scale the Size dialog offers. */
+export const MIN_SCALE = 0.5, MAX_SCALE = 3;
+
+/** Journal widths, in millimetres: the height follows the ratio. */
+export const JOURNAL = [{ label: '1 column, 89 mm', mm: 89 }, { label: '2 columns, 183 mm', mm: 183 }];
+
+/** A journal width's size: `mm` wide, at the ratio of `now` ({w, h}). */
+export function journalSize(mm, now) {
+  const w = Math.round(mm * UNITS.mm);
+  return { w, h: Math.round(w * (now.h / now.w)) };
+}
+
+/**
+ * The size of the text in points at a text scale, whatever the figure's
+ * physical size: R draws text at 12 pt x cex (its pointsize), and the
+ * scale multiplies it. mieco's axis text is at cex 1 and its legends and
+ * smaller labels at 0.8 (measured in an SVG of a scatter plot).
+ */
+export function textPoints(scale) {
+  const r = v => Math.round(v * 10) / 10;
+  return { axis: r(12 * scale), small: r(9.6 * scale) };
+}
 
 /**
  * A size as it is kept, `{w, h, z}` (CSS pixels and zoom), or null for

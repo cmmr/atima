@@ -1947,3 +1947,17 @@ most of the gaps atima had worked around (the list sent to mieco, items
   zips of a result and of the Report hold PNG, SVG and PDF as before. The
   dialog's print sizes (3.5 x 3, 7 x 5, 10 x 7.5 in) are dropped: the Size
   dialog sets any size, in px, in, cm or mm.
+
+- **2026-12-11, journal widths and the text's size in points.** The Size
+  dialog's "DPI" is "Text scale" (0.5 to 3; 1 as it was), with the size of
+  the text it gives: axis text 12 pt x scale, smaller labels 9.6 pt x
+  scale (mieco draws axis text at cex 1 and legends and labels at 0.8:
+  measured in svglite's output of a scatter plot). The points do not
+  depend on the physical size: a smaller figure has the same text taking
+  more of it. Two journal widths, "1 column, 89 mm" and "2 columns, 183
+  mm", set the width (the units become mm) and keep the ratio (a "Keep the
+  ratio" box, on by default, holds it while typing too). On screen the
+  plot is its physical size at 96 px to the inch (89 mm is 336 px; sizes
+  are whole CSS pixels, so it reads 88.9 mm), and a 300 dpi download of it
+  is 1,050 px wide (183 mm: 2,160). They are in the dialog only: the bar
+  under the plot stays as it was.

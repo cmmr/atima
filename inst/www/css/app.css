@@ -733,8 +733,13 @@ dialog.wide:has(.roles-dialog) { width: min(760px, 94vw); }
 .size-btn, .size-lock { padding: 2px 7px; border: 1px solid var(--line); border-radius: 4px; background: #fff; font: inherit; color: var(--text); cursor: pointer; }
 .size-btn:hover, .size-lock:hover { background: #eef2f8; }
 .size-lock.on { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
-.size-fields { display: grid; grid-template-columns: auto 10em; gap: 8px 12px; align-items: center; margin-top: 10px; }
-.size-fields select { width: auto; }
+.size-fields { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px 12px; align-items: center; margin-top: 4px; }
+.size-fields > input[type=number] { width: 10em; }
+.size-journals { display: flex; flex-wrap: wrap; gap: 6px; }
+.size-scale { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.size-scale > input { width: 6em; }
+.size-points { font-size: 12px; color: var(--text-soft); }
+.size-fields select { width: auto; justify-self: start; }
 .figure-box.fitted { overflow: hidden; }
 img.figure { display: block; max-width: none; margin: auto; }
 img.figure.stale, .figure-box.busy img.figure, .figure-box.old img.figure { opacity: .35; }

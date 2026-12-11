@@ -1685,7 +1685,9 @@ test_that("a plot's size set by hand: dragged from its corner, by a ratio, or in
   # Units at 96 to the inch; DPI is the zoom of the text.
   expect_equal(js$get("toUnit(960, 'in')"), 10)
   expect_identical(js$get("fromUnit(2.54, 'cm')"), 96L)
-  expect_identical(js$get("[dpiOf(1), dpiOf(1.5), zoomOf(192)]"), c(96L, 144L, 2L))
+  # A journal's width keeps the ratio; the text in points follows only the scale.
+  expect_identical(js$get("JSON.stringify(journalSize(89, { w: 600, h: 300 }))"), '{"w":336,"h":168}')
+  expect_identical(js$get("JSON.stringify(textPoints(0.6))"), '{"axis":7.2,"small":5.8}')
   expect_identical(js$get("JSON.stringify(cleanSize({ w: 2000.4, h: 1200, z: 1.5 }))"), '{"w":2000,"h":1200,"z":1.5}')
   expect_null(js$get("cleanSize({ w: 100, h: 1200 })"))
   expect_null(js$get("cleanSize({ w: 1000, h: 1200, z: 9 })"))
@@ -1693,6 +1695,7 @@ test_that("a plot's size set by hand: dragged from its corner, by a ratio, or in
   page <- read_text(www("js", "pages", "analysis.js"))
   # Every plot's, kept in this browser; a bookmark's own wins; Fit clears it.
   expect_match(page, "function manualSize() { return st.size || Z.readSize(); }", fixed = TRUE)
+  expect_match(page, "h('label', { for: sId }, 'Text scale'), h('div.size-scale', sIn, pts)),", fixed = TRUE)
   expect_match(page, "if (st.size && Z.sameSize(st.size, Z.readSize())) st = { ...st, size: null };", fixed = TRUE)
   expect_match(page, "r: st.preparation, s: manualSize() }));", fixed = TRUE)
   expect_match(page, "if (m) return { format: fmt, width: m.w, height: m.h, ratio, zoom: m.z };", fixed = TRUE)

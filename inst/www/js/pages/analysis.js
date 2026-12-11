@@ -715,7 +715,7 @@ export function show(container, id, settings = null, embed = null) {
     onclick: () => applySize({ ...Z.ratioSize(a, b, boxSize()), z: (manualSize() || {}).z || 1 }) }, `${a}:${b}`));
   const sizeBar  = h('div.size-bar', { hidden: true, role: 'group', 'aria-label': 'Plot size' },
     readout, lockBtn, ratioBtns,
-    h('button.size-btn', { type: 'button', title: 'Width, height, units and DPI', onclick: () => openSizer() }, 'Custom\u2026'),
+    h('button.size-btn', { type: 'button', title: 'Width, height, units, journal widths and text scale', onclick: () => openSizer() }, 'Custom\u2026'),
     h('button.size-btn', { type: 'button', title: 'Fill the box again, as every plot does by default', onclick: () => applySize(null) }, 'Fit'));
   figureBox.append(grip, sizeBar);
   let dragging = null, barTimer = null, barHover = false;
@@ -736,7 +736,7 @@ export function show(container, id, settings = null, embed = null) {
     const left = Math.max(0, (figureBox.clientWidth - w) / 2), top = Math.max(0, (figureBox.clientHeight - ht) / 2);
     Object.assign(grip.style, { left: `${left + w - 14}px`, top: `${top + ht - 14}px` });
     const m = manualSize() || {};
-    fill(readout, `${Math.round(w)} \u00d7 ${Math.round(ht)}`, m.z && m.z !== 1 ? h('span.size-dpi', ` \u00b7 ${Z.dpiOf(m.z)} dpi`) : null);
+    fill(readout, `${Math.round(w)} \u00d7 ${Math.round(ht)}`, m.z && m.z !== 1 ? h('span.size-dpi', ` \u00b7 text \u00d7${m.z}`) : null);
     const barH = sizeBar.offsetHeight || 30;
     const room = figureBox.clientHeight - (top + ht) >= barH + 8;
     sizeBar.classList.toggle('over', !room);
@@ -817,35 +817,64 @@ export function show(container, id, settings = null, embed = null) {
     placeSizer();
   }
 
-  /** The Size dialog: width and height in a unit, and the text's zoom as DPI. */
+  /**
+   * The Size dialog: width and height in a unit (px, in, cm, mm: 96 px to
+   * the inch), a lock of their ratio, the journals' widths, and the text's
+   * scale, with the size of the text in points that it gives (the same at
+   * any physical size).
+   */
   async function openSizer() {
     const now  = manualSize() || { ...boxSize(), z: 1 };
-    let unit   = 'px';
-    const wId = newId('size-w'), hId = newId('size-h'), uId = newId('size-u'), dId = newId('size-dpi');
+    let unit   = 'px', lock = true, ratio = now.h / now.w;
+    const wId = newId('size-w'), hId = newId('size-h'), uId = newId('size-u'), sId = newId('size-scale');
     const wIn  = h('input', { id: wId, type: 'number', min: 0, step: 'any', value: Z.toUnit(now.w, unit) });
     const hIn  = h('input', { id: hId, type: 'number', min: 0, step: 'any', value: Z.toUnit(now.h, unit) });
-    const uSel = h('select', { id: uId, onchange: () => {
-      const w = Z.fromUnit(wIn.value, unit), hh = Z.fromUnit(hIn.value, unit);
-      unit = uSel.value;
+    const px   = el => Z.fromUnit(el.value, unit);
+    wIn.addEventListener('input', () => { if (lock && px(wIn) > 0) hIn.value = Z.toUnit(Math.round(px(wIn) * ratio), unit); });
+    hIn.addEventListener('input', () => { if (lock && px(hIn) > 0) wIn.value = Z.toUnit(Math.round(px(hIn) / ratio), unit); });
+    const lockBox = h('input', { type: 'checkbox', checked: lock, onchange: e => { lock = e.target.checked; if (lock && px(wIn) > 0) ratio = px(hIn) / px(wIn); } });
+    const setUnit = u => {
+      const w = px(wIn), hh = px(hIn);
+      unit = u; uSel.value = u;
       wIn.value = Z.toUnit(w, unit); hIn.value = Z.toUnit(hh, unit);
-    } }, Object.keys(Z.UNITS).map(u => h('option', { value: u }, u)));
-    const dIn  = h('input', { id: dId, type: 'number', min: 24, max: 384, step: 1, value: Z.dpiOf(now.z) });
-    const read = () => Z.cleanSize({ w: Z.fromUnit(wIn.value, unit), h: Z.fromUnit(hIn.value, unit), z: Z.zoomOf(dIn.value) });
+    };
+    const uSel = h('select', { id: uId, onchange: () => setUnit(uSel.value) }, Object.keys(Z.UNITS).map(u => h('option', { value: u }, u)));
+    // A journal's width, in mm; the height keeps the ratio.
+    const journals = Z.JOURNAL.map(j => h('button.size-btn', { type: 'button', title: `${j.mm} mm wide; the height keeps the ratio`, onclick: () => {
+      const s = Z.journalSize(j.mm, { w: px(wIn) || now.w, h: px(hIn) || now.h });
+      setUnit('mm');
+      wIn.value = Z.toUnit(s.w, 'mm'); hIn.value = Z.toUnit(s.h, 'mm');
+    } }, j.label));
+    const sIn  = h('input', { id: sId, type: 'number', min: Z.MIN_SCALE, max: Z.MAX_SCALE, step: 0.05, value: now.z || 1 });
+    const pts  = h('span.size-points', { role: 'status', 'aria-live': 'polite' });
+    const sayPts = () => {
+      const p = Z.textPoints(Number(sIn.value) || 1);
+      pts.textContent = `axis text \u2248 ${p.axis} pt, smaller labels \u2248 ${p.small} pt`;
+    };
+    sIn.addEventListener('input', sayPts);
+    sayPts();
+    const read = () => {
+      const z = Number(sIn.value);
+      if (!(z >= Z.MIN_SCALE && z <= Z.MAX_SCALE)) return null;
+      return Z.cleanSize({ w: px(wIn), h: px(hIn), z });
+    };
     const box  = boxSize();
     const choice = await dialog({
       title: 'Plot size',
       body: h('div.size-dialog',
-        h('p.hint', `The box shows ${box.w} \u00d7 ${box.h} pixels; a larger plot scrolls in it. Every plot takes this size until you fit them again. DPI zooms the text: 96 is as it is, 192 twice as large.`),
         h('div.size-fields',
           h('label', { for: wId }, 'Width'), wIn,
           h('label', { for: hId }, 'Height'), hIn,
           h('label', { for: uId }, 'Units'), uSel,
-          h('label', { for: dId }, 'DPI'), dIn)),
+          h('span'), h('label.inline', lockBox, 'Keep the ratio'),
+          h('span', 'Journal'), h('div.size-journals', journals),
+          h('label', { for: sId }, 'Text scale'), h('div.size-scale', sIn, pts)),
+        h('p.hint', `On screen at 96 px to the inch; the box is ${box.w} \u00d7 ${box.h} px, and a larger plot scrolls. Every plot takes this size until fitted again.`)),
       buttons: [
         { label: 'Fit to the box', value: 'fit' },
         { label: 'Cancel', value: null },
         { label: 'Apply', value: 'apply', kind: 'primary',
-          validate: () => (read() ? null : `Width and height between ${Z.MIN_SIDE} and ${Z.MAX_SIDE} pixels, and DPI between 24 and 384.`) } ] });
+          validate: () => (read() ? null : `Width and height between ${Z.MIN_SIDE} and ${Z.MAX_SIDE} px, and a text scale between ${Z.MIN_SCALE} and ${Z.MAX_SCALE}.`) } ] });
     if (choice === 'fit') applySize(null);
     else if (choice === 'apply') applySize(read());
   }
