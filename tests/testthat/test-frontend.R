@@ -827,12 +827,13 @@ test_that("a project whose state was never confirmed opens with its roles to che
   expect_false(ctx$get("confirmDue(null)"))
 
   # Opening a project its user can save shows the settings' Roles tab with
-  # the guesses and "Skip for now"; an upload confirms them among its steps.
+  # the guesses, which closing the window takes; an upload confirms them
+  # among its steps.
   expect_match(actions, "if (checkRoles && biom && biom.is_editor && confirmDue(biom)) checkRoles();", fixed = TRUE)
   expect_match(read_text(www("js", "pages", "projects.js")),
     "if (await openProject(nodeId, () => { closePart('projects'); openSettings('roles'); })) closePart('projects');", fixed = TRUE)
   expect_match(confirm, "const fresh    = confirmDue(biom);", fixed = TRUE)
-  expect_match(read_text(www("js", "settings.js")), "ed.fresh ? button('Skip for now', () => store_(false)) : null,", fixed = TRUE)
+  expect_match(read_text(www("js", "settings.js")), "if (ed && ed.fresh && biom && confirmDue(biom))", fixed = TRUE)
   expect_match(upload, "roles = rolesEditor(biom);", fixed = TRUE)
   # No page of its own any more.
   expect_no_match(actions, "#/confirm", fixed = TRUE)
@@ -1023,7 +1024,7 @@ test_that("the Summary is gone: the title and description are the settings' Desc
   sharing  <- read_text(www("js", "pages", "sharing.js"))
 
   # Editors edit the title and description in the settings; others see them.
-  expect_match(settings, "const done = await saveProject({ title: t, description: desc.html() });", fixed = TRUE)
+  expect_match(settings, "try { await inTurn(() => call('/api/project/details', { title: t })); titleNow = t; titleNote.saved(); }", fixed = TRUE)
   expect_match(settings, "if (!biom.is_editor) {", fixed = TRUE)
   expect_match(read_text(www("js", "pages", "projects.js")), "call('/api/tree/rename'", fixed = TRUE)   # the route stays: Projects renames
   expect_match(main, "document.title = `${biom.title} | ATIMA`;", fixed = TRUE)
@@ -1322,7 +1323,7 @@ test_that("stars keep their rules in the browser, and a page opens on its starre
 test_that("the control role is called \"Negative controls\" wherever it is named to the user", {
 
   roles <- read_text(www("js", "roles.js"))
-  expect_match(roles, "{ id: 'control',    kind: 'levels', label: 'Negative controls', help: 'Blanks processed alongside the samples", fixed = TRUE)
+  expect_match(roles, "{ id: 'control',    kind: 'levels', label: 'Negative controls', hint: 'Blanks, left out', help: 'Blanks processed alongside the samples", fixed = TRUE)
   expect_match(roles, "Not mock communities, and not a study\\u2019s control group.", fixed = TRUE)
   expect_no_match(roles, "label: 'Controls'", fixed = TRUE)
 
@@ -1419,12 +1420,11 @@ test_that("the project's title and cog open its settings, a window of tabs; the 
   expect_match(modals, "if (open.id === id) { if (opts.tab && open.api.showTab) open.api.showTab(opts.tab); return; }", fixed = TRUE)
   # Without accounts, Sharing is there only for a public project's address.
   expect_match(settings, "return store.hasAccounts() || !!(biom && biom.is_public);", fixed = TRUE)
-  # Description and Roles save with a button and ask before closing with
-  # changes not saved; the old dialogs are gone.
-  expect_match(modals, "settings.leaveUnsaved(dirty).then(ok => { if (ok) { leaving = true; me.m.close(); } });", fixed = TRUE)
-  expect_match(settings, "dirty: () => !!ed && JSON.stringify([ed.title.value.trim(), ed.desc.html()]) !== start,", fixed = TRUE)
-  expect_match(settings, "const dirty = () => !!ed && JSON.stringify(ed.stateFor(true)) !== start;", fixed = TRUE)
-  expect_match(settings, "call('/api/project/state', { state })", fixed = TRUE)
+  # Every tab applies a change at once: no Save buttons, nothing to ask on
+  # closing; the old dialogs are gone.
+  expect_no_match(modals, "leaveUnsaved", fixed = TRUE)
+  expect_no_match(settings, "button('Save'", fixed = TRUE)
+  expect_match(settings, "await saveState(state => ({ ...state, confirmed: true, roles: ed.stateFor(true).roles }));", fixed = TRUE)
   expect_no_match(read_text(www("js", "pages", "confirm.js")), "export async function openRoles", fixed = TRUE)
   expect_match(css, "dialog.modal.part-settings .modal-body { overflow: hidden; display: flex; flex-direction: column; }", fixed = TRUE)
   # Whatever opened Roles before opens the settings on that tab.
@@ -1629,7 +1629,7 @@ test_that("a column chosen on a page for a role is offered as the default in a s
   expect_match(css, "@media (hover: none) { .role-offer-second { display: flex; } }", fixed = TRUE)
   expect_match(css, "animation: role-offer-count 5s linear forwards;", fixed = TRUE)
   # The choice once for all is changed back in Settings > Roles.
-  expect_match(settings, "h('select', { id: askId, onchange: e => setRoleChoice(e.target.value) },", fixed = TRUE)
+  expect_match(settings, "h('select', { id: askId, onchange: e => { setRoleChoice(e.target.value); askNote.saved(); } },", fixed = TRUE)
 
   # "ask" by default; an older "no" (don't ask) is "never".
   ctx <- V8::v8()

@@ -199,8 +199,10 @@ resume_session <- function (REQ, auth_token = NULL, session_key = NULL) {
       "  draft_id,",
       "    drafts.bf_id as bf_id,",
       "    drafts.state as state,",
+      "    drafts.title as draft_title,",
+      "    drafts.description as draft_description,",
       "  project_id,",
-      "    title, description, access_key,",
+      "    projects.title as proj_title, projects.description as proj_description, access_key,",
       "    projects.bf_id as proj_bf_id,",
       "    projects.state as proj_state,",
       "    projects.public_key as public_key,",
@@ -231,8 +233,13 @@ resume_session <- function (REQ, auth_token = NULL, session_key = NULL) {
   session[['client_temp']] <- paste0("/tmp",   "/", session[['session_key']])
   session[['is_public']]   <- !is.na(session[['public_key']])
   session[['project_key']] <- if (session[['is_public']]) session[['public_key']] else session[['access_key']]
+  # The working copy's own title and description (Settings > Description),
+  # else the project's.
+  own_details <- !is.na(session[['draft_title']] %||% NA) || !is.na(session[['draft_description']] %||% NA)
+  session[['title']]       <- if (is.na(session[['draft_title']] %||% NA)) session[['proj_title']] else session[['draft_title']]
+  session[['description']] <- if (is.na(session[['draft_description']] %||% NA)) session[['proj_description']] else session[['draft_description']]
   session[['is_saved']]    <- identical(session[['bf_id']], session[['proj_bf_id']]) &&
-    identical(state_parse(session[['state']]), state_parse(session[['proj_state']]))
+    identical(state_parse(session[['state']]), state_parse(session[['proj_state']])) && !own_details
   session[['draft_key']]   <- ifelse(
     test = session[['is_saved']], 
     yes  = session[['project_key']], 

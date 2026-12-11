@@ -6,24 +6,25 @@
 // drawn the first time it is chosen, and kept while the window is open, so
 // that what is typed in one is still there after a look at another.
 //
-// How each tab keeps a change:
-//   Description  its Save button saves the title and the description, and
-//                with them the working copy (`/api/project/save`), as the
-//                title's own dialog did; for an editor only.
-//   Counts       at once, in the working copy: the data type, rarefying.
+// Every tab applies a change at once, and has no Save button:
+//   Description  the title and the description, in the working copy
+//                (`/api/project/details`), for an editor only; the header's
+//                Save writes them into the project.
+//   Counts       the data type, rarefying, in the working copy.
 //   Metadata, Taxonomy, Tree
-//                at once, in the working copy: a column's class, the order
-//                and colors of groups, a replacement file.
-//   Roles        its Save button, into the working copy (`/api/project/
-//                state`); "Skip for now" for a project never confirmed.
-//   Sharing      at once, on the server: access, publishing, the link.
-// A Description or Roles with changes not saved asks before the window
-// closes.
+//                a column's class, the order and colors of groups, a
+//                replacement file, in the working copy.
+//   Roles        the roles, in the working copy (`/api/project/state`); a
+//                project never confirmed takes the guesses shown when the
+//                window closes.
+//   Sharing      access, publishing, the link, on the server.
+// The page behind follows once, when the window closes (js/main.js).
 
-import { h, fill, icon, button, newId, serverHtml } from './dom.js';
+import { h, fill, icon, newId, serverHtml, debounce } from './dom.js';
 import { call } from './api.js';
-import { notify, showError, confirm } from './widgets.js';
-import { descriptionEditor, saveProject, busy } from './actions.js';
+import { showError } from './widgets.js';
+import { descriptionEditor, confirmDue } from './actions.js';
+import { inTurn, saveState, savedNote, messageOf } from './autosave.js';
 import { rolesEditor } from './pages/confirm.js';
 import { roleChoice, setRoleChoice, ROLE_CHOICES } from './roles.js';
 import * as datatable from './pages/datatable.js';
@@ -113,8 +114,6 @@ export function show(container, { tab = 'description' } = {}) {
 
   return {
     showTab,
-    // Changes typed and not saved, in a tab that saves with a button.
-    dirty: () => Object.entries(built).filter(([, b]) => b.api.dirty && b.api.dirty()).map(([id]) => id),
     onBiom(biom, before) {
       drawBar();
       for (const b of Object.values(built)) if (b.api.onBiom) b.api.onBiom(biom, before);
@@ -130,12 +129,11 @@ export function show(container, { tab = 'description' } = {}) {
 
 function descriptionTab(pane) {
 
-  let ed = null, start = null;
+  let typing = false;
 
   function drawIt() {
     const biom = store.get('biom');
     if (!biom.is_editor) {
-      ed = null;
       fill(pane, h('div.page.narrow.settings-page',
         h('h2.settings-title', biom.title),
         serverHtml(h('div.description'), biom.description || '<p><em>No description.</em></p>'),
@@ -145,30 +143,47 @@ function descriptionTab(pane) {
     const id    = newId('title');
     const title = h('input', { id, type: 'text', maxLength: 100, value: biom.title });
     const desc  = descriptionEditor(biom.description);
-    ed    = { title, desc };
-    start = JSON.stringify([biom.title, desc.html()]);
-    const save = button('Save', async () => {
+    const titleNote = savedNote(), descNote = savedNote();
+    let titleNow = biom.title, descNow = desc.html();
+
+    // Applied after a pause in the typing, or on leaving the field; an
+    // empty or short title is refused and the old one comes back on leaving.
+    const applyTitle = async leaving => {
       const t = title.value.trim();
-      if (t.length < 3) { notify('The title needs at least 3 characters.', 'error'); title.focus(); return; }
-      const done = await saveProject({ title: t, description: desc.html() });
-      if (done) { start = JSON.stringify([t, desc.html()]); notify('Saved.', 'ok'); }
-    }, { icon: 'floppy-disk', kind: 'primary' });
+      if (t === titleNow) { if (leaving) title.value = titleNow; return; }
+      if (t.length < 3) {
+        titleNote.failed('At least 3 characters');
+        if (leaving) { title.value = titleNow; setTimeout(() => titleNote.clear(), 2500); }
+        return;
+      }
+      try { await inTurn(() => call('/api/project/details', { title: t })); titleNow = t; titleNote.saved(); }
+      catch (err) { titleNote.failed(messageOf(err)); }
+    };
+    const applyDesc = async () => {
+      const d = desc.html();
+      if (d === descNow) return;
+      try { await inTurn(() => call('/api/project/details', { description: d })); descNow = d; descNote.saved(); }
+      catch (err) { descNote.failed(messageOf(err)); }
+    };
+    const titleLater = debounce(() => applyTitle(false), 800);
+    const descLater  = debounce(applyDesc, 800);
+    title.addEventListener('input', () => { typing = true; titleNote.clear(); titleLater(); });
+    title.addEventListener('blur', () => { typing = false; applyTitle(true); });
+    title.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); applyTitle(true); } });
+    desc.el.addEventListener('input', () => { typing = true; descLater(); });
+    desc.el.addEventListener('focusout', e => { if (!desc.el.contains(e.relatedTarget)) { typing = false; applyDesc(); } });
+
     fill(pane, h('div.page.narrow.settings-page',
-      h('label', { for: id }, 'Title'), title,
-      h('label', 'Description'), desc.el,
-      h('p.hint', biom.is_saved
-        ? 'Saving changes the saved project\'s title and description.'
-        : 'Your working copy has changes that are not saved. Saving the title and description saves those changes too.'),
-      h('div.button-row', save)));
+      h('div.label-line', h('label', { for: id }, 'Title'), titleNote), title,
+      h('div.label-line', h('label', 'Description'), descNote), desc.el));
   }
 
   drawIt();
 
   return {
-    dirty: () => !!ed && JSON.stringify([ed.title.value.trim(), ed.desc.html()]) !== start,
-    // Another project, or this one saved: drawn again, unless something is typed.
+    // Another project, or this one saved: drawn again, unless the user is typing.
     onBiom(biom, before) {
-      if (ed && JSON.stringify([ed.title.value.trim(), ed.desc.html()]) !== start && before && biom.node_id === before.node_id) return;
+      if (typing && before && biom.node_id === before.node_id) return;
       drawIt();
     },
   };
@@ -176,62 +191,65 @@ function descriptionTab(pane) {
 
 
 //_____________________________________________________________________________
-// Roles: the data type and the roles of the metadata columns
+// Roles: the roles of the metadata columns, and what a page does with a
+// column chosen there for a role
 
 function rolesTab(pane) {
 
-  let ed = null, start = null;
+  let ed = null;
 
   function drawIt() {
     const biom = store.get('biom');
-    ed    = rolesEditor(biom);
-    start = JSON.stringify(ed.stateFor(true));
-    // What a page does when a column chosen there differs from the role's
-    // (`offerDefault()` in roles.js): kept in this browser.
+    // Each change applies at once; a role with values to choose waits for them.
+    ed = rolesEditor(biom, { onchange: (role, note) => apply(note) });
     const askId = newId('role-ask');
+    const askNote = savedNote();
     const ask = h('div.role-ask',
-      h('label', { for: askId }, 'When I choose another column for a role on a page'),
-      h('select', { id: askId, onchange: e => setRoleChoice(e.target.value) },
-        ROLE_CHOICES.map(c => h('option', { value: c.id, selected: c.id === roleChoice() }, c.label))));
-    const store_ = async full => {
-      if (full && ed.problem()) { notify(ed.problem(), 'error'); return; }
-      // The roles only: the data type and rarefying are the Counts tab's.
-      const state = full ? { ...(store.get('biom').state || {}), confirmed: true, roles: ed.stateFor(true).roles } : ed.stateFor(false);
-      const done = await busy('Saving the roles...', () => call('/api/project/state', { state }));
-      if (!done) return;
-      start = JSON.stringify(ed.stateFor(true));
-      notify(full ? 'The roles were saved with your working copy.' : 'Skipped. The roles can be set later under Settings \u203a Roles.', 'ok');
-    };
+      h('label', { for: askId, title: 'When you choose another column for a role on a page' }, 'A column chosen on a page'),
+      h('select', { id: askId, onchange: e => { setRoleChoice(e.target.value); askNote.saved(); } },
+        ROLE_CHOICES.map(c => h('option', { value: c.id, selected: c.id === roleChoice() }, c.label))),
+      askNote);
     fill(pane, h('div.page.settings-page.confirm.roles-dialog',
-      ed.fresh ? h('p.notice-line', icon('circle-info'), ' ', `The roles of "${biom.title}" were never checked. Check them (and its data type, under Counts), or skip for now.`) : null,
-      h('p.hint', 'The analysis pages take their defaults from what you say here. Save puts them in your working copy, and the page you are on follows them.'),
-      ed.rolesSection, ask,
-      h('div.button-row',
-        ed.fresh ? button('Skip for now', () => store_(false)) : null,
-        button('Undo changes', () => { if (dirty()) drawIt(); }, { title: 'Back to the roles as they are saved in your working copy' }),
-        button('Save', () => store_(true), { icon: 'floppy-disk', kind: 'primary' }))));
+      ed.fresh ? h('p.notice-line', icon('circle-info'), ' ', 'Guessed from the columns: change any that are wrong.') : null,
+      ed.rolesSection, ask));
   }
 
-  const dirty = () => !!ed && JSON.stringify(ed.stateFor(true)) !== start;
+  async function apply(note) {
+    note.textContent = '';
+    const problem = ed.problem();
+    if (problem) { fill(note, ' \u00b7 ', h('span.autosave-note', 'Choose the values')); return; }
+    const mark = savedNote();
+    fill(note, ' ', mark);
+    try {
+      await saveState(state => ({ ...state, confirmed: true, roles: ed.stateFor(true).roles }));
+      mark.saved();
+    }
+    catch (err) {
+      // Refused: back to the roles in force, with what was wrong.
+      showError(err);
+      drawIt();
+    }
+  }
 
   drawIt();
 
   return {
-    dirty,
-    // The roles changed (saved here or elsewhere), a column changed, or
-    // another project: drawn again, unless something is chosen and not saved.
+    // The roles changed elsewhere, a column changed, or another project:
+    // drawn again, unless the user is in the middle of choosing.
     onBiom(biom, before) {
-      if (dirty() && before && biom.node_id === before.node_id) return;
+      const same = before && biom.node_id === before.node_id;
+      if (same && pane.contains(document.activeElement)) return;
+      // What this tab applied: the rows stay, with their ticks.
+      const cols = b => JSON.stringify((b.fields || []).map(f => [f.name, f.class, f.levels]));
+      if (same && ed && JSON.stringify((biom.state || {}).roles || {}) === JSON.stringify(ed.stateFor(true).roles) && cols(biom) === cols(before)) return;
       drawIt();
     },
+    // A project never confirmed takes the roles shown (the guesses) when the
+    // settings close, as Save did: what was shown is what is in force.
+    destroy() {
+      const biom = store.get('biom');
+      if (ed && ed.fresh && biom && confirmDue(biom))
+        saveState(state => ({ ...state, confirmed: true, roles: ed.problem() ? {} : ed.stateFor(true).roles })).catch(() => {});
+    },
   };
-}
-
-
-/** Ask before closing settings with changes not saved. Resolves to true to close. */
-export function leaveUnsaved(tabs) {
-  const names = tabs.map(id => (SETTINGS_TABS.find(t => t.id === id) || {}).label || id);
-  return confirm('Close without saving?',
-    `${names.join(' and ')} ${names.length > 1 ? 'have' : 'has'} changes that are not saved. They are lost if you close now.`,
-    { ok: 'Close without saving', danger: true });
 }

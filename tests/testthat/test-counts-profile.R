@@ -61,7 +61,7 @@ test_that("the Counts tab draws the profile, the data type and rarefying, each a
 
   settings <- www("settings.js")
   expect_match(settings, "{ id: 'counts',      label: 'Counts',      icon: 'hashtag' },", fixed = TRUE)
-  expect_match(settings, "ed.rolesSection, ask,", fixed = TRUE)
+  expect_match(settings, "ed.rolesSection, ask));", fixed = TRUE)
   counts <- www("counts.js")
   expect_match(counts, "if (state.data_type !== 'counts') { fill(rareBox); rareBox.hidden = true; return; }", fixed = TRUE)
   expect_match(counts, "el.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); apply(); } });", fixed = TRUE)

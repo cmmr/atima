@@ -664,7 +664,7 @@ dialog.wide:has(.roles-dialog) { width: min(760px, 94vw); }
 .confirm section { margin: 14px 0; }
 .confirm h2 { font-size: 15px; margin: 0 0 4px; }
 .confirm .lead { color: var(--text-soft); }
-.role-row { display: grid; grid-template-columns: 150px 200px minmax(0, 1fr); align-items: start; gap: 2px 14px; padding: 6px 0; border-top: 1px solid var(--line-soft); }
+.role-row { display: grid; grid-template-columns: 150px 240px minmax(0, 1fr); align-items: start; gap: 2px 14px; padding: 6px 0; border-top: 1px solid var(--line-soft); }
 .role-row > .role-name { font-weight: 500; font-size: 13px; padding-top: 6px; display: flex; align-items: center; gap: 6px; white-space: nowrap; }
 .role-row > .role-control { min-width: 0; }
 .role-row > .role-control select, .role-row > .role-control .picker { width: 100%; }
@@ -1337,3 +1337,10 @@ svg.counts-hist { max-width: 640px; }
 .autosave-note.ok { color: var(--ok, #1a7f4b); }
 .autosave-note.fading { opacity: 0; }
 .autosave-note.error { color: var(--danger, #b3261e); }
+
+/* Settings > Description: a label and, beside it, whether the change was
+   applied (js/settings.js). */
+.label-line { display: flex; align-items: baseline; gap: 10px; }
+.label-line > label { margin-bottom: 4px; }
+.role-row > .role-help .autosave-note { margin-left: 4px; }
+.role-row > .role-name[title] { cursor: help; text-decoration: underline dotted var(--line); text-underline-offset: 3px; }

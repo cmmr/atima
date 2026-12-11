@@ -35,18 +35,11 @@ export function openPart(id, opts = {}) {
     open.m.close();
   }
 
-  let off = null, leaving = false;
+  let off = null;
   const leave = () => me.m.close();
   const me = {
     id, api: {},
     m: modal({ title: part.title, size: part.size || 'large', className: `part part-${id}`,
-      // Settings with changes typed and not saved ask first.
-      canClose: () => {
-        const dirty = me.api.dirty ? me.api.dirty() : [];
-        if (!dirty.length || leaving) return true;
-        settings.leaveUnsaved(dirty).then(ok => { if (ok) { leaving = true; me.m.close(); } });
-        return false;
-      },
       onclose: () => {
         if (open === me) open = null;
         if (id === 'settings') store.set('pageHold', false);

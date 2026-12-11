@@ -42,8 +42,8 @@ download_draft_biom <- function (REQ, session_key, file) {
   sql <- paste0(
     "SELECT",
     "   drafts.bf_id         AS bf_id,",
-    "   projects.title       AS title,",
-    "   projects.description AS description",
+    "   COALESCE(drafts.title, projects.title)             AS title,",
+    "   COALESCE(drafts.description, projects.description) AS description",
     " FROM sessions",
     "   JOIN drafts   USING (draft_id)",
     "   JOIN projects USING (project_id)",

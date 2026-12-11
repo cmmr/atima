@@ -1910,3 +1910,22 @@ most of the gaps atima had worked around (the list sent to mieco, items
   While the settings are open the page behind waits, and follows once,
   when they close (`pageHold`, js/main.js), for every tab. The Roles tab
   keeps the roles only and no longer writes the data type.
+
+- **2026-12-11, Settings apply at once.** No tab of the settings has a
+  Save button now, and closing them asks nothing. Description: the title
+  and description are the working copy's own (`drafts.title`,
+  `drafts.description`, migration 018; NULL while they are the project's)
+  through `/api/project/details`, after a pause of 800 ms in the typing or
+  on leaving the field; the header shows the new title at once and the
+  header's Save writes them into the project (and sets the copy's back to
+  NULL); an export of the working copy takes them. A title under three
+  characters is refused beside the field, and the old one comes back on
+  leaving it. Roles: the rows only (a label whose tooltip says what the
+  role is, its control, a few words), each change applied at once, in
+  order, with a tick that fades; a role whose values are still to be
+  chosen ("Negative controls") waits for them; a refused change puts the
+  roles in force back and says why. A project never confirmed shows its
+  guesses and takes them when the window closes (as Save did). The line
+  "A column chosen on a page: Ask / Always make it the default / Never"
+  stays, kept in this browser. The page behind follows once, when the
+  window closes (as for every tab, since Counts).

@@ -346,6 +346,24 @@ test_that("an upload becomes a project, and saving copies the draft into it", {
   expect_identical(body$BIOM$state$preparation$depth$depth, 1200L)
   expect_identical(jsonlite::fromJSON(db_query(s$DB, "SELECT state FROM projects WHERE project_id = ?", "T5", list(project$project_id)))$roles$group, "Sex")
 
+  # The title and description change in the working copy first (Settings >
+  # Description): the project keeps its own until Save, and an export
+  # takes the copy's.
+  resp <- s$post("/api/project/details", list(title = "Renamed, not saved"))
+  expect_identical(resp$status, 200L)
+  body <- response_json(resp)
+  expect_identical(body$BIOM[c("title", "description", "is_saved")], list(title = "Renamed, not saved", description = "<p>About</p>", is_saved = FALSE))
+  expect_identical(db_query(s$DB, "SELECT title FROM projects WHERE project_id = ?", "T5a", list(project$project_id)), "My study, saved")
+  expect_identical(s$post("/api/project/details", list(title = "ab"))$status, 400L)
+  # Back to the project's own: saved again.
+  expect_true(response_json(s$post("/api/project/details", list(title = "My study, saved")))$BIOM$is_saved)
+  s$post("/api/project/details", list(description = "<p>New</p>"))
+  body <- response_json(s$post("/api/project/save", list(title = "My study, saved", description = "<p>New</p>")))
+  expect_true(body$BIOM$is_saved)
+  expect_identical(db_query(s$DB, "SELECT description FROM projects WHERE project_id = ?", "T5b", list(project$project_id)), "<p>New</p>")
+  left <- db_query(s$DB, "SELECT COUNT(*) FROM drafts WHERE project_id = ? AND (title IS NOT NULL OR description IS NOT NULL)", "T5c", list(project$project_id))
+  expect_identical(left, 0L)
+
   # Nobody chooses a private key: a request that tries is refused.
   resp <- s$post("/api/project/save", list(title = "My study", access_key = "easy", description = ""))
   expect_identical(resp$status, 400L)

@@ -119,6 +119,11 @@ route_table <- function () {
     route("POST /api/project/depths", "api_project_depths", "viewer", "compute", args = list(
       samples = arg_prep_samples(optional = TRUE, default = list()) )),
 
+    # The working copy's title and description (Settings > Description).
+    route("POST /api/project/details", "api_project_details", "editor", "compute", args = list(
+      title       = arg_string(min = 3L, max = 100L, optional = TRUE),
+      description = arg_html(max = 5000L, optional = TRUE) )),
+
     route("POST /api/project/save", "api_save", "editor", "compute", usage = "save", args = list(
       title       = arg_string(min = 3L, max = 100L),
       description = arg_html(max = 5000L) )),

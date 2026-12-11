@@ -30,7 +30,7 @@ export const TYPES = [
  * @return {{sections, typeSection, rolesSection, stateFor(full), problem(),
  *   fresh, setType(type)}}
  */
-export function rolesEditor(biom) {
+export function rolesEditor(biom, { onchange = () => {} } = {}) {
 
   const detected = biom.detected || {};
   const state    = biom.state || {};
@@ -84,6 +84,8 @@ export function rolesEditor(biom) {
 
   function roleRow(r) {
     const id   = newId('role');
+    // Where a change says it was applied (the Roles tab).
+    const note = h('span.role-note');
     const cols = columnsOf(r.kind === 'levels' ? 'categorical' : r.cls);
     let editor;
 
@@ -91,11 +93,11 @@ export function rolesEditor(biom) {
       const el = picker({ id, multiple: true, placeholder: 'None',
         options: cols.map(c => ({ value: c.name, label: c.name })),
         value: (roles[r.id] || []).filter(n => cols.some(c => c.name === n)),
-        onchange: v => { if (v.length) roles[r.id] = v; else delete roles[r.id]; } });
+        onchange: v => { if (v.length) roles[r.id] = v; else delete roles[r.id]; onchange(r.id, note); } });
       editor = h('div', el, el.chips);
     }
     else if (r.kind === 'one') {
-      editor = h('select', { id, onchange: e => { if (e.target.value) roles[r.id] = e.target.value; else delete roles[r.id]; } },
+      editor = h('select', { id, onchange: e => { if (e.target.value) roles[r.id] = e.target.value; else delete roles[r.id]; onchange(r.id, note); } },
         h('option', { value: '' }, 'None'),
         cols.map(c => h('option', { value: c.name, selected: roles[r.id] === c.name }, c.name)));
     }
@@ -108,12 +110,13 @@ export function rolesEditor(biom) {
         const el = picker({ multiple: true, placeholder: 'Choose the values',
           options: (col.levels || []).map(v => ({ value: v, label: v })),
           value: roles[r.id].levels || [],
-          onchange: v => { roles[r.id] = { column: col.name, levels: v }; } });
+          onchange: v => { roles[r.id] = { column: col.name, levels: v }; onchange(r.id, note); } });
         fill(levels, el, el.chips);
       };
       const select = h('select', { id, onchange: e => {
         if (e.target.value) roles[r.id] = { column: e.target.value, levels: [] }; else delete roles[r.id];
         drawLevels();
+        onchange(r.id, note);
       } },
         h('option', { value: '' }, 'None'),
         cols.map(c => h('option', { value: c.name, selected: !!now && now.column === c.name }, c.name)));
@@ -122,9 +125,10 @@ export function rolesEditor(biom) {
     }
 
     const guessed = fresh && detected.roles && detected.roles[r.id] !== undefined;
-    return h('div.role-row',
-      h('label.role-name', { for: id }, r.label, guessed ? h('span.tag', { title: 'Guessed from the column names and values' }, 'guess') : null),
-      h('div.role-control', editor), h('p.hint.role-help', r.help));
+    // A few words beside it; the whole of what it is on the label.
+    return h('div.role-row', { 'data-role': r.id },
+      h('label.role-name', { for: id, title: r.help }, r.label, guessed ? h('span.tag', { title: 'Guessed from the column names and values' }, 'guess') : null),
+      h('div.role-control', editor), h('p.hint.role-help', r.hint || r.help, note));
   }
 
   function drawRoles() {

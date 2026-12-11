@@ -32,6 +32,28 @@ api_project_depths <- function (REQ, samples = list()) {
 
 
 #______________________________________________________________________________
+#' The working copy's title and description (Settings > Description): its
+#' own until Save writes them into the project. One left out stays; one
+#' that is the project's again is no longer the copy's own.
+#' @return list(BIOM)
+#' @noRd
+api_project_details <- function (REQ, title = NULL, description = NULL) {
+
+  session <- REQ[['SESSION']]
+  own <- function (now, given, project) {
+    v <- given %||% now
+    if (is.na(v %||% NA) || identical(v, project)) NA_character_ else v
+  }
+  title <- own(session[['title']], title, session[['proj_title']])
+  desc  <- own(session[['description']], description, session[['proj_description']])
+
+  db_update(REQ[['DB']], "drafts", session[['draft_id']], "UDet1", title = title, description = desc)
+  resume_session(REQ)
+  with_biom_data(REQ, function (BIOM) list(BIOM = BIOM))
+}
+
+
+#______________________________________________________________________________
 #' Overwrites the original project with the working draft.
 #' @return list(BIOM)
 #' @noRd
@@ -107,7 +129,7 @@ save_copy <- function (REQ, title, description, details) {
 
     # The copy now starts from what was saved, as when it was made.
     sql <- paste(
-      "UPDATE drafts SET (bf_id, state) = (SELECT bf_id, state FROM projects WHERE project_id = ?)",
+      "UPDATE drafts SET (bf_id, state, title, description) = (SELECT bf_id, state, NULL, NULL FROM projects WHERE project_id = ?)",
       "WHERE draft_id = ?" )
     db_query(DB, sql, "ASave2", list(session[['project_id']], session[['draft_id']]))
   })

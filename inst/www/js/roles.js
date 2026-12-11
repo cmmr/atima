@@ -20,18 +20,18 @@ import * as store from './store.js';
 // the rest under "More roles". `kind`: one column, several columns, or a
 // column and some of its values.
 export const ROLES = [
-  { id: 'group',      kind: 'many',   label: 'Sample groups',  help: 'What the samples are compared by: a treatment, a body site, a disease status.' },
-  { id: 'subject',    kind: 'one',    label: 'Subject',        help: 'The individual each sample came from, when there are several samples per individual.' },
-  { id: 'time',       kind: 'one',    label: 'Time',           help: 'When each sample was taken.' },
-  { id: 'batch',      kind: 'one',    label: 'Batch',          help: 'The sequencing run, plate or extraction batch.' },
-  { id: 'control',    kind: 'levels', label: 'Negative controls', help: 'Blanks processed alongside the samples \u2014 water, extraction-kit or no-template controls \u2014 used to find contaminants introduced during sample preparation. Analyses leave them out, and the default rarefying depth is chosen from the other samples. Not mock communities, and not a study\u2019s control group.' },
-  { id: 'covariates', kind: 'many',   label: 'Covariates',     help: 'Other columns a model should take into account, such as age.' },
-  { id: 'concentration', kind: 'one', label: 'DNA concentration', cls: 'numeric', more: true, help: 'For finding contaminants by their frequency.' },
-  { id: 'load',       kind: 'one',    label: 'Microbial load', cls: 'numeric', more: true, help: 'Total microbial load, for absolute abundances.' },
-  { id: 'latitude',   kind: 'one',    label: 'Latitude',       cls: 'numeric', more: true, help: 'Where each sample was taken.' },
-  { id: 'longitude',  kind: 'one',    label: 'Longitude',      cls: 'numeric', more: true, help: 'Where each sample was taken.' },
-  { id: 'source',     kind: 'levels', label: 'Source samples', more: true, help: 'For source tracking: the samples that may have contributed.' },
-  { id: 'sink',       kind: 'levels', label: 'Sink samples',   more: true, help: 'For source tracking: the samples whose sources are sought.' } ];
+  { id: 'group',      kind: 'many',   label: 'Sample groups',  hint: 'Compared by', help: 'What the samples are compared by: a treatment, a body site, a disease status.' },
+  { id: 'subject',    kind: 'one',    label: 'Subject',        hint: 'One per individual', help: 'The individual each sample came from, when there are several samples per individual.' },
+  { id: 'time',       kind: 'one',    label: 'Time',           hint: 'When sampled', help: 'When each sample was taken.' },
+  { id: 'batch',      kind: 'one',    label: 'Batch',          hint: 'Run, plate or batch', help: 'The sequencing run, plate or extraction batch.' },
+  { id: 'control',    kind: 'levels', label: 'Negative controls', hint: 'Blanks, left out', help: 'Blanks processed alongside the samples \u2014 water, extraction-kit or no-template controls \u2014 used to find contaminants introduced during sample preparation. Analyses leave them out, and the default rarefying depth is chosen from the other samples. Not mock communities, and not a study\u2019s control group.' },
+  { id: 'covariates', kind: 'many',   label: 'Covariates',     hint: 'Adjusted for', help: 'Other columns a model should take into account, such as age.' },
+  { id: 'concentration', kind: 'one', label: 'DNA concentration', cls: 'numeric', more: true, hint: 'Finds contaminants', help: 'For finding contaminants by their frequency.' },
+  { id: 'load',       kind: 'one',    label: 'Microbial load', cls: 'numeric', more: true, hint: 'For absolute abundances', help: 'Total microbial load, for absolute abundances.' },
+  { id: 'latitude',   kind: 'one',    label: 'Latitude',       cls: 'numeric', more: true, hint: 'Where sampled', help: 'Where each sample was taken.' },
+  { id: 'longitude',  kind: 'one',    label: 'Longitude',      cls: 'numeric', more: true, hint: 'Where sampled', help: 'Where each sample was taken.' },
+  { id: 'source',     kind: 'levels', label: 'Source samples', more: true, hint: 'Source tracking', help: 'For source tracking: the samples that may have contributed.' },
+  { id: 'sink',       kind: 'levels', label: 'Sink samples',   more: true, hint: 'Source tracking', help: 'For source tracking: the samples whose sources are sought.' } ];
 
 
 //_____________________________________________________________________________
@@ -55,9 +55,9 @@ export function setRoleChoice(v) {
 
 /** The choices, as the Roles tab offers them. */
 export const ROLE_CHOICES = [
-  { id: 'ask',    label: 'Ask each time' },
+  { id: 'ask',    label: 'Ask' },
   { id: 'always', label: 'Always make it the default' },
-  { id: 'never',  label: 'Never make it the default' } ];
+  { id: 'never',  label: 'Never' } ];
 
 
 //_____________________________________________________________________________
