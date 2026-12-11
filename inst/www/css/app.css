@@ -1226,14 +1226,15 @@ table.data thead td .palette-btn { width: 24px; height: 22px; margin-left: 4px; 
 .btn.icon-only { width: 32px; height: 30px; padding: 0; justify-content: center; font-size: 14px; }
 
 /* The figure's download (js/pages/analysis.js): the button, and joined to
-   it an arrow for the format (PNG, SVG, PDF, TIFF), ticked when chosen. */
+   it an arrow for the format ("png - 300 dpi" ... "svg", "pdf"),
+   one row each, ticked when chosen. */
 .download-split { display: flex; align-items: stretch; }
 .download-split > .btn.icon-only { border-top-right-radius: 0; border-bottom-right-radius: 0; }
 .download-split > .menu { display: flex; position: relative; }
 .download-split .menu-button.download-more { height: 30px; padding: 0 6px; border: 1px solid var(--line); border-left: 0; border-radius: 0 var(--radius) var(--radius) 0; background: #fff; color: var(--navy-3); }
 .download-split .menu-button.download-more:hover, .download-split .menu-button.download-more[aria-expanded="true"] { background: #eef2f8; border-color: var(--line); }
 .download-split .menu-button.download-more .menu-caret { opacity: .8; }
-.download-split .menu-popup { right: 0; left: auto; min-width: 110px; }
+.download-split .menu-popup { right: 0; left: auto; min-width: 150px; }
 
 
 /* ---- Guided Analysis ----------------------------------------------------- */

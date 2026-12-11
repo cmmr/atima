@@ -54,6 +54,11 @@ const DOWNLOAD_KEY = 'atima.download';
 const FORMATS = ['png', 'svg', 'pdf', 'tiff'];
 const RASTER  = ['png', 'tiff'];
 const DPIS    = [300, 600];
+// The rows of the download's menu, in order.
+const DOWNLOAD_CHOICES = [
+  { format: 'png', dpi: 300, label: 'png - 300 dpi' }, { format: 'png', dpi: 600, label: 'png - 600 dpi' },
+  { format: 'tiff', dpi: 300, label: 'tiff - 300 dpi' }, { format: 'tiff', dpi: 600, label: 'tiff - 600 dpi' },
+  { format: 'svg', label: 'svg' }, { format: 'pdf', label: 'pdf' } ];
 // The most pixels a PNG or TIFF may have (`image_max_pixels`, R/schema.R).
 const MAX_PIXELS = 50e6;
 
@@ -187,14 +192,11 @@ export function show(container, id, settings = null, embed = null) {
     downloadBtn.setAttribute('aria-label', said);
   };
   sayFormat();
-  const formatMenu = menu({ face: null, label: 'Download format and resolution', kind: 'download-more',
-    items: [
-      ...FORMATS.map(f => ({ label: f.toUpperCase(), get checked() { return downloadFormat() === f; },
-        onclick: () => { setDownloadPrefs({ format: f }); sayFormat(); } })),
-      'divider',
-      // The resolution is a PNG's or TIFF's; a PDF or SVG is vector.
-      ...DPIS.map(d => ({ get label() { return RASTER.includes(downloadFormat()) ? `${d} dpi` : `${d} dpi (PNG, TIFF)`; },
-        get checked() { return downloadDpi() === d; }, onclick: () => { setDownloadPrefs({ dpi: d }); sayFormat(); } })) ] });
+  // One row for each choice, a raster's resolution with it: one tick.
+  const formatMenu = menu({ face: null, label: 'Download format', kind: 'download-more',
+    items: DOWNLOAD_CHOICES.map(c => ({ label: c.label,
+      get checked() { const p = downloadPrefs(); return p.format === c.format && (!c.dpi || p.dpi === c.dpi); },
+      onclick: () => { setDownloadPrefs(c.dpi ? { format: c.format, dpi: c.dpi } : { format: c.format }); sayFormat(); } })) });
   const downloadSplit = h('div.download-split', { role: 'group', 'aria-label': 'Download the figure' }, downloadBtn, formatMenu);
   // Keeping the result for the project's Report.
   let keptId = null, visitId = null;

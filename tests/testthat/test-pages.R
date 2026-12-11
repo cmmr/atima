@@ -351,7 +351,7 @@ test_that("every page on a project with no metadata either runs or says it needs
 
 test_that("image settings are checked and completed", {
 
-  expect_equal(check_image(list()), list(format = "png", width = 720, height = 576, ratio = 1))
+  expect_equal(check_image(list()), list(format = "png", width = 720, height = 576, ratio = 1, zoom = 1))
   expect_equal(check_image(list(format = "svg", width = 300, ratio = 2))[c("format", "width", "height", "ratio")],
     list(format = "svg", width = 300, height = 576, ratio = 2))
   expect_error(check_image(list(format = "gif")), "format")

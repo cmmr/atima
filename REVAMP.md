@@ -1933,10 +1933,10 @@ most of the gaps atima had worked around (the list sent to mieco, items
 - **2026-12-11, the figure's download: one click.** The Download dialog is
   gone. The download button downloads the figure at once, the picture on
   screen at its physical size (the box's, or the one set by hand, with its
-  text scale); the arrow joined to it chooses the format (PNG, SVG, PDF,
-  TIFF) and, for a PNG or TIFF, the resolution (300 or 600 dpi), each
-  ticked, kept in this browser (`atima.download`, PNG at 300 dpi at
-  first). The button's tooltip names them ("Download (PNG, 300 dpi)").
+  text scale); the arrow joined to it chooses among six rows, one ticked:
+  "png - 300 dpi", "png - 600 dpi", "tiff - 300 dpi", "tiff - 600 dpi",
+  "svg", "pdf",
+  kept in this browser (`atima.download`, png at 300 dpi at first). The button's tooltip names them ("Download (PNG, 300 dpi)").
   TIFF is new: `ragg::agg_tiff()`, LZW, the PNG's fonts. The model of a
   figure (R/figures.R): inches = CSS pixels / 96 in every format; a raster
   has `ratio` pixels to each (the screen's on screen, dpi / 96 in a

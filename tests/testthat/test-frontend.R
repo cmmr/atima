@@ -1385,6 +1385,7 @@ test_that("the Table tab shows one table at a time, as long as fits, with its CS
   for (gone in c("Download the figure',", "openDownloads", "SIZES", "download-dialog", "download-choice"))
     expect_no_match(paste(page, css), gone, fixed = TRUE, info = gone)
   expect_match(read_text(www("js", "widgets.js")), "role: choice ? 'menuitemradio' : 'menuitem'", fixed = TRUE)
+  expect_match(page, "{ format: 'svg', label: 'svg' }, { format: 'pdf', label: 'pdf' } ];", fixed = TRUE)
   # What left it is in its tab: the Methods and the R code are copied there.
   results <- read_text(www("js", "results.js"))
   expect_match(results, "copyButton(() => copyText(plain, 'Methods copied.')", fixed = TRUE)

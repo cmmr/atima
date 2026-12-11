@@ -7,7 +7,9 @@ test_that("a heat map's colours are mieco's gradients, by name, with their colou
   summary <- withCallingHandlers(biom_summary(rbiom::hmp50), warning = function (w) invokeRestart("muffleWarning"))
   state   <- utils::modifyList(state_effective(list(), summary$detected), list(roles = list(group = "Body Site")), keep.null = TRUE)
   schema  <- page_schema("heat-map", summary, state)
-  params  <- unlist(lapply(schema$plots, function (p) p$params), recursive = FALSE)
+  # The heat map is a drawing step: its colours are the step's.
+  params  <- c(unlist(lapply(schema$plots, function (p) p$params), recursive = FALSE),
+               unlist(lapply(schema$steps, function (s) s$params), recursive = FALSE))
   colors  <- Find(function (p) identical(p$name, "colors"), params)
   skip_if(is.null(colors) || !identical(colors$from, "gradients"), "this mieco has no colour gradients")
 
