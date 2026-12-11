@@ -38,8 +38,11 @@ export function prepare(entries, plotLabel = t => t) {
   return (entries || []).map(e => {
     const label = e.kind === 'plot' ? plotLabel(e.id, e.plot && e.plot.kind) : e.label;
     const names = [label, e.id, ...(e.also || [])].filter(Boolean);
+    // Other names (mieco's aliases: "aldex", "adonis"), matched as names are.
+    const aliases = (e.aliases || []).filter(Boolean);
     return { ...e, label,
-      _names: names.map(n => ({ norm: normalize(n), flat: compact(n) })),
+      _names: [...names.map(n => ({ norm: normalize(n), flat: compact(n) })),
+               ...aliases.map(n => ({ norm: normalize(n), flat: compact(n), alias: n }))],
       _about: normalize(e.about || '') };
   });
 }
@@ -69,6 +72,21 @@ export function nameScore(e, q) {
     else if (flat.length >= 4 && n.norm.split(' ').some(w => w.length >= 3 && oneOff(w, flat))) best = Math.max(best, 25);
   }
   return best;
+}
+
+/**
+ * The alias that matched a query, when the entry's own names did not:
+ * shown in its row, so that the user sees why ("aldex -> Dirichlet-
+ * multinomial t-test"). Null otherwise.
+ */
+export function matchedAlias(e, q) {
+  const own = nameScore({ _names: e._names.filter(n => !n.alias) }, q);
+  let best = 0, which = null;
+  for (const n of e._names.filter(n => n.alias)) {
+    const s = nameScore({ _names: [n] }, q);
+    if (s > best) { best = s; which = n.alias; }
+  }
+  return best > 0 && own === 0 ? which : null;
 }
 
 /** Does the line that says what a method is for have a word that starts with the query? */
@@ -108,8 +126,11 @@ export function search(index, query, max = 10) {
   const hits = [];
   for (const e of index) {
     const s = score(e, q);
-    // Found by what the method is for, not by its name: the row says so.
-    if (s) hits.push({ e: nameScore(e, q) ? e : { ...e, via: e.about }, s });
+    // Found by what the method is for, not by its name, or by another of
+    // its names: the row says so.
+    if (!s) continue;
+    const alias = matchedAlias(e, q);
+    hits.push({ e: !nameScore(e, q) ? { ...e, via: e.about } : alias ? { ...e, alias } : e, s });
   }
   hits.sort((a, b) => b.s - a.s || a.e.label.length - b.e.label.length || a.e.label.localeCompare(b.e.label));
   // One thing on many pages does not crowd out another that matches as

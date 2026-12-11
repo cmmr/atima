@@ -83,7 +83,7 @@ export function startSearch(holder, { openNav = () => {}, onGo = () => {} } = {}
         id: `${listId}-${i}`, role: 'option', 'aria-selected': String(i === cursor), class: i === cursor ? 'cursor' : '',
         onmousedown: ev => { ev.preventDefault(); choose(e); },
         onmousemove: () => { if (cursor !== i) { cursor = i; mark(); } } },
-        h('span.search-main', h('span.search-label', marked(e.label, q),
+        h('span.search-main', h('span.search-label', e.alias ? h('span.search-alias', marked(e.alias, q), ' \u2192 ') : null, marked(e.label, q),
           // Found by its id ("cca"), which its name does not show: the id too.
           !M.highlight(e.label, q) && M.highlight(e.id, q) ? h('span.search-id', ' ', marked(e.id, q)) : null),
           h('span', { class: `search-badge kind-${e.kind}` }, kind.badge)),

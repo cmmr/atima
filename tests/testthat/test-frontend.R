@@ -1657,3 +1657,10 @@ test_that("a colour gradient is chosen from a list of strips, Default first, Seq
   expect_match(widgets, "o.gradient ? h('span.picker-gradient', { style: { background: o.gradient }, 'aria-hidden': 'true' }) : null,", fixed = TRUE)
   expect_match(read_text(www("css", "app.css")), ".picker-gradient { flex: none; width: 64px; height: 12px;", fixed = TRUE)
 })
+
+
+test_that("a method found by another of its names says so in its row", {
+  search <- read_text(www("js", "search.js"))
+  expect_match(search, "e.alias ? h('span.search-alias', marked(e.alias, q), ' \\u2192 ') : null", fixed = TRUE)
+  expect_match(read_text(www("js", "search-match.js")), "return best > 0 && own === 0 ? which : null;", fixed = TRUE)
+})

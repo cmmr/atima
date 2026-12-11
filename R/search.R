@@ -32,7 +32,8 @@ search_env <- new.env(parent = emptyenv())
 #' pages as the navigation lists them.
 #' @noRd
 search_key <- function () {
-  hash_key("search", list(
+  # ("search2": the entries carry their aliases.)
+  hash_key("search2", list(
     mieco_schema_hash(), as.character(utils::packageVersion("atima")),
     as.character(toJSON(pages_overview(), auto_unbox = TRUE)) ))
 }
@@ -120,7 +121,7 @@ search_entries <- function (schemas = search_schemas()) {
           key <- paste(step[['name']], p[['name']], ch[['id']])
           if (key %in% seen) next
           seen <- c(seen, key)
-          add(st, kind = kind, label = ch[['label']], id = ch[['id']], also = ch[['also']], about = ch[['about']],
+          add(st, kind = kind, label = ch[['label']], id = ch[['id']], also = ch[['also']], about = ch[['about']], aliases = ch[['aliases']],
               param = p[['name']], param_label = p[['label']] %||% p[['name']], value = ch[['id']],
               multiple = !identical(as.integer(p[['max_n']] %||% 0L), 1L), tier = p[['tier']] %||% "main")
         }
@@ -136,7 +137,7 @@ search_entries <- function (schemas = search_schemas()) {
             key <- paste(step[['name']], p[['name']], ch[['id']])
             if (key %in% seen) next
             seen <- c(seen, key)
-            add(st, kind = "option", label = ch[['label']], id = ch[['id']], also = ch[['also']], about = ch[['about']],
+            add(st, kind = "option", label = ch[['label']], id = ch[['id']], also = ch[['also']], about = ch[['about']], aliases = ch[['aliases']],
                 param = p[['name']], param_label = p[['label']] %||% p[['name']], value = ch[['id']],
                 multiple = !identical(as.integer(p[['max_n']] %||% 0L), 1L), tier = p[['tier']] %||% "more",
                 method = if (!is.null(selector) && !identical(m, dflt)) list(param = selector, value = m))
@@ -168,7 +169,7 @@ search_entries <- function (schemas = search_schemas()) {
           key <- paste("plot", pl[['step']], pl[['type']], p[['name']], ch[['id']])
           if (key %in% seen) next
           seen <- c(seen, key)
-          add(st, kind = "option", label = ch[['label']], id = ch[['id']], also = ch[['also']],
+          add(st, kind = "option", label = ch[['label']], id = ch[['id']], also = ch[['also']], aliases = ch[['aliases']],
               param = p[['name']], param_label = p[['label']] %||% p[['name']], value = ch[['id']],
               multiple = !identical(as.integer(p[['max_n']] %||% 0L), 1L), tier = "more", plot = plot, method = method)
         }
@@ -205,11 +206,22 @@ search_choices <- function (p) {
     if (is.list(ch)) {
       if (!is_scalar_character(ch[['id']])) return (NULL)
       list(id = ch[['id']], label = ch[['name']] %||% ch[['id']],
-           also = unique(as.character(c(ch[['short']], ch[['fn']]))), about = ch[['use_when']])
+           also = unique(as.character(c(ch[['short']], ch[['fn']]))), about = ch[['use_when']],
+           # mieco's other names of a method ("aldex", "adonis"), matched as
+           # names are, and shown when they are what matched.
+           aliases = search_aliases(ch[['aliases']]))
     } else if (is_scalar_character(ch) && nzchar(ch)) {
       list(id = ch, label = ch, also = character(0), about = NULL)
     }
   })), identity)
+}
+
+
+#' A choice's other names (mieco's `aliases`), or NULL for none.
+#' @noRd
+search_aliases <- function (aliases) {
+  a <- setdiff(unique(as.character(unlist(aliases))), c(NA_character_, ""))
+  if (length(a) == 0) NULL else I(a)
 }
 
 

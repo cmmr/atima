@@ -121,3 +121,39 @@ test_that("the index is served once, and kept", {
   expect_identical(made, 1L)
   rm(list = ls(search_env), envir = search_env)
 })
+
+
+test_that("a method's other names (mieco's aliases) are in the index, matched as names and shown when they matched", {
+
+  x <- search_fixture()
+  entries <- lapply(x$entries, plain)
+
+  has <- function (alias, page, value) any(vapply(entries, function (e)
+    identical(e$page, page) && identical(e$value, value) && alias %in% unlist(e$aliases), logical(1)))
+  expect_true(has("aldex", "da-test", "dirmult_ttest"))
+  expect_true(any(vapply(entries, function (e) "adonis" %in% unlist(e$aliases), logical(1))))
+  expect_true(any(vapply(entries, function (e) "betadisper" %in% unlist(e$aliases), logical(1))))
+  expect_true(any(vapply(entries, function (e) "indval" %in% unlist(e$aliases), logical(1))))
+  # An entry without aliases has none; the index's key says it has them.
+  expect_null(Find(function (e) identical(e$kind, "page"), entries)$aliases)
+  expect_match(search_key(), "^search2")
+
+  # The browser finds "aldex", with the method preselected, and says why.
+  ctx <- V8::v8()
+  ctx$eval(gsub("(^|\n)export ", "\\1", paste(readLines(system.file("www", "js", "search-match.js", package = "atima"), warn = FALSE, encoding = "UTF-8"), collapse = "\n")))
+  ctx$assign("entries", x$entries)
+  ctx$eval("const index = prepare(entries);")
+  for (q in c("aldex", "adonis", "betadisper", "mann-whitney", "faith pd", "indval")) {
+    top <- ctx$get(sprintf("search(index, %s, 3)", deparse(q)), simplifyVector = FALSE)
+    expect_gt(length(top), 0L, label = q)
+    # ("faith pd" is also Faith's PD's own short name: no alias to show.)
+    if (q != "faith pd") expect_false(is.null(top[[1]][["alias"]]), label = q)
+    expect_identical(top[[1]]$kind %in% c("method", "metric"), TRUE, label = q)
+  }
+  top <- ctx$get("search(index, 'aldex', 1)[0]", simplifyVector = FALSE)
+  expect_identical(top[["alias"]], "aldex")
+  expect_identical(top[["value"]], "dirmult_ttest")
+  # A name that matches as well as an alias shows no alias.
+  bc <- ctx$get("search(index, 'bray-curtis', 1)[0]", simplifyVector = FALSE)
+  expect_null(bc[["alias"]])
+})

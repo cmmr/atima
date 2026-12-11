@@ -1842,3 +1842,10 @@ most of the gaps atima had worked around (the list sent to mieco, items
   (`with_group_colors()`); they stay where colours are categorical. No
   reversed gradients (mieco's check refuses "-name"). The gradients are
   searchable by name, as every choice is.
+
+- **2026-12-11, other names of methods.** The search index carries mieco's
+  aliases of each choice (`aliases`, "aldex", "adonis", "betadisper",
+  "mannwhitney", "indval", ...), matched as names are, lowercase letters and
+  digits only. A row found by an alias, when its own names do not match,
+  shows it: "aldex -> Dirichlet-Multinomial t-test". The index's key is
+  "search2".
