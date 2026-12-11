@@ -74,3 +74,32 @@ test_that("stars are the person's, in every project; what is not a page or plot 
   star(s, page = "ternary", on = TRUE)
   expect_identical(db_query(s$DB, "SELECT COUNT(*) FROM stars WHERE page = 'old-page'", "T4"), 0L)
 })
+
+
+test_that("a test, method or metric is starred by its control's name and its id, the person's in every project", {
+
+  s <- local_open_project()
+  choices <- function (resp) sort(vapply(response_json(resp)$choices, function (x) paste0(x$param, ":", x$choice), ""))
+
+  expect_identical(choices(s$post("/api/stars/list")), character(0))
+  expect_identical(choices(star(s, param = "metric", choice = "bray", on = TRUE)), "metric:bray")
+  expect_identical(choices(star(s, param = "metric", choice = "bray", on = TRUE)), "metric:bray")      # again: nothing changes
+  expect_identical(choices(star(s, param = "test", choice = "wilcox", on = TRUE)), c("metric:bray", "test:wilcox"))
+  # The pages' and plots' stars are not touched.
+  got <- response_json(star(s, param = "metric", choice = "bray", on = FALSE))
+  expect_identical(vapply(got$choices, function (x) x$choice, ""), "wilcox")
+  expect_length(got$pages, 0L)
+
+  # Refused: half a choice, a choice with a page, names that are not ids.
+  expect_identical(star(s, param = "metric", on = TRUE)$status, 400L)
+  expect_identical(star(s, choice = "bray", on = TRUE)$status, 400L)
+  expect_identical(star(s, param = "metric", choice = "bray", page = "ordination", on = TRUE)$status, 400L)
+  expect_identical(star(s, param = "metric", choice = "bray curtis!", on = TRUE)$status, 400L)
+
+  # At most so many.
+  user <- db_query(s$DB, "SELECT DISTINCT user_id FROM star_choices", "T1")
+  for (i in seq_len(max_star_choices))
+    DBI::dbExecute(s$DB, "INSERT INTO star_choices (user_id, param, choice) VALUES (?, 'm', ?)", params = list(user, paste0("c", i)))
+  expect_identical(star(s, param = "metric", choice = "jaccard", on = TRUE)$status, 400L)
+  expect_identical(star(s, param = "m", choice = "c1", on = FALSE)$status, 200L)
+})

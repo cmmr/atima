@@ -1755,3 +1755,27 @@ most of the gaps atima had worked around (the list sent to mieco, items
   what the server can make (`export_choices()`); a part the project lacks,
   disabled with why. The Excel workbook of the working copy is rarefied at
   the working copy's depth.
+
+### Stars for tests and metrics; the recent bar's starred plots (2026-12-11)
+
+- **Stars**: every star's tooltip is "Remember for later". A page's starred
+  plots' tabs come first (each kind in its own order). Tests, methods and
+  metrics are starred too: in the open list of a control that picks from
+  mieco's registries (a step's selector, a metric), a star in the upper-right
+  corner of each option's row stars it without choosing it or closing the
+  list; the starred ones are listed first, under "Starred", from the next
+  opening, on every page with that control. They change no default. Kept by
+  the control's name and the choice's id in `star_choices`
+  (`inst/sql/017_star_choices.sql`), listed and set through `/api/stars/list`
+  and `/api/stars/set` (`param`, `choice`), at most 500 a person.
+- **Recent bar** (`js/recent.js`, `js/recent-model.js`): the pages visited
+  lately, and the starred plots seen lately, a tab each, with a star, named
+  by page and plot ("Test: MA"), in place of their page's tab; a page can
+  have several. A page with a starred plot in the bar gets no tab of its
+  own; seeing it or another of its plots adds nothing. Unstarring a plot
+  takes its tab away (the page's comes back when it was the last); starring
+  the plot on screen turns the page's tab into the plot's. A starred plot's
+  tab opens its page on that plot.
+- **The plot last viewed**: each page remembers, in this browser, the plot
+  last viewed on it (`atima.lastPlot`), and opens on it: after the address's
+  and the one chosen in this tab, before the first starred plot.

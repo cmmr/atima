@@ -4,6 +4,7 @@
 import { h, fill, icon, button, newId } from './dom.js';
 import { call } from './api.js';
 import * as store from './store.js';
+import { starredFirst } from './stars-model.js';
 
 //_____________________________________________________________________________
 // Dialogs, on the browser's own <dialog> element.
@@ -313,14 +314,24 @@ async function record(err) {
  *   placeholder  shown when nothing is selected
  *   label        what is being chosen, for screen readers, when no <label> is tied to `id`
  *   onchange     called with the new value (array when `multiple`)
+ *   star         `{on(value), toggle(value)}`: the options with `star: true`
+ *                (a test, method or metric) have a star in the corner of
+ *                their row, which stars them without choosing them or
+ *                closing the list; the starred ones are listed first,
+ *                under "Starred", from the next time the list opens
  * @return {HTMLElement} with `.setOptions(options, value)`, `.value` and, when `multiple`, `.chips`.
  */
-export function picker({ options = [], value = null, multiple = false, iconOnly = false, wide = false, placeholder = 'Choose...', label = null, onchange = () => {}, id = null }) {
+export function picker({ options = [], value = null, multiple = false, iconOnly = false, wide = false, placeholder = 'Choose...', label = null, onchange = () => {}, id = null, star = null }) {
 
   const same  = (a, b) => JSON.stringify(a) === JSON.stringify(b);
   const find  = v => options.find(o => same(o.value, v));
   let selected = multiple ? [...(value || [])] : value;
   let open = false, cursor = 0, shown = [];
+  // The options in the order the open list shows them: the starred first,
+  // as they were when it opened (a star clicked in it moves nothing).
+  let ordered = options;
+  const starrable = o => !!(star && o.star);
+  const reorder = () => { ordered = star ? starredFirst(options, o => starrable(o) && star.on(o.value)) : options; };
 
   const face   = h('button.picker-face', { type: 'button', id, 'aria-haspopup': 'listbox', 'aria-label': label });
   const chips  = multiple ? h('div.chips', { hidden: true }) : null;
@@ -350,6 +361,22 @@ export function picker({ options = [], value = null, multiple = false, iconOnly 
 
   const choosable = o => !o.disabled;
 
+  // An option's star, in the corner of its row: it stars the option, and
+  // neither chooses it nor closes the list.
+  function starToggle(o) {
+    const b = h('button.picker-star', { type: 'button', tabindex: -1, title: 'Remember for later',
+      onmousedown: e => { e.preventDefault(); e.stopPropagation(); },
+      onclick: e => { e.preventDefault(); e.stopPropagation(); star.toggle(o.value); mark(); } }, icon('star'));
+    const mark = () => {
+      const on = star.on(o.value);
+      b.classList.toggle('on', on);
+      b.setAttribute('aria-pressed', String(on));
+      b.setAttribute('aria-label', `${on ? 'Unstar' : 'Star'} ${o.label}`);
+    };
+    mark();
+    return b;
+  }
+
   function drawFace() {
     if (multiple) {
       fill(face, selected.length
@@ -374,7 +401,7 @@ export function picker({ options = [], value = null, multiple = false, iconOnly 
 
   function drawList() {
     const q = search.value.trim().toLowerCase();
-    const hits = options.filter(o => !q || [o.label, o.short, o.desc, String(o.value)].some(t => t && t.toLowerCase().includes(q)));
+    const hits = ordered.filter(o => !q || [o.label, o.short, o.desc, String(o.value)].some(t => t && t.toLowerCase().includes(q)));
     shown  = hits.slice(0, 200);
     cursor = Math.min(cursor, Math.max(shown.length - 1, 0));
     let group = null;
@@ -385,10 +412,11 @@ export function picker({ options = [], value = null, multiple = false, iconOnly 
       const on = multiple ? selected.some(v => same(v, o.value)) : same(selected, o.value);
       rows.push(h('li', {
         role: 'option', 'aria-selected': String(on), 'aria-disabled': o.disabled ? 'true' : null,
-        class: (on ? 'on ' : '') + (i === cursor ? 'cursor ' : '') + (o.disabled ? 'disabled ' : '') + (rich(o) ? 'rich' : ''),
+        class: (on ? 'on ' : '') + (i === cursor ? 'cursor ' : '') + (o.disabled ? 'disabled ' : '') + (rich(o) ? 'rich ' : '') + (starrable(o) ? 'starrable' : ''),
         onmousedown: e => { e.preventDefault(); if (choosable(o)) choose(o.value); },
       }, multiple ? icon(on ? 'square-check' : 'square', 'picker-check') : null, optionRow(o),
-        on && !multiple && rich(o) ? icon('check', 'picker-on') : null));
+        on && !multiple && rich(o) ? icon('check', 'picker-on') : null,
+        starrable(o) ? starToggle(o) : null));
     });
     if (!shown.length) rows.push(h('li.picker-none', 'Nothing matches.'));
     if (hits.length > shown.length) rows.push(h('li.picker-none', `${hits.length - shown.length} more: type to narrow.`));
@@ -427,8 +455,9 @@ export function picker({ options = [], value = null, multiple = false, iconOnly 
   function show() {
     if (open) return;
     open = true;
+    reorder();
     // Start at the chosen option.
-    cursor = multiple ? 0 : Math.max(0, options.findIndex(o => same(o.value, selected)));
+    cursor = multiple ? 0 : Math.max(0, ordered.findIndex(o => same(o.value, selected)));
     popup.hidden = false;
     search.value = '';
     search.hidden = options.length < 8;
@@ -482,6 +511,7 @@ export function picker({ options = [], value = null, multiple = false, iconOnly 
 
   root.setOptions = (next, nextValue) => {
     options  = next;
+    reorder();
     selected = multiple ? [...(nextValue || [])] : nextValue;
     drawFace();
     if (open) drawList();

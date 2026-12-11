@@ -23,7 +23,7 @@
 
 const state = {
   conf: null, biom: null, tree: { public: [], private: [] }, schema: null, sessionKey: null,
-  pages: {}, route: { page: 'home', arg: null }, wizard: false, stars: { pages: [], plots: [] },
+  pages: {}, route: { page: 'home', arg: null }, wizard: false, stars: { pages: [], plots: [], choices: [] },
 };
 
 const listeners = new Map();   // key -> Set of functions

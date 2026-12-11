@@ -2,9 +2,11 @@
 // A page's star is in the navigation, beside its link: outlined while the
 // pointer or the keyboard is on the line, filled once starred. An area's
 // star is filled while it has a starred page, and unstars them all. A
-// plot's star is beside the page's bookmark and download buttons, and a
-// starred plot has a star on its tab instead of the chart; a page opens on
-// its first starred plot, unless the address names one.
+// plot's star is on its tab; a starred plot's tab comes first, and a page
+// opens on its first starred plot when it has no plot of its own to show
+// (the address's, the one last viewed). A test, method or metric is
+// starred in its control's open list, in the corner of its row, and is
+// listed first there. Every star's tooltip is "Remember for later".
 //
 // The stars are the user's, in every project, kept on the server: a change
 // shows at once and is put back if the server refuses it.
@@ -25,6 +27,10 @@ const now = () => store.get('stars') || K.empty();
 export const pageStarred = id => K.pageStarred(now(), id);
 export const plotStarred = (page, key) => K.plotStarred(now(), page, key);
 export const areaStarred = pages => K.areaStarred(now(), pages);
+export const choiceStarred = (param, id) => K.choiceStarred(now(), param, id);
+
+/** What every star says while the pointer is on it. */
+export const STAR_TIP = 'Remember for later';
 
 /** Change the stars: at once on screen, then on the server; back if it refuses. */
 async function change(next, body) {
@@ -42,6 +48,12 @@ export function togglePage(id) {
 export function togglePlot(page, key) {
   const on = !plotStarred(page, key);
   return change(K.setPlot(now(), page, key, on), { page, plot: key, on });
+}
+
+/** Star or unstar a control's choice: a test, method or metric. */
+export function toggleChoice(param, id) {
+  const on = !choiceStarred(param, id);
+  return change(K.setChoice(now(), param, id, on), { param, choice: id, on });
 }
 
 /** Unstar every page of an area (its star only shows that it has some). */

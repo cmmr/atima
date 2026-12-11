@@ -1224,18 +1224,37 @@ test_that("stars keep their rules in the browser, and a page opens on its starre
 
   # A starred plot stars its page; plots are the page's own.
   js$eval("s = setPlot(s, 'richness', 'curve/curve', true);")
-  expect_identical(js$get("JSON.stringify(s)"), '{"pages":["richness"],"plots":["richness|curve/curve"]}')
+  expect_identical(js$get("JSON.stringify(s)"), '{"pages":["richness"],"plots":["richness|curve/curve"],"choices":[]}')
   expect_true(js$get("plotStarred(s, 'richness', 'curve/curve')"))
   expect_false(js$get("plotStarred(s, 'reads', 'curve/curve')"))
   # Unstarring the plot leaves the page; unstarring the page takes its plots.
-  expect_identical(js$get("JSON.stringify(setPlot(s, 'richness', 'curve/curve', false))"), '{"pages":["richness"],"plots":[]}')
-  expect_identical(js$get("JSON.stringify(setPage(s, 'richness', false))"), '{"pages":[],"plots":[]}')
+  expect_identical(js$get("JSON.stringify(setPlot(s, 'richness', 'curve/curve', false))"), '{"pages":["richness"],"plots":[],"choices":[]}')
+  expect_identical(js$get("JSON.stringify(setPage(s, 'richness', false))"), '{"pages":[],"plots":[],"choices":[]}')
   # An area is starred while one of its pages is; unstarring it, all.
   js$eval("s = setPage(setPage(s, 'ternary', true), 'stacked-bars', true);")
   expect_true(js$get("areaStarred(s, ['stacked-bars', 'heat-map'])"))
   expect_false(js$get("areaStarred(s, ['ordination', 'distances'])"))
-  expect_identical(js$get("JSON.stringify(unstarPages(s, ['stacked-bars', 'ternary', 'heat-map']))"), '{"pages":["richness"],"plots":["richness|curve/curve"]}')
-  expect_identical(js$get("JSON.stringify(fromServer({ pages: ['a', 'a'], plots: [{ page: 'a', plot: 'x/y' }] }))"), '{"pages":["a"],"plots":["a|x/y"]}')
+  expect_identical(js$get("JSON.stringify(unstarPages(s, ['stacked-bars', 'ternary', 'heat-map']))"), '{"pages":["richness"],"plots":["richness|curve/curve"],"choices":[]}')
+  expect_identical(js$get("JSON.stringify(fromServer({ pages: ['a', 'a'], plots: [{ page: 'a', plot: 'x/y' }], choices: [{ param: 'metric', choice: 'bray' }] }))"),
+    '{"pages":["a"],"plots":["a|x/y"],"choices":["metric|bray"]}')
+
+  # A test, method or metric: by its control's name; a list shows the
+  # starred first, under "Starred", the others after, each in its order.
+  js$eval("let c = setChoice(empty(), 'metric', 'jaccard', true);")
+  expect_true(js$get("choiceStarred(c, 'metric', 'jaccard')"))
+  expect_false(js$get("choiceStarred(c, 'method', 'jaccard')"))
+  expect_false(js$get("choiceStarred(setChoice(c, 'metric', 'jaccard', false), 'metric', 'jaccard')"))
+  js$eval("const opts = [{ value: 'a', group: 'Recommended' }, { value: 'b', group: 'Recommended' }, { value: 'c', group: 'Standard' }, { value: 'd' }];")
+  expect_identical(js$get("JSON.stringify(starredFirst(opts, o => o.value === 'c' || o.value === 'd'))"),
+    '[{"value":"c","group":"Starred"},{"value":"d","group":"Starred"},{"value":"a","group":"Recommended"},{"value":"b","group":"Recommended"}]')
+  expect_identical(js$get("JSON.stringify(starredFirst(opts, o => false))"), js$get("JSON.stringify(opts)"))
+  js$eval("const flat = [{ value: 'a' }, { value: 'b' }];")
+  expect_identical(js$get("JSON.stringify(starredFirst(flat, o => o.value === 'b'))"), '[{"value":"b","group":"Starred"},{"value":"a","group":"Others"}]')
+
+  # A page's plot tabs: the starred first, each in its own order.
+  js$eval("const tabs3 = [{ step: 's', type: 'a' }, { step: 's', type: 'b' }, { step: 's', type: 'c' }];")
+  expect_identical(js$get("plotsStarredFirst(setPlot(empty(), 'p', 's/c', true), 'p', tabs3).map(x => x.type).join('')"), "cab")
+  expect_identical(js$get("plotsStarredFirst(empty(), 'p', tabs3).map(x => x.type).join('')"), "abc")
 
   # The plot a page opens on: the one asked for (the address, a choice), else
   # the first starred one it can draw, in tab order, else none.
@@ -1252,12 +1271,18 @@ test_that("stars keep their rules in the browser, and a page opens on its starre
   # after the address's and the one on screen.
   page <- read_text(www("js", "pages", "analysis.js"))
   expect_match(page, "h('div.plot-tools', embed ? null : keepBtn, downloadBtn)", fixed = TRUE)
+  expect_match(page, "const plotTabs = plotsStarredFirst(store.get('stars') || { pages: [], plots: [] }, id,", fixed = TRUE)
   expect_no_match(page, "starBtn", fixed = TRUE)
   expect_match(page, "starButton(key, label, plotStarred(id, key)),\n        tabButton(key, label, null, () => choosePlot(pl), on, pl.title || null));", fixed = TRUE)
   expect_match(page, "const said = `${on ? 'Unstar' : 'Star'} the ${label} plot`;", fixed = TRUE)
   expect_match(page, "type: 'button', class: on ? 'on' : null, 'aria-pressed': String(on), 'aria-label': said,", fixed = TRUE)
   expect_match(page, "onclick: e => { e.stopPropagation(); togglePlot(id, key); } },\n      icon('chart-simple'), icon('star'));", fixed = TRUE)
-  expect_match(page, "if (available(st.plot)) return st.plot;\n    if (available(shown)) return shown;\n    return openingPlot(", fixed = TRUE)
+  expect_match(page, "if (available(st.plot)) return st.plot;\n    if (available(shown)) return shown;\n    const last = embed ? null : lastPlot(id);\n    if (available(last)) return last;\n    return openingPlot(", fixed = TRUE)
+  # Every star's tooltip says the same.
+  expect_match(read_text(www("js", "stars.js")), "export const STAR_TIP = 'Remember for later';", fixed = TRUE)
+  expect_match(page, "      title: STAR_TIP,", fixed = TRUE)
+  expect_match(read_text(www("js", "widgets.js")), "h('button.picker-star', { type: 'button', tabindex: -1, title: 'Remember for later',", fixed = TRUE)
+  expect_identical(lengths(regmatches(read_text(www("js", "main.js")), gregexpr("b.title = STAR_TIP;", read_text(www("js", "main.js")), fixed = TRUE))), 2L)
 
   # The navigation: a star button beside each built page's link, one in each
   # area's heading that only unstars; neither follows the link nor folds the area.
@@ -1447,4 +1472,64 @@ test_that("Guided Analysis ends where an analysis page's tabs end, and the tabs 
   expect_match(analysis, "if (tabBar.scrollWidth > tabBar.clientWidth + 1) tabBar.classList.add('compact');", fixed = TRUE)
   expect_match(analysis, "new ResizeObserver(() => fitTabs()).observe(tabBar);", fixed = TRUE)
   expect_match(analysis, "'aria-label': label, title: title || label, onclick }", fixed = TRUE)
+})
+
+
+test_that("the recent bar has pages, and starred plots in place of their pages; a page opens on its plot last viewed", {
+
+  js <- local_js("recent-model.js")
+  js$eval("let l = [];")
+  tabs <- function () js$get("l.map(x => x.id + (x.plot ? ':' + x.plot : '')).join(' ')")
+
+  # Pages, in the order first opened.
+  js$eval("l = visit(l, 'a', 1); l = visit(l, 'b', 2); l = visit(l, 'a', 3);")
+  expect_identical(tabs(), "a b")
+  # An unstarred plot counts for its page; a starred one takes its page's place.
+  js$eval("l = visit(l, 'a', 4, 's/x', 'X', false);")
+  expect_identical(tabs(), "a b")
+  js$eval("l = visit(l, 'a', 5, 's/y', 'Y', true);")
+  expect_identical(tabs(), "a:s/y b")
+  # More than one starred plot of a page; its page gets no tab, even when
+  # an unstarred plot of it or the page itself is seen.
+  js$eval("l = visit(l, 'a', 6, 's/z', 'Z', true); l = visit(l, 'a', 7); l = visit(l, 'a', 8, 's/x', 'X', false);")
+  expect_identical(tabs(), "a:s/y b a:s/z")
+  # A plot unstarred: its tab goes; the last one gone, the page's comes back.
+  expect_identical(js$get("reconcile(l, (id, p) => p !== 's/y').map(x => x.id + (x.plot ? ':' + x.plot : '')).join(' ')"), "b a:s/z")
+  expect_identical(js$get("reconcile(l, () => false).map(x => x.id + (x.plot ? ':' + x.plot : '')).join(' ')"), "a b")
+  # Taken off the bar, and at most so many.
+  expect_identical(js$get("remove(l, 'a', 's/z').length"), 2L)
+  expect_identical(js$get("trim(l, 2).map(x => x.id + (x.plot ? ':' + x.plot : '')).join(' ')"), "a:s/y a:s/z")
+  expect_identical(js$get("clean([{ id: 'a', seen: 1 }, { id: 3, seen: 1 }, null, { id: 'b', plot: 's/t', seen: 2 }]).length"), 2L)
+  # The plot a page opens on.
+  expect_identical(js$get("JSON.stringify(lastPlotOf({ a: 'ord/scatter' }, 'a'))"), '{"step":"ord","type":"scatter"}')
+  expect_null(js$get("lastPlotOf({ a: 'nonsense' }, 'a')"))
+  expect_null(js$get("lastPlotOf(null, 'a')"))
+
+  recent <- read_text(www("js", "recent.js"))
+  expect_match(recent, "write(PLOT_KEY, { ...read(PLOT_KEY, {}), [id]: plot });", fixed = TRUE)
+  expect_match(recent, "save(R.visit(tabs(), id, Date.now(), plot, label, plotStarred(id, plot)));", fixed = TRUE)
+  expect_match(recent, "if (t.id === current) { e.preventDefault(); choose(t.plot); return; }", fixed = TRUE)
+  expect_match(recent, "const offStars = store.on('stars', draw);", fixed = TRUE)
+  expect_match(recent, "t.plot ? [icon('star', 'recent-star'), ' '] : null", fixed = TRUE)
+  page <- read_text(www("js", "pages", "analysis.js"))
+  expect_match(page, "viewedPlot(id, `${shown.step}/${shown.type}`,", fixed = TRUE)
+  expect_match(page, "if (embed || !shown || !schema) return;", fixed = TRUE)
+})
+
+
+test_that("tests, methods and metrics are starred in their lists, and the starred come first", {
+
+  widgets  <- read_text(www("js", "widgets.js"))
+  controls <- read_text(www("js", "controls.js"))
+  css      <- read_text(www("css", "app.css"))
+
+  # A star in the corner of a test's, method's or metric's row: it neither
+  # chooses the option nor closes the list; the starred come first from the
+  # next opening.
+  expect_match(widgets, "onmousedown: e => { e.preventDefault(); e.stopPropagation(); },", fixed = TRUE)
+  expect_match(widgets, "onclick: e => { e.preventDefault(); e.stopPropagation(); star.toggle(o.value); mark(); } }, icon('star'));", fixed = TRUE)
+  expect_match(widgets, "const reorder = () => { ordered = star ? starredFirst(options, o => starrable(o) && star.on(o.value)) : options; };", fixed = TRUE)
+  expect_match(controls, "const starsOf = p => ({ on: v => choiceStarred(p.name, v), toggle: v => toggleChoice(p.name, v) });", fixed = TRUE)
+  expect_identical(lengths(regmatches(controls, gregexpr("star: starsOf(p)", controls, fixed = TRUE))), 2L)
+  expect_match(css, ".picker-star { position: absolute; top: 3px; right: 4px;", fixed = TRUE)
 })

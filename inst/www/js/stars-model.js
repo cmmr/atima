@@ -1,17 +1,45 @@
 // The stars as data, and the rules they keep (R/stars.R keeps the same on
 // the server): a starred plot's page is starred; unstarring a page unstars
 // its plots; an area is starred while one of its pages is. Plots are named
-// by their page and their tab, "<step>/<type>". Pure (no page, no
+// by their page and their tab, "<step>/<type>"; a control's choice (a test,
+// method or metric) by the control's name and its id. Pure (no page, no
 // imports), so that the tests can run it.
 
 /** No stars. */
-export function empty() { return { pages: [], plots: [] }; }
+export function empty() { return { pages: [], plots: [], choices: [] }; }
 
 /** The server's answer (`/api/stars/list`, `/api/stars/set`) as kept here. */
 export function fromServer(x) {
   return {
     pages: [...new Set((x && x.pages) || [])],
-    plots: ((x && x.plots) || []).map(p => `${p.page}|${p.plot}`) };
+    plots: ((x && x.plots) || []).map(p => `${p.page}|${p.plot}`),
+    choices: ((x && x.choices) || []).map(c => `${c.param}|${c.choice}`) };
+}
+
+export const choiceStarred = (s, param, id) => (s.choices || []).includes(`${param}|${id}`);
+
+/** Star or unstar a control's choice. */
+export function setChoice(s, param, id, on) {
+  const k = `${param}|${id}`, list = (s.choices || []).filter(x => x !== k);
+  return { ...s, choices: on ? [...list, k] : list };
+}
+
+/**
+ * The options of a list in the order shown: the starred ones first (under
+ * "Starred"), then the others, each in its own order; a list with nothing
+ * starred is as it was. `starred(option)` says whether one is.
+ */
+export function starredFirst(options, starred) {
+  const on  = options.filter(o => starred(o));
+  if (!on.length) return options;
+  const off = options.filter(o => !starred(o));
+  return [...on.map(o => ({ ...o, group: 'Starred' })), ...off.map(o => ({ ...o, group: o.group || 'Others' }))];
+}
+
+/** Plots in tab order, the starred ones first (each kept in its own order). */
+export function plotsStarredFirst(s, page, plots) {
+  const key = p => `${p.step}/${p.type}`;
+  return [...plots.filter(p => plotStarred(s, page, key(p))), ...plots.filter(p => !plotStarred(s, page, key(p)))];
 }
 
 export const pageStarred = (s, id) => s.pages.includes(id);
@@ -21,7 +49,7 @@ export const areaStarred = (s, pages) => pages.some(id => s.pages.includes(id));
 /** Star or unstar a page; unstarring it unstars its plots. */
 export function setPage(s, id, on) {
   if (on) return pageStarred(s, id) ? s : { ...s, pages: [...s.pages, id] };
-  return { pages: s.pages.filter(p => p !== id), plots: s.plots.filter(k => !k.startsWith(`${id}|`)) };
+  return { ...s, pages: s.pages.filter(p => p !== id), plots: s.plots.filter(k => !k.startsWith(`${id}|`)) };
 }
 
 /** Star or unstar a plot; starring it stars its page. */

@@ -15,7 +15,7 @@ import { ROLES } from './roles.js';
 import { openPart, openSettings } from './modals.js';
 import { saveControl } from './save.js';
 import { startSearch } from './search.js';
-import { loadStars, pageStarred, areaStarred, togglePage, unstarArea } from './stars.js';
+import { loadStars, pageStarred, areaStarred, togglePage, unstarArea, STAR_TIP } from './stars.js';
 import * as A from './address.js';
 import * as store from './store.js';
 
@@ -165,17 +165,15 @@ function markStars() {
     const on = pageStarred(b.dataset.page);
     b.classList.toggle('on', on);
     b.setAttribute('aria-pressed', String(on));
-    const said = `${on ? 'Unstar' : 'Star'} ${b.dataset.label}`;
-    b.title = said;
-    b.setAttribute('aria-label', said);
+    b.title = STAR_TIP;
+    b.setAttribute('aria-label', `${on ? 'Unstar' : 'Star'} ${b.dataset.label}`);
   }
   for (const b of nav.querySelectorAll('.nav-area-star')) {
     const group = b.closest('details.nav-group');
     const pages = [...group.querySelectorAll('.nav-star')].map(x => x.dataset.page);
     b.hidden = !areaStarred(pages);
-    const said = `Unstar every page of ${group.querySelector('summary > span').textContent}`;
-    b.title = said;
-    b.setAttribute('aria-label', said);
+    b.title = STAR_TIP;
+    b.setAttribute('aria-label', `Unstar every page of ${group.querySelector('summary > span').textContent}`);
   }
 }
 

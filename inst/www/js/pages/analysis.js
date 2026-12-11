@@ -27,7 +27,7 @@ import { chooseTable, tableKey } from '../table-fit.js';
 import { codeBlock, methodsBlock, tableRows } from '../results.js';
 import { prepLine, editPreparation, savePreparation } from '../preparation.js';
 import { followChoice, confirmRole } from '../roles.js';
-import { recentBar } from '../recent.js';
+import { recentBar, viewedPlot, lastPlot } from '../recent.js';
 import { editGroupColors } from '../group-colors.js';
 import { openSettings } from '../modals.js';
 import * as S from '../schema.js';
@@ -35,8 +35,8 @@ import * as A from '../address.js';
 import { ABOUT_KEY, aboutState, fillDescription } from '../plot-about.js';
 import * as R from '../render.js';
 import * as store from '../store.js';
-import { plotStarred, togglePlot } from '../stars.js';
-import { openingPlot } from '../stars-model.js';
+import { plotStarred, togglePlot, STAR_TIP } from '../stars.js';
+import { openingPlot, plotsStarredFirst } from '../stars-model.js';
 
 // What a step is called in the controls: its title in the registry, else
 // by its name in the chain.
@@ -109,8 +109,14 @@ export function show(container, id, settings = null, embed = null) {
   // What the preparation says (samples left out by rarefying): shown in the
   // Preparation dialog, not over the figure.
   let prepNotes   = [];
+  // The plot the server drew last, when the user has not chosen one: a
+  // result's own first plot can depend on the result.
+  let shown = null;
   // The pages visited lately, under the figure; not in a workflow's step.
-  const recent    = embed ? null : recentBar(id);
+  // A starred plot's tab there, of this page, shows that plot here.
+  const recent    = embed ? null : recentBar(id, {
+    plot: () => (shown ? `${shown.step}/${shown.type}` : null),
+    choose: key => { const [step, type] = key.split('/'); if (schema && available({ step, type })) choosePlot({ step, type }); } });
   const tableBody = h('div.table-body'), methodsBody = h('div'), codeBody = h('div');
 
   // What the figure is for and how to read it (`js/plot-about.js`): above
@@ -235,9 +241,6 @@ export function show(container, id, settings = null, embed = null) {
     keep();
   }
 
-  // The plot the server drew last, when the user has not chosen one: a
-  // result's own first plot can depend on the result.
-  let shown = null;
 
   //___________________________________________________________________________
   // What mieco says of the settings (`/api/page/resolve`): the latest
@@ -304,12 +307,15 @@ export function show(container, id, settings = null, embed = null) {
 
   /**
    * The plot to ask for: the user's (or the address's), else the one last
-   * drawn, else the page's first starred plot that it can draw, else none
-   * (the result's first).
+   * drawn, else the one last viewed on this page (in this browser, kept
+   * with the recent pages), else the page's first starred plot that it can
+   * draw, else none (the result's first).
    */
   function askedPlot() {
     if (available(st.plot)) return st.plot;
     if (available(shown)) return shown;
+    const last = embed ? null : lastPlot(id);
+    if (available(last)) return last;
     return openingPlot(store.get('stars') || { pages: [], plots: [] }, id, schema ? schema.plots : [], null, available);
   }
 
@@ -336,7 +342,9 @@ export function show(container, id, settings = null, embed = null) {
   /** The tabs: one for each plot the last result has, then Table, Methods and R code. */
   function drawTabs(plots) {
     const now = currentPlot();
-    const plotTabs = plots.length ? plots : (now ? [{ step: now.step, type: now.type, title: '' }] : []);
+    // The starred plots' tabs first, each kind in its own order.
+    const plotTabs = plotsStarredFirst(store.get('stars') || { pages: [], plots: [] }, id,
+      plots.length ? plots : (now ? [{ step: now.step, type: now.type, title: '' }] : []));
     // Its name is its label too: a tab that shows only its icon (`fitTabs()`) keeps it.
     const tabButton = (key, label, ico, onclick, on, title = null) => h('button', {
       type: 'button', role: 'tab', 'aria-selected': String(on), 'aria-label': label, title: title || label, onclick }, ico ? icon(ico) : null, h('span', label));
@@ -375,7 +383,7 @@ export function show(container, id, settings = null, embed = null) {
     const said = `${on ? 'Unstar' : 'Star'} the ${label} plot`;
     return h('button.tab-star', {
       type: 'button', class: on ? 'on' : null, 'aria-pressed': String(on), 'aria-label': said,
-      title: on ? `${said}: this page opens on it, in every project` : `${said}: this page will open on it, in every project`,
+      title: STAR_TIP,
       onclick: e => { e.stopPropagation(); togglePlot(id, key); } },
       icon('chart-simple'), icon('star'));
   }
@@ -768,6 +776,7 @@ export function show(container, id, settings = null, embed = null) {
     const was = currentPlot();
     shown = { step: resp.plot.step, type: resp.plot.type };
     if (st.plot && (st.plot.step !== shown.step || st.plot.type !== shown.type)) { st = { ...st, plot: shown }; keep(); }
+    noteViewed();
     const choices = Object.fromEntries((resp.plots || []).map(p => [p.step, p.choices || {}]));
     const idle    = { key: `${shown.step}/${shown.type}`, params: resp.plot_idle || {} };
     const fresh   = !S.same(choices, resultChoices) || !S.same(idle, resultIdle);
@@ -1032,7 +1041,17 @@ export function show(container, id, settings = null, embed = null) {
   watcher.observe(figureBox);
 
   // A plot starred or unstarred, here or elsewhere: the tabs' stars follow.
-  const offStars = store.on('stars', () => { if (schema && !gone) drawTabs(lastPlots); });
+  const offStars = store.on('stars', () => { if (schema && !gone) { drawTabs(lastPlots); noteViewed(); } });
+
+  /**
+   * The plot shown, for the recent pages: this page opens on it next time,
+   * and a starred one has its own tab in the bar. (Not in a workflow's step.)
+   */
+  function noteViewed() {
+    if (embed || !shown || !schema) return;
+    const step = shown.step !== schema.result && schema.steps.find(s => s.name === shown.step);
+    viewedPlot(id, `${shown.step}/${shown.type}`, step ? `${plotName(shown.step, shown.type)} \u00b7 ${stepTitle(step)}` : plotName(shown.step, shown.type));
+  }
 
   load();
 

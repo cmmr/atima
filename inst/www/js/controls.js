@@ -15,6 +15,13 @@ import { h, icon, newId } from './dom.js';
 import { picker, tip } from './widgets.js';
 import * as S from './schema.js';
 import { groupColorsOf } from './group-colors.js';
+import { choiceStarred, toggleChoice } from './stars.js';
+
+/**
+ * A control's stars: its tests, methods or metrics (`choiceOption()`)
+ * are starred by the control's name, in every page that has it.
+ */
+const starsOf = p => ({ on: v => choiceStarred(p.name, v), toggle: v => toggleChoice(p.name, v) });
 
 export const UNSET = undefined;
 const noDot = text => S.plain(text).replace(/\.$/, '');
@@ -187,7 +194,7 @@ const editors = {
       if (!opts.some(o => S.same(o.value, def)))
         opts.unshift({ value: def, label: describe(p, def, env), desc: p.auto ? noDot(p.auto) : p.null ? noDot(p.null) : null });
       if (p.null !== undefined && def !== null && !p.auto) opts.push({ value: null, label: describe(p, null), desc: noDot(p.null) });
-      return picker({ id, wide: true, options: opts, value: value === UNSET ? def : value,
+      return picker({ id, wide: true, options: opts, value: value === UNSET ? def : value, star: starsOf(p),
         onchange: v => emit(S.same(v, def) ? UNSET : v) });
     }
     // A plain list of words, which may also take a yes/no (`spiders`).
@@ -428,7 +435,9 @@ function colorsButton(g, value, emit, id) {
 
 function choiceOption(c, group = null) {
   return { value: c.id, label: c.name || c.id, short: c.short || null, group,
-    desc: c.use_when || c.help || null, disabled: c.disabled || null, warn: c.warn || null };
+    desc: c.use_when || c.help || null, disabled: c.disabled || null, warn: c.warn || null,
+    // A registry's choice can be starred (by an id the server takes).
+    star: typeof c.id === 'string' && /^[A-Za-z0-9_.+-]{1,80}$/.test(c.id) };
 }
 
 /**
@@ -456,7 +465,7 @@ export function selector(p, { value, set, env = null }) {
   }
   const row    = controlRow({ id, label: p.label, help: p.tip || `${noDot(p.desc)}.`,
     reset: value === UNSET ? null : { title: 'Back to the default', onclick: () => set(UNSET) } });
-  row.body.append(picker({ id, wide: true, options: opts, value: now, onchange: v => set(v === def ? UNSET : v) }));
+  row.body.append(picker({ id, wide: true, options: opts, value: now, star: starsOf(p), onchange: v => set(v === def ? UNSET : v) }));
   if (choice && choice.disabled)
     row.body.append(tip(h('span.control-warn-mark.off', { tabindex: 0, role: 'img', 'aria-label': `Not available: ${choice.disabled}` },
       icon('ban')), `Not available: ${choice.disabled}`));
