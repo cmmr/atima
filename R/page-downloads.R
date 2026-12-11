@@ -134,7 +134,7 @@ work_page_download <- function (ctx, file, out_dir, page, request, state, image,
   for (i in seq_along(frames)) write_csv(frames[[i]][['df']], file.path(dir, "tables", csv(i)))
 
   if (what == "zip") {
-    for (fmt in image_formats) {
+    for (fmt in zip_formats) {
       fig <- if (fmt == image[['format']]) res
              else work_page(ctx, file, out_dir, page, request, state, utils::modifyList(image, list(format = fmt)), checked, code_file)
       file.copy(file.path(out_dir, fig[['file']]), file.path(dir, paste0(base, ".", fmt)))
@@ -200,7 +200,9 @@ page_readme <- function (def, project, res, image, versions, frames, base) {
     "Settings",
     sprintf("  Preparation: %s", res[['preparation']]),
     steps,
-    sprintf("  Figure: the %s plot of %s, %i x %i pixels at %i per inch", plot[['type']], plot[['step']], as.integer(image[['width']]), as.integer(image[['height']]), as.integer(round(96 * (image[['zoom']] %||% 1)))),
+    sprintf("  Figure: the %s plot of %s, %.2f x %.2f inches (the PNG at %i dots per inch), text scale %s",
+            plot[['type']], plot[['step']], image[['width']] / 96, image[['height']] / 96,
+            as.integer(round(96 * image[['ratio']])), format(image[['zoom']] %||% 1)),
     "",
     "Files",
     sprintf("  %s.png, %s.svg, %s.pdf: the figure", base, base, base),

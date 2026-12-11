@@ -1275,7 +1275,7 @@ test_that("stars keep their rules in the browser, and a page opens on its starre
   # no star beside the bookmark and the download; and the starred plot
   # after the address's and the one on screen.
   page <- read_text(www("js", "pages", "analysis.js"))
-  expect_match(page, "h('div.plot-tools', embed ? null : keepBtn, sizeBtn, downloadBtn)", fixed = TRUE)
+  expect_match(page, "h('div.plot-tools', embed ? null : keepBtn, sizeBtn, downloadSplit)", fixed = TRUE)
   expect_match(page, "const plotTabs = plotsStarredFirst(store.get('stars') || { pages: [], plots: [] }, id,", fixed = TRUE)
   expect_no_match(page, "starBtn", fixed = TRUE)
   expect_match(page, "starButton(key, label, plotStarred(id, key)),\n        tabButton(key, label, null, () => choosePlot(pl), on, pl.title || null));", fixed = TRUE)
@@ -1340,7 +1340,7 @@ test_that("the control role is called \"Negative controls\" wherever it is named
 })
 
 
-test_that("the Table tab shows one table at a time, as long as fits, with its CSV in the top row; the Download dialog is the figure's", {
+test_that("the Table tab shows one table at a time, as long as fits, with its CSV in the top row; the figure downloads at once", {
 
   page   <- read_text(www("js", "pages", "analysis.js"))
   tables <- read_text(www("js", "tables.js"))
@@ -1377,11 +1377,14 @@ test_that("the Table tab shows one table at a time, as long as fits, with its CS
   expect_identical(fit$get("chooseTable([], null, null)"), -1L)
   expect_identical(fit$get("tableKey(ts[1])"), "robust|R")
 
-  # The Download dialog: the figure's format and size, nothing else.
-  expect_match(page, "title: 'Download the figure',", fixed = TRUE)
-  for (gone in c("Other files", "other('Tables'", "'Methods and references'", "'R script'", "'Everything'", "download-choice"))
-    expect_no_match(page, gone, fixed = TRUE, info = gone)
-  expect_no_match(css, "download-choice", fixed = TRUE)
+  # The figure downloads at once, at the size on screen, in the format
+  # chosen last by the arrow beside it (no dialog), kept in the browser.
+  expect_match(page, "const FORMATS = ['png', 'svg', 'pdf', 'tiff'];", fixed = TRUE)
+  expect_match(page, "const said = `Download (${f.toUpperCase()}${RASTER.includes(f) ? `, ${downloadDpi()} dpi` : ''})`;", fixed = TRUE)
+  expect_match(page, "return { ...img, ratio: RASTER.includes(fmt) ? downloadDpi() / 96 : 1 };", fixed = TRUE)
+  for (gone in c("Download the figure',", "openDownloads", "SIZES", "download-dialog", "download-choice"))
+    expect_no_match(paste(page, css), gone, fixed = TRUE, info = gone)
+  expect_match(read_text(www("js", "widgets.js")), "role: choice ? 'menuitemradio' : 'menuitem'", fixed = TRUE)
   # What left it is in its tab: the Methods and the R code are copied there.
   results <- read_text(www("js", "results.js"))
   expect_match(results, "copyButton(() => copyText(plain, 'Methods copied.')", fixed = TRUE)
@@ -1698,7 +1701,7 @@ test_that("a plot's size set by hand: dragged from its corner, by a ratio, or in
   expect_match(page, "grip.addEventListener('pointerup', release);", fixed = TRUE)
   expect_match(page, "if (!same) run(); else showResult0();", fixed = TRUE)
   # The Size button, between the bookmark and the download.
-  expect_match(page, "figureHead.append(h('div.plot-tools', embed ? null : keepBtn, sizeBtn, downloadBtn));", fixed = TRUE)
+  expect_match(page, "figureHead.append(h('div.plot-tools', embed ? null : keepBtn, sizeBtn, downloadSplit));", fixed = TRUE)
   expect_match(page, "const sizeBtn = iconButton('ruler-combined', 'Size', () => openSizer());", fixed = TRUE)
   css <- read_text(www("css", "app.css"))
   expect_match(css, ".figure-box.manual { align-items: safe center; justify-content: safe center; }", fixed = TRUE)

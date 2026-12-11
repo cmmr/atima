@@ -185,7 +185,7 @@ test_that("each step is cached by the file, the preparation and its arguments", 
 })
 
 
-test_that("a figure is drawn as PNG, SVG and PDF, at the size the browser asks for, in one font", {
+test_that("a figure is drawn as PNG, SVG, PDF and TIFF, at the size the browser asks for, in one font", {
 
   dir   <- withr::local_tempdir()
   draw  <- function () graphics::plot(1:10, main = "Axis 1 and Axis 2")
@@ -194,8 +194,14 @@ test_that("a figure is drawn as PNG, SVG and PDF, at the size the browser asks f
   png <- draw_figure(file.path(dir, "a.png"), image("png", width = 400, height = 300, ratio = 2), draw)
   svg <- draw_figure(file.path(dir, "a.svg"), image("svg", width = 400, height = 300), draw)
   pdf <- draw_figure(file.path(dir, "a.pdf"), image("pdf", width = 400, height = 300), draw)
+  tif <- draw_figure(file.path(dir, "a.tiff"), image("tiff", width = 400, height = 300, ratio = 2), draw)
 
-  for (f in c(png, svg, pdf)) expect_gt(file.size(f), 1000)
+  for (f in c(png, svg, pdf, tif)) expect_gt(file.size(f), 1000)
+
+  # The TIFF has the PNG's pixels (little-endian, LZW).
+  expect_identical(readBin(tif, "raw", 4), as.raw(c(0x49, 0x49, 0x2a, 0x00)))
+  img <- ragg_tiff_size(tif)
+  expect_identical(img, c(800, 600))
 
   cairo <- has_cairo()
 
@@ -213,6 +219,8 @@ test_that("a figure is drawn as PNG, SVG and PDF, at the size the browser asks f
   head <- readLines(svg, n = 5, warn = FALSE)
   expect_match(paste(head, collapse = ""), "width='400(\\.00)?pt'|width='300(\\.00)?pt'")
   expect_match(paste(readLines(svg, warn = FALSE), collapse = ""), figure_font(), fixed = TRUE)
+  # Its text is text, to edit.
+  expect_match(paste(readLines(svg, warn = FALSE), collapse = ""), "<text", fixed = TRUE)
   expect_identical(rawToChar(readBin(pdf, "raw", 5)), "%PDF-")
   pdf_bytes <- readBin(pdf, "raw", file.size(pdf))
   pdf_text  <- rawToChar(pdf_bytes[pdf_bytes >= as.raw(0x20) & pdf_bytes < as.raw(0x7f)])   # its ASCII, whatever the locale
@@ -231,7 +239,9 @@ test_that("a download is the same figure, redrawn from the cache in another form
 
   svg <- run_page(op, image = list(format = "svg", width = 600, height = 480))
   pdf <- run_page(op, image = list(format = "pdf", width = 600, height = 480))
+  tif <- run_page(op, image = list(format = "tiff", width = 600, height = 480))
   expect_identical(length(cache_keys(op, "step")), n)
+  expect_match(tif$image_url, "\\.tiff$")
 
   expect_match(svg$image_url, "\\.svg$")
   expect_match(pdf$image_url, "\\.pdf$")
@@ -462,3 +472,4 @@ test_that("a value mieco chose reads compactly in its control", {
   expect_match(prep, "const read = () => (route.value === 'auto' ? undefined", fixed = TRUE)
   expect_match(prep, "...(d ? { depth: d } : {})", fixed = TRUE)
 })
+

@@ -222,9 +222,10 @@ body.nav-closed #nav { display: none; }
 .account-about { display: flex; flex-direction: column; gap: 2px; }
 .account-about:empty { display: none; }
 .menu-items { display: flex; flex-direction: column; padding: 5px; }
-.menu-items [role="menuitem"] { display: flex; align-items: center; gap: 10px; font: inherit; font-size: 13.5px; text-align: left; text-decoration: none; color: var(--text); background: none; border: 0; border-radius: var(--radius); padding: 7px 9px; cursor: pointer; }
-.menu-items [role="menuitem"]:hover, .menu-items [role="menuitem"]:focus-visible { background: #eef2f8; }
-.menu-items [role="menuitem"] > i:first-child { width: 16px; text-align: center; color: var(--navy-3); font-size: 13px; }
+.menu-items [role="menuitem"], .menu-items [role="menuitemradio"] { display: flex; align-items: center; gap: 10px; font: inherit; font-size: 13.5px; text-align: left; text-decoration: none; color: var(--text); background: none; border: 0; border-radius: var(--radius); padding: 7px 9px; cursor: pointer; }
+.menu-items [role="menuitem"]:hover, .menu-items [role="menuitem"]:focus-visible,
+.menu-items [role="menuitemradio"]:hover, .menu-items [role="menuitemradio"]:focus-visible { background: #eef2f8; }
+.menu-items [role="menuitem"] > i:first-child, .menu-items [role="menuitemradio"] > i:first-child { width: 16px; text-align: center; color: var(--navy-3); font-size: 13px; }
 .menu-outside { margin-left: auto; font-size: 10px; opacity: .55; }
 .menu-divider { height: 1px; background: var(--line-soft); margin: 5px 0; }
 #topbar .btn, #topbar select, #topbar .tag { flex: none; }
@@ -1215,11 +1216,15 @@ table.data thead td .palette-btn { width: 24px; height: 22px; margin-left: 4px; 
 /* A button that is only an icon (keep, download): square, its tooltip says what it does. */
 .btn.icon-only { width: 32px; height: 30px; padding: 0; justify-content: center; font-size: 14px; }
 
-/* The Download dialog: the figure, in a format and size; or the other files. */
-.download-dialog { display: flex; flex-direction: column; gap: 16px; }
-.download-dialog h3 { margin: 0 0 8px; font-size: 13px; color: var(--text-soft); text-transform: uppercase; letter-spacing: .04em; }
-.download-fields { display: grid; grid-template-columns: max-content minmax(0, 1fr); align-items: center; gap: 8px 12px; margin-bottom: 12px; }
-.download-fields label { font-weight: 500; font-size: 13px; }
+/* The figure's download (js/pages/analysis.js): the button, and joined to
+   it an arrow for the format (PNG, SVG, PDF, TIFF), ticked when chosen. */
+.download-split { display: flex; align-items: stretch; }
+.download-split > .btn.icon-only { border-top-right-radius: 0; border-bottom-right-radius: 0; }
+.download-split > .menu { display: flex; position: relative; }
+.download-split .menu-button.download-more { height: 30px; padding: 0 6px; border: 1px solid var(--line); border-left: 0; border-radius: 0 var(--radius) var(--radius) 0; background: #fff; color: var(--navy-3); }
+.download-split .menu-button.download-more:hover, .download-split .menu-button.download-more[aria-expanded="true"] { background: #eef2f8; border-color: var(--line); }
+.download-split .menu-button.download-more .menu-caret { opacity: .8; }
+.download-split .menu-popup { right: 0; left: auto; min-width: 110px; }
 
 
 /* ---- Guided Analysis ----------------------------------------------------- */

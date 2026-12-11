@@ -2,20 +2,29 @@
 # Drawing a page's figure to a file (in a worker).
 #
 # mieco draws with base graphics onto whatever device is open. atima opens
-# one of three, all of which find fonts the same way (through fontconfig or
+# one of four, all of which find fonts the same way (through fontconfig or
 # systemfonts) so that one family is used in all of them:
 #
 #  * PNG, for the screen: `ragg::agg_png()`;
+#  * TIFF: `ragg::agg_tiff()`, LZW-compressed, as the PNG is drawn (the
+#    same pixels, resolution and fonts);
 #  * SVG: `svglite::svglite()`;
 #  * PDF: `grDevices::cairo_pdf()`. An R whose cairo does not load (macOS
 #    without XQuartz) has only `grDevices::pdf()`, which knows its own short list of
 #    families: there a PDF is drawn in Helvetica.
 #
 # The browser says how large the figure is on the screen, in CSS pixels,
-# and the screen's pixel ratio. A PNG is drawn with that many device pixels
-# per CSS pixel (and a resolution of 96 per inch times the ratio, so that
-# text keeps its size); an SVG or PDF is the same size at 96 CSS pixels to
-# the inch, so a download looks like what was on the screen.
+# which is its physical size at 96 to the inch (`width` / 96 inches), the
+# pixels of the screen to each (`ratio`), and the text's scale (`zoom`). So:
+#
+#   inches      = width / 96 (and height / 96), in every format;
+#   pixels      = width x ratio (PNG, TIFF), at res = 96 x ratio dots to the
+#                 inch, which the file says (a 300 dpi download has a ratio
+#                 of 300 / 96);
+#   text        = 12 pt x cex x zoom at that physical size: ragg's and
+#                 svglite's `scaling`, cairo_pdf()'s `pointsize` (12 x zoom).
+#
+# A download is the picture on screen, with as many pixels as asked.
 #______________________________________________________________________________
 
 
@@ -60,32 +69,36 @@ has_cairo <- function () {
 #'
 #' @param path   The file to write.
 #' @param image  From `check_image()`: `list(format, width, height, ratio,
-#'               zoom)`. The figure is drawn `width` / (96 x `zoom`) inches
-#'               wide, so a zoom of 2 draws its text twice as large against
-#'               the same pixels; a PNG has `ratio` pixels to each.
+#'               zoom)`. The figure is `width` / 96 inches wide; a zoom of 2
+#'               draws its text (and symbols) twice as large; a PNG or TIFF
+#'               has `ratio` pixels to each of `width`.
 #' @param draw   A function of no arguments that draws the figure.
 #' @return `path`, invisibly.
 #' @noRd
 draw_figure <- function (path, image, draw) {
 
   zoom   <- image[['zoom']] %||% 1
-  w_in   <- image[['width']]  / (96 * zoom)
-  h_in   <- image[['height']] / (96 * zoom)
+  w_in   <- image[['width']]  / 96
+  h_in   <- image[['height']] / 96
+  res    <- 96 * image[['ratio']]
   family <- figure_font()
 
   switch(
     EXPR = image[['format']],
     png  = ragg::agg_png(
       filename = path, units = "in", width = w_in, height = h_in,
-      res = 96 * zoom * image[['ratio']], background = "white" ),
+      res = res, scaling = zoom, background = "white" ),
+    tiff = ragg::agg_tiff(
+      filename = path, units = "in", width = w_in, height = h_in,
+      res = res, scaling = zoom, background = "white", compression = "lzw" ),
     svg  = svglite::svglite(
-      filename = path, width = w_in, height = h_in, bg = "white",
+      filename = path, width = w_in, height = h_in, bg = "white", scaling = zoom,
       system_fonts = list(sans = family) ),
     pdf  = if (has_cairo()) {
-      grDevices::cairo_pdf(filename = path, width = w_in, height = h_in, bg = "white", family = family)
+      grDevices::cairo_pdf(filename = path, width = w_in, height = h_in, bg = "white", family = family, pointsize = 12 * zoom)
     } else {
       family <- "Helvetica"
-      grDevices::pdf(file = path, width = w_in, height = h_in, bg = "white", family = family, useDingbats = FALSE)
+      grDevices::pdf(file = path, width = w_in, height = h_in, bg = "white", family = family, useDingbats = FALSE, pointsize = 12 * zoom)
     })
 
   device <- grDevices::dev.cur()

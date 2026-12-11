@@ -158,7 +158,7 @@ test_that("a page's downloads: the figure's parts as files, safe names, and a zi
   expect_match(readme, "Page:        Compare (Alpha diversity)", fixed = TRUE)
   expect_match(readme, sprintf("ATIMA %s, mieco %s, R %s", packageVersion("atima"), packageVersion("mieco"), getRversion()), fixed = TRUE)
   expect_match(readme, "Diversity test: alpha_test(test = 'alpha_kruskal', groups = 'Body Site')", fixed = TRUE)
-  expect_match(readme, "672 x 480 pixels", fixed = TRUE)
+  expect_match(readme, "7.00 x 5.00 inches", fixed = TRUE)
   expect_identical(readBin(file.path(dir, "compare.pdf"), "raw", 4), charToRaw("%PDF"))
 
   # A table the page does not have; a request that needs settings.

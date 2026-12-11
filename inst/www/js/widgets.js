@@ -547,7 +547,7 @@ export function menu({ face, label, kind = '', header = null, items = [] }) {
   const popup = h('div.menu-popup', { hidden: true }, head, list);
   const root  = h('div.menu', btn, popup);
 
-  const entries = () => [...list.querySelectorAll('[role="menuitem"]')];
+  const entries = () => [...list.querySelectorAll('[role="menuitem"], [role="menuitemradio"]')];
 
   function close(refocus = false) {
     if (popup.hidden) return;
@@ -562,12 +562,15 @@ export function menu({ face, label, kind = '', header = null, items = [] }) {
     head.hidden = !head.childNodes.length;
     fill(list, items.filter(Boolean).map(item => {
       if (item === 'divider') return h('div.menu-divider', { role: 'separator' });
-      const inside = [item.icon ? icon(item.icon) : h('i'), h('span', item.label),
+      // An item that is one of a set of choices (`checked`) is ticked when it is the one chosen.
+      const choice = item.checked !== undefined;
+      const inside = [choice ? (item.checked ? icon('check') : h('i')) : item.icon ? icon(item.icon) : h('i'), h('span', item.label),
         item.outside ? icon('arrow-up-right-from-square', 'menu-outside') : null];
       return item.href
         ? h('a', { role: 'menuitem', href: item.href, tabindex: -1, onclick: () => close(),
             ...(item.outside ? { target: '_blank', rel: 'noopener noreferrer' } : {}) }, inside)
-        : h('button', { type: 'button', role: 'menuitem', tabindex: -1, onclick: () => { close(true); item.onclick(); } }, inside);
+        : h('button', { type: 'button', role: choice ? 'menuitemradio' : 'menuitem', tabindex: -1, 'aria-checked': choice ? String(!!item.checked) : null,
+            onclick: () => { close(true); item.onclick(); } }, inside);
     }));
     popup.hidden = false;
     btn.setAttribute('aria-expanded', 'true');

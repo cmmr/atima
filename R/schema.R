@@ -2117,14 +2117,23 @@ check_image <- function (args) {
 
   if (any(c(out[['width']], out[['height']]) < image_pixels[[1]] | c(out[['width']], out[['height']]) > image_pixels[[2]]))
     stop("asks for an image that is not between ", image_pixels[[1]], " and ", image_pixels[[2]], " pixels on each side")
-  if (out[['ratio']] < 1 || out[['ratio']] > 4) stop("has a pixel ratio outside 1 to 4")
+  # A ratio of 600 / 96 is a 600 dpi download.
+  if (out[['ratio']] < 1 || out[['ratio']] > 6.25) stop("has a pixel ratio outside 1 to 6.25")
+  if (out[['format']] %in% c("png", "tiff") && out[['width']] * out[['height']] * out[['ratio']]^2 > image_max_pixels)
+    stop("would be ", format(round(out[['width']] * out[['height']] * out[['ratio']]^2 / 1e6), big.mark = ","),
+         " million pixels, more than ", image_max_pixels / 1e6, " million: choose a lower resolution or a smaller size")
   if (out[['zoom']] < 0.25 || out[['zoom']] > 4) stop("has a zoom outside 0.25 to 4")
 
   out
 }
 
-image_formats  <- c("png", "svg", "pdf")
+image_formats  <- c("png", "svg", "pdf", "tiff")
+# The figures a zip of a result or of the Report holds: TIFF is for a
+# download of its own.
+zip_formats    <- c("png", "svg", "pdf")
 # `zoom`: the text's size, the device's dots per inch over 96 (2 doubles
 # it against the same pixels: the plot is drawn at half the inches).
 image_defaults <- list(format = "png", width = 720, height = 576, ratio = 1, zoom = 1)
 image_pixels   <- c(150, 4000)
+# The most pixels a PNG or TIFF may have: 7,000 by 7,000 or so.
+image_max_pixels <- 50e6

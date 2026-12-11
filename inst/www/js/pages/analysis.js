@@ -20,7 +20,7 @@
 
 import { h, fill, icon, button, downloadButton, debounce, download, newId } from '../dom.js';
 import { call, abortJobs } from '../api.js';
-import { notify, showError, spinner, dialog, bugReport, errorText, isFailure } from '../widgets.js';
+import { notify, showError, spinner, dialog, menu, bugReport, errorText, isFailure } from '../widgets.js';
 import { controlList, selector, UNSET } from '../controls.js';
 import { localTable } from '../tables.js';
 import { chooseTable, tableKey } from '../table-fit.js';
@@ -47,8 +47,31 @@ const stepTitle = step => step.title || STEP_TITLES[step.name] || step.name.char
 /** A button that is only an icon; what it does is its tooltip and its name. */
 const iconButton = (ico, label, onclick) => h('button.btn.icon-only', { type: 'button', title: label, 'aria-label': label, onclick }, icon(ico));
 
-// Where the browser keeps the Download dialog's last format and size.
+// Where the browser keeps the figure's download format and, for a PNG or
+// TIFF, its resolution, for every page and every visit (PNG at 300 dpi
+// until chosen).
 const DOWNLOAD_KEY = 'atima.download';
+const FORMATS = ['png', 'svg', 'pdf', 'tiff'];
+const RASTER  = ['png', 'tiff'];
+const DPIS    = [300, 600];
+// The most pixels a PNG or TIFF may have (`image_max_pixels`, R/schema.R).
+const MAX_PIXELS = 50e6;
+
+function downloadPrefs() {
+  let saved = null;
+  try { saved = JSON.parse(window.localStorage.getItem(DOWNLOAD_KEY)); } catch { /* no storage */ }
+  saved = saved || {};
+  return { format: FORMATS.includes(saved.format) ? saved.format : 'png', dpi: DPIS.includes(saved.dpi) ? saved.dpi : 300 };
+}
+
+/** The format a figure downloads in. */
+export const downloadFormat = () => downloadPrefs().format;
+/** The resolution of a PNG or TIFF download, in dots per inch. */
+export const downloadDpi = () => downloadPrefs().dpi;
+
+function setDownloadPrefs(change) {
+  try { window.localStorage.setItem(DOWNLOAD_KEY, JSON.stringify({ ...downloadPrefs(), ...change })); } catch { /* not remembered */ }
+}
 
 /** A fresh set of settings. */
 const blank = () => ({ values: {}, on: {}, plot: null, plotValues: {}, preparation: null, size: null });
@@ -151,24 +174,28 @@ export function show(container, id, settings = null, embed = null) {
   new ResizeObserver(() => fitTabs()).observe(tabBar);
   let   tab    = 'figure';
 
-  // What to download, chosen in the Download dialog (`openDownloads()`),
-  // and kept for the next time it opens: the figure's file format, and
-  // its size in the file, as on screen or a size for print (a PNG at 300
-  // pixels to the inch).
-  const formatId = newId('dl-format'), sizeId = newId('dl-size');
-  const format = h('select', { id: formatId },
-    h('option', { value: 'png' }, 'PNG (picture)'),
-    h('option', { value: 'svg' }, 'SVG (editable vector)'),
-    h('option', { value: 'pdf' }, 'PDF (vector)'));
-  const SIZES = { screen: null, small: [3.5, 3], medium: [7, 5], large: [10, 7.5] };
-  const size = h('select', { id: sizeId },
-    h('option', { value: 'screen' }, 'As on screen'),
-    h('option', { value: 'small' }, '3.5 \u00d7 3 in'),
-    h('option', { value: 'medium' }, '7 \u00d7 5 in'),
-    h('option', { value: 'large' }, '10 \u00d7 7.5 in'));
-  for (const el of [format, size]) el.addEventListener('change', rememberDownload);
-  const downloadBtn = iconButton('download', 'Download the figure', openDownloads);
+  // The figure's download: one click, in the format chosen last (the arrow
+  // beside it: PNG, SVG, PDF or TIFF, and for a PNG or TIFF 300 or 600 dpi,
+  // kept in this browser), the picture on screen at its physical size (the
+  // box's, or the one set by hand, with its text scale).
+  const downloadBtn = iconButton('download', '', downloadFigure);
   downloadBtn.disabled = true;
+  const sayFormat = () => {
+    const f = downloadFormat();
+    const said = `Download (${f.toUpperCase()}${RASTER.includes(f) ? `, ${downloadDpi()} dpi` : ''})`;
+    downloadBtn.title = said;
+    downloadBtn.setAttribute('aria-label', said);
+  };
+  sayFormat();
+  const formatMenu = menu({ face: null, label: 'Download format and resolution', kind: 'download-more',
+    items: [
+      ...FORMATS.map(f => ({ label: f.toUpperCase(), get checked() { return downloadFormat() === f; },
+        onclick: () => { setDownloadPrefs({ format: f }); sayFormat(); } })),
+      'divider',
+      // The resolution is a PNG's or TIFF's; a PDF or SVG is vector.
+      ...DPIS.map(d => ({ get label() { return RASTER.includes(downloadFormat()) ? `${d} dpi` : `${d} dpi (PNG, TIFF)`; },
+        get checked() { return downloadDpi() === d; }, onclick: () => { setDownloadPrefs({ dpi: d }); sayFormat(); } })) ] });
+  const downloadSplit = h('div.download-split', { role: 'group', 'aria-label': 'Download the figure' }, downloadBtn, formatMenu);
   // Keeping the result for the project's Report.
   let keptId = null, visitId = null;
   const keepBtn = iconButton('bookmark', 'Keep this result, with its settings, for the project\'s Report', toggleKeep);
@@ -179,7 +206,7 @@ export function show(container, id, settings = null, embed = null) {
   // the Table's, Methods' or R code's, which have their own CSV and Copy.
   // (Keeping keeps the whole result, its settings: from the figure's tab,
   // where a page opens.)
-  figureHead.append(h('div.plot-tools', embed ? null : keepBtn, sizeBtn, downloadBtn));
+  figureHead.append(h('div.plot-tools', embed ? null : keepBtn, sizeBtn, downloadSplit));
 
   //___________________________________________________________________________
   // Right: controls
@@ -659,12 +686,15 @@ export function show(container, id, settings = null, embed = null) {
   /** The plot's size set by hand: this page's own (a bookmark's), else every plot's; null to fill the box. */
   function manualSize() { return st.size || Z.readSize(); }
 
-  /** The image settings of a download: the size chosen, at 96 CSS pixels to the inch, with the text's zoom. */
+  /**
+   * The image settings of a download: what is on screen (`imageArgs()`),
+   * the same physical size and text scale; a PNG or TIFF at the resolution
+   * chosen (its `ratio`: dpi / 96 pixels to each CSS pixel), whatever the
+   * screen's.
+   */
   function downloadImage(fmt) {
-    const inches = SIZES[size.value];
-    if (!inches) return imageArgs(fmt);
-    const m = manualSize();
-    return { format: fmt, width: Math.round(inches[0] * 96), height: Math.round(inches[1] * 96), ratio: 300 / 96, ...(m ? { zoom: m.z } : {}) };
+    const img = imageArgs(fmt);
+    return { ...img, ratio: RASTER.includes(fmt) ? downloadDpi() / 96 : 1 };
   }
 
   //___________________________________________________________________________
@@ -1081,51 +1111,22 @@ export function show(container, id, settings = null, embed = null) {
   }
 
   async function downloadFigure() {
-    const fmt  = format.value;
+    const fmt  = downloadFormat();
+    const img  = downloadImage(fmt);
+    // A raster too large to make is said here, not left to the server.
+    if (RASTER.includes(fmt) && img.width * img.height * img.ratio ** 2 > MAX_PIXELS) {
+      notify(`At ${downloadDpi()} dpi this figure would be more than ${MAX_PIXELS / 1e6} million pixels. Choose 300 dpi, or a smaller size.`, 'error');
+      return;
+    }
     const note = notify(`Preparing the ${fmt.toUpperCase()} file...`, 'info', { ms: 0 });
     note.classList.add('working');
     try {
-      const resp = await call('/api/page/run', { page: id, request: S.request(schema, { ...st, plot: askedPlot() }, said()), image: downloadImage(fmt) });
+      const resp = await call('/api/page/run', { page: id, request: S.request(schema, { ...st, plot: askedPlot() }, said()), image: img });
       const pl = resp.plot || {};
       download(resp.image_url, `${resp.filename || id}_${pl.type || 'figure'}.${fmt}`);
     }
     catch (err) { showError(err); }
     finally { note.remove(); }
-  }
-
-  // The format and size chosen last, on any page, are the ones the Download
-  // dialog opens with (kept in the browser, key `atima.download`).
-  function rememberDownload() {
-    try { window.localStorage.setItem(DOWNLOAD_KEY, JSON.stringify({ format: format.value, size: size.value })); }
-    catch { /* no storage: not remembered */ }
-  }
-
-  function recallDownload() {
-    let saved = null;
-    try { saved = JSON.parse(window.localStorage.getItem(DOWNLOAD_KEY)); } catch { /* no storage */ }
-    if (!saved) return;
-    for (const [el, v] of [[format, saved.format], [size, saved.size]])
-      if ([...el.options].some(o => o.value === v)) el.value = v;
-  }
-
-  /**
-   * The Download dialog: the figure, in the format and size chosen, and
-   * nothing else. A table is downloaded from the Table tab (its CSV
-   * button), the Methods and the R code are copied from their tabs.
-   */
-  function openDownloads() {
-    recallDownload();
-    const start = (e, fn) => { e.currentTarget.closest('dialog').close(); fn(); };
-    dialog({
-      title: 'Download the figure',
-      body: h('div.download-dialog',
-        h('section',
-          h('div.download-fields',
-            h('label', { for: formatId }, 'Format'), format,
-            h('label', { for: sizeId }, 'Size'), size),
-          h('button.btn.primary', { type: 'button', onclick: e => start(e, downloadFigure) }, icon('image'), h('span', 'Download figure')))),
-      buttons: [{ label: 'Close', value: null }],
-    });
   }
 
   /** The request for the settings on screen, with the size of the figure. */

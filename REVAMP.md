@@ -1929,3 +1929,21 @@ most of the gaps atima had worked around (the list sent to mieco, items
   "A column chosen on a page: Ask / Always make it the default / Never"
   stays, kept in this browser. The page behind follows once, when the
   window closes (as for every tab, since Counts).
+
+- **2026-12-11, the figure's download: one click.** The Download dialog is
+  gone. The download button downloads the figure at once, the picture on
+  screen at its physical size (the box's, or the one set by hand, with its
+  text scale); the arrow joined to it chooses the format (PNG, SVG, PDF,
+  TIFF) and, for a PNG or TIFF, the resolution (300 or 600 dpi), each
+  ticked, kept in this browser (`atima.download`, PNG at 300 dpi at
+  first). The button's tooltip names them ("Download (PNG, 300 dpi)").
+  TIFF is new: `ragg::agg_tiff()`, LZW, the PNG's fonts. The model of a
+  figure (R/figures.R): inches = CSS pixels / 96 in every format; a raster
+  has `ratio` pixels to each (the screen's on screen, dpi / 96 in a
+  download) at res = 96 x ratio, which the file records; the text scale
+  is ragg's and svglite's `scaling` and cairo_pdf()'s `pointsize` (12 x
+  scale), so it never changes a file's size. A PNG or TIFF of more than 50
+  million pixels is refused, in the browser and by `check_image()`. The
+  zips of a result and of the Report hold PNG, SVG and PDF as before. The
+  dialog's print sizes (3.5 x 3, 7 x 5, 10 x 7.5 in) are dropped: the Size
+  dialog sets any size, in px, in, cm or mm.

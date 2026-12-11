@@ -110,7 +110,7 @@ work_report <- function (ctx, file, out_dir, items, what, tried = NULL, project 
   for (i in which(ok)) {
     it   <- items[[i]]
     stem <- sprintf("%02d-%s", i, safe_filename(labels[[i]], it[['page']]))
-    for (fmt in image_formats) {
+    for (fmt in zip_formats) {
       fig <- if (fmt == "png") made[[i]] else report_make(ctx, file, out_dir, it, code_file, format = fmt)
       if (is.null(fig[['error']])) file.copy(file.path(out_dir, fig[['file']]), file.path(dir, "figures", paste0(stem, ".", fmt)))
     }
