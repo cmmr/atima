@@ -558,18 +558,19 @@ label.inline { display: flex; align-items: center; gap: 7px; font-weight: 400; f
 /* Warnings from the run, above the figure. */
 .page-warnings { margin: 0 0 8px; padding: 6px 10px; background: var(--warn-soft); color: var(--warn); border-radius: var(--radius); font-size: 12.5px; }
 .page-warnings p { margin: 0; }
-/* What the figure is for (js/plot-about.js): quiet text over the figure,
-   one line cut with an ellipsis, all of it, or folded to its caret; the
-   one line keeps the height it always has, so the figure does not move. */
-.plot-about { flex: none; display: flex; align-items: flex-start; gap: 6px; margin: 0 0 6px; min-height: 20px; color: var(--text-soft); font-size: 12.5px; line-height: 20px; }
+/* The row over the figure (js/pages/analysis.js, `figureHead`): what the
+   figure is for (js/plot-about.js) on the left, quiet text, one line cut
+   with an ellipsis and "more...", or all of it with "less"; the figure's
+   tools on the right, over its right edge. The row is as high as the tools
+   with or without the text, so that the figure keeps its size. */
+.figure-head { flex: none; display: flex; align-items: flex-start; gap: 12px; min-height: 30px; margin: 0 0 6px; }
+.plot-about { flex: 1 1 auto; min-width: 0; padding-top: 5px; color: var(--text-soft); font-size: 12.5px; line-height: 20px; }
 .plot-about[hidden] { display: none; }
-.plot-about-text { flex: 1; min-width: 0; margin: 0; }
-.plot-about[data-show="line"] .plot-about-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.plot-about[data-show="none"] { justify-content: flex-end; }
-.plot-about-tools { flex: none; display: flex; gap: 2px; }
-.plot-about-btn { width: 22px; height: 20px; padding: 0; border: 1px solid transparent; border-radius: var(--radius); background: none; color: var(--text-soft); font-size: 11px; cursor: pointer; }
-.plot-about-btn:hover { background: rgb(0 30 64 / 6%); color: var(--navy-2); }
-.plot-about-btn[hidden] { display: none; }
+.plot-about[data-show="line"] { display: flex; align-items: baseline; }
+.plot-about[data-show="line"] > .plot-about-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.plot-about-link { flex: none; margin: 0 0 0 4px; padding: 0 2px; border: 0; border-radius: 3px; background: none; font: inherit; color: var(--accent); cursor: pointer; }
+.plot-about-link:hover { text-decoration: underline; }
+.plot-about-link[hidden] { display: none; }
 /* A plot's "Colors": the groups' colors, and the editor a click away. */
 .colors-button { display: inline-flex; align-items: center; gap: 7px; min-height: 30px; padding: 3px 8px; border: 1px solid var(--line); border-radius: var(--radius); background: #fff; font: inherit; font-size: 13px; cursor: pointer; max-width: 100%; }
 .colors-button:hover { background: #eef2f8; }

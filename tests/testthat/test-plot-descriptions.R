@@ -93,15 +93,29 @@ test_that("how much of the description shows is the user's choice, kept for ever
 
   js <- about_js()
   expect_identical(js$get("ABOUT_KEY"), "atima.plotAbout")
-  expect_identical(js$get("[aboutState(null), aboutState(undefined), aboutState(0), aboutState(2), aboutState(7), aboutState('x')]"), c(1L, 1L, 0L, 2L, 1L, 1L))
+  # One line, or all of it; a 0 kept from when it could be folded away to
+  # nothing is one line now.
+  expect_identical(js$get("[aboutState(null), aboutState(undefined), aboutState(0), aboutState(1), aboutState(2), aboutState(7), aboutState('x')]"), c(1L, 1L, 1L, 1L, 2L, 1L, 1L))
 
   # The page reads and writes it in the browser's storage (not the page's
-  # address), above the figure and under its warnings; folded away, the
-  # text stays for screen readers; the buttons say what they do.
+  # address), above the figure and under its warnings, on the left of the
+  # row the figure's tools end; "more..." and "less" are buttons that say
+  # what they do, and "more..." shows only when the line is cut short.
   src <- paste(readLines(system.file("www", "js", "pages", "analysis.js", package = "atima"), warn = FALSE), collapse = "\n")
-  expect_match(src, "window.localStorage.setItem(ABOUT_KEY", fixed = TRUE)
-  expect_match(src, "h('div.pane.figure-pane', warnings, about, figureBox)", fixed = TRUE)
-  expect_match(src, "aboutText.classList.toggle('sr-only', n === 0);", fixed = TRUE)
-  expect_match(src, "aboutMore.setAttribute('aria-expanded', String(n === 2));", fixed = TRUE)
+  expect_match(src, "window.localStorage.setItem(ABOUT_KEY, JSON.stringify(aboutState(n)));", fixed = TRUE)
+  expect_match(src, "h('div.pane.figure-pane', warnings, figureHead, figureBox)", fixed = TRUE)
+  expect_match(src, "figureHead.append(h('div.plot-tools', embed ? null : keepBtn, downloadBtn));", fixed = TRUE)
+  expect_match(src, "'aria-controls': aboutId, 'aria-expanded': 'false',", fixed = TRUE)
+  expect_match(src, "'aria-controls': aboutId, 'aria-expanded': 'true',", fixed = TRUE)
+  expect_match(src, "onclick: () => setAbout(2) }, 'more\\u2026');", fixed = TRUE)
+  expect_match(src, "onclick: () => setAbout(1) }, 'less');", fixed = TRUE)
+  expect_match(src, "aboutMore.hidden = aboutText.scrollWidth <= aboutText.clientWidth;", fixed = TRUE)
+  expect_no_match(src, "plot-about-btn|plot-about-tools|sr-only', n === 0")
   expect_no_match(src, "ABOUT_KEY[^\n]*buildHash", perl = TRUE)
+  # The tools are the figure's: not in the tab bar.
+  tabs <- sub("(?s).*function drawTabs\\(plots\\) \\{(.*?)\n  \\}\n.*", "\\1", src, perl = TRUE)
+  expect_no_match(tabs, "plot-tools", fixed = TRUE)
+  css <- paste(readLines(system.file("www", "css", "app.css", package = "atima"), warn = FALSE), collapse = "\n")
+  expect_match(css, ".figure-head { flex: none; display: flex; align-items: flex-start; gap: 12px; min-height: 30px; margin: 0 0 6px; }", fixed = TRUE)
+  expect_no_match(css, "plot-about-btn|plot-about-tools")
 })

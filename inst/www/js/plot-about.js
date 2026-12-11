@@ -1,18 +1,20 @@
 // What a figure is for and how to read it, above the figure: the page's
 // description of the plot (`R/plot-descriptions.R`) with the choices on
-// screen put in. It is one line by default, cut with an ellipsis; its "^"
-// shows it all, its "v" folds it away to nothing but the "^", as the bar
-// of recent pages under the page does. How much shows is the user's
-// choice, kept in this browser for every page. The parts here are pure (no
+// screen put in. It is one line by default, cut with an ellipsis and
+// followed by "more...", which shows it all, followed by "less". How much
+// shows is the user's choice, kept in this browser for every page. The parts here are pure (no
 // page, no imports), so the tests can run them; `pages/analysis.js` draws it.
 
 /** Where the browser keeps how much of the description shows. */
 export const ABOUT_KEY = 'atima.plotAbout';
 
-/** How much shows: 0, only the "^"; 1, one line (the default); 2, all of it. */
+/**
+ * How much shows: 1, one line (the default); 2, all of it. (A 0 kept from
+ * when the text could be folded away to nothing is one line now.)
+ */
 export function aboutState(stored) {
   const n = Number(stored);
-  return stored !== null && stored !== undefined && Number.isInteger(n) && n >= 0 && n <= 2 ? n : 1;
+  return stored !== null && stored !== undefined && n === 2 ? 2 : 1;
 }
 
 /** A value for the text: words, or null for none (nothing, an empty list, "undefined"). */

@@ -495,7 +495,7 @@ test_that("what was chosen automatically is in the controls, and nowhere else", 
   analysis <- read_text(www("js", "pages", "analysis.js"))
   # No note under the figure: one that came with each result changed the
   # figure's box, and the box's ResizeObserver had every figure drawn twice.
-  expect_match(analysis, "h('div.pane.figure-pane', warnings, about, figureBox)", fixed = TRUE)
+  expect_match(analysis, "h('div.pane.figure-pane', warnings, figureHead, figureBox)", fixed = TRUE)
   expect_false(grepl("autoNote", analysis, fixed = TRUE))
   expect_false(grepl("auto-note", read_text(www("css", "app.css")), fixed = TRUE))
   expect_match(analysis, "await confirmRole(guess.wired_from.role, value)", fixed = TRUE)

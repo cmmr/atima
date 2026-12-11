@@ -114,17 +114,26 @@ export function show(container, id, settings = null, embed = null) {
   const tableBody = h('div.table-body'), methodsBody = h('div'), codeBody = h('div');
 
   // What the figure is for and how to read it (`js/plot-about.js`): above
-  // the figure, under its warnings; one line, all of it, or folded away to
-  // its caret, as the user last chose on any page.
+  // the figure, under its warnings, on the left of the row the figure's
+  // tools end; one line with "more..." when it does not fit, or all of it
+  // with "less", as the user last chose on any page.
   const aboutId   = newId('about');
-  const aboutText = h('p.plot-about-text', { id: aboutId });
-  const aboutMore = h('button.plot-about-btn', { type: 'button', 'aria-controls': aboutId, onclick: () => setAbout(aboutNow() + 1) }, icon('chevron-down'));
-  const aboutLess = h('button.plot-about-btn', { type: 'button', 'aria-controls': aboutId, onclick: () => setAbout(aboutNow() - 1) }, icon('chevron-up'));
-  const about     = h('div.plot-about', { hidden: true, role: 'note', 'aria-label': 'About this figure' },
-    aboutText, h('div.plot-about-tools', aboutMore, aboutLess));
+  const aboutText = h('span.plot-about-text', { id: aboutId });
+  const aboutMore = h('button.plot-about-link', { type: 'button', 'aria-controls': aboutId, 'aria-expanded': 'false',
+    title: 'Show all of the description', onclick: () => setAbout(2) }, 'more\u2026');
+  const aboutLess = h('button.plot-about-link', { type: 'button', 'aria-controls': aboutId, 'aria-expanded': 'true',
+    title: 'Show one line of the description', onclick: () => setAbout(1) }, 'less');
+  const about     = h('div.plot-about', { hidden: true, role: 'note', 'aria-label': 'About this figure' }, aboutText, ' ', aboutMore, aboutLess);
+  // The row over the figure: the description, and the figure's tools on
+  // the right (`plotTools`, below). Its height is the tools' whether or not
+  // there is a description or a result, so that the figure's box keeps its
+  // size when a result comes (a new size would draw it again).
+  const figureHead = h('div.figure-head', about);
+  // One line: "more..." only when the line is cut short.
+  new ResizeObserver(() => fitAbout()).observe(about);
 
   const panes = {
-    figure:  h('div.pane.figure-pane', warnings, about, figureBox),
+    figure:  h('div.pane.figure-pane', warnings, figureHead, figureBox),
     table:   h('div.pane.table-pane', tableBody),
     methods: h('div.pane', methodsBody),
     code:    h('div.pane', codeBody) };
@@ -154,6 +163,11 @@ export function show(container, id, settings = null, embed = null) {
   let keptId = null, visitId = null;
   const keepBtn = iconButton('bookmark', 'Keep this result, with its settings, for the project\'s Report', toggleKeep);
   keepBtn.disabled = true;
+  // The figure's tools, over it on the right: they are the figure's, not
+  // the Table's, Methods' or R code's, which have their own CSV and Copy.
+  // (Keeping keeps the whole result, its settings: from the figure's tab,
+  // where a page opens.)
+  figureHead.append(h('div.plot-tools', embed ? null : keepBtn, downloadBtn));
 
   //___________________________________________________________________________
   // Right: controls
@@ -345,8 +359,7 @@ export function show(container, id, settings = null, embed = null) {
       plotTabs.map(plotTab),
       tabButton('table', 'Table', 'table', () => showTab('table'), tab === 'table'),
       tabButton('methods', 'Methods', 'book-open', () => showTab('methods'), tab === 'methods'),
-      tabButton('code', 'R code', 'code', () => showTab('code'), tab === 'code'),
-      h('div.plot-tools', embed ? null : keepBtn, downloadBtn));
+      tabButton('code', 'R code', 'code', () => showTab('code'), tab === 'code'));
     fitTabs();
     for (const [key, pane] of Object.entries(panes)) pane.hidden = key !== tab;
   }
@@ -404,8 +417,9 @@ export function show(container, id, settings = null, embed = null) {
   }
 
   function setAbout(n) {
-    try { window.localStorage.setItem(ABOUT_KEY, JSON.stringify(Math.max(0, Math.min(2, n)))); } catch { /* not remembered */ }
+    try { window.localStorage.setItem(ABOUT_KEY, JSON.stringify(aboutState(n))); } catch { /* not remembered */ }
     drawAbout();
+    (n === 2 ? aboutLess : aboutMore.hidden ? aboutLess : aboutMore).focus();
   }
 
   /**
@@ -453,16 +467,16 @@ export function show(container, id, settings = null, embed = null) {
     if (!text) return;
     const n = aboutNow();
     aboutText.textContent = text;
-    about.dataset.show = ['none', 'line', 'all'][n];
-    // Folded away, the text stays for screen readers.
-    aboutText.classList.toggle('sr-only', n === 0);
-    aboutMore.hidden = n === 2;
-    aboutLess.hidden = n === 0;
-    const label = (el, text) => { el.title = text; el.setAttribute('aria-label', text); };
-    label(aboutMore, n === 0 ? 'Show what this figure shows' : 'Show all of the description');
-    label(aboutLess, n === 2 ? 'Show one line of the description' : 'Hide the description');
-    aboutMore.setAttribute('aria-expanded', String(n === 2));
-    aboutLess.setAttribute('aria-expanded', String(n === 2));
+    about.dataset.show = n === 2 ? 'all' : 'line';
+    aboutLess.hidden = n !== 2;
+    fitAbout();
+  }
+
+  /** One line: "more..." when the line is cut short, none when all of it fits. */
+  function fitAbout() {
+    if (about.hidden || about.dataset.show === 'all') { aboutMore.hidden = about.dataset.show === 'all'; return; }
+    aboutMore.hidden = false;
+    aboutMore.hidden = aboutText.scrollWidth <= aboutText.clientWidth;
   }
 
   /**

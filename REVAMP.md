@@ -1707,3 +1707,15 @@ most of the gaps atima had worked around (the list sent to mieco, items
   one line: when they do not fit, the tabs not chosen keep only their
   icons (`fitTabs()`, class `compact`), with their names as labels and
   tooltips; every tab is as high as a named one, so their rules line up.
+
+- **2026-12-11, the figure's row.** The bookmark (keep) and the download
+  left the tab bar for a row over the figure (`figureHead`), on the right,
+  above the figure's right edge; they are the figure's, so the Table,
+  Methods and R code tabs (with their CSV and Copy) do not show them.
+  Keeping keeps the whole result, from the figure's tab, where a page
+  opens. On the row's left, what the figure is for: one line cut short
+  with "more..." (only when it is cut), or all of it followed by "less";
+  the chevrons and the folded-away state are gone (a stored 0 is one
+  line). The row is as high as the tools with or without a description or
+  a result, so the figure's box keeps its size: one `/api/page/run` per
+  visit.
