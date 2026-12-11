@@ -129,6 +129,7 @@ export function show(container, id, settings = null, embed = null) {
     methods: h('div.pane', methodsBody),
     code:    h('div.pane', codeBody) };
   const tabBar = h('div.tabs', { role: 'tablist' });
+  new ResizeObserver(() => fitTabs()).observe(tabBar);
   let   tab    = 'figure';
 
   // What to download, chosen in the Download dialog (`openDownloads()`),
@@ -322,8 +323,9 @@ export function show(container, id, settings = null, embed = null) {
   function drawTabs(plots) {
     const now = currentPlot();
     const plotTabs = plots.length ? plots : (now ? [{ step: now.step, type: now.type, title: '' }] : []);
+    // Its name is its label too: a tab that shows only its icon (`fitTabs()`) keeps it.
     const tabButton = (key, label, ico, onclick, on, title = null) => h('button', {
-      type: 'button', role: 'tab', 'aria-selected': String(on), title, onclick }, ico ? icon(ico) : null, h('span', label));
+      type: 'button', role: 'tab', 'aria-selected': String(on), 'aria-label': label, title: title || label, onclick }, ico ? icon(ico) : null, h('span', label));
     // A plot's tab: its icon is the plot's star, a button of its own beside
     // the tab (`plotTab()`).
     const plotTab = pl => {
@@ -345,6 +347,7 @@ export function show(container, id, settings = null, embed = null) {
       tabButton('methods', 'Methods', 'book-open', () => showTab('methods'), tab === 'methods'),
       tabButton('code', 'R code', 'code', () => showTab('code'), tab === 'code'),
       h('div.plot-tools', embed ? null : keepBtn, downloadBtn));
+    fitTabs();
     for (const [key, pane] of Object.entries(panes)) pane.hidden = key !== tab;
   }
 
@@ -460,6 +463,16 @@ export function show(container, id, settings = null, embed = null) {
     label(aboutLess, n === 2 ? 'Show one line of the description' : 'Hide the description');
     aboutMore.setAttribute('aria-expanded', String(n === 2));
     aboutLess.setAttribute('aria-expanded', String(n === 2));
+  }
+
+  /**
+   * The tabs stay on one line: when they do not fit, the tabs not chosen
+   * keep only their icons (their names are their tooltips), as a narrow
+   * window has them; when even that does not fit, the row scrolls.
+   */
+  function fitTabs() {
+    tabBar.classList.remove('compact');
+    if (tabBar.scrollWidth > tabBar.clientWidth + 1) tabBar.classList.add('compact');
   }
 
   /**

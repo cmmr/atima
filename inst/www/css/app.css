@@ -120,10 +120,14 @@ code, pre { font-family: var(--mono); font-size: 12.5px; }
   .plot-tab.active > .tab-star:not(.on) > .fa-chart-simple { display: none; }
   .plot-tab.active > .tab-star:not(.on) > .fa-star { display: inline; }
 }
-/* Guided Analysis, a section of its own under the search box, a link like
-   an area's heading (no chevron: it opens a page); then "Explore", over
-   the analysis areas, with the line between sections above it. */
-.nav-heading { margin: 12px 0 2px; padding-top: 8px; border-top: 1px solid rgb(255 255 255 / 12%); }
+/* Guided Analysis, a row of its own under the search box, a link like an
+   area's heading (no chevron: it opens a page), outside the links that
+   scroll. It is as high as an analysis page's tabs beside it (--tabs-h,
+   its rule under it included), so that its rule continues theirs, as the
+   search box's continues the top bar's. Then "Explore", over the areas. */
+#nav-guided { flex: none; box-sizing: border-box; height: var(--tabs-h); display: flex; align-items: center; padding: 0 6px 0 8px; border-bottom: 1px solid rgb(255 255 255 / 12%); }
+#nav-guided > .nav-link { flex: 1; min-width: 0; }
+.nav-heading { margin: 0 0 2px; }
 .nav-heading > span { display: block; padding: 0 10px 4px; font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: rgb(255 255 255 / 55%); }
 .nav-guided > .nav-link { font-weight: 600; }
 
@@ -638,7 +642,15 @@ dialog.wide:has(.roles-dialog) { width: min(760px, 94vw); }
 .tabs button[role="tab"] { font: inherit; font-size: 13px; font-weight: 600; display: inline-flex; gap: 7px; align-items: center; padding: 8px 14px; border: 0; background: none; cursor: pointer; color: var(--text-soft); border-bottom: 2px solid transparent; margin-bottom: -1px; }
 .tabs button[aria-selected="true"] { color: var(--navy-2); border-bottom-color: var(--navy-2); }
 .tabs button[role="tab"] { white-space: nowrap; }
-.plot-tools { margin-left: auto; display: flex; gap: 6px; padding-bottom: 6px; flex: none; }
+.plot-tools { margin-left: auto; display: flex; gap: 6px; flex: none; }
+/* On one line: when the tabs do not fit, those not chosen keep only their
+   icons (`fitTabs()`), as in a narrow window. */
+.analysis .tabs { flex-wrap: nowrap; align-items: flex-end; }
+/* Every tab as high as one with its name, so that their rules line up. */
+.analysis .tabs button[role="tab"] { min-height: 37px; }
+.tabs.compact button[role="tab"][aria-selected="false"] > span { display: none; }
+.tabs.compact button[role="tab"] { padding-left: 10px; padding-right: 10px; }
+.tabs.compact .plot-tab > button[role="tab"] { padding-left: 35px; }
 .plot-tools select { width: auto; }
 .pane { flex: 1; min-height: 0; overflow: auto; padding: 14px; }
 .figure-pane { display: flex; flex-direction: column; overflow: hidden; }

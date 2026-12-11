@@ -772,9 +772,9 @@ test_that("Guided Analysis is a section of its own above Explore, and its steppe
   expect_match(main, "guided:   { show: guided.show }", fixed = TRUE)
   # Its own section, under the search box and above Explore, styled as an
   # area's heading, not as a button.
-  expect_match(main, "h('div.nav-guided', navLink('#/guided', 'Guided Analysis', 'route',", fixed = TRUE)
+  expect_match(main, "fill(guide, navLink('#/guided', 'Guided Analysis', 'route',", fixed = TRUE)
   expect_match(main, "h('div.nav-heading', h('span', 'Explore')),\n    groups,", fixed = TRUE)
-  expect_lt(regexpr("div.nav-guided", main, fixed = TRUE), regexpr("div.nav-heading", main, fixed = TRUE))
+  expect_lt(regexpr("fill(guide,", main, fixed = TRUE), regexpr("div.nav-heading", main, fixed = TRUE))
   css <- read_text(www("css", "app.css"))
   expect_match(css, ".nav-guided > .nav-link { font-weight: 600; }", fixed = TRUE)
   expect_no_match(css, ".nav-heading > .nav-link", fixed = TRUE)
@@ -1208,7 +1208,7 @@ test_that("the search box is a combobox above the navigation, reached by / or Ct
   main   <- read_text(www("js", "main.js"))
   index  <- read_text(www("index.html"))
 
-  expect_match(index, '<div id="nav-search"></div>\n    <nav id="nav-links"', fixed = TRUE)
+  expect_match(index, '<div id="nav-search"></div>\n    <div id="nav-guided" class="nav-guided"></div>\n    <nav id="nav-links"', fixed = TRUE)
   expect_match(main, "startSearch(document.getElementById('nav-search'), {", fixed = TRUE)
   expect_match(main, "openNav: () => { if (!navIsOpen()) setNav(true); },", fixed = TRUE)
 
@@ -1371,4 +1371,25 @@ test_that("the Table tab shows one table at a time, as long as fits, with its CS
   results <- read_text(www("js", "results.js"))
   expect_match(results, "button('Copy', () => copyText(plain, 'Methods copied.')", fixed = TRUE)
   expect_match(results, "button('Copy', () => copyText(text, 'Code copied.')", fixed = TRUE)
+})
+
+
+test_that("Guided Analysis ends where an analysis page's tabs end, and the tabs stay on one line", {
+
+  css      <- read_text(www("css", "app.css"))
+  analysis <- read_text(www("js", "pages", "analysis.js"))
+
+  # A row of its own, outside the links that scroll, as high as the tabs
+  # (--tabs-h, its rule included), as the search box is as high as the bar.
+  expect_match(css, "#nav-guided { flex: none; box-sizing: border-box; height: var(--tabs-h);", fixed = TRUE)
+  expect_match(css, "border-bottom: 1px solid rgb(255 255 255 / 12%); }", fixed = TRUE)
+  expect_match(css, ".analysis .tabs { box-sizing: border-box; min-height: var(--tabs-h); }", fixed = TRUE)
+  expect_match(css, "#nav-search { flex: none; height: var(--bar-height);", fixed = TRUE)
+  # One line: the tabs not chosen keep only their icons when they do not
+  # fit, their names their labels and tooltips.
+  expect_match(css, ".analysis .tabs { flex-wrap: nowrap; align-items: flex-end; }", fixed = TRUE)
+  expect_match(css, ".tabs.compact button[role=\"tab\"][aria-selected=\"false\"] > span { display: none; }", fixed = TRUE)
+  expect_match(analysis, "if (tabBar.scrollWidth > tabBar.clientWidth + 1) tabBar.classList.add('compact');", fixed = TRUE)
+  expect_match(analysis, "new ResizeObserver(() => fitTabs()).observe(tabBar);", fixed = TRUE)
+  expect_match(analysis, "'aria-label': label, title: title || label, onclick }", fixed = TRUE)
 })

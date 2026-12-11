@@ -51,6 +51,11 @@ const SOURCE_URL = 'https://github.com/cmmr/atima';
 
 const main    = document.getElementById('main');
 const nav     = document.getElementById('nav-links');
+// Guided Analysis: its own row under the search box, as high as an
+// analysis page's tabs beside it, outside the links that scroll.
+const guide   = document.getElementById('nav-guided');
+// The whole sidebar: the links, and Guided Analysis above them.
+const sidebar = document.getElementById('nav');
 const topbar  = document.getElementById('topbar');
 let   current = null;     // what the page on screen returned: {onBiom, destroy}
 
@@ -115,12 +120,13 @@ function buildNav() {
         h('button.nav-star', { type: 'button', dataset: { page: page.id, label: page.label }, onclick: noToggle(() => togglePage(page.id)) }, icon('star')));
     })));
 
-  // The analysis, and nothing else: the project's own parts and the
+  // Guided Analysis walks through the pages, one workflow at a time: a
+  // section of its own, under the search box, a link like an area's.
+  fill(guide, navLink('#/guided', 'Guided Analysis', 'route', 'Workflows that walk you through an analysis, step by step'));
+
+  // The analysis, and nothing else: the project's own settings and the
   // Projects are in the bar across the top.
   fill(nav,
-    // Guided Analysis walks through the pages, one workflow at a time: a
-    // section of its own, under the search box, a link like an area's.
-    h('div.nav-guided', navLink('#/guided', 'Guided Analysis', 'route', 'Workflows that walk you through an analysis, step by step')),
     // Explore: the analysis pages, chosen by the user.
     h('div.nav-heading', h('span', 'Explore')),
     groups,
@@ -186,7 +192,7 @@ function setNav(open) {
   const toggle = topbar.querySelector('.nav-toggle');
   if (toggle) toggle.setAttribute('aria-expanded', String(navIsOpen()));
   // Opened over the page, it is where the keyboard goes next; closed, back to the button.
-  if (narrow.matches) (open ? nav.querySelector('a.active, a') : toggle)?.focus();
+  if (narrow.matches) (open ? sidebar.querySelector('#nav-guided a.active, #nav-links a.active, #nav-guided a') : toggle)?.focus();
 }
 
 function startNav() {
@@ -194,7 +200,7 @@ function startNav() {
   try { stored = window.localStorage.getItem('atima.nav'); } catch { /* no storage */ }
   document.body.classList.toggle('nav-closed', stored === 'closed');
   document.getElementById('nav-backdrop').addEventListener('click', () => setNav(false));
-  nav.addEventListener('click', e => { if (narrow.matches && e.target.closest('a')) setNav(false); });
+  sidebar.addEventListener('click', e => { if (narrow.matches && e.target.closest('#nav-guided a, #nav-links a')) setNav(false); });
   window.addEventListener('keydown', e => { if (e.key === 'Escape' && narrow.matches && navIsOpen()) setNav(false); });
   narrow.addEventListener('change', () => { document.body.classList.remove('nav-open'); setNav(navIsOpen()); });
 }
@@ -205,7 +211,7 @@ function markNav() {
   const here = A.buildHash(page, arg);
   // A guided workflow's questions and steps are under Guided Analysis.
   const top  = page === 'guided' ? A.buildHash(page) : here;
-  for (const a of nav.querySelectorAll('a.nav-link')) {
+  for (const a of sidebar.querySelectorAll('a.nav-link')) {
     const on = a.dataset.hash === here || a.dataset.hash === top;
     a.classList.toggle('active', on);
     if (on) { a.setAttribute('aria-current', 'page'); const group = a.closest('details'); if (group) group.open = true; }

@@ -1697,3 +1697,13 @@ most of the gaps atima had worked around (the list sent to mieco, items
   the Methods text. Its id, stored settings, the column `is_control` and R
   arguments are unchanged; "controls" in the sense of a page's settings is
   another word and stays.
+
+- **2026-12-11, Guided Analysis lines up with the tabs.** Guided Analysis is
+  a row of its own under the search box (`#nav-guided` in `index.html`),
+  outside the links that scroll, as high as an analysis page's tab bar
+  (`--tabs-h`, its rule included): its rule continues the tabs' as the
+  search box's continues the top bar's, on every page (Home too) and
+  whether the sidebar is open, closed or over the page. The tabs stay on
+  one line: when they do not fit, the tabs not chosen keep only their
+  icons (`fitTabs()`, class `compact`), with their names as labels and
+  tooltips; every tab is as high as a named one, so their rules line up.
