@@ -20,7 +20,11 @@ const examples = [
  */
 function scripting(local) {
   const endpoint = h('code', `${window.location.origin}/mcp`);
-  const article  = h('a', { href: 'https://cmmr.github.io/atima/articles/ai-apps.html', target: '_blank', rel: 'noopener noreferrer' }, 'Connecting an AI app');
+  // On your own computer, the whole article (scripts too); on a server,
+  // the guide for the people who use it.
+  const article  = local
+    ? h('a', { href: 'https://cmmr.github.io/atima/articles/ai-apps.html', target: '_blank', rel: 'noopener noreferrer' }, 'Connecting an AI app')
+    : h('a', { href: 'https://cmmr.github.io/atima/articles/using-ai-apps.html', target: '_blank', rel: 'noopener noreferrer' }, 'Using ATIMA from an AI app');
   return local
     ? h('li', h('strong', 'Script it. '), 'AI apps and your own programs can list, describe and export projects through this copy\'s MCP endpoint, ',
         endpoint, '. See ', article, '.')

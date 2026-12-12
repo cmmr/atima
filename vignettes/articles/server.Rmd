@@ -466,7 +466,7 @@ can reach needs accounts.
 ## Usage
 
 A shared server keeps count of how it is used. Administrators find
-"Usage" under "About" in the menu. The page answers two questions with
+"Usage" under "About" in the sidebar. The page answers two questions with
 numbers that can go into a grant report: how many researchers use the
 server, from where and for what; and is the server still big enough.
 
@@ -731,7 +731,7 @@ plots. For a server built from `deploy/`:
    (fillpattern, Rtsne, uwot, ggdensity, lmerTest, ggbeeswarm, ggrepel)
    are no longer installed.
 3. Start it: `docker compose up -d`. The database is upgraded to schema
-   version 14 (atima 5.0.1 has version 8), after a copy of it is saved
+   version 19 (atima 5.0.1 has version 8), after a copy of it is saved
    (`sqlite.db.v8.<date>.bak`): migration 9 keeps one stored file per
    project, the counts as uploaded, and gives each project a `state` (its
    data type, the roles of its columns and its preparation); the rarefied
@@ -742,14 +742,18 @@ plots. For a server built from `deploy/`:
    was made from, migration 13 the working copies of AI apps and what
    each draft started from, and migration 14 the sessions of AI apps
    that have not signed in (`mcp_sessions`) and the record of new guests
-   per address (`guest_starts`), and migration 15 the record of errors
-   (`errors`). The log shows a `db_backup` line and
+   per address (`guest_starts`), migration 15 the record of errors
+   (`errors`), migrations 16 and 17 each person's starred pages, plots
+   and choices (`stars`, `star_choices`), migration 18 a working copy's
+   own title and description (`drafts.title`, `drafts.description`), and
+   migration 19 each person's preferences (`user_prefs`: a plot size set
+   by hand, the download format, and the like). The log shows a `db_backup` line and
    a `db_migration` line for each step.
 4. Check `docker compose ps` (healthy) and open a project you can edit:
-   it shows the confirmation screen, where an editor confirms the data
-   type and the roles of the columns (sample groups, subject, time and so
-   on) that atima guessed. Every existing project shows it once to its
-   editors. Until the roles are confirmed, the pages use the guessed
+   it opens with its Settings on the Roles tab, where an editor checks
+   the roles of the columns (sample groups, subject, time and so on) that
+   atima guessed; the data type is on the Counts tab. Every existing
+   project asks this once of its editors. Until the roles are confirmed, the pages use the guessed
    sample groups; a page that needs another role (the subjects, the
    controls) says so instead of running.
 5. Tell your users what changed: uploads of QIIME 2 artifacts (`.qza`)

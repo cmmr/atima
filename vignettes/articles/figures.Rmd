@@ -1,0 +1,117 @@
+---
+title: "Figures and results"
+output: rmarkdown::html_document
+---
+
+How to size a figure, download it, change its colours, and take its
+numbers, methods and code with you; and how to collect results in a
+Report or export the project's data.
+
+
+## The size of a figure
+
+By default a figure fills its box. To set a size yourself:
+
+- **Drag** the grip at the figure's lower-right corner. A bar under the
+  figure shows its size in pixels, a lock that keeps the ratio while you
+  drag, and quick ratios (1:1, 4:3, 3:2, 16:9, 3:4).
+- **Custom...** on that bar, or the ruler button above the figure, opens
+  the **Plot size** window: width and height in px, in, cm or mm (96 px
+  to the inch), "Keep the ratio", two journal widths (**1 column, 89
+  mm** and **2 columns, 183 mm**), and the **Text scale** (0.5 to 3),
+  which makes the text and symbols larger or smaller without changing
+  the figure's size. It shows the size the text will be in points. A
+  figure may be larger than its box; the box then scrolls.
+- **Fit** goes back to filling the box.
+
+A size you set applies to every figure on every page, in every project,
+until you choose Fit. It is remembered with your other preferences (the
+download format, for one) when you come back.
+
+![A figure set to a size by hand, with the size bar under it and the download menu open.](images/figure-tools.jpg)
+
+
+## Downloading a figure
+
+The download button above the figure downloads it at once, at the size
+it has on screen. The arrow beside it chooses the format: **png** or
+**tiff** at **300** or **600 dpi**, **svg** or **pdf**. The choice is
+remembered. The physical size is the same in every format (96 screen
+pixels to the inch); the dpi only sets how many pixels a png or tiff
+has. So a figure set to "1 column, 89 mm" downloads 89 mm wide, which at
+300 dpi is 1,050 pixels.
+
+
+## Colours, order and symbols
+
+The palette button beside a control that picks a column (Groups, for
+example) opens **Colors and order** for that column:
+
+- For a column of groups: choose a **palette**, or a colour for each
+  group (under **Custom**, any colour); drag the groups (or use Alt+Up
+  and Alt+Down) to change their **order** in every figure; and, for plots
+  that draw symbols, tick **Symbols by group** to choose them. Groups that
+  share a colour are marked.
+- For a numeric column (a scatter plot coloured by age, say): choose a
+  colour **gradient**.
+
+**Save** keeps the colours and order with the project, for every figure
+coloured by that column. **Only this page** gives them to the figure on
+screen only (the order is always the project's). On a page with its own
+colours, "Use the project's" takes them away again.
+
+Where a plot can tell groups apart by colour and by symbol (the
+Ordination's scatter plot, for example), the plot's controls have two
+switches: **Colors** (on) and **Symbols** (off). With Colors off every
+point is grey; with both off there is no legend. A heat map's colours
+are a gradient you choose in its own control.
+
+![Colors and order of the Body Site column.](images/palette.jpg)
+
+
+## Tables, Methods and R code
+
+- **Table**: every table of the result. Search it, or download it in full
+  as CSV.
+- **Methods**: a paragraph to adapt for a paper's methods section, with
+  the versions of R, mieco and ATIMA and the references. **Copy** puts it
+  on the clipboard.
+- **R code**: the [mieco](https://cmmr.github.io/mieco/) code that makes
+  the same result from the project's file, to run in R or to adapt.
+
+
+## The Report
+
+**Keep** (the bookmark button above a figure) adds the result, with its
+settings, to the project's **Report**; open it from the arrow beside the
+save button. There you can put the results in order, give each a caption
+and a note, take one out, and choose whether to include what else was
+tried (the settings you ran and did not keep). Download it as:
+
+- **HTML**: one file, with the figures in it;
+- **Word**: a document you can edit;
+- **zip**: everything, with each figure as PNG, SVG and PDF, the tables
+  as CSV, the Methods and one R script that makes every result again, in
+  order.
+
+The results are made again from their settings, so the Report always
+matches the data. It is saved with the project when you save.
+
+![The Report with one kept result.](images/report.jpg)
+
+
+## Exporting the data
+
+**Export** (the arrow beside the save button) writes a file of your
+working copy:
+
+- the whole project: **BIOM** (HDF5, JSON or tab-separated), an **Excel
+  workbook** (counts, rarefied counts, metadata and taxonomy), or zips
+  of the files **QIIME 2** or **mothur** import;
+- one part: the **counts**, **sample metadata**, **taxonomy** (as
+  tab-separated text) or **phylogenetic tree** (Newick);
+- R objects: **phyloseq**, **SummarizedExperiment** or
+  **TreeSummarizedExperiment** (`.rds`).
+
+A part the project does not have is greyed. The metadata, taxonomy and
+tree can also be downloaded from their tabs in the project's Settings.

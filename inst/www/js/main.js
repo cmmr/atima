@@ -47,8 +47,9 @@ const pages = {
   guided:   { show: guided.show },
 };
 
-// Where the documentation and the source code are.
-const DOCS_URL   = 'https://cmmr.github.io/atima/';
+// Where the documentation (its guides for people who use ATIMA, which
+// lead to the others) and the source code are.
+const DOCS_URL   = 'https://cmmr.github.io/atima/articles/getting-started.html';
 const SOURCE_URL = 'https://github.com/cmmr/atima';
 
 const main    = document.getElementById('main');
@@ -140,7 +141,7 @@ function buildNav() {
     h('details.nav-group',
       h('summary', icon('circle-info'), h('span', 'About'), icon('chevron-down', 'nav-arrow')),
       navLink('#/home', 'Home', null, 'What ATIMA is, and the ways in'),
-      navOutside(DOCS_URL, 'Docs', 'Documentation and tutorials (opens in a new tab)'),
+      navOutside(DOCS_URL, 'Docs', 'Guides to using ATIMA (opens in a new tab)'),
       navLink('#/cite', 'Cite', null, 'How to cite ATIMA and mieco'),
       navOutside(SOURCE_URL, 'GitHub', 'Source code and issue tracker (opens in a new tab)'),
       navLink('#/privacy', 'Privacy', null, 'Privacy and terms'),

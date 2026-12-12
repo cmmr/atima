@@ -2148,3 +2148,20 @@ most of the gaps atima had worked around (the list sent to mieco, items
   colour chosen is in the SVG (the project's, the page's own, the one grey
   with Colors off, the rarefaction curves), and a gradient chosen changes
   the colours drawn (a numeric column on the ordination, the heat map).
+
+- **2026-12-12, guides for people who use a site.** The site's Articles
+  menu has two groups: "Using ATIMA" (Getting started, Running an
+  analysis, What each analysis section is for, Figures and results,
+  Projects and sharing, Bringing projects from the earlier ATIMA, Using
+  ATIMA from an AI app), then "Installing and running atima" (the guides
+  that were there). Their screenshots are in `vignettes/articles/images/`
+  (the hmp50 demo, a 1280 x 800 window). The README leads with both
+  lists; its figures are new and the confirmation screen's is gone. In
+  the app, About > Docs opens Getting started, and the AI apps page and
+  Home's line on them open "Using ATIMA from an AI app" on a server
+  (the full article on your own computer). The admin guides now say
+  where things are today: the account menu's "Import older projects" and
+  the import offered at sign-in, the Settings' Roles and Counts tabs in
+  place of the confirmation screen, values that are not whole numbers
+  kept as they are, migrations 16 to 19, and the preferences kept with
+  the account and in the browser.

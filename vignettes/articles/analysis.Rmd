@@ -1,0 +1,124 @@
+---
+title: "Running an analysis"
+output: rmarkdown::html_document
+---
+
+Every analysis in ATIMA is a **page**: pick one in the sidebar (or find
+it with the search box), and it runs at once with settings chosen for
+your project. You change the settings on the right; the page runs again a
+moment after each change. This guide explains what you see. For what the
+pages are for, see [What each analysis section is for](analysis-sections.html);
+for the figure itself, [Figures and results](figures.html).
+
+
+## The controls
+
+The right-hand side holds the page's settings, in boxes for each step of
+the analysis (for example **Distances**, then **Ordination**, then the
+**Plot**).
+
+- **"auto"** values. A control that reads "auto: Body Site" or "auto:
+  Bray-Curtis" has been left to ATIMA, which picked that value from your
+  project's roles and data. Choose another value to set it yourself. The
+  arrow button at the top of the controls puts every control of the page
+  back to its default.
+- **Lists of methods.** A control that picks a method, test or metric
+  opens a searchable list, grouped (Recommended first), each with a line
+  on what it does. A choice your data or your other settings rule out is
+  shown greyed, with the reason, for example "Not available: Groups must
+  have exactly 2 levels when Contrast is not given". Choices that a
+  method does not take at all are not listed.
+- **Problems.** If a combination of settings cannot work, the control
+  concerned is marked and says what to change; the page waits for you
+  instead of drawing something else.
+- **More options.** Settings that are seldom changed are folded under
+  "More options", which says how many of them you have changed. Settings
+  that have no effect with your other choices are not shown.
+- **Making a choice the default.** When you pick a column for a control
+  that a role fills (say Groups) and it is not that role's column, a
+  small box appears beside the control: **Make default** sets the role to
+  that column for the whole project; the "x" (or waiting five seconds)
+  keeps it for this page only. Move the pointer onto the box to see
+  **Never** and **Always**. Settings > Roles changes that answer back.
+
+![The Test page of Differential abundance with its list of tests open. A star on a row remembers that test; greyed rows say why they are not available.](images/method-list.jpg)
+
+
+## Preparation: what every result starts from
+
+The box at the top of the controls says what table the page works on,
+for example "421 OTUs x 49 Samples" and "auto: Rarefied to 1,183
+(49/50)". The filter button beside it opens the **Preparation** window:
+
+- **Sum to rank.** Most pages sum the taxa to a rank of the taxonomy.
+  "auto" is the rank with the most distinct names (Genus, for the demo);
+  "Features as uploaded" keeps the OTUs or ASVs as they are.
+- **Rarefying.** The depth every sample is subsampled to, and its seed;
+  or "Counts as they are". Samples with fewer reads are left out, and the
+  window says how many.
+- **Samples.** Choose samples by a column, to analyse some of them only.
+
+**All pages** changes the project's preparation (and is saved with the
+project); **Only this page** keeps it for this page.
+
+![The Preparation window.](images/preparation.jpg)
+
+The **Alpha diversity** and **Beta diversity** pages always use the
+features as uploaded, whatever rank you chose: diversity depends on
+how finely the taxa are split, so summing them first would change the
+answer. Rarefaction curves do the same. (What drives it, which lists the
+taxa that drive a difference, uses the project's rank.) Methods that
+need a tree, such as UniFrac and Faith's PD, also use the features.
+
+
+## The tabs
+
+Above the figure:
+
+- **the plot tabs** (Scatter, Volcano, Forest, ...), the ways this
+  result can be drawn. A page opens on the plot you looked at last.
+- **Table**: the numbers behind the result, with a search box and a CSV
+  download of all rows.
+- **Methods**: a paragraph for your methods section, with references,
+  and a Copy button.
+- **R code**: the code that makes the same result with the
+  [mieco](https://cmmr.github.io/mieco/) package, from your file, with a
+  Copy button.
+
+Over the figure, a line says what it shows ("more..." shows all of it).
+See [Figures and results](figures.html) for sizing and downloading.
+
+
+## Stars and the recent bar
+
+A **star** means "remember for later". Star a page in the sidebar (it
+shows on hover), a plot by the icon on its tab (that page then opens on
+it), or a method, test or metric in a control's list (starred ones are
+listed first, on every page with that control). Stars belong to you and
+apply in every project.
+
+The **recent bar** along the bottom of the page has a tab for each page
+you visited lately, and for starred plots you looked at. Click one to go
+back. Its arrows show more or fewer rows.
+
+
+## Keeping and returning to results
+
+- **Keep** (the bookmark button above the figure) puts the result, with
+  its settings, into the project's **Report**. Click it again to take it
+  out. See [Figures and results](figures.html#the-report).
+- **The address** of a page holds its settings. A browser bookmark, or a
+  link you send, opens the same page with the same settings and runs it
+  again, for anyone who can open the project.
+- Changes you make (settings, roles, kept results) are in your working
+  copy of the project until you **save** it. See
+  [Projects and sharing](projects.html).
+
+
+## Waiting and stopping
+
+While a page runs, it says whether it is waiting for its turn on the
+server or calculating, with a **Stop** button. Changing a setting stops
+the old run and starts a new one. A shared site stops a run that takes
+too long (a minute, unless the site says otherwise); on your own
+computer there is no such limit.

@@ -40,7 +40,7 @@ By default the data directory is `tools::R_user_dir("atima", "data")`; the
 
 | Path | What it holds |
 |------|---------------|
-| `sqlite.db` | An SQLite database: each project's title, description, numbers of samples and taxa, metadata field names and keys, and its state (its data type, the roles you gave its columns, and the preparation its pages start from); each project's visit log (which analysis pages were run with which settings, and whether they ran), the results kept for its Report (their settings, captions and notes) and where each guided workflow stands (your answers to its questions, and settings you changed); your project tree; and the browser sessions (when each started and was last heard from, and the address it came from, which is always this computer's). |
+| `sqlite.db` | An SQLite database: each project's title, description, numbers of samples and taxa, metadata field names and keys, and its state (its data type, the roles you gave its columns, and the preparation its pages start from); each project's visit log (which analysis pages were run with which settings, and whether they ran), the results kept for its Report (their settings, captions and notes) and where each guided workflow stands (your answers to its questions, and settings you changed); your project tree; your starred pages, plots and methods, and your preferences (a plot size set by hand, the figure download format, the plot last viewed on each page, and the like); and the browser sessions (when each started and was last heard from, and the address it came from, which is always this computer's). |
 | `sqlite.db-wal`, `sqlite.db-shm` | Part of the database while the server runs. |
 | `files/` | Your data: one file per project and working copy, the counts as you uploaded them with the metadata, taxonomy and tree, as BIOM files in HDF5 format (files written by atima 5 are JSON). Each file is named by the SHA-256 hash of its contents. |
 | `cache/` | Results kept so that they are not computed twice, such as parsed files, rarefied counts and the results of the steps of an analysis page. They are derived from your data and are as sensitive as it is. Its size is limited by `cache_size_mb`. |
@@ -64,8 +64,12 @@ made for AI apps are under `mcp/`.
 
 atima sets one cookie, `auth_token`, a random string that tells the server
 which browser is asking. It holds no data. In the browser's local
-storage atima keeps two preferences and nothing else: whether the menu is
-open, and whether the Report shows what else was tried. Your browser may keep figures and pages in its own cache and
+storage atima keeps a copy of your preferences (the ones the database
+keeps, listed above), the pages you visited lately (the bar along the
+bottom of a page), the table chosen on each page and whether the menu
+is open; and, for the tab alone, what it needs to take its session up
+again when it comes back from signing in. Nothing in it is sent
+anywhere but to your own atima. Your browser may keep figures and pages in its own cache and
 history, as it does for any site, and files you download are wherever you
 saved them.
 

@@ -1,0 +1,72 @@
+---
+title: "What each analysis section is for"
+output: rmarkdown::html_document
+---
+
+The sidebar's **Explore** groups the analysis pages into ten sections.
+This is a short map of them. Each page's own description (the line over
+its figure) says what its figure shows, each method in a control's list
+has a line on what it does, and the Methods tab cites the papers. For the
+methods themselves, see the documentation of
+[mieco](https://cmmr.github.io/mieco/), the R package that computes every
+result. If you are not sure where to start, **Guided Analysis** chooses
+the pages for your question.
+
+**Data check**: is the data fit to analyse? How deeply each sample was
+sequenced and where to rarefy (Rarefaction), how many zeros the table
+has (Zeros), which taxa look like contamination (Contaminants, which
+needs negative controls or DNA concentrations), and whether samples
+differ by batch, and the table with the batch effect removed (Batch
+effects, which needs the Batch role).
+
+**Composition**: what the samples are made of. The most abundant taxa per
+sample or group (Stacked bars, Heat map), taxa found in most samples
+(Core features), taxa that groups share (Shared features), types of
+community (Community types) and three-part compositions (Ternary).
+
+**Alpha diversity**: how diverse each sample is. Compare richness,
+Shannon and other metrics between groups (Compare), and estimate how many
+taxa a sample or group would reach (Richness estimates).
+
+**Beta diversity**: how different the samples are from each other. A map
+of the samples (Ordination), the distances themselves (Distances), tests
+of whether groups differ (Group tests, with PERMANOVA), which metadata
+explain the differences (What explains it), how much of a difference
+comes from taxa replacing each other and how much from one community
+being a subset of another (Turnover), which taxa drive a
+difference (What drives it) and whether two distance matrices agree
+(Matrix correlation).
+
+**Diff. abundance**: which taxa differ between groups. The tests (Test),
+which results hold when a test's settings that have no single right value
+are varied (Sensitivity), and
+ratios of taxa, which do not depend on the total (Log ratios).
+
+**Longitudinal**: samples followed over time. How much each subject's
+community changes (Volatility), which taxa change most (Feature
+volatility), and how groups diverge over time (Response curves). The
+volatility pages need the Subject and Time roles; Response curves need
+Time and Sample groups.
+
+**Associations**: which taxa occur together. A network of the taxa
+(Network), the pairs of taxa whose association passes a threshold (Pairs) and
+the properties of a network, such as how connected it is (Network
+properties).
+
+**Prediction**: can the community predict a group or a value? Random
+forests (Random forest), and a small set of log ratios of taxa that
+predicts it (Log-ratio signature).
+
+**Ecology**: the processes that shape communities. Whether communities
+are assembled by chance or by selection (Assembly), how widely each
+taxon is spread (Niche breadth), whether poorer communities are subsets
+of richer ones (Nestedness), patterns over space (Spatial, which needs
+latitude and longitude) and where the taxa of some samples came from
+(Source tracking, which needs source samples).
+
+**Planning**: how many samples a study needs (Power), from the effect
+sizes in your data.
+
+A page your project cannot use yet is greyed in the sidebar; hover over
+it to see what it needs (a tree, a role such as Subject or Time, or
+counts rather than relative abundances).

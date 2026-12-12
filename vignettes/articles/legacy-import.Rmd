@@ -12,7 +12,9 @@ Shiny application with a MariaDB or MySQL database, and wants its users'
 projects on a current atima. It describes the three things the
 administrator does, what each person then does, what comes over and what
 does not, and what to watch for while people move. Other old versions of
-atima cannot be imported from.
+atima cannot be imported from. The steps for the people who import are
+also in a guide of their own, which you can send them:
+[Bringing projects from the earlier ATIMA](older-projects.html).
 
 **A person who has forgotten their old password cannot import their
 projects, and nobody else can do it for them.** atima 2 encrypted every
@@ -122,15 +124,31 @@ with that many cores.
 
 ## Step 3: what each person does
 
-Someone who has signed in finds **Import from an older atima** in the
-menu. (A guest is asked to sign in first. On a local atima,
-`auth = "none"`, the link is there for the local user.) They:
+Someone who has signed in finds **Import older projects** in the
+account's menu (top right). (A guest is asked to sign in first. On a
+local atima, `auth = "none"`, the entry is there for the local user.)
+They:
 
 1. Enter the email address and password they used on the old site, and
-   choose "Find my projects".
+   choose "Find my projects". The address starts as the one their
+   sign-in provider gave, and can be changed.
 2. Tick the projects to bring over, and choose "Import selected".
 3. Keep working, or close the page. The import runs on the server in the
    background, and a notice says when it is done.
+
+**Asked at sign-in.** When someone signs in and the email address their
+provider gives (unless the provider says it is not verified, with
+`email_verified`) has projects in the file that are not in their account
+yet, atima asks them once, right after the sign-in, whether to bring
+them over. The dialog starts with that address, which they can change
+for the one they used on the old site (Globus, for one, passes on only a
+person's primary address), asks for the old password and continues as
+above. "Not now" asks again at the next sign-in; "Don't ask again" is
+kept with their account. The check takes no password and no address
+from the browser: the server looks up the signed-in person's own address
+in the file, and says only whether there is something to import. It is
+not logged and does not count against the limit on wrong passwords.
+ORCID gives no address, so people who sign in with ORCID use the menu.
 
 Tell your users the following.
 
@@ -142,10 +160,8 @@ at most 15 minutes; a larger one is reported as not imported.
 restart of the server ends running imports. In both cases, what was
 imported stays, and the rest can be started again with the same steps.
 
-**Counts that are not whole numbers.** Such a project is listed as "Not
-imported: its counts are not whole numbers". The person can choose "Scale
-and import" after typing the old password again; atima then scales the
-counts to whole numbers once, as it does for an upload.
+**Values that are not whole numbers** are kept as they are, as for an
+upload: atima detects that they are relative or other abundances.
 
 **Five wrong passwords.** After five wrong passwords in 15 minutes, the
 person must wait, and so must anyone else who tries that old account.
@@ -170,8 +186,8 @@ its table holds (whole-number counts, proportions or other abundances)
 and guesses the roles of its metadata columns (which column holds the
 sample groups, the subject, the time points, the controls), and its old
 rarefaction depth becomes its preparation's depth. The first time an
-editor opens it, atima shows the confirmation screen with these guesses,
-as it does after an upload. Until they are confirmed, the analysis pages
+editor opens it, atima opens its Settings on the Roles tab with these
+guesses, for the editor to check. Until they are confirmed, the analysis pages
 use the guessed sample groups and none of the other guessed roles: a
 page that needs one of those, such as one that follows subjects over
 time, says so. A viewer is not shown the screen and sees

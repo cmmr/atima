@@ -1,0 +1,116 @@
+---
+title: "Getting started"
+output: rmarkdown::html_document
+---
+
+This guide is for people who use ATIMA in a browser, on a site someone
+else runs ("your ATIMA site" below). It covers signing in, opening the
+demo, bringing in your own data and finding your way around. If you want
+to install ATIMA yourself, see
+[Using atima on your own computer](local-install.html) instead.
+
+
+## Do I need to sign in?
+
+No. You can open the site and start straight away as a **guest**. A
+guest can open the public projects, upload data, run every analysis and
+save projects. What a guest has is kept in that browser for a while (30
+days unless the site says otherwise; its "Privacy and terms" page, under
+About, gives the site's own numbers).
+
+**Sign in** (top right) to keep your work for good and to use it from
+another browser or computer. The site sends you to its sign-in provider
+(your institution, Globus or ORCID, depending on the site); the first
+time, that creates your account. Whatever you did as a guest in that
+browser becomes your account's, and the tab you were in carries on where
+it was. Signing in also lets you share projects with people by name and
+bring over projects from the earlier ATIMA
+([Bringing projects from the earlier ATIMA](older-projects.html)).
+
+On ATIMA installed on your own computer there is no sign-in: the account
+menu reads "Local", and everything is yours.
+
+
+## Try the demo
+
+The site opens on its Home page with a project already open: usually
+**Human Microbiome Project - 50 Sample Demo** (hmp50), 50 samples from
+five body sites. Its title is at the top of the page. Pick any page in
+the sidebar, for example **Beta diversity > Ordination**, and a figure
+appears within a few seconds.
+
+**Projects** (top right) lists the other projects you can open, under
+"Public projects". Open one with **Go to this project**, or by
+double-clicking it.
+
+A public project is never changed by what you do in it: you work on your
+own copy (see [Projects and sharing](projects.html)).
+
+
+## Bring your own data
+
+Choose **Upload** (top right), or drop a file anywhere on the page. A
+window walks you through six steps:
+
+1. **Counts.** One file: a BIOM file (which may already hold the sample
+   metadata, the taxonomy and a tree), or a table of counts as
+   tab-separated text with taxa in rows and samples in columns. A
+   `taxonomy` column of lineages (`Bacteria; Firmicutes; ...`) may come
+   with it. QIIME 2 artifacts (`.qza`) and mothur `.shared` files are
+   not read: export them as BIOM first. Files can be up to 50 MB unless
+   the site allows more. The Upload window links to two small template
+   files, counts and metadata, to start from.
+2. **More files.** Add the sample metadata (CSV, tab-separated text or an
+   Excel workbook, sample names in the first column), a taxonomy, or a
+   phylogenetic tree (Newick), or skip them and add them later in the
+   project's Settings. UniFrac and Faith's PD need a tree.
+3. **Name.** The project's name; the file's name to start with.
+4. **Values.** What the table holds. ATIMA looks at the numbers and
+   suggests one ("auto: counts"): **Counts** (whole numbers of reads,
+   which can be rarefied, and for which every method applies),
+   **Relative abundances** (proportions or percentages; methods that
+   need counts are not offered) or **Other abundances**. Counts is not
+   offered when some values are not whole numbers.
+5. **Depth and roles.** For counts, the depth to rarefy to: ATIMA
+   suggests one from the samples' reads, or choose "Counts as they are".
+   Then the **roles** of your metadata columns: which column holds the
+   **sample groups** you compare, the **subject** each sample came from,
+   the **time** it was taken, the **batch**, the **negative controls**
+   (blanks such as water or extraction-kit controls, which analyses
+   leave out; not mock communities, and not your study's control
+   group), and **covariates**. "More roles" has a few more (DNA
+   concentration, microbial load, latitude and longitude, source and
+   sink samples). ATIMA fills in its guesses, marked "guess"; change any
+   that are wrong. You can change all of this later.
+6. **Finish.** A summary; **Create project** saves it and opens it.
+
+![The New project window at its fifth step: rarefying, and the roles of the metadata columns.](images/new-project.jpg)
+
+If a file cannot be read, the step says why (sample names that do not
+match, tree tips that do not match, decimal commas, and so on). Cancel
+keeps nothing.
+
+
+## Finding your way around
+
+![An analysis page: the sidebar with its sections, the figure with its tabs, and the page's controls on the right.](images/layout.png)
+
+- **The bar across the top** belongs to the open project: its title, with
+  a cog that opens the project's **Settings**; the **save** button and,
+  beside it, an arrow with Save as, Export and Report; then **Upload**,
+  **Projects** and your account.
+- **Search** (top left; press `/` or Ctrl+K) finds pages, methods,
+  metrics, plots and options by name, including other names of a method
+  (searching "adonis" finds PERMANOVA). Choosing a result opens its
+  page with that choice made.
+- **Guided Analysis** asks a few questions about your study and then
+  walks through the pages that answer it, one step at a time, with a short
+  text on how to read each result.
+- **Explore** lists the analysis sections and their pages. A page the
+  project cannot use yet is greyed, and its tooltip says why (for
+  example, it needs a tree or a role). What each section is for:
+  [What each analysis section is for](analysis-sections.html).
+- **About** has the Home page, these guides (Docs), how to cite ATIMA,
+  the source code, and the site's privacy and terms.
+
+Next: [Running an analysis](analysis.html).

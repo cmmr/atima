@@ -263,9 +263,9 @@ The current development version replaces the plot and table pages of
 atima 5.0 with analysis pages, guided
 workflows and a Report. Its database is upgraded on the first start. Each
 existing project keeps the counts as they were uploaded, and the first
-time you open it you see the confirmation screen: check the data type and
-the roles atima guessed for its columns (sample groups, subject, time and
-so on), and confirm. Pages that need a role say so until it is set. atima
+time you open it, it opens with its Settings on the Roles tab: check the
+roles atima guessed for its columns (sample groups, subject, time and so
+on), and the data type on the Counts tab. Pages that need a role say so until it is set. atima
 no longer reads QIIME 2 artifacts (`.qza`) or mothur `.shared` files:
 export them as BIOM first.
 

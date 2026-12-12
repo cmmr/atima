@@ -16,10 +16,22 @@ reference:
   - legacy_convert
 
 # The articles are in vignettes/articles/, which is not part of the built
-# package. They appear in the menu in this order.
+# package. They appear in the menu in this order: first the guides for
+# people who use a site someone else runs, then those for whoever installs
+# and runs atima.
 articles:
-- title: Guides
-  navbar: ~
+- title: Using ATIMA
+  navbar: Using ATIMA
+  contents:
+  - articles/getting-started
+  - articles/analysis
+  - articles/analysis-sections
+  - articles/figures
+  - articles/projects
+  - articles/older-projects
+  - articles/using-ai-apps
+- title: Installing and running atima
+  navbar: Installing and running atima
   contents:
   - articles/local-install
   - articles/server

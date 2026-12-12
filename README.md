@@ -6,25 +6,45 @@
 [![R-CMD-check](https://github.com/cmmr/atima/actions/workflows/R-CMD-check.yaml/badge.svg)](https://github.com/cmmr/atima/actions/workflows/R-CMD-check.yaml)
 <!-- badges: end -->
 
-atima is an R package that serves a web interface for microbiome analysis
-with the [mieco](https://github.com/cmmr/mieco) package. Users upload their
-counts (a BIOM file or a plain table; see
-[What you can upload](#what-you-can-upload)), confirm what the columns of
-their metadata mean, and run analysis pages in their browser: data checks,
-composition, alpha and beta diversity, differential abundance,
-longitudinal and association analyses, prediction, ecology and power.
-Each page gives a figure, its tables, a Methods paragraph with references
-and the R code that reproduces it. Guided workflows walk through a
-research question one page at a time, and the results worth keeping go
-into a Report that downloads as HTML, Word or a zip. Projects are stored
-in an SQLite database on the machine running the server.
+ATIMA is a web application for microbiome analysis, built on the
+[mieco](https://github.com/cmmr/mieco) R package. You open a project in
+your browser (your own counts, or an example) and run analysis pages:
+data checks, composition, alpha and beta diversity, differential
+abundance, longitudinal and association analyses, prediction, ecology
+and power. Each page gives a figure, its tables, a Methods paragraph with
+references and the R code that reproduces it. Guided workflows walk
+through a research question one page at a time, and the results worth
+keeping go into a Report that downloads as HTML, Word or a zip.
 
-![The Ordination page of the hmp50 example: the preparation line, the figure with its Table, Methods and R code tabs, and the controls of each step](man/figures/ordination.png)
+![The Ordination page of the hmp50 example: the sidebar of analysis sections, the figure with its Table, Methods and R code tabs, and the page's controls](man/figures/ordination.png)
 
 > This is a development version of atima. It has not been released yet,
 > and details may still change.
 
 Documentation: <https://cmmr.github.io/atima/>
+
+
+## Using ATIMA
+
+For people who use ATIMA in a browser, on a site someone else runs:
+
+- [Getting started](https://cmmr.github.io/atima/articles/getting-started.html):
+  signing in, the demo, uploading your data, finding your way around
+- [Running an analysis](https://cmmr.github.io/atima/articles/analysis.html):
+  the controls, the preparation, the tabs, stars and keeping results
+- [What each analysis section is for](https://cmmr.github.io/atima/articles/analysis-sections.html)
+- [Figures and results](https://cmmr.github.io/atima/articles/figures.html):
+  sizes, downloads, colours, tables, the Report and exports
+- [Projects and sharing](https://cmmr.github.io/atima/articles/projects.html)
+- [Bringing projects from the earlier ATIMA](https://cmmr.github.io/atima/articles/older-projects.html)
+- [Using ATIMA from an AI app](https://cmmr.github.io/atima/articles/using-ai-apps.html)
+
+
+## Installing and running atima
+
+atima is an R package: one function, `atima::run()`, serves the whole
+application, on your own computer or as a shared server with sign-in.
+Projects are stored in an SQLite database on the machine running it.
 
 - [Using atima on your own computer](https://cmmr.github.io/atima/articles/local-install.html)
 - [Running a shared server](https://cmmr.github.io/atima/articles/server.html)
@@ -34,7 +54,7 @@ Documentation: <https://cmmr.github.io/atima/>
 - [Where your data goes (local use)](https://cmmr.github.io/atima/articles/data-handling.html)
 
 
-## Installation
+### Installation
 
 atima needs R 4.3 or later and the mieco package. mieco is not on CRAN
 yet, so both are installed from GitHub (pak reads the `Remotes:` field of
@@ -50,7 +70,7 @@ used to convert project descriptions and to make the Report as a Word
 document. RStudio ships with a copy.
 
 
-## Usage
+### Usage
 
 The server is one function:
 
@@ -63,14 +83,13 @@ R is interactive, and blocks the R session until it is interrupted. On first
 start it creates the data directory and loads two example projects
 (`hmp50` and `gems`).
 
-When a project is opened for the first time, atima shows what it detected
-in the file (whole-number counts, proportions or other abundances) and
-its guesses at the roles of the metadata columns: the sample groups, the
-subject each sample came from, time, batch, controls and so on. Once they
-are confirmed, every page takes its defaults from them; until then, pages
-use the guessed sample groups.
-
-![The confirmation screen of the hmp50 example, with the detected data type and the guessed sample groups](man/figures/confirm.png)
+A project starts from an upload, in six steps: the counts, the other
+files, a name, what the values are (atima detects whole-number counts,
+proportions or other abundances), the rarefying depth, and the roles of
+the metadata columns: the sample groups, the subject each sample came
+from, time, batch, negative controls and so on, which atima guesses and
+the user confirms. Every page takes its defaults from them. See
+[Getting started](https://cmmr.github.io/atima/articles/getting-started.html).
 
 Guided Analysis asks a few questions about the study and then walks
 through the pages that answer it, one step at a time, each with a short
@@ -79,7 +98,7 @@ text on how to read its result:
 ![The questions of the "Compare groups of samples" workflow](man/figures/guided-questions.png)
 
 
-## What you can upload
+### What you can upload
 
 A project starts from one file of counts. The rest can be in that file or
 be added afterwards, one part at a time. The
@@ -99,9 +118,9 @@ are recognised and refused with the command that exports them as a BIOM
 file or a table (`qiime tools export`, mothur's `make.biom`).
 
 Samples that new metadata does not list, and taxa that a new taxonomy does
-not list, leave the project; atima says which. Counts that are not whole
-numbers (relative abundances) can be scaled up to whole numbers, after a
-warning about what that costs. A file that cannot be read is refused with
+not list, leave the project; atima says which. Values that are not whole
+numbers are kept as they are, as relative or other abundances, and the
+methods that need counts are not offered for them. A file that cannot be read is refused with
 the reason: sample names that do not match, tree tips that do not match,
 decimal commas, an Excel workbook where text is needed. A BIOM file whose tree does not match its counts becomes a
 project without a tree.
@@ -111,7 +130,7 @@ The app has two small files to start from, counts and metadata, beside its
 upload button.
 
 
-## Configuration
+### Configuration
 
 Each setting can be given as an argument to `run()`, as an environment
 variable, or as an R option. They are looked up in that order, and the
@@ -169,7 +188,7 @@ can be run to its end on your own computer. When the server is
 interrupted it cancels running jobs, stops the workers and closes the
 database.
 
-### Who can use it
+#### Who can use it
 
 By default (`auth = "none"`) atima is for one person on their own computer.
 There are no accounts, the server only listens on `127.0.0.1`, and it
@@ -202,7 +221,7 @@ explore public projects and upload their own data, which is kept for
 ORCID, and [Running a shared server](https://cmmr.github.io/atima/articles/server.html) covers HTTPS,
 containers and backups. See `?atima::run` for every setting.
 
-### Usage of a shared server
+#### Usage of a shared server
 
 A server with sign-in keeps count of how it is used, so that whoever runs
 it can say how many researchers it serves and can tell when it is outgrown.
@@ -228,16 +247,17 @@ A local install (`auth = "none"`) records nothing and reports nothing to
 anyone, so people who run atima on their own computer are not in any
 count.
 
-### Importing from an older atima
+#### Importing from an older atima
 
 atima 2 (the Shiny application with a MariaDB or MySQL database) encrypted
 every project with keys that only its users' passwords unlock. Its data can
 therefore not be moved by an administrator alone. Instead, the administrator
 saves the old database to a file once with `atima::legacy_convert()` and
 names the file in the `legacy` setting (this needs the `bcrypt` package).
-Each person who is signed in then finds "Import from an older atima" in the
-menu, types the email address and password they had on the old site, and
-chooses the projects to bring over. A person who has forgotten their old
+Each person who is signed in then finds "Import older projects" in the
+account's menu (and is asked at sign-in when their email address had
+projects there), types the email address and password they had on the
+old site, and chooses the projects to bring over. A person who has forgotten their old
 password cannot import: nobody, including the administrator, can decrypt
 their projects without it.
 
@@ -255,7 +275,7 @@ The file is as sensitive as the old database. See
 comes over, and what to watch for.
 
 
-## Using atima from an AI app
+### Using atima from an AI app
 
 atima is also a
 [Model Context Protocol](https://modelcontextprotocol.io) (MCP) server, so

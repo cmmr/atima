@@ -18,6 +18,9 @@ server that you sign in to. This article explains how to connect an app,
 what the app can and cannot do, what protects your data from an app that
 goes wrong, the limits, and what happens to your data when you do this.
 
+For a short version for people who use a site someone else runs, see
+[Using ATIMA from an AI app](using-ai-apps.html).
+
 **Read "Where your data goes" below before you connect an app.** What
 atima returns to the app is, with most apps, sent on to the company that
 provides the app's model.
@@ -361,7 +364,7 @@ who can open a project can change their own working copy of it:
 
 | Tool | What it does |
 |------|--------------|
-| `set_project_state` | Sets what the project knows about itself, as its confirmation screen does: its data type, the roles of its columns and the preparation every page starts from. |
+| `set_project_state` | Sets what the project knows about itself, as the Counts and Roles tabs of its Settings do in the browser: its data type, the roles of its columns and the preparation every page starts from. |
 | `start_workflow` | Starts a guided workflow with the answers to its questions, stores the roles the answers name, and says which it set. |
 | `keep_result` | Keeps a page's result for the project's Report, with a caption and a note. |
 | `remove_result` | Takes a result out of the Report. |

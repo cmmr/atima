@@ -42,6 +42,13 @@ Try a sign-in on a test server before you announce yours.
 | Name, email address, affiliation | The provider, replaced with what it says at each sign-in. ORCID sends no email address and no affiliation. |
 | Whether the person is an administrator | The `admins` setting. |
 | When the person last used the server | atima. |
+| Their preferences (a plot size set by hand, the download format, ...) and stars | The person, in the browser. |
+
+On a server that imports from an older atima (the `legacy` setting), the
+email address is also looked up, at each sign-in, among the old accounts,
+so that the person can be offered their old projects: see
+[Importing from an older atima](legacy-import.html). An address the
+provider marks as not verified (`email_verified` false) is not looked up.
 
 In the browser atima sets one cookie, `auth_token`, a random string. The
 database keeps only a hash of it (SHA-256), so the database cannot be used

@@ -1,0 +1,63 @@
+---
+title: "Using ATIMA from an AI app"
+output: rmarkdown::html_document
+---
+
+**First, where your data goes.** When an AI app uses ATIMA for you, what
+ATIMA gives back to it (your metadata values, tables, figures) is handed
+to the app, and most apps send it on to the company that provides the
+app's model, under that company's terms. If your data must not leave
+your ATIMA site, do not connect an app, or use one that runs its model
+on your own computer.
+
+
+## What it is
+
+ATIMA can be used by an AI app, such as Claude, as well as in the browser.
+You ask the app in plain words, for example "Is body site associated
+with community composition in hmp50?", and the app looks at your
+projects, runs the same analysis pages and guided workflows as the
+browser, and tells you what it found, with the figure, the Methods and
+the R code. It can keep results for a project's Report. If you allow it,
+it can also upload files and change, copy, share, publish and delete
+your projects.
+
+ATIMA speaks the Model Context Protocol (MCP), which many AI apps use to
+connect to other programs.
+
+
+## Connecting an app
+
+1. In ATIMA, open your account menu (top right) and choose **Connected
+   apps** (on ATIMA on your own computer: **AI apps**). Copy the address
+   shown there; it ends in `/mcp`.
+2. In the AI app, add a connector (also called an "MCP server" or
+   "integration") with that address. Each app has its own place for this;
+   [Connecting an AI app](ai-apps.html) has the steps for Claude Code.
+3. The app sends you to ATIMA to sign in, if you are not signed in, and
+   to approve it. Check the app's name, and choose what it may do:
+   **see your projects and run analyses** only, or **also upload, change,
+   share, publish and delete** them. If you did not just start this from
+   the app yourself, choose Cancel.
+
+An app works as you: it can open only what you can open. On ATIMA on
+your own computer there is nothing to approve: any app on that computer
+that has the address can use it.
+
+
+## Keeping an eye on it
+
+- Like a browser tab, the app works on **its own working copy** of a
+  project. Its results stay there until it saves.
+- **Sharing, publishing and deleting** are done only when the app
+  confirms them, and the app is told to ask you first (a request to the
+  app, not a lock). A deleted project can be restored from **Deleted**
+  under Projects for a while.
+- **Connected apps** lists every app you connected and every change an
+  app made, with a **Disconnect** button for each app. An app that is
+  not used for a while (30 days unless the site says otherwise) is
+  disconnected by itself.
+
+For the full list of what an app can do, the limits, and what protects
+your data from an app that goes wrong, see
+[Connecting an AI app](ai-apps.html).

@@ -19,7 +19,10 @@ import { confirm, showError, spinner, notify } from '../widgets.js';
 import { copyText, signIn, busy } from '../actions.js';
 import * as store from '../store.js';
 
-const DOCS_URL = 'https://cmmr.github.io/atima/articles/ai-apps.html';
+// How to connect an app: on a server, the guide for the people who use
+// it; on your own computer, the whole article.
+const DOCS_URL       = 'https://cmmr.github.io/atima/articles/using-ai-apps.html';
+const DOCS_URL_LOCAL = 'https://cmmr.github.io/atima/articles/ai-apps.html';
 
 /** A time the server sent ("2026-11-12 21:50:13", UTC) in the reader's own form. */
 function when(utc, { time = false } = {}) {
@@ -118,7 +121,7 @@ export function show(container) {
       h('div.link-row', h('code', conf.mcp_url),
         copyButton(() => copyText(conf.mcp_url, 'Address copied.'), { title: 'Copy the address' })),
       h('p.hint', 'What an app reads from your projects is passed to the company that provides the app, under that company\'s terms. ',
-        h('a', { href: DOCS_URL, target: '_blank', rel: 'noopener noreferrer' }, 'How to connect an app, and what it can do'), '.')),
+        h('a', { href: shared ? DOCS_URL : DOCS_URL_LOCAL, target: '_blank', rel: 'noopener noreferrer' }, 'How to connect an app, and what it can do'), '.')),
 
     apps, changes));
 

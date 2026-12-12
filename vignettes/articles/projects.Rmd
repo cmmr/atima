@@ -1,0 +1,110 @@
+---
+title: "Projects and sharing"
+output: rmarkdown::html_document
+---
+
+A **project** is one dataset (counts, with its metadata, taxonomy and
+tree if it has them) together with what you have told ATIMA about it
+(its roles and preparation), the colours of its groups and its Report.
+This guide covers saving, the project's Settings, organising projects
+and sharing them.
+
+
+## Your working copy, and saving
+
+When you open a project, you work on your own **working copy** of it.
+Every change you make (a role, the rarefying depth, colours, results
+kept for the Report) goes into that copy at once, and nobody else sees
+it. Each browser tab has its own working copy.
+
+The **save** button at the top keeps your changes:
+
+- If you can edit the project, **Save** writes your working copy into
+  the project, for everyone who has it.
+- If you cannot (a public project, or one shared with you to view),
+  saving makes a copy that is yours.
+- **Save as...**, from the arrow beside it, always makes a new project of
+  your own, with a title and description you choose.
+
+The button is greyed when there is nothing to save, and marked when
+there is. Unsaved changes are lost if you sign out, or if the tab is
+closed for long enough that the site forgets it (a day, unless the site
+says otherwise).
+
+
+## The project's Settings
+
+Click the project's title (or the cog beside it) at the top. The window
+has a tab for each part. Changes apply to your working copy at once; the
+page behind follows when you close the window.
+
+- **Description**: the title and description. Only editors can change
+  them.
+- **Counts**: what the table holds (how many values are not zero, whether
+  they are whole numbers, their range, the samples' totals, a histogram
+  and the first sample's first values); the **data type** (counts,
+  relative abundances or other abundances); and, for counts, the
+  **rarefying** depth every page starts from, with its seed.
+- **Metadata**, **Taxonomy** and **Tree**: the tables and the tree as
+  they are, with a Download button; an editor can upload a replacement.
+  Under each metadata column, a palette button sets its colours and order
+  (see [Figures and results](figures.html#colours-order-and-symbols)).
+  The Tree tab draws the tree in the layouts mieco offers.
+- **Roles**: which column holds the sample groups, subject, time, batch,
+  negative controls and so on. Also, what a page does when you choose
+  another column for a role there: Ask, Always make it the default, or
+  Never.
+- **Sharing**: see below.
+
+![The Counts tab of the project's Settings.](images/settings-counts.jpg)
+
+
+## Organising projects
+
+**Projects** (top right) has three tabs:
+
+- **My projects**: the projects that are yours or shared with you. Make
+  **collections** (folders) with "New collection" and drag projects onto
+  them.
+- **Public projects**: the projects everyone on the site can open.
+- **Deleted**: projects you deleted, which you can **Restore** for a
+  while (30 days unless the site says otherwise).
+
+Select a project to see what is in it, and **Open** it (or double-click).
+For the open project, **Save a copy** saves it, as it is in your working
+copy, as a new project of your own. **Remove from my projects** gives up
+your own access (others keep it; a project nobody else has is deleted).
+An editor can **Rename** it or **Delete** it for everyone.
+
+![The Projects window.](images/projects.jpg)
+
+
+## Sharing
+
+The **Sharing** tab of a project's Settings (on a site with sign-in;
+guests are asked to sign in first) has:
+
+- **People with access**, and **Add someone**: find a person who has
+  signed in to the site by name, affiliation or email, and give them
+  **Can view** or **Can edit**. An editor can change or take away
+  anyone's access; a viewer can let other people view the project.
+- **Share link**: anyone who has the link can open and download the
+  saved project, without signing in. **New link** (editors) makes a new
+  one; the old link then stops working.
+- **Publish** (editors): makes the project public. Anyone who visits the
+  site can then open and download it, at a short public address.
+
+What others can do with a project you share:
+
+| | Can view | Can edit |
+|--|---------|----------|
+| Open it, run every analysis, download figures and data | yes | yes |
+| Change settings, keep results, in their own working copy | yes | yes |
+| Save those changes into the project | no (they can save a copy of their own) | yes |
+| Change the title and description, replace its files, publish, delete | no | yes |
+
+People see the project as it was last **saved**: your unsaved changes
+stay in your working copy until you save.
+
+On ATIMA installed on your own computer there are no other people: the
+Sharing tab shows only a public project's address.

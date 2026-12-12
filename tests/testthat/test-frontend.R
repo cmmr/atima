@@ -169,7 +169,9 @@ test_that("no page of the app asks another host for anything", {
   links <- c(
     "https://www.bcm.edu/",
     "https://www.bcm.edu/research/centers/metagenomics-and-microbiome-research",
-    "https://cmmr.github.io/atima/",
+    # The guides (About > Docs; the AI apps page and Home's line on them).
+    "https://cmmr.github.io/atima/articles/getting-started.html",
+    "https://cmmr.github.io/atima/articles/using-ai-apps.html",
     "https://cmmr.github.io/atima/articles/ai-apps.html",
     "https://github.com/cmmr/atima",
     # Where an error that may be ATIMA's says to report it (js/widgets.js).
