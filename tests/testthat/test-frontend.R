@@ -251,8 +251,11 @@ test_that("the navigation lists the ten areas and their pages, with short labels
 
   # The links written in main.js: navLink('#/page', 'Label', ...).
   labels <- all_matches(main, "navLink\\('#/[a-z]{1,20}', '\\K[^']+(?=')")
-  expect_gte(length(labels), 6)
-  expect_true(all(c("Import", "Privacy", "Cite", "Home") %in% labels))
+  expect_gte(length(labels), 5)
+  expect_true(all(c("Privacy", "Cite", "Home") %in% labels))
+  # Importing from an older atima is in the account's menu, not the sidebar.
+  expect_false("Import" %in% labels)
+  expect_match(main, "{ label: 'Import older projects', icon: 'file-import', href: '#/legacy' }", fixed = TRUE)
   labels <- c(labels, all_matches(main, "navOutside\\([A-Z_]{1,20}, '\\K[^']+(?=')"))
   expect_true(all(c("Docs", "GitHub") %in% labels))
   # Short, apart from "Guided Analysis", the one link of its own section.
