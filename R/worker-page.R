@@ -735,6 +735,9 @@ gradient_plots <- c("plot_scatter")
 with_group_colors <- function (plot, metadata, step_args, colors) {
   kind <- mieco_entry(plot[['fn']])[['kinds']][[plot[['kind']]]]
   if (!"colors" %in% vapply(kind[['args']], `[[`, "", "name")) return (plot)
+  # Colours and symbols switched (`R/aesthetics.R`).
+  if (!is.null(aes <- plot[['aes']])) plot <- with_aesthetics(plot, aes, metadata, step_args, colors)
+  if (!is.null(aes) && !isTRUE(aes[['colors']])) return (plot)
   # A colour gradient (a heat map's) is chosen by name, not by group.
   if (identical(Find(function (a) identical(a[['name']], "colors"), kind[['args']])[['from']], "gradients")) return (plot)
   given <- plot[['args']][['colors']]
@@ -1043,4 +1046,23 @@ page_arrows <- function (cache, key, biom, ord, arrows) {
   }
   if (is.null(cache)) return (make())
   with_cache(cache, hash_key("arrows", list(key, arrows[c("rank", "norm")])), make())
+}
+
+
+#' A plot's colours and symbols as its switches say (`R/aesthetics.R`):
+#' without colours, one for every point; with symbols, one by group (the
+#' page's own, else the project's, else the defaults, in the order of the
+#' column's levels: mieco reads them by position); without either, no
+#' legend.
+#' @noRd
+with_aesthetics <- function (plot, aes, metadata, step_args, colors) {
+  col <- plot[['args']][['groups']] %||% step_args[['groups']]
+  categorical <- is_scalar_character(col) && col %in% names(metadata) && !is.numeric(metadata[[col]])
+  if (!isTRUE(aes[['colors']])) plot[['args']][['colors']] <- one_color
+  if (isTRUE(aes[['symbols']]) && categorical)
+    plot[['args']][['pch']] <- plot_group_symbols(aes[['symbols_page']] %||% field_symbols(colors, col), metadata[[col]])
+  else if (!isTRUE(aes[['symbols']]))
+    plot[['args']][['pch']] <- NULL
+  if (!isTRUE(aes[['colors']]) && !isTRUE(aes[['symbols']])) plot[['args']][['legend']] <- FALSE
+  plot
 }

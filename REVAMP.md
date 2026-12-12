@@ -2064,3 +2064,24 @@ most of the gaps atima had worked around (the list sent to mieco, items
   "Genus")`, `arrows <- ord_biplot(ord, genera, norm = "percent")`,
   `plot_scatter(ord, ..., arrows = arrows)`; the Methods have mieco's
   sentence; the figure's description says what the arrows are.
+
+- **2026-12-11, Colors and Symbols.** A plot's colours by group are set
+  only with the palette button beside Groups: where a plot is coloured by a
+  column's groups it has no "Colors" control of its own (its `colors`, and
+  `pch`, are kept `hidden` for a page's own values). Where the plot takes
+  symbols too (`pch`: the Ordination's scatter plot, the Log ratios plot),
+  two switches take their place: "Colors" (on) and "Symbols" (off), whether
+  the groups are told apart by colour and by symbol (R/aesthetics.R); off,
+  one colour (#4D4D4D) or mieco's one symbol; neither, no legend. The
+  palette dialog gives symbols too ("Symbols by group": a drawn symbol for
+  each group, from R's 0 to 18; the defaults filled circle, triangle,
+  square, diamond, then open ones), kept with the project beside the
+  colours (`.symbols` in the colors attribute, `/api/metadata/colors`
+  `symbols`) or the page's own ("Only this page": the plot's `pch`, which
+  also switches its Symbols on). mieco reads per-group symbols by position:
+  atima gives them in the column's level order, named for the reader. The
+  dialog's palettes are striped strips of their colours (Custom: the
+  colours now), it is as wide as its content (`dialog({fit})`), long names
+  are cut short with their whole in the tooltip, and the up and down
+  arrows are gone: rows are dragged, or moved with Alt+Up and Alt+Down
+  (said in a live region).

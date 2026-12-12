@@ -175,11 +175,67 @@ read_colors <- function (path) {
   # The gradients of numeric fields, by field (`gradients_key`), are kept
   # with the colors: a gradient's id each.
   grads <- check_field_gradients(x[[gradients_key]])
-  x <- x[setdiff(names(x), gradients_key)]
+  # The symbols of a categorical field's groups (`symbols_key`), by field.
+  syms  <- lapply(x[[symbols_key]] %||% list(), function (s) tryCatch(check_group_symbols(s), error = function (e) NULL))
+  syms  <- Filter(length, syms[nzchar(names(syms))])
+  x <- x[setdiff(names(x), c(gradients_key, symbols_key))]
   x <- lapply(x, function (cols) tryCatch(check_group_colors(cols), error = function (e) NULL))
   x <- Filter(length, x)
   if (length(grads) > 0) x[[gradients_key]] <- grads
+  if (length(syms) > 0) x[[symbols_key]] <- syms
   x
+}
+
+
+# Where the colors keep the symbols of categorical fields' groups.
+symbols_key <- ".symbols"
+
+# The symbols a group can be drawn with: R's plotting symbols (`pch`),
+# those of one colour (0 to 18), as the palette dialog draws them.
+symbols_allowed <- 0:18
+
+
+#' A field's symbols as kept: group name to a plotting symbol (`pch`).
+#' @noRd
+check_group_symbols <- function (x) {
+  if (is.null(x) || length(x) == 0) return (stats::setNames(integer(0), character(0)))
+  if (is.list(x)) {
+    if (!all(vapply(x, function (v) is.numeric(v) && length(v) == 1 && !is.na(v), logical(1))))
+      stop("must give each group one symbol, as a number")
+    x <- unlist(x)
+  }
+  groups <- names(x)
+  if (!is.numeric(x) || is.null(groups) || anyNA(groups) || !all(nzchar(groups))) stop("must name the group of each symbol")
+  if (anyDuplicated(groups)) stop("names a group twice")
+  if (length(x) > colors_max_n) stop("must have at most ", colors_max_n, " symbols")
+  if (!all(x %in% symbols_allowed)) stop("has a symbol that is not one of 0 to 18")
+  stats::setNames(as.integer(x), groups)
+}
+
+
+#' A field's symbols of the project's, by group, or NULL.
+#' @noRd
+field_symbols <- function (colors, field) {
+  s <- colors[[symbols_key]][[field]]
+  if (length(s) > 0) s
+}
+
+
+# The symbols the groups are drawn with when they have none of their own,
+# in order: filled circle, triangle, square and diamond, then open ones.
+default_group_symbols <- function (n) rep_len(c(16L, 17L, 15L, 18L, 1L, 2L, 0L, 5L, 6L, 3L, 4L, 8L), n)
+
+
+#' The symbols of a field's groups as a plot takes them: one for each of
+#' its levels, in their order (mieco reads them by position), named for
+#' the reader; the given ones (`own`, by group) over the defaults.
+#' @noRd
+plot_group_symbols <- function (own, values) {
+  levels <- if (is.factor(values)) levels(values) else sort(unique(as.character(values[!is.na(values)])))
+  out <- stats::setNames(default_group_symbols(length(levels)), levels)
+  hit <- intersect(names(own), levels)
+  out[hit] <- as.integer(own[hit])
+  out
 }
 
 
@@ -218,7 +274,10 @@ write_colors <- function (path, colors) {
   colors <- Filter(length, colors)
   if (length(colors) == 0 || !is_hdf5_file(path)) return (invisible(FALSE))
 
-  json <- as.character(toJSON(lapply(colors, function (cols) as.list(cols)), auto_unbox = TRUE))
+  # Each field's colors by group; the symbols by field, then by group.
+  out  <- lapply(colors, function (cols) as.list(cols))
+  if (!is.null(colors[[symbols_key]])) out[[symbols_key]] <- lapply(colors[[symbols_key]], as.list)
+  json <- as.character(toJSON(out, auto_unbox = TRUE))
   h5_write(I(enc2utf8(json)), path, name = "/", attr = colors_attr)
 
   invisible(TRUE)

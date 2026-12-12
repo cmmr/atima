@@ -345,7 +345,10 @@ biom_summary <- function (biom, colors = list()) {
         depth_max = if (!is.null(totals) && length(totals) == length(values)) as.numeric(vapply(levels, function (l) max(c(-1, totals[which(in_level == l)])), 0)) ),
       # The colors a group without its own is drawn in (`default_group_colors()`).
       list(palette = default_group_colors(length(levels))),
-      if (!is.null(cols)) list(colors = lapply(as.list(cols), unbox)) )
+      if (!is.null(cols)) list(colors = lapply(as.list(cols), unbox)),
+      # Its groups' symbols of the project's, and those a group without its own is drawn with.
+      list(default_symbols = default_group_symbols(length(levels))),
+      if (!is.null(sy <- field_symbols(colors, name))) list(symbols = lapply(as.list(sy[intersect(levels, names(sy))]), unbox)) )
   })
 
   # taxa = list(Phylum = c(...), .otu = c(...), ...), most abundant first.
@@ -408,7 +411,7 @@ auto_rank <- function (taxonomy, ranks) {
 #' @param file  The stored file: its path or its name in the store.
 #' @noRd
 cached_summary <- function (ctx, file, biom = NULL, colors = NULL) {
-  key <- sprintf("data13_%s", sub("\\.biom$", "", basename(file)))
+  key <- sprintf("data14_%s", sub("\\.biom$", "", basename(file)))
   with_cache(worker_cache(ctx), key, biom_summary(
     biom   = biom %||% read_biom(ctx, stored_path(ctx, file)),
     colors = colors %||% read_colors(stored_path(ctx, file)) ))
@@ -1074,7 +1077,7 @@ work_level_order <- function (ctx, file, field, levels) {
 #' @return list(file, data, colors): `colors` is what the field's groups
 #'         now have, in the order of its levels.
 #' @noRd
-work_group_colors <- function (ctx, file, field, colors = character(0), reset = FALSE, gradient = NULL) {
+work_group_colors <- function (ctx, file, field, colors = character(0), reset = FALSE, gradient = NULL, symbols = NULL) {
 
   worker_init(ctx)
 
@@ -1104,6 +1107,19 @@ work_group_colors <- function (ctx, file, field, colors = character(0), reset = 
 
   if (is.numeric(values))
     stop_user("The field '", field, "' is numeric. Make it categorical first; then its groups can be given colors.")
+
+  # Its groups' symbols (none: take them away), kept with the colors.
+  if (!is.null(symbols)) {
+    if (!is.null(why <- hdf5_problem(biom))) stop_user(why)
+    groups <- if (is.factor(values)) levels(values) else sort(unique(as.character(values[!is.na(values)])))
+    if (length(unknown <- setdiff(names(symbols), groups)) > 0)
+      stop_user("The field '", field, "' has no value '", log_truncate(unknown[[1]], 60L), "'.")
+    all_colors <- read_colors(file)
+    syms <- all_colors[[symbols_key]] %||% list()
+    syms[[field]] <- if (length(symbols) > 0) symbols
+    all_colors[[symbols_key]] <- if (length(Filter(length, syms)) > 0) Filter(length, syms)
+    return (c(store_project(ctx, biom, all_colors), list(symbols = symbols)))
+  }
 
   if (!is.null(why <- hdf5_problem(biom)))
     stop_user(why)

@@ -250,12 +250,17 @@ export function show(container, id, settings = null, embed = null) {
   }
 
   function setPlotValue(key, name, value) {
+    setPlotValues(key, { [name]: value });
+    followRole(name, value);
+  }
+
+  /** Several of a plot's values at once (UNSET takes one away): one run. */
+  function setPlotValues(key, values) {
     const mine = { ...(st.plotValues[key] || {}) };
-    if (value === UNSET) delete mine[name]; else mine[name] = value;
+    for (const [name, value] of Object.entries(values)) { if (value === UNSET) delete mine[name]; else mine[name] = value; }
     st = { ...st, plotValues: { ...st.plotValues, [key]: mine } };
     drawControls();
     changed();
-    followRole(name, value);
   }
 
   /**
@@ -613,12 +618,27 @@ export function show(container, id, settings = null, embed = null) {
     const p  = pl && S.plotFor(schema, pl.step, pl.type);
     const cp = p && (p.params || []).find(q => q.name === 'colors' && q.from !== 'gradients');
     const key = pl ? `${pl.step}/${pl.type}` : null;
-    const own = key ? (st.plotValues[key] || {}).colors : undefined;
+    const mine = key ? (st.plotValues[key] || {}) : {};
+    const own = mine.colors, ownSymbols = mine.pch;
+    // Symbols are the plot's where it takes them (its "Symbols" switch).
+    const symbolsOk = !!p && (p.params || []).some(q => q.name === 'use_symbols');
     const pageOk = !!cp && (f.class !== 'numeric' || p.fn === 'plot_scatter');
-    const got = await editPalette(f, { allowPage: pageOk, page: pageOk ? own ?? null : null });
-    if (!got || gone) return;
-    if (got.scope === 'page') setPlotValue(key, 'colors', f.class === 'numeric' ? got.gradient : got.colors);
-    else if (key && own !== undefined) setPlotValue(key, 'colors', UNSET);
+    const page = !pageOk ? null : f.class === 'numeric' ? own ?? null
+      : (own || ownSymbols ? { colors: own || null, symbols: ownSymbols || null } : null);
+    const got = await editPalette(f, { allowPage: pageOk, page });
+    if (!got || gone || !key) return;
+    if (got.scope === 'page') {
+      if (f.class === 'numeric') { setPlotValue(key, 'colors', got.gradient); return; }
+      // The page's own colors, and its symbols, shown at once (Symbols on).
+      setPlotValues(key, { colors: got.colors, pch: symbolsOk && got.symbols ? got.symbols : UNSET,
+        ...(symbolsOk && got.symbols ? { use_symbols: true } : {}) });
+    }
+    else {
+      const drop = {};
+      if (own !== undefined) drop.colors = UNSET;
+      if (ownSymbols !== undefined) drop.pch = UNSET;
+      if (Object.keys(drop).length) setPlotValues(key, drop);
+    }
   }
 
   function drawControls() {

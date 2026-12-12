@@ -277,6 +277,12 @@ arg_colors <- function (...) {
   arg_spec("colors", ..., check = function (x) check_group_colors(x))
 }
 
+#' Plotting symbols by group name (`check_group_symbols()`): `{}` for none.
+#' @noRd
+arg_symbols <- function (...) {
+  arg_spec("symbols", ..., check = function (x) check_group_symbols(x))
+}
+
 #' Structured JSON (an object or array) whose contents the handler is
 #' responsible for. Only for what DataTables sends with a page request.
 #' @noRd

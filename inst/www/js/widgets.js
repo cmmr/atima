@@ -18,7 +18,7 @@ import { starredFirst } from './stars-model.js';
  *                       dialog stays open.
  * @return {Promise<*>}  The pressed button's value; `null` if dismissed.
  */
-export function dialog({ title, body, buttons = [{ label: 'Close', value: null }], wide = false }) {
+export function dialog({ title, body, buttons = [{ label: 'Close', value: null }], wide = false, fit = false }) {
   return new Promise(resolve => {
 
     const problem = h('p.dialog-problem', { hidden: true, role: 'alert' });
@@ -45,7 +45,8 @@ export function dialog({ title, body, buttons = [{ label: 'Close', value: null }
     const x = h('button.dialog-x', { type: 'button', title: 'Close', 'aria-label': 'Close',
       onclick: () => { result = null; el.close(); } }, icon('xmark'));
 
-    const el = h('dialog', { class: wide ? 'wide' : '' },
+    // `fit`: as wide as its content needs, within the window (the palette's).
+    const el = h('dialog', { class: fit ? 'fit' : wide ? 'wide' : '' },
       h('h2', title), h('div.dialog-body', body), problem, footer, x);
 
     // A click outside the dialog, on the page behind it, closes it as

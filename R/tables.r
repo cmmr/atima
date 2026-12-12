@@ -117,9 +117,11 @@ api_metadata_level_order <- function (REQ, field, levels) {
 #' @param reset   Remove the field's colors first.
 #' @param gradient  For a numeric field instead: its gradient's id, or ""
 #'                  to take it away.
+#' @param symbols   Instead: its groups' plotting symbols (group name to
+#'                  `pch`); none takes them away.
 #' @return list(BIOM)
 #' @noRd
-api_metadata_colors <- function (REQ, field, colors = character(0), reset = FALSE, gradient = NULL) {
+api_metadata_colors <- function (REQ, field, colors = character(0), reset = FALSE, gradient = NULL, symbols = NULL) {
 
   job(
     fn   = "work_group_colors",
@@ -129,7 +131,8 @@ api_metadata_colors <- function (REQ, field, colors = character(0), reset = FALS
       field  = field,
       colors = colors,
       reset  = reset,
-      gradient = gradient ),
+      gradient = gradient,
+      symbols = symbols ),
     finish = function (result) {
       notes <- update_draft(REQ, result[['file']], result[['data']])
       list(BIOM = biom_reply(REQ, result[['data']]), notes = as.character(notes))

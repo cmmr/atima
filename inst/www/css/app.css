@@ -598,10 +598,6 @@ label.inline { display: flex; align-items: center; gap: 7px; font-weight: 400; f
 .plot-about-link:hover { text-decoration: underline; }
 .plot-about-link[hidden] { display: none; }
 /* A plot's "Colors": the groups' colors, and the editor a click away. */
-.colors-button { display: inline-flex; align-items: center; gap: 7px; min-height: 30px; padding: 3px 8px; border: 1px solid var(--line); border-radius: var(--radius); background: #fff; font: inherit; font-size: 13px; cursor: pointer; max-width: 100%; }
-.colors-button:hover { background: #eef2f8; }
-.colors-button .swatch { display: inline-flex; width: auto; }
-.colors-button .swatch i { width: 12px; height: 14px; }
 /* A box left to atima or mieco: its "auto: <value>" reads as its value. */
 input.auto::placeholder { color: var(--text); opacity: .8; }
 /* The Table tab (js/pages/analysis.js, `drawTable()`): one table at a time,
@@ -910,6 +906,9 @@ table.data.wrap td:nth-child(2) { white-space: normal; min-width: 220px; max-wid
 
 dialog { border: 0; border-radius: 10px; padding: 20px 22px; width: min(460px, 92vw); box-shadow: 0 20px 60px rgb(0 0 0 / 35%); color: var(--text); }
 dialog.wide { width: min(640px, 94vw); }
+/* A dialog as wide as its content (`dialog({fit})`): at least what its
+   foot and head need, at most most of the window. */
+dialog.fit { width: max-content; min-width: min(400px, 94vw); max-width: 90vw; }
 dialog::backdrop { background: rgb(0 20 45 / 45%); }
 dialog > h2 { font-size: 17px; margin: 0 0 12px; padding-right: 30px; }
 /* The x that closes a dialog, in its corner. */
@@ -1318,10 +1317,8 @@ ol.palette-groups > li { display: flex; align-items: center; gap: 8px; padding: 
 .palette-color { width: 30px; height: 22px; padding: 0; border: 1px solid var(--line); border-radius: 4px; }
 .palette-hex { width: 6.5em; font-family: var(--mono); font-size: 12px; padding: 2px 5px; }
 ol.palette-groups .level-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.palette-dialog { min-width: 0; }
 .palette-same { color: var(--warn); font-size: 12px; }
-.palette-moves { display: flex; gap: 2px; }
-.palette-move { width: 24px; height: 22px; padding: 0; border: 1px solid var(--line); border-radius: 4px; background: #fff; cursor: pointer; font-size: 10px; }
-.palette-move[aria-disabled="true"] { opacity: .35; }
 
 /* Settings > Counts (js/counts.js): tiles, the histogram, the first
    sample's values, the data type and rarefying. */
@@ -1359,3 +1356,19 @@ svg.counts-hist { max-width: 640px; }
 .label-line > label { margin-bottom: 4px; }
 .role-row > .role-help .autosave-note { margin-left: 4px; }
 .role-row > .role-name[title] { cursor: help; text-decoration: underline dotted var(--line); text-underline-offset: 3px; }
+
+/* The palette dialog's symbols (js/palette.js): a glyph for each group,
+   and a small menu of the others; the rows' names cut short, whole in
+   their tooltip. */
+.palette-by-symbol { margin-left: auto; font-size: 13px; white-space: nowrap; }
+/* Its hint wraps rather than widening the dialog. */
+dialog.fit .palette-dialog p.hint { width: 0; min-width: 100%; }
+.symbol-swatch { width: 26px; height: 22px; padding: 2px; display: inline-flex; align-items: center; justify-content: center; border: 1px solid var(--line); border-radius: 4px; background: #fff; cursor: pointer; }
+.symbol-choices { grid-template-columns: repeat(6, 26px); }
+.symbol-choice { width: 26px; height: 22px; padding: 2px; display: inline-flex; align-items: center; justify-content: center; border: 1px solid var(--line); border-radius: 4px; background: #fff; cursor: pointer; }
+.symbol-choice[aria-pressed="true"] { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.symbol-glyph { display: block; }
+ol.palette-groups { max-width: 90vw; }
+ol.palette-groups > li:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+ol.palette-groups .level-name { max-width: 40em; }
+.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }

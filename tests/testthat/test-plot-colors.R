@@ -55,7 +55,9 @@ test_that("the project's group colors color a plot colored by that field, and th
   www <- function (...) paste(readLines(system.file("www", "js", ..., package = "atima"), warn = FALSE), collapse = "\n")
   expect_match(www("pages", "datatable.js"), "onclick: e => { e.stopPropagation(); editPalette(f); } }, icon('palette')));", fixed = TRUE)
   expect_match(www("pages", "analysis.js"), "edit: page => editPalette(f, { allowPage: true, page })", fixed = TRUE)
-  expect_match(www("controls.js"), "if (p.name === 'colors' && env.groupColors) return colorsButton(env.groupColors, value, emit, id);", fixed = TRUE)
+  # A plot's colors by group are the palette button's: no control of their own.
+  expect_match(www("controls.js"), "if (p.name === 'colors' && env.groupColors) return null;", fixed = TRUE)
+  expect_no_match(www("controls.js"), "colorsButton", fixed = TRUE)
   expect_match(www("palette.js"), "...(allowPage ? [{ label: 'Only this page', value: 'page' }] : []),", fixed = TRUE)
   expect_no_match(www("pages", "datatable.js"), "PALETTE", fixed = TRUE)
 })
@@ -110,9 +112,58 @@ test_that("the palette dialog marks groups of one color, and a short palette sta
 
   www <- function (...) paste(readLines(system.file("www", "js", ..., package = "atima"), warn = FALSE), collapse = "\n")
   pal <- www("palette.js")
-  # Moved by dragging, by its arrows, or with Alt+Up and Alt+Down.
+  # Moved by dragging, or with Alt+Up and Alt+Down on a row (said aloud); no arrows.
   expect_match(pal, "if (e.altKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown'))", fixed = TRUE)
+  expect_match(pal, "said.textContent = `${x === '' ? '(empty)' : x}: ${j + 1} of ${order.length}`;", fixed = TRUE)
+  expect_no_match(pal, "palette-move", fixed = TRUE)
+  # Each palette a striped strip; the dialog as wide as its content.
+  expect_match(pal, "gradient: stripes(c.id === 'custom' ? order.map(l => colors[l]) : c.colors) }));", fixed = TRUE)
+  expect_match(pal, "title: `Colors and order of \"${f.name}\"`, fit: true,", fixed = TRUE)
+  expect_match(www("widgets.js"), "const el = h('dialog', { class: fit ? 'fit' : wide ? 'wide' : '' },", fixed = TRUE)
   expect_match(pal, "{ id: 'custom', name: 'Custom', colors: [] } ];", fixed = TRUE)
   # The button by a column's control does not open its list.
   expect_match(www("controls.js"), "onclick: e => { e.preventDefault(); e.stopPropagation(); if (has) env.palette(col); } }, icon('palette')));", fixed = TRUE)
+})
+
+
+test_that("a group's symbols are kept with the project, or the page's, and a plot that takes them has Colors and Symbols switches", {
+
+  # Kept and read back; bad ones refused.
+  expect_identical(check_group_symbols(list(a = 16, b = 2)), c(a = 16L, b = 2L))
+  expect_error(check_group_symbols(list(a = 25)), "0 to 18")
+  expect_identical(plot_group_symbols(c(b = 0L), factor(c("a", "b", "c"))), c(a = 16L, b = 0L, c = 15L))
+
+  op <- local_open_project()
+  set_roles(op, list(group = "Body Site"))
+  r <- op$post("/api/metadata/colors", list(field = "Body Site", symbols = list(Saliva = 0)))
+  expect_identical(r$status, 200L)
+  expect_identical(Find(function (f) f$name == "Body Site", response_json(r)$BIOM$fields)$symbols, list(Saliva = 0L))
+  expect_identical(op$post("/api/metadata/colors", list(field = "Body Site", symbols = list(Saliva = 99)))$status, 400L)
+
+  run <- function (args) {
+    b <- response_json(op$post("/api/page/run", list(page = "ordination", request = list(plot = list(step = "ord", type = "scatter", args = args)))))
+    sub("(?s)^.*\n(plot_scatter.*)$", "\\1", b$code, perl = TRUE)
+  }
+  # Symbols on: by group, in the column's order (mieco reads them by position), the project's where it has them.
+  expect_match(run(list(use_symbols = TRUE)), "pch = c(`Anterior nares` = 16, `Buccal mucosa` = 17, `Mid vagina` = 15, Saliva = 0, Stool = 1)", fixed = TRUE)
+  # The page's own.
+  expect_match(run(list(use_symbols = TRUE, pch = list(Stool = 2))), "Stool = 2)", fixed = TRUE)
+  # Colours off: one colour; neither: no legend; symbols off: none given.
+  expect_match(run(list(use_colors = FALSE, use_symbols = TRUE)), "colors = \"#4D4D4D\"", fixed = TRUE)
+  expect_match(run(list(use_colors = FALSE)), "legend = FALSE", fixed = TRUE)
+  expect_no_match(run(list()), "pch", fixed = TRUE)
+
+  # The switches are the plot's where it takes `pch`; its colors and pch are hidden.
+  schema <- response_json(op$post("/api/page/schema", list(page = "ordination")))$page
+  ps <- schema$plots[[1]]$params
+  by <- function (n) Find(function (p) p$name == n, ps)
+  expect_true(by("colors")$hidden)
+  expect_true(by("pch")$hidden)
+  expect_identical(c(by("use_colors")$default, by("use_symbols")$default), c(TRUE, FALSE))
+  expect_identical(c(by("use_colors")$label, by("use_symbols")$label), c("Colors", "Symbols"))
+
+  # The palette dialog: symbols by group, drawn.
+  pal <- paste(readLines(system.file("www", "js", "palette.js", package = "atima"), warn = FALSE), collapse = "\n")
+  expect_match(pal, "export const SYMBOLS = [16, 17, 15, 18, 1, 2, 0, 5, 6, 3, 4, 8];", fixed = TRUE)
+  expect_match(pal, "'Symbols by group'", fixed = TRUE)
 })

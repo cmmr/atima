@@ -14,7 +14,6 @@
 import { h, icon, newId } from './dom.js';
 import { picker, tip } from './widgets.js';
 import * as S from './schema.js';
-import { groupColorsOf } from './group-colors.js';
 import { choiceStarred, toggleChoice } from './stars.js';
 
 /**
@@ -234,9 +233,9 @@ const editors = {
   },
 
   string(p, env, value, emit, id) {
-    // A plot's colors, when it is colored by a categorical column: the
-    // groups' colors, in the editor of the Sample metadata page.
-    if (p.name === 'colors' && env.groupColors) return colorsButton(env.groupColors, value, emit, id);
+    // A plot's colors, when it is colored by a categorical column: set with
+    // the palette button beside that column's control, not here.
+    if (p.name === 'colors' && env.groupColors) return null;
     const def = S.defaultOf(p);
     const listed = fromResult(p, env, value, emit, id);
     if (listed) return listed;
@@ -427,28 +426,6 @@ function severalChoices(p, value, emit, id) {
 }
 
 /**
- * The "Colors" of a plot colored by a column's groups: a swatch of each
- * group's color, and a button that opens the groups' color editor
- * (`js/group-colors.js`). Saved for all pages, the project keeps them and
- * the control is back at its default; for this page only, they are its
- * value (a color by group).
- * @param {object} g  `{field, edit(page)}`: the column, and the editor.
- */
-function colorsButton(g, value, emit, id) {
-  const page   = value && typeof value === 'object' && !Array.isArray(value) ? value : null;
-  const colors = groupColorsOf(g.field, page);
-  const what   = page ? 'This page\u2019s colors' : Object.keys(g.field.colors || {}).length ? 'The project\u2019s colors' : 'Default colors';
-  return h('button.colors-button', { id, type: 'button', title: `Colors of the groups of "${g.field.name}": click to change them`,
-    onclick: async () => {
-      const got = await g.edit(page);
-      if (!got) return;
-      emit(got.scope === 'page' ? got.colors : UNSET);
-    } },
-    h('span.swatch', Object.values(colors).slice(0, 8).map(c => h('i', { style: { background: c } }))),
-    h('span.colors-what', what));
-}
-
-/**
  * A colour gradient, of mieco's (`from = "gradients"`: a heat map's, a
  * tree's): each choice with a strip of its colours and its name, grouped
  * Sequential, then Diverging; first "Default", the plot's own gradient.
@@ -530,7 +507,9 @@ export function controlList(items, values, set, env, { skip = null, lead = null,
   const has  = name => Object.prototype.hasOwnProperty.call(values, name);
   const rank = p => (typeof p.order === 'number' ? p.order : 50);
   const list = items.map((it, i) => ({ ...it, i }))
-    .filter(({ p, active }) => active && p.name !== skip)
+    // A control the server keeps for values set elsewhere (`hidden`: a
+    // plot's colors and symbols, which the palette button sets) is not shown.
+    .filter(({ p, active }) => active && p.name !== skip && !p.hidden)
     .sort((a, b) => rank(a.p) - rank(b.p) || a.i - b.i);
   const main = [], more = [];
   let changed = 0;

@@ -924,6 +924,8 @@ plot_schemas <- function (def, wired) {
       params <- offered_params(kinds[[kind[[1]]]][['args']], fn = plot_fn)
       # atima's arrows, where the plot takes those `ord_biplot()` makes.
       if (!is.null(arr <- arrows_arg(kinds[[kind[[1]]]][['args']]))) params <- c(params, arrows_controls(arr))
+      # Colours and symbols by the palette button, and switches of them (`R/aesthetics.R`).
+      params <- aesthetic_controls(params, kinds[[kind[[1]]]][['args']])
       own    <- def[['plot_defaults']][[step]]
       for (arg in intersect(names(params), names(own))) params[[arg]][['default']] <- own[[arg]]
       for (arg in intersect(names(params), names(wired))) {
@@ -2086,6 +2088,15 @@ check_plot <- function (def, steps, plot, wired, data, state = list(), judged = 
   # atima's arrows (`R/arrows.R`), apart from what mieco is given.
   arrows_given <- given[intersect(names(given), arrows_params)]
   given <- given[setdiff(names(given), arrows_params)]
+  # The switches of colours and symbols (`R/aesthetics.R`), and the page's
+  # own symbols, by group (the palette dialog's "Only this page").
+  aes_given <- given[intersect(names(given), aesthetic_params)]
+  given <- given[setdiff(names(given), aesthetic_params)]
+  page_symbols <- NULL
+  if (is.list(given[['pch']]) && length(given[['pch']]) > 0 && !is.null(names(given[['pch']]))) {
+    page_symbols <- tryCatch(check_group_symbols(given[['pch']]), error = function (e) stop("has the page's own symbols wrong: ", conditionMessage(e)))
+    given[['pch']] <- NULL
+  }
   # The page's own colors, a color by group ("this page only"), as mieco
   # takes them: a named vector.
   if (is.list(given[['colors']]) && length(given[['colors']]) > 0 && !is.null(names(given[['colors']])))
@@ -2164,6 +2175,10 @@ check_plot <- function (def, steps, plot, wired, data, state = list(), judged = 
   c(list(step = step, type = type, fn = plot_fn, kind = kind, args = args, columns = columns, chosen = chosen, note = note,
          wired_here = intersect(wired_here, names(args))),
     if (!is.null(arrows)) list(arrows = arrows),
+    # How the groups are told apart, where the plot takes symbols too.
+    if (all(c("groups", "pch", "colors") %in% vapply(kinds[[kind]][['args']], `[[`, "", "name")))
+      list(aes = list(colors = !isFALSE(as.logical(aes_given[['use_colors']] %||% TRUE)),
+                      symbols = isTRUE(as.logical(aes_given[['use_symbols']] %||% FALSE)), symbols_page = page_symbols)),
     if (length(arrows_given[['arrows_rank']]) == 0) list(arrows_auto = TRUE),
     if (!is.null(arr) && method %in% as.character(unlist(arr[['methods']]))) list(arrows_said = arrows_word(arrows, args, ord[['fn']])))
 }

@@ -109,9 +109,11 @@ page_code <- function (file, calls, history, steps, plot, made = list()) {
   # groups looked up in its taxonomy, made first (`feature_groups_value()`).
   drawn  <- var(plot[['step']])
   args   <- plot[['args']]
-  # Colors by group keep their groups' names.
+  # Colors and symbols by group keep their groups' names.
   if (is.character(args[['colors']]) && !is.null(names(args[['colors']])))
     args[['colors']] <- structure(r_named(args[['colors']]), class = "r_code")
+  if (is.numeric(args[['pch']]) && !is.null(names(args[['pch']])))
+    args[['pch']] <- structure(r_named(args[['pch']]), class = "r_code")
   extra  <- character(0)
   groups <- list()
   for (arg in names(plot[['columns']])) {
