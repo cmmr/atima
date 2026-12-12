@@ -180,6 +180,11 @@ test_that("a queued job that is superseded never starts", {
   ran <- withr::local_tempfile()
 
   busy   <- list(submit(sleep_30, session_id = 5L), submit(sleep_30, session_id = 5L))
+  # Both running (each has written its marker) before they are cancelled:
+  # a job cancelled in the instant between being handed to a worker and
+  # starting there may not hear the interrupt, and would keep its worker
+  # for the rest of this file.
+  expect_true(wait_until(function () length(list.files(pool$marker_dir)) == 2L))
   queued <- submit(bquote(writeLines("ran", .(ran))), key = "k")
   expect_length(pool$queue, 1L)
 
