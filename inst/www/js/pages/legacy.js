@@ -15,7 +15,7 @@
 
 import { h, fill, icon, button, newId } from '../dom.js';
 import { call } from '../api.js';
-import { showError, spinner, notify } from '../widgets.js';
+import { showError, spinner, notify, dialog } from '../widgets.js';
 import { signIn } from '../actions.js';
 import * as store from '../store.js';
 
@@ -96,6 +96,122 @@ export async function watchImport() {
     if (wasActive) timer = setTimeout(watchImport, 15000);
     return null;
   }
+}
+
+
+//_____________________________________________________________________________
+// Offered at sign-in. The server noted the address the identity provider
+// gave; if that address has projects in an older installation that are not
+// in this account yet, it says so (`/api/legacy/offer`, once per sign-in).
+// The dialog starts with that address, which can be changed (an identity
+// provider may give another of the person's addresses than the one they
+// used there), asks for the old password, checks the two as the page does,
+// and hands over to the page with the list of projects shown.
+
+let handover = null;    // {login, projects} for the page to start from
+let takeOver = null;    // the open page's way of taking a handover
+
+const blocked = () => !!document.querySelector('dialog[open]');
+const pause   = ms => new Promise(resolve => setTimeout(resolve, ms));
+
+/** Offer the import, once, when no other window is open. */
+export async function offerImport() {
+
+  if (window.self !== window.top) return;
+  if (window.location.hash.startsWith('#/legacy')) return;
+
+  // Not over another window (the upload's steps, a project's roles to
+  // confirm): wait for it to close, for a few minutes at most.
+  for (let i = 0; i < 200 && blocked(); i++) await pause(1500);
+  if (blocked()) return;
+
+  let offer;
+  try { offer = await call('/api/legacy/offer'); } catch { return; }
+  if (!offer || !offer.sources || offer.sources.length === 0) return;
+  if (blocked()) return;
+
+  // Every installation can be chosen: an address typed in may be one
+  // that was used in another.
+  let all;
+  try { all = (await call('/api/legacy/sources')).sources; } catch { return; }
+  if (blocked()) return;
+
+  const matched  = offer.sources;
+  const ids      = { source: newId('offer'), email: newId('offer'), password: newId('offer') };
+  const picker   = all.length > 1
+    ? h('select', { id: ids.source }, all.map(s => h('option', { value: s.id, selected: s.id === matched[0].id }, s.label)))
+    : null;
+  // The provider's address to start with. Someone may have used another
+  // one there: it can be changed, and is checked with the password.
+  const email    = h('input', { id: ids.email, type: 'email', autocomplete: 'off', spellcheck: false, value: offer.email });
+  const password = h('input', { id: ids.password, type: 'password', autocomplete: 'off' });
+
+  let working = false;
+  let result  = null;
+
+  async function check() {
+    if (working) return 'Checking...';
+    const login = { source: picker ? picker.value : matched[0].id, email: email.value.trim(), password: password.value };
+    if (login.email.length < 3 || !login.password) return 'Enter the email address and password you used there.';
+    working = true;
+    try {
+      const data = await call('/api/legacy/list', login);
+      result = { login, projects: data.projects };
+      return null;
+    } catch (err) {
+      if (err.code === 'wrong_credentials' || err.status === 429) return err.message;
+      showError(err);
+      return 'Your projects there could not be listed.';
+    } finally { working = false; }
+  }
+
+  // Enter in either box does what the main button does.
+  for (const input of [email, password])
+    input.addEventListener('keydown', e => {
+      if (e.key !== 'Enter') return;
+      e.preventDefault();
+      input.closest('dialog')?.querySelector('.dialog-buttons-end button:last-child')?.click();
+    });
+
+  const where = matched.length > 1 ? 'an older ATIMA' : matched[0].label;
+
+  const asked = dialog({
+    title: `You may have projects in ${where}`,
+    body: [
+      h('p', `The address you signed in with had projects in ${where} that are not in this account yet. ` +
+        'To bring them into this account, enter your password from there.'),
+      h('p.hint', 'If you used another email address there, type that one instead.'),
+      h('form.form-grid', { onsubmit: e => e.preventDefault() },
+        picker ? h('label', { for: ids.source }, 'Installation') : null, picker,
+        h('label', { for: ids.email }, 'Email address there'), email,
+        h('label', { for: ids.password }, 'Password there'), password),
+      h('p.hint', 'Your old password is used to unlock your old projects while they are copied. It is not stored.') ],
+    buttons: [
+      { label: 'Not now', value: null },
+      { label: 'Don\'t ask again', value: 'never' },
+      { label: 'Find my projects', kind: 'primary', validate: check, value: () => 'found' } ] });
+
+  // The address is filled in already: the password is what is missing.
+  if (offer.email) password.focus();
+  const answer = await asked;
+
+  password.value = '';
+
+  if (answer === 'never') {
+    // Kept with the account only: not a preference of this browser.
+    call('/api/prefs/set', { key: 'legacy_offer', value: 'never' })
+      .then(() => notify('You will not be asked again. "Import older projects" is in your account\'s menu.', 'info'))
+      .catch(showError);
+    return;
+  }
+
+  if (answer !== 'found' || !result) return;
+
+  // The page, with the list to tick and "Import selected".
+  handover = result;
+  result   = null;
+  if (takeOver) takeOver();
+  else window.location.hash = '#/legacy';
 }
 
 
@@ -268,16 +384,36 @@ export function show(container) {
       h('div.card-actions', find)),
     found));
 
+  // Handed over by the dialog offered at sign-in: the form filled in as it
+  // was there, and the projects listed.
+  function take() {
+    if (!handover) return;
+    const given = handover;
+    handover = null;
+    source.value   = given.login.source;
+    email.value    = given.login.email;
+    password.value = given.login.password;
+    login = given.login;
+    complain('');
+    list(given.projects);
+  }
+
   call('/api/legacy/sources')
-    .then(data => fill(source, data.sources.map(s => h('option', { value: s.id }, s.label))))
+    .then(data => {
+      fill(source, data.sources.map(s => h('option', { value: s.id }, s.label)));
+      // The account's own address to start with; it can be changed.
+      if (data.email && !email.value) email.value = data.email;
+      take();
+    })
     .catch(showError);
 
   watchers.add(drawProgress);
   watchImport();
+  takeOver = () => { if (source.options.length) take(); };
 
   return {
     // The open project changing has nothing to do with this page.
     onBiom: () => {},
-    destroy: () => { watchers.delete(drawProgress); login = null; password.value = ''; },
+    destroy: () => { watchers.delete(drawProgress); login = null; password.value = ''; takeOver = null; handover = null; },
   };
 }

@@ -132,9 +132,8 @@ function buildNav() {
     // Explore: the analysis pages, chosen by the user.
     h('div.nav-heading', h('span', 'Explore')),
     groups,
-    // Only when the administrator registered an older installation, and
-    // only for someone the imported projects can belong to.
-    store.get('conf').legacy && store.hasAccount() ? navLink('#/legacy', 'Import', 'file-import', 'Import from an older atima') : null,
+    // (Importing from an older atima is in the account's menu, and offered
+    // at sign-in: `legacy.offerImport()`.)
     // About the software: what it is (the Home page), how to use it, how to
     // cite it, where its code is, and what this copy keeps and on what
     // terms it is used.
@@ -434,6 +433,10 @@ async function start() {
   // An import from an older atima may be running on the server, started
   // from this tab or another: follow it from whichever page is open.
   if (store.get('conf').legacy && store.hasAccount()) legacy.watchImport();
+
+  // Just signed in, with an address that had projects in an older
+  // installation: offer to bring them over, once.
+  if (store.get('conf').legacy_offer && store.hasAccount()) legacy.offerImport();
 
   // A file dropped anywhere on the page starts a new project with it
   // (`upload.js`). Over a dialog it is not taken, nor opened by the browser.

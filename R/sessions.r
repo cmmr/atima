@@ -315,11 +315,13 @@ get_session_data <- function (REQ) {
     cookie_hdr  <- auth_cookie(REQ, auth_token, max_age)
     sess_header <- header('x-session-key' = session_key, expose = TRUE)
 
+    prefs <- prefs_of(REQ[['DB']], REQ[['SESSION']][['user_id']])
+
     body <- list(
       tree        = tree_data(REQ),
       BIOM        = BIOM,
       # The person's preferences (`R/prefs.R`), for the first page drawn.
-      PREFS       = prefs_of(REQ[['DB']], REQ[['SESSION']][['user_id']]),
+      PREFS       = prefs,
       CONF        = c(
         list(
           auth      = unbox(REQ[['CONFIG']][['auth']]),
@@ -329,6 +331,9 @@ get_session_data <- function (REQ) {
           is_admin  = unbox(REQ[['SESSION']][['is_admin']]),
           # Is there an older installation to import projects from?
           legacy    = unbox(length(REQ[['CONFIG']][['legacy']]) > 0),
+          # Has this sign-in an import to offer, to ask about
+          # (`/api/legacy/offer`)?
+          legacy_offer = unbox(legacy_offer_waiting(REQ, prefs)),
           # How long a deleted project can still be restored.
           trash_days = unbox(REQ[['CONFIG']][['trash_ttl']] / 86400),
           # The largest file the server accepts, in megabytes.

@@ -27,6 +27,7 @@ legacy_adapters <- function () {
     atima2 = list(
       needs    = "bcrypt",
       verify   = atima2_verify,
+      owned    = atima2_owned,
       projects = atima2_projects,
       fetch    = atima2_fetch ))
 }

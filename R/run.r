@@ -207,9 +207,13 @@
 #' passwords unlock, so its data cannot be moved by an administrator alone.
 #' Instead, save the old database to a file once with [legacy_convert()],
 #' and name the file in `legacy`. Someone who is signed in (or, with
-#' `auth = "none"`, the local user) then finds "Import from an older atima"
-#' in the menu, types the email address and password they used on the old
-#' site, and chooses the projects to bring over. They are imported in the
+#' `auth = "none"`, the local user) then finds "Import older projects"
+#' in the account's menu, types the email address and password they used
+#' on the old site, and chooses the projects to bring over. Someone who
+#' signs in with an email address (one the provider does not call
+#' unverified) that had projects there not yet in their account is asked
+#' once, at sign-in, whether to import them; the address can be changed
+#' for the one they used there. They are imported in the
 #' background, one at a time, while the person keeps working. The password
 #' is checked and the projects are decrypted in memory; the server holds
 #' the password only while that person's import runs, and neither it nor

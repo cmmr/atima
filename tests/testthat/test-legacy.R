@@ -225,7 +225,7 @@ test_that("the import routes are for people with an account", {
   app   <- local_legacy_app(legacy_file)
   guest <- app$sign_in("Guest", is_guest = TRUE)
 
-  for (path in c("/api/legacy/sources", "/api/legacy/list", "/api/legacy/start", "/api/legacy/status", "/api/legacy/cancel")) {
+  for (path in c("/api/legacy/sources", "/api/legacy/offer", "/api/legacy/list", "/api/legacy/start", "/api/legacy/status", "/api/legacy/cancel")) {
     args <- switch(path, "/api/legacy/list" = ada_login(app), "/api/legacy/start" = c(ada_login(app), list(projects = list("11"))), list())
     resp <- guest$post(path, args)
     expect_identical(resp$status, 403L, info = path)
@@ -233,9 +233,13 @@ test_that("the import routes are for people with an account", {
 
   expect_identical(n_rows(app$DB, "legacy_attempts"), 0L)
 
-  user    <- app$sign_in("Ada New")
-  sources <- response_json(user$post("/api/legacy/sources"))$sources
-  expect_identical(sources, list(list(id = app$source, label = "Old ATIMA")))
+  user <- app$sign_in("Ada New")
+  DBI::dbExecute(app$DB, "UPDATE users SET email = NULL WHERE user_id = ?", params = list(user$user_id))
+  expect_identical(response_json(user$post("/api/legacy/sources")), list(sources = list(list(id = app$source, label = "Old ATIMA"))))
+
+  # The account's own address, to start the form with.
+  DBI::dbExecute(app$DB, "UPDATE users SET email = 'ada.new@example.org' WHERE user_id = ?", params = list(user$user_id))
+  expect_identical(response_json(user$post("/api/legacy/sources"))$email, "ada.new@example.org")
 
   resp <- user$post("/api/legacy/list", list(source = "nosuchsource", email = "ada@example.org", password = "x"))
   expect_identical(resp$status, 404L)
@@ -515,6 +519,192 @@ test_that("a project that cannot be imported is logged under an id, and the batc
   # Nothing was half made, and it works the next time.
   expect_identical(n_rows(app$DB, "legacy_imports"), 0L)
   expect_identical(states(ada$import(ada_login(app), "11")), c(`11` = "imported"))
+})
+
+
+# Offered at sign-in ----------------------------------------------------------
+
+# Note a sign-in of `user` with `email`, as the OpenID Connect callback does.
+note_sign_in <- function (app, user, email = "ada@example.org", verified = TRUE) {
+  token <- auth_token_find(app$DB, user$session$auth_token)
+  legacy_offer_note(app$REQ, token$auth_token_id, user$user_id, email, verified)
+}
+
+# A server with sign-in, one public project to land on, and the legacy file.
+local_signin_app <- function (env = parent.frame()) {
+  local_fake_biom(env)
+  REQ <- local_test_req(env)
+  add_test_project(REQ$DB, is_public = TRUE)
+  REQ$CONFIG$legacy <- legacy_register(c("Old ATIMA" = legacy_file))
+  list(REQ = REQ, DB = REQ$DB, app = test_app(REQ))
+}
+
+offer_of <- function (user, args = list()) {
+  resp <- user$post("/api/legacy/offer", args)
+  expect_identical(resp$status, 200L)
+  response_json(resp)
+}
+
+
+test_that("an email address the provider calls unverified is not looked up", {
+  expect_true(legacy_email_verified(list()))
+  expect_true(legacy_email_verified(list(email_verified = TRUE)))
+  expect_true(legacy_email_verified(list(email_verified = "true")))
+  expect_false(legacy_email_verified(list(email_verified = FALSE)))
+  expect_false(legacy_email_verified(list(email_verified = "false")))
+  expect_false(legacy_email_verified(list(email_verified = NA)))
+  expect_false(legacy_email_verified(list(email_verified = list())))
+})
+
+
+test_that("signing in offers the projects of the provider's address, once", {
+
+  s    <- local_signin_app()
+  mock <- local_mock_issuer()
+  log  <- local_log()
+
+  open_tab <- function (cookies) {
+    init <- handle_request(fake_request("POST", "/api/session/init", list(), list(auth_token = cookies$auth_token)), s$app)
+    expect_identical(init$status, 200L)
+    session <- list(auth_token = cookies$auth_token, session_key = init$headers[["x-session-key"]])
+    list(
+      conf  = response_json(init)$CONF,
+      offer = function (args = list()) handle_request(fake_request("POST", "/api/legacy/offer", args, session), s$app),
+      post  = function (path, args) handle_request(fake_request("POST", path, args, session), s$app) )
+  }
+
+  # The provider gives "Ada@Example.org": ada had projects 11, 12 and 17
+  # (15 was deleted, and 14 was public).
+  cookies <- sign_in_through(s$app, mock)$cookies
+  tab     <- open_tab(cookies)
+  expect_true(tab$conf$legacy_offer)
+
+  # No address can be asked about: the route takes none.
+  expect_identical(tab$offer(list(email = "grace@example.org"))$status, 400L)
+
+  body <- response_json(tab$offer())
+  expect_identical(body$email, "ada@example.org")
+  expect_identical(body$sources, list(list(id = names(s$REQ$CONFIG$legacy), label = "Old ATIMA", count = 3L)))
+
+  # Once per sign-in: asked again, or in another tab, there is nothing.
+  expect_identical(response_json(tab$offer())$sources, list())
+  expect_false(open_tab(cookies)$conf$legacy_offer)
+
+  # Nothing was counted against the wrong-password limit; a wrong password
+  # given in the dialog counts as before.
+  expect_identical(n_rows(s$DB, "legacy_attempts"), 0L)
+  wrong <- tab$post("/api/legacy/list", list(source = names(s$REQ$CONFIG$legacy), email = "ada@example.org", password = "a guess"))
+  expect_identical(wrong$status, 400L)
+  expect_identical(n_rows(s$DB, "legacy_attempts"), 2L)
+
+  # The address is not written to the log.
+  expect_true(length(log()) > 0)
+  expect_false(any(grepl("ada@example.org", readLines(getOption("atima.log")), ignore.case = TRUE)))
+
+  # Signing in again offers it again.
+  again <- open_tab(sign_in_through(s$app, mock)$cookies)
+  expect_true(again$conf$legacy_offer)
+  expect_length(response_json(again$offer())$sources, 1L)
+})
+
+
+test_that("no offer without a verified address, or for an address with no projects there", {
+
+  s    <- local_signin_app()
+  mock <- local_mock_issuer()
+
+  conf_after <- function () {
+    cookies <- sign_in_through(s$app, mock)$cookies
+    init    <- handle_request(fake_request("POST", "/api/session/init", list(), list(auth_token = cookies$auth_token)), s$app)
+    response_json(init)$CONF
+  }
+
+  mock$identity$email_verified <- FALSE
+  expect_false(conf_after()$legacy_offer)
+
+  mock$identity$email_verified <- "false"
+  expect_false(conf_after()$legacy_offer)
+
+  # A provider that sends no address (ORCID).
+  mock$identity$email_verified <- NULL
+  mock$identity$email          <- NULL
+  expect_false(conf_after()$legacy_offer)
+
+  expect_length(ls(legacy_offers(s$REQ$LEGACY)), 0L)
+
+  # No legacy source: nothing is noted.
+  s$REQ$CONFIG$legacy <- list()
+  s$app$config        <- s$REQ$CONFIG
+  mock$identity$email <- "Ada@Example.org"
+  expect_false(conf_after()$legacy_offer)
+  expect_length(ls(legacy_offers(s$REQ$LEGACY)), 0L)
+})
+
+
+test_that("the offer counts only projects the person does not have here yet", {
+
+  app <- local_legacy_app(legacy_file)
+  ada <- app$sign_in("Ada New")
+  src <- app$REQ$CONFIG$legacy[[1]]
+
+  # An address with no account there, or one that cannot be read.
+  note_sign_in(app, ada, "nobody@example.org")
+  expect_identical(offer_of(ada)$sources, list())
+  expect_identical(legacy_owned(list(path = tempfile(), format = "atima2"), "ada@example.org"), character(0))
+
+  # Project 11 imported by ada, 12 imported by someone else and shared with
+  # her: only 17 is left.
+  have <- function (old, owner) {
+    project <- add_test_project(app$DB, owner, title = paste("Imported", old))
+    db_insert(app$DB, "legacy_imports", "T", source = src$id, old_project = old, project_id = project$project_id, user_id = owner)
+    project$project_id
+  }
+  have("11", ada$user_id)
+  other  <- app$sign_in("Someone Else")
+  shared <- have("12", other$user_id)
+
+  note_sign_in(app, ada)
+  expect_identical(offer_of(ada)$sources[[1]]$count, 2L)
+
+  update_permissions(app$DB, ada$user_id, shared, "view")
+  note_sign_in(app, ada)
+  expect_identical(offer_of(ada)$sources[[1]]$count, 1L)
+
+  have("17", ada$user_id)
+  note_sign_in(app, ada)
+  expect_identical(offer_of(ada), list(sources = list()))
+})
+
+
+test_that("no offer after \"Don't ask again\", or while an import runs", {
+
+  app <- local_legacy_app(legacy_file)
+  ada <- app$sign_in("Ada New")
+
+  # Someone else's note is not this session's.
+  grace <- app$sign_in("Grace New")
+  note_sign_in(app, grace, "grace@example.org")
+  expect_identical(offer_of(ada)$sources, list())
+  expect_identical(offer_of(grace)$sources[[1]]$count, 2L)
+
+  # An import of hers is running.
+  batch <- new.env()
+  batch$items <- list(`11` = list(id = "11", title = "Gut study", state = "queued"))
+  app$REQ$LEGACY[[as.character(ada$user_id)]] <- batch
+  note_sign_in(app, ada)
+  expect_identical(offer_of(ada)$sources, list())
+  rm(list = as.character(ada$user_id), envir = app$REQ$LEGACY)
+
+  # "Don't ask again" is the account's preference, and nothing else is.
+  expect_identical(ada$post("/api/prefs/set", list(key = "legacy_offer", value = "sometimes"))$status, 400L)
+  expect_identical(ada$post("/api/prefs/set", list(key = "legacy_offer", value = "never"))$status, 200L)
+  note_sign_in(app, ada)
+  expect_identical(offer_of(ada)$sources, list())
+
+  # Taken back, the next sign-in offers it again.
+  ada$post("/api/prefs/set", list(key = "legacy_offer", value = NULL))
+  note_sign_in(app, ada)
+  expect_identical(offer_of(ada)$sources[[1]]$count, 3L)
 })
 
 

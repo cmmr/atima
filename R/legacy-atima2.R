@@ -200,6 +200,25 @@ atima2_projects <- function (con, user) {
 
 
 #______________________________________________________________________________
+#' The projects an email address could open in atima 2, without its
+#' password: their ids only, for offering an import at sign-in (`R/legacy.R`).
+#' Nothing is decrypted. Runs in the main process: one lookup on the
+#' unique `email` column.
+#'
+#' @param email  The address, lower case.
+#' @return A character vector of old project ids.
+#' @noRd
+atima2_owned <- function (con, email) {
+  sql <- paste(
+    "SELECT m.project_id",
+    "  FROM users u JOIN permissions m USING (user_id) JOIN projects p USING (project_id)",
+    " WHERE u.email = ?",
+    "   AND EXISTS (SELECT 1 FROM objects o WHERE o.project_id = p.project_id AND o.object_name = 'Biom Data')" )
+  as.character(dbGetQuery(con, sql, params = list(email))[[1]])
+}
+
+
+#______________________________________________________________________________
 #' Rebuild one atima 2 project as an rbiom object.
 #'
 #' The BIOM file is the one the user uploaded. atima 2 kept the metadata,

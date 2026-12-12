@@ -235,6 +235,10 @@ route_table <- function () {
 
     route("POST /api/legacy/sources", "api_legacy_sources", "session", "fast", account = TRUE),
 
+    # Once per sign-in: does the signed-in person's own email address have
+    # projects there? It takes no address, and no password.
+    route("POST /api/legacy/offer", "api_legacy_offer", "session", "fast", account = TRUE),
+
     route("POST /api/legacy/list", "api_legacy_list", "session", "compute", account = TRUE, args = list(
       source   = arg_string(min = 1L, max = 40L, pattern = "^[a-z0-9]+$"),
       email    = arg_string(min = 3L, max = 255L),

@@ -10,7 +10,9 @@
 // format and resolution), ask_roles (a page's choice for a role),
 // plot_about (how much of a figure's description shows), report_tried,
 // export (the export chosen last), last_plot (the plot last viewed on each
-// page), recent_rows (rows of recent pages).
+// page), recent_rows (rows of recent pages). legacy_offer ("Don't ask
+// again" to the import offered at sign-in) is the account's alone: it is
+// set with the server directly (pages/legacy.js), not kept here.
 
 import { call } from './api.js';
 import * as store from './store.js';

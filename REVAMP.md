@@ -2104,3 +2104,29 @@ most of the gaps atima had worked around (the list sent to mieco, items
   warnings do. Arrows mieco cannot fit stay a warning with the figure
   (their error is now an input error of `norm`, but marking the control
   would stop the figure).
+
+- **2026-12-12, the import offered at sign-in.** After an OpenID Connect
+  sign-in on a server with a legacy source, the provider's email address
+  (unless the provider says `email_verified` is false; none from ORCID) is
+  noted in memory for the new auth token (`legacy_offer_note()`); the
+  session's `CONF.legacy_offer` says one is waiting. The first tab that
+  can show it (no other dialog open, not on the Import page, not in a
+  frame) asks `/api/legacy/offer`, which takes the note away (once per
+  sign-in) and answers only whether that address has projects there that
+  the account does not have yet (`atima2_owned()`: one lookup on the
+  converted file's unique email column, in the main process; a file that
+  cannot be read is "none"). It takes no address and no password, so it
+  cannot be asked about anyone else and does not touch `legacy_attempts`;
+  nothing about the match is logged. Nothing is offered while an import
+  runs, when every project is already the account's (imported or shared),
+  or after "Don't ask again" (the `legacy_offer` preference, "never", kept
+  with the account only, not in the browser's copy). The dialog ("You may
+  have projects in <source>") starts with the provider's address, which
+  can be changed (Globus, for one, gives only the primary address), asks
+  for the old password, and checks the pair with `/api/legacy/list` as
+  the page does (same limits, same answer for any wrong pair); then the
+  Import page opens with the form filled in and the projects listed.
+  "Not now" asks again at the next sign-in. The Import page now starts
+  with the account's own address too (`/api/legacy/sources` `email`).
+  The sidebar's "Import" link is gone: the account menu's "Import older
+  projects" and the sign-in prompt lead to the page.

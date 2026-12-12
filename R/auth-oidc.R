@@ -539,17 +539,22 @@ auth_callback <- function (REQ, code = NULL, state = NULL, error = NULL, error_d
   #________________________________________________________
   waiting(ask, finish = function (claims) {
 
-    admins <- oidc[['admins']]
+    admins  <- oidc[['admins']]
+    profile <- oidc_profile(claims)
 
     signed <- sign_in(
       REQ      = REQ,
       issuer   = provider[['issuer']],
       sub      = claims[['sub']],
-      profile  = oidc_profile(claims),
+      profile  = profile,
       is_admin = if (!is.null(admins)) claims[['sub']] %in% admins )
 
     REQ[['SESSION']] <- list(user_id = signed[['user_id']])
     log_event("info", "sign_in", user_id = signed[['user_id']])
+
+    # Projects of this address in an older installation are offered once
+    # the browser is back (`api_legacy_offer()` in `R/legacy.R`).
+    legacy_offer_note(REQ, signed[['auth_token_id']], signed[['user_id']], profile[['email']], legacy_email_verified(claims))
 
     response(
       status = 302L,

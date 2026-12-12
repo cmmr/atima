@@ -335,7 +335,7 @@ request_is_https <- function (request, config) {
 #' @param profile     `list(full_name, email, affiliation)`; `email` and
 #'                    `affiliation` may be `NULL`.
 #' @param is_admin    `TRUE` or `FALSE` to set the flag, `NULL` to leave it.
-#' @return `list(auth_token, user_id)`.
+#' @return `list(auth_token, auth_token_id, user_id)`.
 #' @noRd
 sign_in <- function (REQ, issuer, sub, profile, is_admin = NULL) {
 
@@ -384,7 +384,7 @@ sign_in <- function (REQ, issuer, sub, profile, is_admin = NULL) {
       adopt_guest(DB, previous[['user_id']], user_id)
   }
 
-  list(auth_token = token[['auth_token']], user_id = user_id)
+  list(auth_token = token[['auth_token']], auth_token_id = token[['auth_token_id']], user_id = user_id)
 }
 
 

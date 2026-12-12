@@ -13,8 +13,10 @@
 #    limit on wrong passwords, the batches that import in the background,
 #    and the database rows of an imported project.
 #  * `R/legacy-worker.R` and the adapters (`R/legacy-atima2.R`) run in a
-#    worker. Only there is the old database read, the password checked and
-#    anything decrypted.
+#    worker. Only there is the password checked and anything decrypted, and
+#    only there is the old database read, but for one exception: the ids of
+#    the projects of the signed-in person's own address, looked up when an
+#    import is offered at sign-in (`api_legacy_offer()`).
 #
 # The old password is needed for every project, because atima 2 encrypted
 # each one with keys that only the password unlocks. It is held in memory,
@@ -243,12 +245,188 @@ legacy_imported <- function (DB, source, old_project) {
 
 
 #______________________________________________________________________________
-#' The older installations this server can import from.
-#' @return list(sources = list(list(id, label)))
+#' The older installations this server can import from, and the caller's
+#' own email address as their identity provider gave it, to start the form
+#' with (it may not be the one they used there, so it can be changed).
+#' @return list(sources = list(list(id, label)), email); `email` is left
+#'         out when the account has none.
 #' @noRd
 api_legacy_sources <- function (REQ) {
   sources <- unname(REQ[['CONFIG']][['legacy']])
-  list(sources = lapply(sources, function (s) list(id = unbox(s[['id']]), label = unbox(s[['label']]))))
+  email   <- db_query(REQ[['DB']], "SELECT email FROM users WHERE user_id = ?", "ALSrc1", list(REQ[['SESSION']][['user_id']]))
+  c(
+    list(sources = lapply(sources, function (s) list(id = unbox(s[['id']]), label = unbox(s[['label']])))),
+    if (is_scalar_character(email) && !is.na(email) && nzchar(email)) list(email = unbox(email)) )
+}
+
+
+#______________________________________________________________________________
+# Offering the import at sign-in.
+#
+# When someone signs in with OpenID Connect and the provider gives an email
+# address (and does not say it is unverified), `legacy_offer_note()` keeps
+# that address, in memory, for the auth token the sign-in made. The first
+# tab of that sign-in that can show a dialog asks `/api/legacy/offer`,
+# which takes the note away (one offer per sign-in) and says whether that
+# address has projects in an older installation that the person does not
+# have here yet: how many, and nothing else. No password is involved, so
+# `legacy_attempts` is not touched, and the route takes no address: it can
+# only ever ask about the signed-in person's own. The lookup is one query
+# on the converted file's unique email column, in this process; a file
+# that cannot be read answers "nothing".
+#______________________________________________________________________________
+
+
+# How long a sign-in's note waits for a tab to ask about it, in seconds.
+legacy_offer_ttl <- 86400
+
+
+#______________________________________________________________________________
+#' Did the provider say the email address is verified, or say nothing
+#' about it? Only an explicit "no" counts against it.
+#' @noRd
+legacy_email_verified <- function (claims) {
+  v <- claims[['email_verified']]
+  if (is.null(v))                    return (TRUE)
+  if (is.logical(v) && length(v) == 1) return (isTRUE(v))
+  if (is.character(v) && length(v) == 1) return (identical(tolower(trimws(v)), "true"))
+  FALSE
+}
+
+
+#______________________________________________________________________________
+#' The notes of sign-ins waiting to be offered an import, by auth token id.
+#' @noRd
+legacy_offers <- function (state) {
+  if (is.null(state)) return (NULL)
+  if (is.null(state[['.offers']])) assign(".offers", new.env(parent = emptyenv()), envir = state)
+  state[['.offers']]
+}
+
+
+#______________________________________________________________________________
+#' Note a sign-in whose email address may have projects to import.
+#'
+#' @param auth_token_id  The token the sign-in made.
+#' @param user_id        Whose it is.
+#' @param email          The address the provider gave (`oidc_profile()`),
+#'                       or `NULL`.
+#' @param verified       `legacy_email_verified()` of the claims.
+#' @noRd
+legacy_offer_note <- function (REQ, auth_token_id, user_id, email, verified) {
+
+  if (length(REQ[['CONFIG']][['legacy']]) == 0) return (invisible(NULL))
+  if (!is_scalar_character(email) || is.na(email) || !isTRUE(verified)) return (invisible(NULL))
+
+  offers <- legacy_offers(REQ[['LEGACY']])
+  if (is.null(offers)) return (invisible(NULL))
+
+  # Notes no tab asked about are forgotten.
+  for (key in ls(offers))
+    if (offers[[key]][['at']] < Sys.time() - legacy_offer_ttl) rm(list = key, envir = offers)
+
+  offers[[as.character(auth_token_id)]] <- list(
+    user_id = as.integer(user_id),
+    email   = tolower(trimws(email)),
+    at      = Sys.time() )
+
+  invisible(NULL)
+}
+
+
+#______________________________________________________________________________
+#' The note of the caller's sign-in, if it is still waiting.
+#' @param take  Take it away as well.
+#' @noRd
+legacy_offer_entry <- function (REQ, take = FALSE) {
+
+  offers <- legacy_offers(REQ[['LEGACY']])
+  key    <- as.character(REQ[['SESSION']][['auth_token_id']] %||% "")
+  if (is.null(offers) || !nzchar(key) || !exists(key, envir = offers, inherits = FALSE)) return (NULL)
+
+  entry <- offers[[key]]
+  if (take) rm(list = key, envir = offers)
+
+  if (!identical(entry[['user_id']], as.integer(REQ[['SESSION']][['user_id']]))) return (NULL)
+  if (entry[['at']] < Sys.time() - legacy_offer_ttl)                            return (NULL)
+  entry
+}
+
+
+#______________________________________________________________________________
+#' Should this tab ask `/api/legacy/offer`? For the session's `CONF`.
+#' @noRd
+legacy_offer_waiting <- function (REQ, prefs = NULL) {
+  if (length(REQ[['CONFIG']][['legacy']]) == 0)       return (FALSE)
+  if (!isFALSE(REQ[['SESSION']][['is_guest']]))         return (FALSE)
+  if (identical(as.character(prefs[['legacy_offer']] %||% ""), "never")) return (FALSE)
+  !is.null(legacy_offer_entry(REQ))
+}
+
+
+#______________________________________________________________________________
+#' The ids of the projects an address had in an older installation, read
+#' without a password. Anything that goes wrong is no projects.
+#' @noRd
+legacy_owned <- function (source, email) {
+  tryCatch(
+    error = function (e) character(0),
+    expr  = {
+      adapter <- legacy_adapters()[[source[['format']]]]
+      con     <- legacy_open(source[['path']])
+      on.exit(dbDisconnect(con), add = TRUE)
+      as.character(adapter[['owned']](con, email))
+    })
+}
+
+
+#______________________________________________________________________________
+#' Does a user have, here, what an old project was imported as?
+#' @noRd
+legacy_have <- function (DB, source, old_project, user_id) {
+  project_id <- legacy_imported(DB, source, old_project)
+  if (is.null(project_id)) return (FALSE)
+  sql <- "SELECT COUNT(*) FROM permissions WHERE user_id = ? AND project_id = ?"
+  db_query(DB, sql, "LHav1", list(user_id, project_id)) > 0
+}
+
+
+#______________________________________________________________________________
+#' Is there an import to offer the caller, who has just signed in?
+#'
+#' Once per sign-in: the sign-in's note is taken away whatever the answer.
+#' Nothing is offered when the person said "Don't ask again" (the
+#' `legacy_offer` preference), while an import of theirs is running, or
+#' when they already have every project their address had.
+#'
+#' @return `list(sources)`, empty when there is nothing to offer;
+#'         otherwise also `email`, the signed-in person's own address, and
+#'         for each installation with projects they do not have yet
+#'         `list(id, label, count)`.
+#' @noRd
+api_legacy_offer <- function (REQ) {
+
+  none    <- list(sources = list())
+  entry   <- legacy_offer_entry(REQ, take = TRUE)
+  DB      <- REQ[['DB']]
+  user_id <- REQ[['SESSION']][['user_id']]
+
+  if (is.null(entry)) return (none)
+  if (identical(as.character(prefs_of(DB, user_id)[['legacy_offer']] %||% ""), "never")) return (none)
+  if (legacy_active(legacy_batch(REQ[['LEGACY']], user_id))) return (none)
+
+  found <- list()
+
+  for (source in REQ[['CONFIG']][['legacy']]) {
+    owned <- legacy_owned(source, entry[['email']])
+    new   <- sum(!vapply(owned, function (id) legacy_have(DB, source, id, user_id), logical(1)))
+    if (new > 0) found[[length(found) + 1L]] <- list(
+      id = unbox(source[['id']]), label = unbox(source[['label']]), count = unbox(as.integer(new)) )
+  }
+
+  if (length(found) == 0) return (none)
+
+  list(email = unbox(entry[['email']]), sources = found)
 }
 
 

@@ -70,6 +70,12 @@ pref_rules <- list(
     lapply(x, unbox)
   },
 
+  # "Don't ask again" to the import offered at sign-in (`R/legacy.R`).
+  legacy_offer = function (x) {
+    if (!identical(x, "never")) stop("must be never")
+    unbox(x)
+  },
+
   # How many rows of recent pages show under the page.
   recent_rows = function (x) {
     if (!is.numeric(x) || length(x) != 1 || !x %in% 0:6) stop("must be a whole number from 0 to 6")
