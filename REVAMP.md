@@ -2130,3 +2130,21 @@ most of the gaps atima had worked around (the list sent to mieco, items
   with the account's own address too (`/api/legacy/sources` `email`).
   The sidebar's "Import" link is gone: the account menu's "Import older
   projects" and the sign-in prompt lead to the page.
+
+- **2026-12-12, mieco's plots take `col` (mieco b2285fe).** mieco renamed
+  its plots' `colors` argument back to `col`, with no alias: a `colors =`
+  falls into `...` and is ignored. atima now gives `col` everywhere it gave
+  `colors` (the group colours and gradients it adds in
+  `with_group_colors()` and `with_aesthetics()`, the page's own colours in
+  `check_plot()`, the aesthetics switches' hiding, the R code's named
+  vector, the gradient choices read from `plot_abundance()`'s schema, the
+  label "Colors", the browser's palette and Colors control), and reads a
+  stored or bookmarked `colors` as `col` (`args_renamed`, `RENAMED`), so
+  saved pages, bookmarks and Report items carry over. Not renamed: atima's
+  own group-colour store (`/api/metadata/colors`, the colors attribute,
+  the MCP tool), and the gradient choices' `colors` field. Since a miss
+  would be silent, every page run in the tests checks that its R code
+  gives no `colors =`, and `test-plot-col.R` checks the drawings: the
+  colour chosen is in the SVG (the project's, the page's own, the one grey
+  with Colors off, the rarefaction curves), and a gradient chosen changes
+  the colours drawn (a numeric column on the ordination, the heat map).

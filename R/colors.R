@@ -332,7 +332,7 @@ discrete_palettes <- function () {
 #' @noRd
 gradient_choices <- function () {
   schema_once("gradient_choices", {
-    p <- Find(function (p) identical(p[['name']], "colors") && identical(p[['from']], "gradients"),
+    p <- Find(function (p) identical(p[['name']], "col") && identical(p[['from']], "gradients"),
               tryCatch(mieco_entry("plot_abundance")[['params']], error = function (e) list()))
     lapply(Filter(function (ch) is.list(ch) && is_scalar_character(ch[['id']]), p[['choices']] %||% list()), function (ch)
       list(id = unbox(ch[['id']]), name = unbox(ch[['name']] %||% ch[['id']]), kind = unbox(ch[['kind']] %||% "sequential"),

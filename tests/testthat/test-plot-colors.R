@@ -1,7 +1,8 @@
-# A plot's colors (mieco's `colors`, `col` before it): the project's group
-# colors, set on the Sample metadata page or from a plot's Colors control,
-# color every figure colored by that field; a page can have its own; a
-# stored `col` is read as `colors`; the default palette is mieco's.
+# A plot's colors (mieco's `col`, `colors` from 2025 to b2285fe): the
+# project's group colors, set on the Sample metadata page or from a plot's
+# Colors control, color every figure colored by that field; a page can have
+# its own; a stored `colors` is read as `col`; the default palette is
+# mieco's.
 
 test_that("the default palette is mieco's: Okabe-Ito, then Dark 3 for nine groups or more", {
   expect_identical(default_group_colors(3), c("#E69F00", "#56B4E9", "#009E73"))
@@ -15,23 +16,24 @@ test_that("the default palette is mieco's: Okabe-Ito, then Dark 3 for nine group
 })
 
 
-test_that("a stored or bookmarked `col` is read as `colors`", {
-  expect_identical(renamed_args(list(col = "red", groups = "x"), c("colors", "groups")), list(groups = "x", colors = "red"))
-  expect_identical(renamed_args(list(col = "red"), c("col")), list(col = "red"))
-  expect_identical(renamed_args(list(col = "red", colors = "blue"), c("colors")), list(colors = "blue"))
+test_that("a stored or bookmarked `colors` is read as `col`", {
+  expect_identical(renamed_args(list(colors = "red", groups = "x"), c("col", "groups")), list(groups = "x", col = "red"))
+  expect_identical(renamed_args(list(colors = "red"), c("colors")), list(colors = "red"))
+  expect_identical(renamed_args(list(colors = "red", col = "blue"), c("col")), list(col = "blue"))
 
   summary <- biom_summary(withCallingHandlers(rbiom::hmp50, warning = function (w) invokeRestart("muffleWarning")))
   state   <- utils::modifyList(state_effective(list(), summary$detected), list(roles = list(group = "Body Site")), keep.null = TRUE)
-  r <- check_page_request("ordination", list(plot = list(step = "ord", type = "scatter", args = list(col = list("red", "blue", "green", "black", "grey")))), summary, state)
-  expect_identical(r$plot$args$colors, c("red", "blue", "green", "black", "grey"))
+  r <- check_page_request("ordination", list(plot = list(step = "ord", type = "scatter", args = list(colors = list("red", "blue", "green", "black", "grey")))), summary, state)
+  expect_identical(r$plot$args$col, c("red", "blue", "green", "black", "grey"))
+  expect_null(r$plot$args$colors)
   # A page's own colors, a color by group, reach mieco as a named vector.
-  r <- check_page_request("ordination", list(plot = list(step = "ord", type = "scatter", args = list(colors = list(Stool = "#000000", Saliva = "#ffffff")))), summary, state)
-  expect_identical(r$plot$args$colors, c(Stool = "#000000", Saliva = "#ffffff"))
+  r <- check_page_request("ordination", list(plot = list(step = "ord", type = "scatter", args = list(col = list(Stool = "#000000", Saliva = "#ffffff")))), summary, state)
+  expect_identical(r$plot$args$col, c(Stool = "#000000", Saliva = "#ffffff"))
 
   js <- V8::v8()
   js$eval(gsub("(^|\n)export ", "\\1", paste(readLines(system.file("www", "js", "schema.js", package = "atima"), warn = FALSE), collapse = "\n")))
-  expect_identical(js$get("JSON.stringify(renamedArgs({ col: ['red'], legend: 'x' }, [{ name: 'colors' }, { name: 'legend' }]))"), '{"colors":["red"],"legend":"x"}')
-  expect_identical(js$get("JSON.stringify(renamedArgs({ col: ['red'] }, [{ name: 'col' }]))"), '{"col":["red"]}')
+  expect_identical(js$get("JSON.stringify(renamedArgs({ colors: ['red'], legend: 'x' }, [{ name: 'col' }, { name: 'legend' }]))"), '{"col":["red"],"legend":"x"}')
+  expect_identical(js$get("JSON.stringify(renamedArgs({ colors: ['red'] }, [{ name: 'colors' }]))"), '{"colors":["red"]}')
 })
 
 
@@ -41,11 +43,11 @@ test_that("the project's group colors color a plot colored by that field, and th
   set_roles(op, list(group = "Body Site"))
   expect_identical(op$post("/api/metadata/colors", list(field = "Body Site", colors = list(Stool = "#112233")))$status, 200L)
   body <- response_json(op$post("/api/page/run", list(page = "ordination", request = list())))
-  expect_match(body$code, "colors = c(`Anterior nares` = \"#E69F00\"", fixed = TRUE)
+  expect_match(body$code, "col = c(`Anterior nares` = \"#E69F00\"", fixed = TRUE)
   expect_match(body$code, "Stool = \"#112233\"", fixed = TRUE)
   # The page's own colors win over the project's.
   body <- response_json(op$post("/api/page/run", list(page = "ordination", request = list(
-    plot = list(step = "ord", type = "scatter", args = list(colors = list(Stool = "#000000", Saliva = "#ffffff", `Mid vagina` = "#888888",
+    plot = list(step = "ord", type = "scatter", args = list(col = list(Stool = "#000000", Saliva = "#ffffff", `Mid vagina` = "#888888",
       `Anterior nares` = "#111111", `Buccal mucosa` = "#222222")))))))
   expect_match(body$code, "Stool = \"#000000\"", fixed = TRUE)
 
@@ -56,7 +58,7 @@ test_that("the project's group colors color a plot colored by that field, and th
   expect_match(www("pages", "datatable.js"), "onclick: e => { e.stopPropagation(); editPalette(f); } }, icon('palette')));", fixed = TRUE)
   expect_match(www("pages", "analysis.js"), "edit: page => editPalette(f, { allowPage: true, page })", fixed = TRUE)
   # A plot's colors by group are the palette button's: no control of their own.
-  expect_match(www("controls.js"), "if (p.name === 'colors' && env.groupColors) return null;", fixed = TRUE)
+  expect_match(www("controls.js"), "if (p.name === 'col' && env.groupColors) return null;", fixed = TRUE)
   expect_no_match(www("controls.js"), "colorsButton", fixed = TRUE)
   expect_match(www("palette.js"), "...(allowPage ? [{ label: 'Only this page', value: 'page' }] : []),", fixed = TRUE)
   expect_no_match(www("pages", "datatable.js"), "PALETTE", fixed = TRUE)
@@ -87,7 +89,7 @@ test_that("a numeric column's gradient is the project's, and colors a scatter pl
   age <- Find(function (f) f$name == "Age", response_json(r)$BIOM$fields)
   expect_identical(age$gradient, "roma")
   body <- response_json(op$post("/api/page/run", list(page = "ordination", request = list())))
-  expect_match(body$code, "groups = \"Age\", colors = \"roma\"", fixed = TRUE)
+  expect_match(body$code, "groups = \"Age\", col = \"roma\"", fixed = TRUE)
 
   # Not a gradient of mieco's, nor one for a categorical column.
   expect_match(response_json(op$post("/api/metadata/colors", list(field = "Age", gradient = "nope")))$error$message, "no gradient called 'nope'", fixed = TRUE)
@@ -149,7 +151,7 @@ test_that("a group's symbols are kept with the project, or the page's, and a plo
   # The page's own.
   expect_match(run(list(use_symbols = TRUE, pch = list(Stool = 2))), "Stool = 2)", fixed = TRUE)
   # Colours off: one colour; neither: no legend; symbols off: none given.
-  expect_match(run(list(use_colors = FALSE, use_symbols = TRUE)), "colors = \"#4D4D4D\"", fixed = TRUE)
+  expect_match(run(list(use_colors = FALSE, use_symbols = TRUE)), "col = \"#4D4D4D\"", fixed = TRUE)
   expect_match(run(list(use_colors = FALSE)), "legend = FALSE", fixed = TRUE)
   expect_no_match(run(list()), "pch", fixed = TRUE)
 
@@ -157,7 +159,7 @@ test_that("a group's symbols are kept with the project, or the page's, and a plo
   schema <- response_json(op$post("/api/page/schema", list(page = "ordination")))$page
   ps <- schema$plots[[1]]$params
   by <- function (n) Find(function (p) p$name == n, ps)
-  expect_true(by("colors")$hidden)
+  expect_true(by("col")$hidden)
   expect_true(by("pch")$hidden)
   expect_identical(c(by("use_colors")$default, by("use_symbols")$default), c(TRUE, FALSE))
   expect_identical(c(by("use_colors")$label, by("use_symbols")$label), c("Colors", "Symbols"))

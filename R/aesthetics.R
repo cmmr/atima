@@ -3,7 +3,7 @@
 # draws the samples by the groups of a column (its `groups`), their colours
 # (and a numeric column's gradient) are set with the palette button beside
 # that control (js/palette.js), and their symbols too where the plot takes
-# `pch`: the plot's own `colors` and `pch` are not offered as controls
+# `pch`: the plot's own `col` and `pch` are not offered as controls
 # (`hidden`, kept for a page's own). In their place, where the plot takes
 # `pch`, two switches: "Colors" (on) and "Symbols" (off), whether the
 # groups are told apart by colour and by symbol. Off, every point has one
@@ -23,10 +23,10 @@ one_color <- "#4D4D4D"
 aesthetic_controls <- function (params, args) {
   names_of <- vapply(args, `[[`, "", "name")
   groups   <- Find(function (a) identical(a[['name']], "groups") && identical(a[['type']], "samples"), args)
-  colors   <- Find(function (a) identical(a[['name']], "colors"), args)
+  col      <- Find(function (a) identical(a[['name']], "col"), args)
   # Colours by group (not a heat map's gradient, which keeps its control).
-  if (is.null(groups) || is.null(colors) || !identical(colors[['type']], "string") || identical(colors[['from']], "gradients")) return (params)
-  for (n in intersect(c("colors", "pch"), names(params))) params[[n]][['hidden']] <- TRUE
+  if (is.null(groups) || is.null(col) || !identical(col[['type']], "string") || identical(col[['from']], "gradients")) return (params)
+  for (n in intersect(c("col", "pch"), names(params))) params[[n]][['hidden']] <- TRUE
   if (!"pch" %in% names_of) return (params)
   c(params, list(
     use_colors = list(name = "use_colors", label = "Colors", type = "logical", atima = TRUE, default = TRUE,

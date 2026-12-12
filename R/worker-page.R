@@ -728,12 +728,12 @@ result_types <- function (result) {
 
 
 # The plots that draw a numeric column's colors by a gradient's name
-# (`colors = "roma"`): those mieco's other plots take are colors by group.
+# (`col = "roma"`): those mieco's other plots take are colors by group.
 gradient_plots <- c("plot_scatter")
 
 
 #' The plot's colors: given by the page (a color for each group, by name,
-#' "this page only"), or, where the plot takes `colors` and is colored by
+#' "this page only"), or, where the plot takes `col` and is colored by
 #' a categorical column with colors of its own, the project's
 #' (`plot_group_colors()`), as the Sample metadata page sets them.
 #' @param step_args  The drawn step's arguments, whose `groups` color its
@@ -741,15 +741,15 @@ gradient_plots <- c("plot_scatter")
 #' @noRd
 with_group_colors <- function (plot, metadata, step_args, colors) {
   kind <- mieco_entry(plot[['fn']])[['kinds']][[plot[['kind']]]]
-  if (!"colors" %in% vapply(kind[['args']], `[[`, "", "name")) return (plot)
+  if (!"col" %in% vapply(kind[['args']], `[[`, "", "name")) return (plot)
   # Colours and symbols switched (`R/aesthetics.R`).
   if (!is.null(aes <- plot[['aes']])) plot <- with_aesthetics(plot, aes, metadata, step_args, colors)
   if (!is.null(aes) && !isTRUE(aes[['colors']])) return (plot)
   # A colour gradient (a heat map's) is chosen by name, not by group.
-  if (identical(Find(function (a) identical(a[['name']], "colors"), kind[['args']])[['from']], "gradients")) return (plot)
-  given <- plot[['args']][['colors']]
+  if (identical(Find(function (a) identical(a[['name']], "col"), kind[['args']])[['from']], "gradients")) return (plot)
+  given <- plot[['args']][['col']]
   if (is.list(given)) {
-    plot[['args']][['colors']] <- vapply(given, function (v) as.character(v)[[1]], "")
+    plot[['args']][['col']] <- vapply(given, function (v) as.character(v)[[1]], "")
     return (plot)
   }
   if (!is.null(given)) return (plot)
@@ -758,11 +758,11 @@ with_group_colors <- function (plot, metadata, step_args, colors) {
   # A numeric field's gradient, where the plot draws one by name.
   if (is.numeric(metadata[[col]])) {
     grad <- field_gradient(colors, col)
-    if (!is.null(grad) && plot[['fn']] %in% gradient_plots) plot[['args']][['colors']] <- grad
+    if (!is.null(grad) && plot[['fn']] %in% gradient_plots) plot[['args']][['col']] <- grad
     return (plot)
   }
   own <- plot_group_colors(colors, col, metadata[[col]])
-  if (!is.null(own)) plot[['args']][['colors']] <- own
+  if (!is.null(own)) plot[['args']][['col']] <- own
   plot
 }
 
@@ -1072,7 +1072,7 @@ page_arrows <- function (cache, key, biom, ord, arrows) {
 with_aesthetics <- function (plot, aes, metadata, step_args, colors) {
   col <- plot[['args']][['groups']] %||% step_args[['groups']]
   categorical <- is_scalar_character(col) && col %in% names(metadata) && !is.numeric(metadata[[col]])
-  if (!isTRUE(aes[['colors']])) plot[['args']][['colors']] <- one_color
+  if (!isTRUE(aes[['colors']])) plot[['args']][['col']] <- one_color
   if (isTRUE(aes[['symbols']]) && categorical)
     plot[['args']][['pch']] <- plot_group_symbols(aes[['symbols_page']] %||% field_symbols(colors, col), metadata[[col]])
   else if (!isTRUE(aes[['symbols']]))

@@ -10,7 +10,7 @@ test_that("a heat map's colours are mieco's gradients, by name, with their colou
   # The heat map is a drawing step: its colours are the step's.
   params  <- c(unlist(lapply(schema$plots, function (p) p$params), recursive = FALSE),
                unlist(lapply(schema$steps, function (s) s$params), recursive = FALSE))
-  colors  <- Find(function (p) identical(p$name, "colors"), params)
+  colors  <- Find(function (p) identical(p$name, "col"), params)
   skip_if(is.null(colors) || !identical(colors$from, "gradients"), "this mieco has no colour gradients")
 
   expect_identical(colors$type, "choice")
@@ -34,13 +34,14 @@ test_that("a heat map drawn in a gradient chosen by name: the code says it, and 
   plot  <- first$plot
   skip_if(is.null(plot), "the heat map did not run")
   # A drawing step: the plot's arguments are the step's own.
-  body  <- page_run(op, "heat-map", list(steps = stats::setNames(list(list(colors = "roma")), plot$step)))
-  expect_match(body$code, 'colors = "roma"', fixed = TRUE)
+  body  <- page_run(op, "heat-map", list(steps = stats::setNames(list(list(col = "roma")), plot$step)))
+  expect_match(body$code, 'col = "roma"', fixed = TRUE)
+  expect_no_match(body$code, 'colors = ', fixed = TRUE)
   expect_false(identical(body$image_url, first$image_url))
 
-  # A plot whose `colors` is a gradient takes no groups' colours.
-  kind <- list(args = list(list(name = "colors", type = "choice", from = "gradients")))
+  # A plot whose `col` is a gradient takes no groups' colours.
+  kind <- list(args = list(list(name = "col", type = "choice", from = "gradients")))
   local_mocked_bindings(mieco_entry = function (fn) list(kinds = list(k = kind)))
   out <- with_group_colors(list(fn = "plot_x", kind = "k", args = list(groups = "Body Site")), data.frame(`Body Site` = "a", check.names = FALSE), list(), list())
-  expect_null(out$args$colors)
+  expect_null(out$args$col)
 })

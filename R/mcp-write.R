@@ -185,7 +185,7 @@ mcp_write_tools <- function (project, samples) {
       description = paste(
         "Give the groups (values) of a categorical metadata field colors of their own, kept with the project, for",
         "example Control gray and Treated red. Every figure colored by that field uses them, unless the figure's own",
-        "`colors` argument is given. Groups left out keep the color they",
+        "`col` argument is given. Groups left out keep the color they",
         "have; groups with none get the color-blind-friendly defaults. `reset: true` removes the field's colors first",
         "(alone, it puts every group back to the defaults). describe_project lists the colors set. A numeric field",
         "must be made categorical first (set_field_type)." ),

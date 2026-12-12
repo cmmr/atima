@@ -594,7 +594,7 @@ export function show(container, id, settings = null, embed = null) {
    * Null for a plot whose colors are not the groups' (a stack of taxa).
    */
   function groupColorsFor(pl, pv) {
-    if (!pl.params.some(p => p.name === 'colors')) return null;
+    if (!pl.params.some(p => p.name === 'col')) return null;
     const own  = pl.params.find(p => p.name === 'groups');
     const step = schema.steps.find(s => s.name === pl.step);
     const of   = step && step.params.find(p => p.name === 'groups');
@@ -607,7 +607,7 @@ export function show(container, id, settings = null, embed = null) {
   /**
    * The colors and order of a column (the palette button beside a control
    * that picks one): "Only this page" gives them to the plot on screen (its
-   * `colors`: a color by group, or a gradient for a scatter plot colored by
+   * `col`: a color by group, or a gradient for a scatter plot colored by
    * a numeric column); "Save" is the project's (the page follows it); "Use
    * the project's" takes the page's own away. One run follows, no more.
    */
@@ -616,10 +616,10 @@ export function show(container, id, settings = null, embed = null) {
     if (!f || !schema) return;
     const pl = currentPlot();
     const p  = pl && S.plotFor(schema, pl.step, pl.type);
-    const cp = p && (p.params || []).find(q => q.name === 'colors' && q.from !== 'gradients');
+    const cp = p && (p.params || []).find(q => q.name === 'col' && q.from !== 'gradients');
     const key = pl ? `${pl.step}/${pl.type}` : null;
     const mine = key ? (st.plotValues[key] || {}) : {};
-    const own = mine.colors, ownSymbols = mine.pch;
+    const own = mine.col, ownSymbols = mine.pch;
     // Symbols are the plot's where it takes them (its "Symbols" switch).
     const symbolsOk = !!p && (p.params || []).some(q => q.name === 'use_symbols');
     const pageOk = !!cp && (f.class !== 'numeric' || p.fn === 'plot_scatter');
@@ -628,14 +628,14 @@ export function show(container, id, settings = null, embed = null) {
     const got = await editPalette(f, { allowPage: pageOk, page });
     if (!got || gone || !key) return;
     if (got.scope === 'page') {
-      if (f.class === 'numeric') { setPlotValue(key, 'colors', got.gradient); return; }
+      if (f.class === 'numeric') { setPlotValue(key, 'col', got.gradient); return; }
       // The page's own colors, and its symbols, shown at once (Symbols on).
-      setPlotValues(key, { colors: got.colors, pch: symbolsOk && got.symbols ? got.symbols : UNSET,
+      setPlotValues(key, { col: got.colors, pch: symbolsOk && got.symbols ? got.symbols : UNSET,
         ...(symbolsOk && got.symbols ? { use_symbols: true } : {}) });
     }
     else {
       const drop = {};
-      if (own !== undefined) drop.colors = UNSET;
+      if (own !== undefined) drop.col = UNSET;
       if (ownSymbols !== undefined) drop.pch = UNSET;
       if (Object.keys(drop).length) setPlotValues(key, drop);
     }

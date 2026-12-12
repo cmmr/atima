@@ -110,8 +110,8 @@ page_code <- function (file, calls, history, steps, plot, made = list()) {
   drawn  <- var(plot[['step']])
   args   <- plot[['args']]
   # Colors and symbols by group keep their groups' names.
-  if (is.character(args[['colors']]) && !is.null(names(args[['colors']])))
-    args[['colors']] <- structure(r_named(args[['colors']]), class = "r_code")
+  if (is.character(args[['col']]) && !is.null(names(args[['col']])))
+    args[['col']] <- structure(r_named(args[['col']]), class = "r_code")
   if (is.numeric(args[['pch']]) && !is.null(names(args[['pch']])))
     args[['pch']] <- structure(r_named(args[['pch']]), class = "r_code")
   extra  <- character(0)

@@ -56,6 +56,7 @@ r5_run <- function (op, page, request = list(), image = NULL) {
   resp <- op$post("/api/page/run", args)
   body <- response_json(resp)
   if (resp$status != 200L) stop("page run answered ", resp$status, ": ", body$error$message)
+  expect_no_old_col(body$code)
   body
 }
 

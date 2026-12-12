@@ -45,7 +45,7 @@ param_labels <- c(
   conf_level  = "Confidence",
   alpha       = "Significance",
   pch         = "Symbols",
-  colors      = "Colors",
+  col         = "Colors",
   x_max       = "X axis up to",
   x_scale     = "X axis scale",
   p_max       = "Brackets for p up to",

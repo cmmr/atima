@@ -3,6 +3,13 @@
 # shows, a Methods paragraph with references, and R code that runs on its
 # own, on the same file, to the same results.
 
+# mieco's plots take their colours as `col` (b2285fe). One given as
+# `colors` would be ignored without a word, so no R code may give one.
+expect_no_old_col <- function (code) {
+  if (is.character(code)) expect_no_match(paste(code, collapse = "\n"), "\\bcolors\\s*=", perl = TRUE)
+  invisible(code)
+}
+
 # A page run through the route; stops unless it answered 200.
 page_run <- function (op, page, request = list(), image = NULL) {
   args <- list(page = page, request = request)
@@ -10,6 +17,7 @@ page_run <- function (op, page, request = list(), image = NULL) {
   resp <- op$post("/api/page/run", args)
   body <- response_json(resp)
   if (resp$status != 200L) stop("page run answered ", resp$status, ": ", body$error$message)
+  expect_no_old_col(body$code)
   body
 }
 

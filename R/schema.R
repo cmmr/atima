@@ -206,8 +206,9 @@ offered_params <- function (params, hide = character(0), fn = NULL) {
 
 
 # Arguments mieco renamed, old name to new: a stored or bookmarked setting
-# of the old name is read as the new one (`renamed_args()`).
-args_renamed <- c(col = "colors")
+# of the old name is read as the new one (`renamed_args()`). mieco's plots
+# took their colours as `colors` until b2285fe, and take them as `col` now.
+args_renamed <- c(colors = "col")
 
 #' Settings given by an argument's old name, by its new one, where the
 #' function takes the new one and the new one is not given too.
@@ -2102,8 +2103,8 @@ check_plot <- function (def, steps, plot, wired, data, state = list(), judged = 
   }
   # The page's own colors, a color by group ("this page only"), as mieco
   # takes them: a named vector.
-  if (is.list(given[['colors']]) && length(given[['colors']]) > 0 && !is.null(names(given[['colors']])))
-    given[['colors']] <- vapply(given[['colors']], function (v) as.character(unlist(v))[[1]], "")
+  if (is.list(given[['col']]) && length(given[['col']]) > 0 && !is.null(names(given[['col']])))
+    given[['col']] <- vapply(given[['col']], function (v) as.character(unlist(v))[[1]], "")
   given <- given[!names(given) %in% setdiff(shown, offered)]
   # A value the control does not offer takes its default (`unoffered()`).
   given <- given[setdiff(names(given), unoffered(kinds[[kind]][['args']], given))]
@@ -2179,7 +2180,7 @@ check_plot <- function (def, steps, plot, wired, data, state = list(), judged = 
          wired_here = intersect(wired_here, names(args))),
     if (!is.null(arrows)) list(arrows = arrows),
     # How the groups are told apart, where the plot takes symbols too.
-    if (all(c("groups", "pch", "colors") %in% vapply(kinds[[kind]][['args']], `[[`, "", "name")))
+    if (all(c("groups", "pch", "col") %in% vapply(kinds[[kind]][['args']], `[[`, "", "name")))
       list(aes = list(colors = !isFALSE(as.logical(aes_given[['use_colors']] %||% TRUE)),
                       symbols = isTRUE(as.logical(aes_given[['use_symbols']] %||% FALSE)), symbols_page = page_symbols)),
     if (length(arrows_given[['arrows_rank']]) == 0) list(arrows_auto = TRUE),

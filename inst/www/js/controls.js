@@ -235,7 +235,7 @@ const editors = {
   string(p, env, value, emit, id) {
     // A plot's colors, when it is colored by a categorical column: set with
     // the palette button beside that column's control, not here.
-    if (p.name === 'colors' && env.groupColors) return null;
+    if (p.name === 'col' && env.groupColors) return null;
     const def = S.defaultOf(p);
     const listed = fromResult(p, env, value, emit, id);
     if (listed) return listed;

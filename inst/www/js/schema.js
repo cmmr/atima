@@ -358,9 +358,9 @@ export function coarserRanks(biom, rank = '.otu') {
 }
 
 /** Arguments mieco renamed, old name to new (`args_renamed` in R/schema.R). */
-const RENAMED = { col: 'colors' };
+const RENAMED = { colors: 'col' };
 
-/** Settings by an argument's old name (`col`) are the new one's (`colors`), where the controls have the new one only. */
+/** Settings by an argument's old name (`colors`) are the new one's (`col`), where the controls have the new one only. */
 export function renamedArgs(values, params) {
   const has = name => params.some(q => q.name === name);
   return Object.fromEntries(Object.entries(values).map(([name, v]) =>
