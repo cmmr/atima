@@ -2090,3 +2090,17 @@ most of the gaps atima had worked around (the list sent to mieco, items
   message, never a server error (`page_arrows()` runs as a step does,
   `run_captured()`). The project's tree (Settings > Tree) says mieco's
   message as the user's error too.
+
+- **2026-12-11, transforms a metric refuses (mieco c761114).** mieco's
+  rules now refuse CLR, RCLR and log for the metrics of abundances
+  (Bray-Curtis, Canberra, ...): the Transform's choices are shown ruled
+  out with mieco's reason when such a metric is chosen, and those metrics
+  when CLR is. A value the method's own description leaves out but the
+  function's offers (`beta_div()`'s `norm = "clr"` with `bray`) is no
+  longer dropped silently (`unoffered()` takes any description that
+  offers it): mieco then refuses it, and the page says why as a need of
+  the control, instead of running another transform than the one chosen.
+  mieco's `mieco_invalid_distances` warning comes on the page as other
+  warnings do. Arrows mieco cannot fit stay a warning with the figure
+  (their error is now an input error of `norm`, but marking the control
+  would stop the figure).

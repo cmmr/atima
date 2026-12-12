@@ -267,3 +267,24 @@ test_that("Ordination gives the tree to a method that count_ord() passes it on t
   expect_null(body$needs)
   expect_match(body$code, "rpca_phylo(biom, n_axes = 2)", fixed = TRUE)
 })
+
+
+test_that("a transform a metric refuses is ruled out with mieco's reason, and a refused pair is a need of the control", {
+  summary <- withCallingHandlers(biom_summary(rbiom::hmp50), warning = function (w) invokeRestart("muffleWarning"))
+  state   <- utils::modifyList(state_effective(list(), summary$detected), list(roles = list(group = "Body Site")), keep.null = TRUE)
+  # Bray-Curtis: CLR, RCLR and log ruled out, with why.
+  r <- page_resolve("distances", list(steps = list(dist = list(metric = "bray"))), summary, state)
+  why <- r$steps$dist$choices$norm
+  expect_match(why$clr, "needs non-negative values", fixed = TRUE)
+  expect_false(is.null(why$rclr))
+  expect_null(why$percent)
+  # CLR: the metrics of abundances ruled out; Euclidean not.
+  r <- page_resolve("distances", list(steps = list(dist = list(metric = "euclidean", norm = "clr"))), summary, state)
+  expect_match(r$steps$dist$choices$metric$bray, "needs non-negative values", fixed = TRUE)
+  expect_null(r$steps$dist$choices$metric$euclidean)
+  # A stored pair mieco refuses (the owner's: Bray-Curtis with CLR) is a
+  # need of Transform, not a figure that fails.
+  x <- check_page_request("distances", list(steps = list(dist = list(metric = "bray", norm = "clr"))), summary, state)
+  expect_identical(x$needs[[1]]$param, "norm")
+  expect_match(x$needs[[1]]$message, "Aitchison", fixed = TRUE)
+})

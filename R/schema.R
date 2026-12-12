@@ -609,9 +609,12 @@ choice_offered <- function (p, value) {
 #' @return The names of those controls.
 #' @noRd
 unoffered <- function (params, given) {
+  # A value one of the descriptions of the argument offers is kept (the
+  # function's, where the method's own leaves it out because a rule of
+  # mieco's refuses it there: mieco then says why, as a need).
   names(Filter(function (arg) {
     p <- Filter(function (q) identical(q[['name']], arg), params)
-    length(p) > 0 && !choice_offered(p[[1]], given[[arg]])
+    length(p) > 0 && !any(vapply(p, function (q) choice_offered(q, given[[arg]]), logical(1)))
   }, stats::setNames(nm = names(given))))
 }
 

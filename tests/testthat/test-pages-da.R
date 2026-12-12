@@ -349,9 +349,11 @@ test_that("Test runs other methods: a group method, ANCOM, ANCOM-BC2 and DESeq2,
   env <- da_eval_code(op, des$code)
   expect_identical(nrow(as.data.frame(env$test)), des$tables[[1]]$n_rows)
 
-  # A method that cannot run on these data says why, in mieco's words.
+  # A method that cannot run on these data says why, in mieco's words,
+  # naming the control (mieco c761114: an input error of `norm`).
   msg <- da_refused(op, "da-test", list(steps = list(test = list(test = "da_wilcoxon", norm = "rle"))))
-  expect_match(msg, "failed|cannot|must", ignore.case = TRUE)
+  expect_match(msg, "RLE normalization is undefined", fixed = TRUE)
+  expect_match(msg, "('Transform' in the Differential abundance box)", fixed = TRUE)
 })
 
 
