@@ -218,8 +218,15 @@ work_page_run <- function (ctx, file, out_dir, page, def, request, state, image,
   # (`R/arrows.R`): the ordination is the cached one, unchanged.
   arrows <- NULL
   if (!draws && !is.null(plot[['arrows']])) {
-    arrows <- page_arrows(cache, list(keys[[step]], prepared[['key']], request[['made']]), biom, results[[step]], plot[['arrows']])
-    plot[['args']][['arrows']] <- arrows
+    got <- page_arrows(cache, list(keys[[step]], prepared[['key']], request[['made']]), biom, results[[step]], plot[['arrows']])
+    # Arrows mieco cannot fit (a transform this table cannot take): the
+    # figure without them, and why.
+    if (!is.null(got[['error']]))
+      warnings <- c(warnings, paste0("The arrows could not be fitted, so none are drawn: ", got[['error']]))
+    else {
+      arrows <- got[['value']]
+      plot[['args']][['arrows']] <- arrows
+    }
   }
   if (!draws && isTRUE(plot[['arrows_auto']]) && !is.null(plot[['arrows_said']]))
     autos <- c(autos, list(list(step = "plot", arg = "arrows_rank", label = "Arrows", value = plot[['arrows_said']], reason = "", message = "")))
@@ -1036,16 +1043,23 @@ table_rows_sent <- function (df) {
 
 #' The arrows of an ordination (`R/arrows.R`): `ord_biplot()` of the
 #' prepared rbiom object, summed to the rank (".otu": as it is), cached by
-#' the ordination's key, the table's and the rank and transform.
+#' the ordination's key, the table's and the rank and transform. mieco's
+#' errors are caught as a step's are (`run_captured()`): they are the
+#' user's to read, not the server's.
 #' @param key  What the ordination and the prepared table are keyed by.
+#' @return list(value) or list(error): mieco's message.
 #' @noRd
 page_arrows <- function (cache, key, biom, ord, arrows) {
   make <- function () {
     tab <- if (identical(arrows[['rank']], ".otu")) biom else mieco::count_rollup(biom, arrows[['rank']])
     mieco::ord_biplot(ord, tab, norm = arrows[['norm']])
   }
-  if (is.null(cache)) return (make())
-  with_cache(cache, hash_key("arrows", list(key, arrows[c("rank", "norm")])), make())
+  ckey <- hash_key("arrows", list(key, arrows[c("rank", "norm")]))
+  if (!is.null(cache) && !is.null(kept <- cache_get(cache, ckey))) return (list(value = kept))
+  out <- run_captured(make)
+  if (!is.null(out[['error']])) return (list(error = out[['error']]))
+  if (!is.null(cache)) cache_put(cache, ckey, out[['value']])
+  list(value = out[['value']])
 }
 
 

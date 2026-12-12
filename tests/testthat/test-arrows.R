@@ -75,3 +75,20 @@ test_that("the Arrows control is the plot's where mieco fits arrows, for the met
          plot = list(step = "ord", type = "scatter", args = list(arrows_rank = "Genus"))), summary, state)
   expect_null(r$plot$arrows)
 })
+
+
+test_that("arrows mieco cannot fit leave the figure without them, saying why, never a server error", {
+  op <- local_open_project()
+  set_roles(op, list(group = "Body Site"))
+  for (norm in c("rle", "gmpr")) {
+    r <- op$post("/api/page/run", list(page = "ordination", request = list(
+      plot = list(step = "ord", type = "scatter", args = list(arrows_rank = "Genus", arrows_norm = norm)))))
+    expect_identical(r$status, 200L, info = norm)
+    b <- response_json(r)
+    expect_true(any(grepl("^The arrows could not be fitted, so none are drawn: ", unlist(b$warnings))), info = norm)
+    expect_no_match(b$code, "ord_biplot", fixed = TRUE)
+  }
+  b <- response_json(op$post("/api/page/run", list(page = "ordination", request = list(
+    plot = list(step = "ord", type = "scatter", args = list(arrows_rank = "Genus", arrows_norm = "rle"))))))
+  expect_match(paste(unlist(b$warnings), collapse = " "), "RLE normalization is undefined", fixed = TRUE)
+})

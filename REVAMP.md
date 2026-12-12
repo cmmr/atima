@@ -2085,3 +2085,8 @@ most of the gaps atima had worked around (the list sent to mieco, items
   are cut short with their whole in the tooltip, and the up and down
   arrows are gone: rows are dragged, or moved with Alt+Up and Alt+Down
   (said in a live region).
+  Arrows mieco cannot fit (a transform the table cannot take, RLE or GMPR
+  on hmp50) leave the figure without them and a warning with mieco's
+  message, never a server error (`page_arrows()` runs as a step does,
+  `run_captured()`). The project's tree (Settings > Tree) says mieco's
+  message as the user's error too.

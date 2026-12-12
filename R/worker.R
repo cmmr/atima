@@ -641,8 +641,11 @@ work_tree_plot <- function (ctx, src, dest, type, labels) {
   if (type %in% c("circular", "radial", "unrooted")) size <- list(width = 1000, height = 1000)
 
   dir.create(dirname(dest), recursive = TRUE, showWarnings = FALSE)
+  # mieco's own error (a tree it cannot draw so) is the user's to read, as
+  # a page's step's is (`run_captured()`); not a server error.
   atomic_write(dest, function (tmp) draw_figure(tmp, c(list(format = "png", ratio = 1), size), function () {
-    mieco::plot_tree(tree, type = type, labels = switch(labels, auto = NULL, all = TRUE, none = FALSE))
+    out <- run_captured(function () mieco::plot_tree(tree, type = type, labels = switch(labels, auto = NULL, all = TRUE, none = FALSE)))
+    if (!is.null(out[['error']])) stop_user("The tree could not be drawn: ", out[['error']])
   }))
   writeLines(as.character(n), paste0(dest, ".tips"))
 
