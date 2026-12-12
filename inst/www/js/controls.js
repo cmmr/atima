@@ -190,7 +190,10 @@ const editors = {
     // with the other settings (`ruled`) is disabled, with mieco's reason.
     const ruled = c => (p.ruled && typeof S.choiceId(c) === 'string' && p.ruled[S.choiceId(c)]) || null;
     if ((p.choices || []).some(c => c !== null && typeof c === 'object')) {
-      const opts = p.choices.map(c => ({ ...(c !== null && typeof c === 'object' ? choiceOption(c) : { value: c, label: c === 'auto' && p.auto ? autoText(p, env) : String(c) }),
+      // An "auto" among named choices (the arrows' rank) says what it came to.
+      const opts = p.choices.map(c => ({ ...(c !== null && typeof c === 'object'
+        ? (S.choiceId(c) === 'auto' && p.auto ? { ...choiceOption(c), label: autoText(p, env) } : choiceOption(c))
+        : { value: c, label: c === 'auto' && p.auto ? autoText(p, env) : String(c) }),
         ...(ruled(c) ? { disabled: ruled(c) } : {}) }));
       if (!opts.some(o => S.same(o.value, def)))
         opts.unshift({ value: def, label: describe(p, def, env), desc: p.auto ? noDot(p.auto) : p.null ? noDot(p.null) : null });

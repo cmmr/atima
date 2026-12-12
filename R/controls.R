@@ -127,7 +127,7 @@ control_main <- c(
   "method", "metric", "index", "incidence", "detection", "prevalence", "coverage",
   "threshold", "sign", "removal", "effect_size", "sizes", "power",
   "covariate", "parameter", "feature", "group", "which", "importance", "pairs", "by",
-  "n_types", "q", "depth", "n_features", "ellipses", "layout", "mems", "x_scale" )
+  "n_types", "q", "depth", "n_features", "ellipses", "arrows_rank", "layout", "mems", "x_scale" )
 
 # The arguments that pick metadata columns or features but are seldom
 # changed: under "More options" although of a type that is on show.

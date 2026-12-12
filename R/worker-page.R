@@ -214,6 +214,15 @@ work_page_run <- function (ctx, file, out_dir, page, def, request, state, image,
     idle     <- rejudge_plot(plot, known, results[[step]])
     plot     <- with_group_colors(plot, biom$metadata, request[['steps']][[step]][['args']], read_colors(stored_path(ctx, file)))
   }
+  # Arrows fitted to the ordination, from a table of their own
+  # (`R/arrows.R`): the ordination is the cached one, unchanged.
+  arrows <- NULL
+  if (!draws && !is.null(plot[['arrows']])) {
+    arrows <- page_arrows(cache, list(keys[[step]], prepared[['key']], request[['made']]), biom, results[[step]], plot[['arrows']])
+    plot[['args']][['arrows']] <- arrows
+  }
+  if (!draws && isTRUE(plot[['arrows_auto']]) && !is.null(plot[['arrows_said']]))
+    autos <- c(autos, list(list(step = "plot", arg = "arrows_rank", label = "Arrows", value = plot[['arrows_said']], reason = "", message = "")))
   fig   <- draw_page_plot(
     out_dir, keys[[step]], if (draws) drawing[[step]] else results[[step]], plot, biom, image,
     cache = cache, keep = draws, cpus = if (draws) as.integer(ctx[['cpus']]), rank = prep[['rank']] )
@@ -232,7 +241,8 @@ work_page_run <- function (ctx, file, out_dir, page, def, request, state, image,
   # The prepared table the results came from, for the preparation box.
   sizes   <- list(features = prepared[['n_features']], kept = prepared[['n_samples']],
                   selected = prepared[['n_kept']], start = prepared[['n_start']])
-  shown   <- methods_results(lapply(drawn, function (name) if (name %in% names(drawing)) drawing[[name]] else results[[name]]))
+  shown   <- methods_results(c(lapply(drawn, function (name) if (name %in% names(drawing)) drawing[[name]] else results[[name]]),
+                               if (!is.null(arrows)) list(arrows)))
   methods <- page_methods(
     results     = shown,
     preparation = prep_methods(prep, state, n, def = def, override = request[['preparation']],
@@ -247,8 +257,9 @@ work_page_run <- function (ctx, file, out_dir, page, def, request, state, image,
     made     = made,
     steps    = lapply(stats::setNames(nm = ran), function (name) list(result = results[[name]], inputs = inputs[[name]], args = request[['steps']][[name]][['args']], data = name %in% given_data)),
     plot     = list(
-      fn = plot[['fn']], step = if (draws) unlist(inputs[[step]])[1] %||% "counts" else step, args = plot[['args']],
-      data = plot_takes_data(plot), columns = plot[['columns']] ) )
+      fn = plot[['fn']], step = if (draws) unlist(inputs[[step]])[1] %||% "counts" else step,
+      args = plot[['args']][setdiff(names(plot[['args']]), "arrows")],
+      data = plot_takes_data(plot), columns = plot[['columns']], arrows = if (!is.null(arrows)) plot[['arrows']] ) )
 
   list(
     file        = fig[['file']],
@@ -1017,4 +1028,19 @@ table_max_cells <- 200000L
 #' @noRd
 table_rows_sent <- function (df) {
   min(table_max_rows, max(1L, table_max_cells %/% max(1L, ncol(df))))
+}
+
+
+#' The arrows of an ordination (`R/arrows.R`): `ord_biplot()` of the
+#' prepared rbiom object, summed to the rank (".otu": as it is), cached by
+#' the ordination's key, the table's and the rank and transform.
+#' @param key  What the ordination and the prepared table are keyed by.
+#' @noRd
+page_arrows <- function (cache, key, biom, ord, arrows) {
+  make <- function () {
+    tab <- if (identical(arrows[['rank']], ".otu")) biom else mieco::count_rollup(biom, arrows[['rank']])
+    mieco::ord_biplot(ord, tab, norm = arrows[['norm']])
+  }
+  if (is.null(cache)) return (make())
+  with_cache(cache, hash_key("arrows", list(key, arrows[c("rank", "norm")])), make())
 }

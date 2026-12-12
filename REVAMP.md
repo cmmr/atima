@@ -2045,3 +2045,22 @@ most of the gaps atima had worked around (the list sent to mieco, items
   features' number, not a rank. The page schema keeps `rank_fixed` and
   `rank_why` for a tool (`describe_page`), which the browser no longer
   shows.
+
+- **2026-12-11, arrows on an ordination (mieco 667dad8).** Every
+  ordination stays on the features; an "Arrows" control in the plot's
+  controls (R/arrows.R; on every plot whose kind takes an `arrows` result
+  that mieco's `ord_biplot()` makes, for the methods mieco names: the
+  Ordination page's scatter plot and its loadings ranking) fits taxa to
+  the finished ordination: None, a rank of the taxonomy, "Features as
+  uploaded", or "auto": for an ordination of the counts (PCA, RPCA, ...,
+  which drew its own loadings) arrows at the project's rank ("auto:
+  Genus"), for one of distances (PCoA, NMDS, ...) none, as before. The
+  arrows' table is the page's prepared one summed to the rank
+  (`page_arrows()`), cached by the ordination's key with the rank and the
+  transform; the ordination is never made again for them. Their transform
+  ("Arrows' transform", under More options) is by default the one the
+  ordination saw: robust CLR for RPCA and Phylo-RPCA, percentages
+  otherwise. The R code: the ordination, `genera <- count_rollup(biom,
+  "Genus")`, `arrows <- ord_biplot(ord, genera, norm = "percent")`,
+  `plot_scatter(ord, ..., arrows = arrows)`; the Methods have mieco's
+  sentence; the figure's description says what the arrows are.

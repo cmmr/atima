@@ -922,6 +922,8 @@ plot_schemas <- function (def, wired) {
       kind    <- intersect(unlist(returns[['kind']]), names(kinds))
       if (length(kind) == 0) next
       params <- offered_params(kinds[[kind[[1]]]][['args']], fn = plot_fn)
+      # atima's arrows, where the plot takes those `ord_biplot()` makes.
+      if (!is.null(arr <- arrows_arg(kinds[[kind[[1]]]][['args']]))) params <- c(params, arrows_controls(arr))
       own    <- def[['plot_defaults']][[step]]
       for (arg in intersect(names(params), names(own))) params[[arg]][['default']] <- own[[arg]]
       for (arg in intersect(names(params), names(wired))) {
@@ -1030,7 +1032,7 @@ page_schema <- function (id, summary, state) {
     steps       = said_switches(unname(lapply(names(def[['chain']]), function (name) c(
       step_schema(name, def[['chain']][[name]], ctx, wired, calls[[name]]),
       list(unmet = step_unmet(def[['chain']][[name]], state, ctx[['tree']])) ))), data),
-    plots       = said_plot_switches(plots),
+    plots       = said_plot_switches(arrows_ranks_in(plots, summary)),
     chosen      = chosen,
     role_args   = role_args(def[['wired']]) ))
 }
@@ -2081,6 +2083,9 @@ check_plot <- function (def, steps, plot, wired, data, state = list(), judged = 
   shown <- unlist(lapply(Filter(function (p) p[['step']] == step && p[['type']] == type, plot_schemas(def, wired)),
     function (p) vapply(p[['params']], function (q) q[['name']], character(1))))
   given <- renamed_args(given, offered)
+  # atima's arrows (`R/arrows.R`), apart from what mieco is given.
+  arrows_given <- given[intersect(names(given), arrows_params)]
+  given <- given[setdiff(names(given), arrows_params)]
   # The page's own colors, a color by group ("this page only"), as mieco
   # takes them: a named vector.
   if (is.list(given[['colors']]) && length(given[['colors']]) > 0 && !is.null(names(given[['colors']])))
@@ -2131,6 +2136,19 @@ check_plot <- function (def, steps, plot, wired, data, state = list(), judged = 
   if (length(needs) > 0) stop(needs_condition(needs))
   args <- resolved[['args']]
 
+  # The arrows, for an ordination mieco fits them to (`arrows_resolve()`).
+  arrows <- NULL
+  arr    <- arrows_arg(kinds[[kind]][['args']])
+  ord    <- steps[[step]]
+  method <- as.character(ord[['args']][['method']] %||% "")[1]
+  if (!is.null(arr) && method %in% as.character(unlist(arr[['methods']]))) {
+    arrows <- arrows_resolve(arrows_given, ord[['fn']], method, state, data[['ranks']])
+    if (isTRUE(arrows[['none']])) {
+      if (identical(ord[['fn']], "count_ord")) args[['loadings']] <- 0L
+      arrows <- NULL
+    }
+  }
+
   # Arguments the worker gives columns of the metadata: the data frame of
   # the columns a role stands for, for an argument only R can give (a map's
   # `coords`); and the values of a column an argument names, where the plot
@@ -2143,8 +2161,31 @@ check_plot <- function (def, steps, plot, wired, data, state = list(), judged = 
         columns[[a[['name']]]] <- list(of = args[[a[['name']]]], frame = FALSE)
   columns <- c(columns, rank_args(kinds[[kind]][['args']], args))
 
-  list(step = step, type = type, fn = plot_fn, kind = kind, args = args, columns = columns, chosen = chosen, note = note,
-       wired_here = intersect(wired_here, names(args)))
+  c(list(step = step, type = type, fn = plot_fn, kind = kind, args = args, columns = columns, chosen = chosen, note = note,
+         wired_here = intersect(wired_here, names(args))),
+    if (!is.null(arrows)) list(arrows = arrows),
+    if (length(arrows_given[['arrows_rank']]) == 0) list(arrows_auto = TRUE),
+    if (!is.null(arr) && method %in% as.character(unlist(arr[['methods']]))) list(arrows_said = arrows_word(arrows, args, ord[['fn']])))
+}
+
+
+#' The plots of a page schema, the Arrows control's choices the project's
+#' ranks.
+#' @noRd
+arrows_ranks_in <- function (plots, summary) {
+  for (i in seq_along(plots)) for (j in seq_along(plots[[i]][['params']]))
+    if (identical(plots[[i]][['params']][[j]][['name']], "arrows_rank"))
+      plots[[i]][['params']][[j]][['choices']] <- arrows_rank_choices(summary[['ranks']])
+  plots
+}
+
+
+#' What "auto" came to for the arrows, for the control: a rank, "features",
+#' or "none".
+#' @noRd
+arrows_word <- function (arrows, args, fn) {
+  if (is.null(arrows)) return (if (identical(fn, "count_ord") && !identical(args[['loadings']], 0L)) "features" else "none")
+  if (identical(arrows[['rank']], ".otu")) "features" else arrows[['rank']]
 }
 
 

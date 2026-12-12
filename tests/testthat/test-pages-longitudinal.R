@@ -47,10 +47,10 @@ test_that("Feature volatility and Response curves run on the subjects' series", 
 
   op <- local_r5_project(roles = list(subject = "Subject", time = "Day", group = list("Arm")))
 
-  # The features themselves: at Genus (atima's rank) mieco's plot of the
-  # features' importance runs out of margin for the genera's names at
-  # 640 x 480 ("figure margins too large"; it draws at 900 x 700).
-  body <- expect_page_works(op, "feature-volatility", list(preparation = list(rank = ".otu"), steps = list(fv = list(n_trees = 50, n_bootstraps = 100))))
+  # At Genus, atima's rank: mieco cuts the genera's names short to fit
+  # (mieco 51a289e), so it draws at 640 x 480 too.
+  body <- expect_page_works(op, "feature-volatility", list(steps = list(fv = list(n_trees = 50, n_bootstraps = 100))))
+  expect_match(body$code, "count_rollup(biom, \"Genus\")", fixed = TRUE)
   expect_identical(body$plot$type, "volatility")
   expect_match(body$tables[[1]]$title, "features")
 

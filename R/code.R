@@ -143,6 +143,17 @@ page_code <- function (file, calls, history, steps, plot, made = list()) {
   }
   if (length(groups) > 0) lines <- c(lines, if (length(lines) > 0) "",
     vapply(names(groups), function (g) sprintf("%s <- %s", format(g, width = width), groups[[g]]), ""))
+  # Arrows fitted to the ordination (`R/arrows.R`): its table, summed to
+  # their rank, then `ord_biplot()`.
+  if (!is.null(a <- plot[['arrows']])) {
+    tab <- if (identical(a[['rank']], ".otu")) "biom"
+           else if (identical(a[['rank']], calls[['rank']])) input
+           else rank_variable(a[['rank']], c(names(steps), input))
+    lines <- c(lines, if (length(lines) > 0) "",
+      if (!tab %in% c("biom", input)) sprintf("%s <- count_rollup(biom, %s)", tab, r_literal(a[['rank']])),
+      sprintf("arrows <- ord_biplot(%s, %s, norm = %s)", drawn, tab, r_literal(a[['norm']])))
+    extra <- c(extra, "arrows = arrows")
+  }
   if (length(lines) > 0) lines <- c(lines, "")
   body <- c(lines, call_line(plot[['fn']], drawn, args, data = plot[['data']], extra = extra))
 

@@ -225,7 +225,8 @@ plot_descriptions <- list(
       "A map of the samples[ by {method}] in which samples close together have similar communities[ ({metric})][, colored by",
       "{groups}]. Each axis is a direction along which the samples differ, with the share of the variation it shows in its",
       "label. Groups that sit apart differ in composition; groups that overlap may not. Distances on the map are",
-      "approximations, and only a test (such as PERMANOVA) says whether a separation is real."),
+      "approximations, and only a test (such as PERMANOVA) says whether a separation is real.[ The arrows ({arrows_rank})",
+      "show which taxa change along the axes; they are fitted afterwards and do not change the ordination.]"),
     `ord/rank` = paste(
       "The features sorted by their loading on one axis of the ordination[ ({method})]: how strongly, and in which direction,",
       "each one pulls the samples along it. Features at either end drive the separation the axis shows; those near the",

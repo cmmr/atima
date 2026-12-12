@@ -535,6 +535,8 @@ export function show(container, id, settings = null, embed = null) {
       if (!mine && S.isAuto(p)) v = autoValueOf(box, p) ?? (v === 'auto' ? null : v);
       // No value here (the plot's metric left to the result): the next has it.
       if (v === null || v === undefined || (Array.isArray(v) && !v.length)) continue;
+      // "none" (no arrows) is no value: the part of the text that names it goes.
+      if (v === 'none') return null;
       const c = (p.choices || []).find(x => x !== null && typeof x === 'object' && S.choiceId(x) === v);
       return c ? (c.name || c.short || c.id) : v;
     }
