@@ -1090,7 +1090,7 @@ page_auto_rank_name <- function (def, summary) {
 #' @noRd
 page_preparation_text <- function (def, state, override = NULL) {
 
-  text <- preparation_text(page_state(def, state, override))
+  text <- preparation_text(page_state(def, state, override), rank = !identical(def[['rank']], "features"))
 
   if (!is.null(override)) return (paste0(text, " (for this page only)"))
   if (!is.null(def[['prep']])) return (paste0(text, ". ", def[['prep']][['why']]))
@@ -1117,7 +1117,7 @@ page_preparation_short <- function (def, state, override = NULL, sizes = list())
 page_preparation_facts <- function (def, state, override = NULL, sizes = list()) {
   own <- if (is.null(override[['depth']]) && !is.null(def[['prep']][['depth']])) def[['prep']]
   preparation_facts(page_preparation(def, state, override), state, sizes, auto = page_auto_depth(def, state, override),
-                    own = own, shared = state[['preparation']], override = override)
+                    own = own, shared = state[['preparation']], override = override, rank_shown = !identical(def[['rank']], "features"))
 }
 
 

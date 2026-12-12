@@ -391,7 +391,8 @@ test_that("set_project_state makes the route's checks and changes the caller's w
   ran <- mcp$call("run_page", list(project = key, page = "alpha", request = json_empty()))$structuredContent
   expect_null(ran$needs)
   # Alpha diversity: the features, whatever the project's rank; elsewhere, Genus.
-  expect_match(ran$preparation, "^Features as uploaded")
+  expect_match(ran$preparation, "^Stool and Saliva samples|^All samples")
+  expect_no_match(ran$preparation, "Genus|Features as uploaded")
   ran <- mcp$call("run_page", list(project = key, page = "stacked-bars", request = json_empty()))$structuredContent
   expect_match(ran$preparation, "^Genus")
 

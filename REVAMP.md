@@ -2038,3 +2038,10 @@ most of the gaps atima had worked around (the list sent to mieco, items
   page or its area (`rank_why`): "Rarefaction curves count the features as
   uploaded." here, "Diversity is calculated on the features as uploaded."
   on the diversity pages.
+  On those pages (the rank fixed: the diversity pages but What drives it,
+  and Rarefaction) nothing speaks of a rank: the Preparation dialog has no
+  "Sum to rank" row, the preparation line starts with the samples ("All
+  samples - rarefied to 1,183"), and the box's tooltip gives the
+  features' number, not a rank. The page schema keeps `rank_fixed` and
+  `rank_why` for a tool (`describe_page`), which the browser no longer
+  shows.

@@ -66,7 +66,7 @@ export function prepLine(text, onclick, { short = null, own = false, notes = 0, 
  *   and the roles), which the depth reads as "auto: <depth>" and which the
  *   user can go back to.
  */
-export async function editPreparation(prep, { allowPage = true, notes = [], autoDepth = false, autoRank = false, autoRankName = undefined, rankFixed = false, rankWhy = null } = {}) {
+export async function editPreparation(prep, { allowPage = true, notes = [], autoDepth = false, autoRank = false, autoRankName = undefined, rankFixed = false } = {}) {
 
   const biom   = store.get('biom');
   const state  = biom.state || {};
@@ -94,10 +94,9 @@ export async function editPreparation(prep, { allowPage = true, notes = [], auto
   // a diversity page), else the project's.
   const autoR  = (biom.detected || {}).rank || null;
   const autoAs = autoRankName === undefined ? autoR : (autoRankName === '.otu' ? 'Features as uploaded' : autoRankName);
-  // A diversity page always uses the features: no choice there.
-  const rank   = rankFixed
-    ? h('select.prep-rank', { id: rankId, disabled: true, title: rankWhy || 'This page uses the features as uploaded.' },
-        h('option', { value: '' }, 'Features as uploaded'))
+  // A page that always uses the features (the diversity pages,
+  // Rarefaction) has no rank to choose: the row is left out.
+  const rank   = rankFixed ? null
     : h('select.prep-rank', { id: rankId },
         autoR ? h('option', { value: '', selected: autoRank }, `auto: ${autoAs}`) : null,
         h('option', { value: autoR ? '.otu' : '', selected: !autoRank && !prep.rank }, 'Features as uploaded'),
@@ -201,8 +200,7 @@ export async function editPreparation(prep, { allowPage = true, notes = [], auto
     title: 'Preparation', wide: true,
     body: [
       h('p.hint', 'What every result starts from. Changing it here changes it for every page of this project, and is saved with the project; or for this page only.'),
-      h('div.prep-row', h('label', { for: rankId }, 'Sum to rank'), rank),
-      rankFixed ? h('p.hint.role-help', rankWhy || 'This page uses the features as uploaded.') : null,
+      rank ? h('div.prep-row', h('label', { for: rankId }, 'Sum to rank'), rank) : null,
       counts ? h('div.prep-row', h('label', { for: nId }, 'Rarefying'), dc.line)
         : h('p.hint', `This project holds ${state.data_type === 'proportions' ? 'proportions' : 'abundances that are not counts'}, which are used as they are.`),
       dropped,

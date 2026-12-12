@@ -53,7 +53,9 @@ test_that("the alpha and beta diversity pages always use the features; other pag
   expect_no_match(bray$code, "count_rollup", fixed = TRUE)
   expect_match(bray$code, "dist <- bray(biom)", fixed = TRUE)
   expect_match(bray$preparation_short, "^[0-9,]+ OTUs \u00d7")
-  expect_match(bray$preparation, "^Features as uploaded \u00b7")
+  # No word of a rank on such a page: the samples first.
+  expect_match(bray$preparation, "^All samples \u00b7")
+  expect_no_match(paste(schema_facts <- response_json(op$post("/api/page/schema", list(page = "ordination")))$page$preparation_facts, collapse = " "), "Rank:", fixed = TRUE)
   schema <- response_json(op$post("/api/page/schema", list(page = "ordination")))$page
   expect_identical(schema$auto_rank, ".otu")
   expect_true(schema$rank_fixed)

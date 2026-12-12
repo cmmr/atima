@@ -637,13 +637,14 @@ summary_fields <- function (summary) {
 #' @param summary  The project's summary.
 #' @return A string.
 #' @noRd
-preparation_text <- function (state, summary = NULL) {
+preparation_text <- function (state, summary = NULL, rank = TRUE) {
 
   prep  <- state[['preparation']]
   parts <- character(0)
 
+  # The rank, unless the page has none to choose (`rank = FALSE`).
   auto  <- if (isTRUE(attr(state, "rank_auto"))) " (auto)" else ""
-  parts <- c(parts, paste0(if (is.null(prep[['rank']])) "Features as uploaded" else prep[['rank']], auto))
+  if (rank) parts <- c(parts, paste0(if (is.null(prep[['rank']])) "Features as uploaded" else prep[['rank']], auto))
 
   kept <- vapply(names(prep[['samples']]), FUN.VALUE = character(1), function (col) prep_condition_short(col, prep[['samples']][[col]]))
   parts <- c(parts, if (length(kept)) paste(paste(kept, collapse = ", "), "samples") else "all samples")
@@ -660,7 +661,10 @@ preparation_text <- function (state, summary = NULL) {
   else
     paste(data_type_short(state[['data_type']]), "as is"))
 
-  paste(parts, collapse = " \u00b7 ")
+  out <- paste(parts, collapse = " \u00b7 ")
+  # Without the rank, the line starts with the samples: a capital.
+  if (!rank) out <- paste0(toupper(substr(out, 1, 1)), substring(out, 2))
+  out
 }
 
 
@@ -723,13 +727,15 @@ prep_number <- function (n) {
 #'               if it is in force.
 #' @param shared The shared preparation, when the page uses its own.
 #' @noRd
-preparation_facts <- function (prep, state, sizes = list(), auto = FALSE, own = NULL, shared = NULL, override = NULL) {
+preparation_facts <- function (prep, state, sizes = list(), auto = FALSE, own = NULL, shared = NULL, override = NULL, rank_shown = TRUE) {
   exact <- function (n) format(as.numeric(n), big.mark = ",", scientific = FALSE, trim = TRUE)
   depth <- prep[['depth']]
   nf <- sizes[['features']]; nk <- sizes[['kept']]; ns <- sizes[['selected']]; n0 <- sizes[['start']]
   rank <- if (is.null(prep[['rank']])) "features as uploaded (OTUs)" else prep[['rank']]
   out  <- c(
-    sprintf("Rank: %s%s", rank, if (!is.null(nf)) sprintf(", %s features", exact(nf)) else ""),
+    # A page with no rank to choose says how many features, not the rank.
+    if (rank_shown) sprintf("Rank: %s%s", rank, if (!is.null(nf)) sprintf(", %s features", exact(nf)) else "")
+    else if (!is.null(nf)) sprintf("Features: %s", exact(nf)),
     if (!is.null(nk)) sprintf("Samples used: %s", exact(nk)),
     if (length(prep[['samples']]) > 0) sprintf("Samples kept where %s",
       paste(vapply(names(prep[['samples']]), function (col) prep_condition_fact(col, prep[['samples']][[col]]), ""), collapse = "; ")),
