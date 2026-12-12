@@ -99,19 +99,21 @@ export function holds(p, value) {
 export function saidFor(answer, name) {
   if (!answer) return null;
   const part = name === '.plot' ? answer.plot : (answer.steps || {})[name];
-  return part ? { params: part.params || {}, choices: part.choices || null, fresh: !!answer.fresh } : null;
+  return part ? { params: part.params || {}, choices: part.choices || null, fresh: !!answer.fresh, held: !!answer.held } : null;
 }
 
 /**
- * Controls in force: as mieco said, where it said so of these settings;
- * else as their `when` says. A control mieco requires now (a method's own,
+ * Controls in force: as mieco said, where it said so of these settings,
+ * or of the last ones while its answer for these is on its way (`held`:
+ * the controls then stay where they are until it comes, rather than fall
+ * back to their `when` and move twice); else as their `when` says. A control mieco requires now (a method's own,
  * the groups of a test of groups) is required.
  */
 function inForce(params, value, said) {
   return params.map(q => {
     const s = said && said.params ? said.params[q.name] : null;
     const p = s && s.required && !q.required ? { ...q, required: true } : q;
-    if (s && said.fresh) return s.active ? { p, active: true, why: null } : { p, active: false, why: s.why || whenText(p) };
+    if (s && (said.fresh || said.held)) return s.active ? { p, active: true, why: null } : { p, active: false, why: s.why || whenText(p) };
     if (!holds(p, value)) return { p, active: false, why: whenText(p) };
     return { p, active: true, why: null };
   });

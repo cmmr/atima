@@ -295,13 +295,20 @@ export function show(container, id, settings = null, embed = null) {
   // settings are those; until a new answer comes, the controls' own `when`
   // says which are in force (`js/schema.js`).
 
-  let answer = null, inflight = null, resolveSeq = 0;
+  let answer = null, inflight = null, resolveSeq = 0, lostKey = null;
 
   const settingsKey = () => JSON.stringify([st.values, st.on, askedPlot(), st.plotValues, st.preparation]);
 
-  /** The answer, marked fresh when it was for the settings on screen; or null. */
+  /**
+   * The answer, marked fresh when it was for the settings on screen; or
+   * null. One for the settings before is `held` while the answer for these
+   * is on its way, so that the controls do not move until it comes; not
+   * once that answer failed to come (`lostKey`).
+   */
   function said() {
-    return answer ? { ...answer, fresh: answer.key === settingsKey() } : null;
+    if (!answer) return null;
+    const key = settingsKey();
+    return { ...answer, fresh: answer.key === key, held: answer.key !== key && lostKey !== key };
   }
 
   /** Ask mieco about the settings on screen, unless it has answered for them; the latest answer wins. */
@@ -318,6 +325,8 @@ export function show(container, id, settings = null, embed = null) {
       try { resp = await call('/api/page/resolve', { page: id, request: S.request(schema, { ...st, plot: askedPlot() }) }); }
       catch { /* see above */ }
       if (inflight && inflight.key === key) inflight = null;
+      // No answer for the settings on screen: the one held for them goes.
+      if (!resp && !gone && mine === resolveSeq && key === settingsKey()) { lostKey = key; drawControls(); }
       if (!resp || gone || mine !== resolveSeq) return;
       answer = { ...resp, key };
       if (key === settingsKey()) drawControls();
@@ -671,10 +680,23 @@ export function show(container, id, settings = null, embed = null) {
             folded('.plot')))
       : null;
 
+    // The control in use keeps the focus (and the panel its place) through
+    // the redraw, so a value can be stepped or typed without a break.
+    const at   = document.activeElement && aside.contains(document.activeElement) ? document.activeElement : null;
+    const held = at && at.closest('.control[data-param]');
+    const where = held ? { step: (held.closest('.step[data-step]') || { dataset: {} }).dataset.step, param: held.dataset.param,
+      tag: at.tagName, nth: [...held.querySelectorAll(at.tagName)].indexOf(at) } : null;
+    const top  = aside.scrollTop;
     fill(aside,
       // The preparation first, level with the tabs beside it.
       prepBox,
       steps, plotBox);
+    aside.scrollTop = top;
+    if (where && where.step) {
+      const box = aside.querySelector(`.step[data-step="${CSS.escape(where.step)}"] .control[data-param="${CSS.escape(where.param)}"]`);
+      const el  = box && box.querySelectorAll(where.tag)[where.nth];
+      if (el && !el.disabled) el.focus({ preventScroll: true });
+    }
     markNeeds();
   }
 
