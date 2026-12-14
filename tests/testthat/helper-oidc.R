@@ -12,6 +12,9 @@
 #   userinfo   the userinfo endpoint's answer, or NULL to answer 500
 #   documents  other addresses the mock answers, by URL: what an AI app's
 #              Client ID Metadata Document says (see local_mock_app())
+#   client_id  the id atima is registered under
+# and one it can look at afterwards:
+#   proof      how atima last sent its id and secret, "basic" or "form"
 local_mock_issuer <- function (
     issuer = test_oidc$issuer, alg = "RS256", auth_method = "client_secret_basic",
     scopes = c("openid", "profile", "email"), env = parent.frame() ) {
@@ -24,6 +27,7 @@ local_mock_issuer <- function (
   mock$requests <- character(0)
   mock$codes    <- list()
   mock$userinfo <- NULL
+  mock$client_id <- test_oidc$client_id
   mock$documents <- list()
   mock$tamper   <- identity
   mock$identity <- list(sub = "sub-ada", name = "Ada Lovelace", email = "Ada@Example.org", organization = "Analytical Engines")
@@ -34,7 +38,10 @@ local_mock_issuer <- function (
   }
 
   mock$sign <- function (claims) {
-    claim <- do.call(jose::jwt_claim, claims)
+    # The audience is put in by hand: jwt_claim() takes no colon there
+    # except in a URL, and a provider may (CILogon's client ids have one).
+    claim     <- do.call(jose::jwt_claim, claims[names(claims) != "aud"])
+    claim$aud <- claims$aud
     jose::jwt_encode_sig(claim, mock$key, size = as.integer(substr(alg, 3, 5)), header = list(kid = mock$kid))
   }
 
@@ -72,7 +79,7 @@ local_mock_issuer <- function (
         jwks_uri                              = url("/jwks"),
         scopes_supported                      = as.list(scopes),
         id_token_signing_alg_values_supported = list(alg),
-        token_endpoint_auth_methods_supported = list(auth_method) )))
+        token_endpoint_auth_methods_supported = as.list(auth_method) )))
 
     if (path == "/jwks")
       return (httr2::response_json(body = mock$jwks()))
@@ -90,15 +97,20 @@ local_mock_issuer <- function (
       headers <- httr2::req_get_headers(req, redacted = "reveal")
       refuse  <- function (error) httr2::response_json(status_code = 400L, body = list(error = error))
 
-      # The client must prove who it is, the way the provider asked.
-      basic <- paste0("Basic ", rawToChar(openssl::base64_decode(sub("^Basic ", "", headers$Authorization %||% ""))))
-      if (auth_method == "client_secret_basic") {
-        if (!identical(basic, paste0("Basic ", test_oidc$client_id, ":", test_oidc$client_secret))) return (refuse("invalid_client"))
+      # The client must prove who it is, in a way the provider takes. HTTP
+      # Basic is read as the standard says: the id ends at the first colon.
+      if (!is.null(headers$Authorization)) {
+        if (!("client_secret_basic" %in% auth_method)) return (refuse("invalid_client"))
+        basic  <- rawToChar(openssl::base64_decode(sub("^Basic ", "", headers$Authorization)))
+        client <- list(id = sub(":.*$", "", basic), secret = sub("^[^:]*:", "", basic))
+        mock$proof <- "basic"
       } else {
-        if (!is.null(headers$Authorization))                           return (refuse("invalid_client"))
-        if (!identical(form$client_id, test_oidc$client_id))           return (refuse("invalid_client"))
-        if (!identical(form$client_secret, test_oidc$client_secret))   return (refuse("invalid_client"))
+        if (!("client_secret_post" %in% auth_method)) return (refuse("invalid_client"))
+        client <- list(id = form$client_id, secret = form$client_secret)
+        mock$proof <- "form"
       }
+      if (!identical(client$id, mock$client_id))              return (refuse("invalid_client"))
+      if (!identical(client$secret, test_oidc$client_secret)) return (refuse("invalid_client"))
 
       # A code works once, for the redirect URI and PKCE challenge it was
       # made for.

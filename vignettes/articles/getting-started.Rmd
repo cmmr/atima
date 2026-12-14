@@ -20,11 +20,13 @@ About, gives the site's own numbers).
 
 **Sign in** (top right) to keep your work for good and to use it from
 another browser or computer. The site sends you to its sign-in provider
-(your institution, Globus or ORCID, depending on the site); the first
-time, that creates your account. Whatever you did as a guest in that
-browser becomes your account's, and the tab you were in carries on where
-it was. Signing in also lets you share projects with people by name and
-bring over projects from the earlier ATIMA
+(Globus, CILogon or ORCID, depending on the site), where you choose your
+institution or another account; the first time, that creates your account.
+If your institution's page says that you may not use the provider, choose
+another account there, or carry on as a guest. Whatever you did as a guest
+in that browser becomes your account's, and the tab you were in carries on
+where it was. Signing in also lets you share projects with people by name
+and bring over projects from the earlier ATIMA
 ([Bringing projects from the earlier ATIMA](older-projects.html)).
 
 On ATIMA installed on your own computer there is no sign-in: the account

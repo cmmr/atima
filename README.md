@@ -142,7 +142,7 @@ default is used if none is set.
 | `host` | `ATIMA_HOST` | `"127.0.0.1"` | Address to listen on. The default accepts connections from this computer only; `"0.0.0.0"` needs `auth = "oidc"`. |
 | `auth` | `ATIMA_AUTH` | `"none"` | Who may use the server: `"none"` for one person on their own computer, `"oidc"` for a shared server with sign-in. |
 | `public_url` | `ATIMA_PUBLIC_URL` | `http://localhost:<port>` on this computer, otherwise required | With `auth = "oidc"`: the address people type to reach the server, such as `https://atima.example.org`. |
-| `oidc_issuer` | `ATIMA_OIDC_ISSUER` | `"https://auth.globus.org"` | The sign-in provider's issuer URL. For ORCID, `"https://orcid.org"`. |
+| `oidc_issuer` | `ATIMA_OIDC_ISSUER` | `"https://auth.globus.org"` | The sign-in provider's issuer URL. For CILogon, `"https://cilogon.org"`; for ORCID, `"https://orcid.org"`. |
 | `oidc_client_id` | `ATIMA_OIDC_CLIENT_ID` | none | The client id the provider gave you. |
 | `oidc_client_secret` | `ATIMA_OIDC_CLIENT_SECRET` | none | The client secret the provider gave you. Set it in the environment, not in a script. |
 | `admins` | `ATIMA_ADMINS` | none | The provider's identifiers (`sub`) of the administrators, separated by commas. |
@@ -196,7 +196,7 @@ refuses to start on an address that other computers can reach.
 
 For a shared server, use `auth = "oidc"`. People then sign in through an
 OpenID Connect provider such as [Globus Auth](https://www.globus.org/platform/services/auth)
-(the default) or [ORCID](https://orcid.org); atima stores no passwords.
+(the default), [CILogon](https://www.cilogon.org) or [ORCID](https://orcid.org); atima stores no passwords.
 Register the server with the provider as a web application whose redirect
 URL is `<public_url>/auth/callback`, then start it with the client id and
 secret the provider gave you, preferably from the environment:
@@ -217,8 +217,8 @@ Put a reverse proxy in front for HTTPS. Visitors who have not signed in can
 explore public projects and upload their own data, which is kept for
 `guest_days` and becomes theirs when they sign in.
 
-[Setting up sign-in](https://cmmr.github.io/atima/articles/sign-in.html) has the steps for Globus Auth and
-ORCID, and [Running a shared server](https://cmmr.github.io/atima/articles/server.html) covers HTTPS,
+[Setting up sign-in](https://cmmr.github.io/atima/articles/sign-in.html) has the steps for Globus Auth, CILogon
+and ORCID, and [Running a shared server](https://cmmr.github.io/atima/articles/server.html) covers HTTPS,
 containers and backups. See `?atima::run` for every setting.
 
 #### Usage of a shared server

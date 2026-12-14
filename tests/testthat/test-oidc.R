@@ -312,6 +312,55 @@ test_that("a provider that signs with RS512 and wants HTTP Basic, like Globus, w
 })
 
 
+test_that("a provider like CILogon works: a colon in the client id, the institution as idp_name", {
+
+  s    <- local_oidc_app()
+  mock <- local_mock_issuer(
+    auth_method = c("client_secret_basic", "client_secret_post"),
+    scopes      = c("openid", "email", "profile", "org.cilogon.userinfo", "offline_access") )
+
+  mock$client_id <- s$REQ$AUTH$oidc$client_id <- "cilogon:/client_id/0123456789abcdef"
+
+  # Someone from an institution. `affiliation` is their role there.
+  mock$identity <- list(
+    sub = "http://cilogon.org/serverA/users/1", name = "Lovelace, Ada", email = "Ada@Example.edu",
+    idp = "https://idp.example.edu/idp/shibboleth", idp_name = "Example University",
+    affiliation = "member@example.edu;staff@example.edu" )
+
+  result <- sign_in_through(s$app, mock)
+  expect_identical(result$callback$status, 302L)
+  expect_identical(result$asked$client_id, mock$client_id)
+  expect_identical(mock$proof, "form")
+  expect_identical(result$asked$scope, "openid profile email org.cilogon.userinfo")
+
+  # Someone with a Google account: Google is not where they work.
+  mock$identity <- list(
+    sub = "http://cilogon.org/serverA/users/2", name = "Bob Babbage", email = "bob@example.com",
+    idp_name = "Google", oidc = "106198179643554287195" )
+  expect_identical(sign_in_through(s$app, mock)$callback$status, 302L)
+
+  # Only the subject is sure to come.
+  mock$identity <- list(sub = "http://cilogon.org/serverA/users/3", idp_name = "Example Institute")
+  expect_identical(sign_in_through(s$app, mock)$callback$status, 302L)
+
+  all <- users(s$DB)
+  expect_identical(all$sub,         paste0("http://cilogon.org/serverA/users/", 1:3))
+  expect_identical(all$full_name,   c("Ada Lovelace", "Bob Babbage", "Unnamed user"))
+  expect_identical(all$email,       c("ada@example.edu", "bob@example.com", NA))
+  expect_identical(all$affiliation, c("Example University", NA, "Example Institute"))
+})
+
+
+test_that("a provider that takes the secret both ways gets it by HTTP Basic", {
+
+  s    <- local_oidc_app()
+  mock <- local_mock_issuer(auth_method = c("client_secret_basic", "client_secret_post"))
+
+  expect_identical(sign_in_through(s$app, mock)$callback$status, 302L)
+  expect_identical(mock$proof, "basic")
+})
+
+
 # What must be refused ----------------------------------------------------------
 
 test_that("a bad state is refused", {

@@ -34,7 +34,8 @@ Caddy facing the internet itself and fetching its own certificate.
   [Behind another proxy](#behind-another-proxy).
 - A registration with a sign-in provider: a client id and a client secret.
   [Setting up sign-in](sign-in.html) explains how to get them from Globus
-  Auth or ORCID. You can start without them and try the server as a guest.
+  Auth, CILogon or ORCID. You can start without them and try the server as
+  a guest.
 - Disk space for the data: the database is small; each uploaded dataset is
   stored once, as a file of at most the upload limit (50 MB by default).
   Backups should go to a different disk.

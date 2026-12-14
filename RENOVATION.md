@@ -483,6 +483,22 @@ it to that step's list instead of fixing it now.
   word by itself, so it finds a name typed in either order, and takes a
   comma. Accounts from before this change get it at their next sign-in.
 
+- **CILogon as a sign-in provider (step 5, 2026-12-14).** An institution
+  can let some of its people use Globus and keep the rest out, at its own
+  sign-in page, where atima sees nothing of it. Daniel asked for a free
+  provider to use instead. CILogon reaches the same institutions by
+  another way (InCommon and eduGAIN) and has Google, GitHub, Microsoft and
+  ORCID to fall back on. Entra was left out: for one institution it keeps
+  everyone else out, for all of them its issuer differs per institution,
+  and either way the institution decides again. Three things in
+  `R/auth-oidc.R` are for CILogon: its client ids have a colon, which HTTP
+  Basic cannot carry, so id and secret go in the form; the scope
+  `org.cilogon.userinfo` is asked for where a provider has it; and the
+  affiliation is `idp_name`, unless the person came with a Google, GitHub,
+  Microsoft or ORCID account. Globus Auth stays the default of the
+  package. Tested against the mock provider, and CILogon's own discovery
+  document and keys can be read; nobody has signed in through it yet.
+
 - **MCP protocol revision (step 9).** The specification had moved on
   since the plan was written. The current revision, 2026-07-28, is
   stateless: there is no `initialize` handshake, no

@@ -36,7 +36,9 @@
 #'                    Needed unless the server is only used from this
 #'                    computer, when it defaults to `http://localhost:<port>`.
 #' @param oidc_issuer  The OpenID Connect provider's issuer URL. The default
-#'                    is Globus Auth; for ORCID use `"https://orcid.org"`.
+#'                    is Globus Auth; for CILogon use
+#'                    `"https://cilogon.org"`, for ORCID
+#'                    `"https://orcid.org"`.
 #' @param oidc_client_id,oidc_client_secret  The client id and secret that
 #'                    the provider gave you when you registered this
 #'                    server with it. Prefer the environment variables

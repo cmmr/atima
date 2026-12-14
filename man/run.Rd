@@ -60,7 +60,9 @@ Needed unless the server is only used from this
 computer, when it defaults to \verb{http://localhost:<port>}.}
 
 \item{oidc_issuer}{The OpenID Connect provider's issuer URL. The default
-is Globus Auth; for ORCID use \code{"https://orcid.org"}.}
+is Globus Auth; for CILogon use
+\code{"https://cilogon.org"}, for ORCID
+\code{"https://orcid.org"}.}
 
 \item{oidc_client_id, oidc_client_secret}{The client id and secret that
 the provider gave you when you registered this

@@ -11,15 +11,15 @@ A shared atima server does not keep passwords. People sign in through an
 identity provider, an organisation that already knows who they are, using
 OpenID Connect (OIDC), the standard that "Sign in with ..." buttons use.
 This article is for the person who runs the server. It explains what
-`auth = "oidc"` does, how to register the server with Globus Auth or ORCID,
-every setting involved, how to name administrators, and the things that go
-wrong if a setting is changed later. Putting the server behind HTTPS and
+`auth = "oidc"` does, how to register the server with Globus Auth, CILogon
+or ORCID, every setting involved, how to name administrators, and the
+things that go wrong if a setting is changed later. Putting the server behind HTTPS and
 running it in a container are covered in
 [Running a shared server](server.html).
 
-Sign-in has been tested against a mock provider, in automated tests and by
-hand. It has not yet been tested against Globus Auth or ORCID themselves.
-Try a sign-in on a test server before you announce yours.
+Sign-in is tested against a mock provider, in automated tests, and has been
+used with Globus Auth. Nobody has yet signed in to atima through CILogon or
+ORCID themselves. Try a sign-in on a test server before you announce yours.
 
 
 ## What `auth = "oidc"` does
@@ -39,7 +39,7 @@ Try a sign-in on a test server before you announce yours.
 | Stored | Where it comes from |
 |--------|---------------------|
 | Issuer and `sub` | The provider, at sign-in. |
-| Name, email address, affiliation | The provider, replaced with what it says at each sign-in. ORCID sends no email address and no affiliation. |
+| Name, email address, affiliation | The provider, replaced with what it says at each sign-in. ORCID sends no email address and no affiliation. CILogon sends what the person's institution gives it. |
 | Whether the person is an administrator | The `admins` setting. |
 | When the person last used the server | atima. |
 | Their preferences (a plot size set by hand, the download format, ...) and stars | The person, in the browser. |
@@ -93,6 +93,31 @@ depends on it in two places:
 A server uses one provider. Choose it before people start to use the
 server (see "Changing the provider later").
 
+### Which provider
+
+| | Globus Auth (the default) | CILogon | ORCID |
+|---|---|---|---|
+| Who can sign in | People from the institutions Globus knows; anyone with a Google or ORCID account, or a Globus ID | People from the institutions in InCommon and eduGAIN (several thousand); anyone with a Google, GitHub, Microsoft or ORCID account | Anyone with an ORCID iD |
+| What atima is told | Name, email address, institution | Usually the same; only the identifier is certain | Name |
+| Registration | At once | Read and approved by a person | At once |
+| Cost | None | None for academic research projects | None for non-commercial use |
+
+**An institution can keep its people out.** Whichever provider you choose,
+signing in "with your institution" ends at the institution's own sign-in
+page, and its IT department decides which services may use that. It may
+allow one provider and not another, or only some of its people. The person
+then sees the institution's error page (Microsoft's begins with `AADSTS`)
+and never comes back to atima, so nothing is in atima's log. Before you
+choose, have a few people from the institutions that matter to you sign in
+to the provider's own site, not only yourself:
+
+- Globus: <https://app.globus.org>
+- CILogon: <https://test.cilogon.org/testidp/>, which also shows what the
+  institution says about the person.
+
+Someone who is kept out can sign in with one of the other accounts in the
+table, or work as a guest.
+
 
 ## Registering with Globus Auth
 
@@ -143,6 +168,63 @@ With `auth = "oidc"`, the default `host` and no `public_url`, atima takes
 and a sign-in started at one cannot finish at the other. The example uses a
 temporary data directory so that the trial does not touch your own local
 data (see "Moving a local data directory to a shared server").
+
+
+## Registering with CILogon instead
+
+[CILogon](https://www.cilogon.org) is run by the National Center for
+Supercomputing Applications for research projects. It passes people on to
+the sign-in page of their institution, and takes Google, GitHub, Microsoft
+and ORCID accounts too. Its "Basic Authentication" service, which is all
+atima needs, is
+[free for academic research projects](https://www.cilogon.org/subscribe).
+
+1. Fill in the form at <https://cilogon.org/oauth2/register>:
+
+   | Field | Value |
+   |-------|-------|
+   | Client Name | What people see while they sign in, for example `ATIMA at the Example Lab`. |
+   | Contact Email | An address that more than one person reads. |
+   | Home URL | `https://atima.example.org`, your own address. |
+   | Callback URLs | `https://atima.example.org/auth/callback`, with your own host name. Give every address the server will have, a test server's too: adding one later takes an email to CILogon. |
+   | Client Type | Confidential |
+   | Scopes | `openid`, `profile`, `email` and `org.cilogon.userinfo` |
+   | Refresh Tokens | No |
+
+2. Note the client id and the client secret on the next page; the secret is
+   shown once. The id begins with `cilogon:/client_id/`, and that is part
+   of it.
+3. Wait for the message that the registration is approved. Sign-in works
+   only after that.
+
+Then start the server with:
+
+| Environment variable | Value |
+|----------------------|-------|
+| `ATIMA_AUTH` | `oidc` |
+| `ATIMA_PUBLIC_URL` | `https://atima.example.org` |
+| `ATIMA_OIDC_ISSUER` | `https://cilogon.org` |
+| `ATIMA_OIDC_CLIENT_ID` | `cilogon:/client_id/<the rest of it>` |
+| `ATIMA_OIDC_CLIENT_SECRET` | `<client secret>` |
+
+What is different with CILogon:
+
+- The name, the email address and the institution are what the person's
+  institution gives CILogon. Most give all three. A person without a name
+  is shown as "Unnamed user", and one without an email address is not
+  offered their projects from an older atima at sign-in (they use the
+  account's menu).
+- The scope `org.cilogon.userinfo` is what brings the name of the
+  institution, shown as the person's affiliation. With it CILogon also
+  sends the person's user name and role at the institution, which atima
+  does not keep. Without it, sign-in works and the affiliation is empty.
+- Someone who comes with a Google, GitHub, Microsoft or ORCID account has
+  no affiliation.
+- A person's `sub` is a web address, for example
+  `http://cilogon.org/serverA/users/12345`.
+- Ask people to choose the same institution or account each time. Someone
+  who signs in with their institution one day and with Google the next
+  should expect to be two people to atima.
 
 
 ## Registering with ORCID instead
@@ -254,7 +336,8 @@ the person has signed in once:
    DBI::dbDisconnect(con)
    ```
 
-   For Globus Auth a `sub` is a UUID. For ORCID it is the ORCID iD.
+   For Globus Auth a `sub` is a UUID. For CILogon it is a web address, all of
+   it, with `http://`. For ORCID it is the ORCID iD.
 3. Set `ATIMA_ADMINS` to the `sub` values, separated by commas, and
    restart the server:
 
@@ -333,9 +416,12 @@ Their old account and its projects are still in the database, but nobody
 can sign in to it, and atima has no way to join the two.
 
 This also applies to moving between ORCID's sandbox and ORCID, and to
-moving between Globus Auth and ORCID even though Globus lets people sign
-in with their ORCID account: the two providers give different `sub`
-values for the same person.
+moving between Globus Auth, CILogon and ORCID even though the first two let
+people sign in with their ORCID account: each provider gives a different
+`sub` for the same person.
+
+An `ATIMA_ADMINS` list holds the old provider's `sub` values, so it has to
+be made again too.
 
 A server uses one provider at a time. Choose it before you invite anyone.
 

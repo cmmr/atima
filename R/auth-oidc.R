@@ -77,7 +77,8 @@ oidc_url_ok <- function (url) {
 #' @param issuer  The issuer URL, exactly as the provider states it.
 #' @return A list: `issuer`, the endpoints, `algs` (the signature algorithms
 #'         to accept), `scope` (what to ask for), `auth_method` (how to
-#'         send the client secret) and an environment for the key cache.
+#'         send the client secret), `form_ok` (may it go in the form) and an
+#'         environment for the key cache.
 #' @noRd
 oidc_discover <- function (issuer) {
 
@@ -105,10 +106,11 @@ oidc_discover <- function (issuer) {
     stop("The provider signs ID tokens with an algorithm atima does not accept.", call. = FALSE)
 
   # Ask for the profile and email scopes where the provider has them.
-  # (ORCID, for one, only knows "openid".)
+  # (ORCID, for one, only knows "openid".) CILogon names the institution a
+  # person signed in through only under a scope of its own.
   wanted    <- c("openid", "profile", "email")
   supported <- unlist(doc[['scopes_supported']])
-  scope     <- if (is.null(supported)) wanted else union("openid", intersect(wanted, supported))
+  scope     <- if (is.null(supported)) wanted else union("openid", intersect(c(wanted, "org.cilogon.userinfo"), supported))
 
   # The default way to send the client secret is HTTP Basic.
   methods     <- unlist(doc[['token_endpoint_auth_methods_supported']]) %||% "client_secret_basic"
@@ -125,6 +127,7 @@ oidc_discover <- function (issuer) {
     algs                   = algs,
     scope                  = paste(scope, collapse = " "),
     auth_method            = auth_method,
+    form_ok                = "client_secret_post" %in% methods,
     cache                  = as.environment(list(keys = NULL, fetched = as.POSIXct(0))) )
 }
 
@@ -302,7 +305,13 @@ oidc_exchange <- function (provider, oidc, code, verifier) {
   req <- httr2::req_headers(req, Accept = "application/json")
   req <- httr2::req_error(req, is_error = function (resp) FALSE)
 
-  if (provider[['auth_method']] == "basic") {
+  # HTTP Basic ends the id at the first colon, so an id that has one
+  # (CILogon's are "cilogon:/client_id/...") goes in the form, where the
+  # provider takes it there.
+  in_form <- provider[['auth_method']] == "post" ||
+    (provider[['form_ok']] && grepl(":", oidc[['client_id']], fixed = TRUE))
+
+  if (!in_form) {
     req <- httr2::req_auth_basic(req, oidc[['client_id']], oidc[['client_secret']])
   } else {
     form[['client_id']]     <- oidc[['client_id']]
@@ -366,9 +375,11 @@ person_name <- function (name) {
 #' Name, email and affiliation from a set of claims.
 #'
 #' Providers differ: Globus sends `name`, `email` and `organization`; ORCID
-#' sends `given_name` and `family_name` and no email. The name is put in
-#' atima's order (`person_name()`) here, so that whatever shows a name
-#' shows it as it is stored.
+#' sends `given_name` and `family_name` and no email; CILogon sends what the
+#' person's institution gave it, and the institution as `idp_name`. (Its
+#' `affiliation` is the person's role there, "staff@example.edu".) The name
+#' is put in atima's order (`person_name()`) here, so that whatever shows a
+#' name shows it as it is stored.
 #' @return `list(full_name, email, affiliation)`; the last two may be `NULL`.
 #' @noRd
 oidc_profile <- function (claims) {
@@ -387,11 +398,16 @@ oidc_profile <- function (claims) {
   email <- text(claims[['email']], 200L)
   if (!is.null(email) && !grepl("^[^@[:space:]]+@[^@[:space:]]+$", email)) email <- NULL
 
+  # CILogon also signs people in with a Google, GitHub, Microsoft or ORCID
+  # account. `idp_name` is then that company, which is nobody's affiliation.
+  # The `oidc` claim, the person's id at that company, comes only then.
+  idp_name <- if (is.null(claims[['oidc']])) claims[['idp_name']]
+
   list(
     full_name   = name %||% text(given_family, 100L) %||%
                   text(claims[['preferred_username']], 100L) %||% "Unnamed user",
     email       = if (!is.null(email)) tolower(email),
-    affiliation = text(claims[['organization']], 100L) )
+    affiliation = text(claims[['organization']], 100L) %||% text(idp_name, 100L) )
 }
 
 
