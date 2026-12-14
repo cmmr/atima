@@ -475,6 +475,14 @@ it to that step's list instead of fixing it now.
   before this have a random id and are not recognised; Daniel starts the
   trial server's database afresh, so nothing was done for them.
 
+- **One order for names (step 7, 2026-12-14).** Globus sends a person's
+  name as their institution has it, for Daniel "Last, First Middle", and
+  no separate given and family name. Names are now put in the order "First
+  Middle Last" when they are stored, at sign-in (`person_name()`), so that
+  every place that shows one agrees. The search for people looks for each
+  word by itself, so it finds a name typed in either order, and takes a
+  comma. Accounts from before this change get it at their next sign-in.
+
 - **MCP protocol revision (step 9).** The specification had moved on
   since the plan was written. The current revision, 2026-07-28, is
   stateless: there is no `initialize` handshake, no

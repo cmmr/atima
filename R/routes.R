@@ -215,7 +215,7 @@ route_table <- function () {
     # rule decides whose access the caller may change, and how.
 
     route("POST /api/sharing/user_search", "api_sharing_user_search", "session", "fast", account = TRUE, modes = "oidc", args = list(
-      query = arg_string(min = 1L, max = 99L, pattern = "^[A-Za-z0-9@_ .\\-]+$") )),
+      query = arg_string(min = 1L, max = 99L, pattern = "^[A-Za-z0-9@_ .,\\-]+$") )),
 
     route("POST /api/sharing/editors", "api_get_editors", "viewer", "fast", account = TRUE, modes = "oidc"),
 

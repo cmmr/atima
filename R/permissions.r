@@ -38,6 +38,9 @@ shown_users <- function (res) {
 
 #______________________________________________________________________________
 #' Find users matching a user-entered query string.
+#'
+#' Each word of the query is looked for by itself, so "Smith, Daniel" and
+#' "Daniel Smith" both find "Daniel Patrick Smith".
 #' @return list(users = list(user_id, full_name, affiliation, email, orcid))
 #' @noRd
 api_sharing_user_search <- function (REQ, query) {
@@ -54,11 +57,13 @@ api_sharing_user_search <- function (REQ, query) {
   # Fuzzy matching using Levenshtein string distance.
   blank   <- function (x) ifelse(is.na(x), "", x)
   strings <- paste(res[['full_name']], blank(res[['affiliation']]), blank(res[['email']]), blank(res[['orcid']]))
-  dists   <- adist(x = query, y = strings, partial = TRUE, ignore.case = TRUE)
+  dists   <- function (x) colSums(adist(x = x, y = strings, partial = TRUE, ignore.case = TRUE))
+  words   <- strsplit(trimws(gsub("[, ]+", " ", query)), " ", fixed = TRUE)[[1]]
 
 
-  # Only keep the 6 best matches.
-  res <- res[head(order(dists)),,drop=FALSE]
+  # Only keep the 6 best matches: those with the words, and of these first
+  # the ones with the query as it was typed.
+  res <- res[head(order(dists(words), dists(query))),,drop=FALSE]
 
   return (list(users = res))
 }

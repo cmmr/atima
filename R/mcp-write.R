@@ -243,8 +243,8 @@ mcp_write_tools <- function (project, samples) {
       open_world  = TRUE,
       args        = list(
         query = tool_arg(
-          spec        = arg_string(min = 1L, max = 99L, pattern = "^[A-Za-z0-9@_ .\\-]+$"),
-          description = "A name, part of one, an affiliation or an email address. Letters, digits, spaces and @ . - _ only.",
+          spec        = arg_string(min = 1L, max = 99L, pattern = "^[A-Za-z0-9@_ .,\\-]+$"),
+          description = "A name, part of one, an affiliation or an email address. Letters, digits, spaces and @ . , - _ only.",
           json        = list(type = "string", minLength = 1L, maxLength = 99L) ))),
 
     tool(

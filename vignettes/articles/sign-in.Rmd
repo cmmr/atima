@@ -68,6 +68,13 @@ address, the ORCID iD is shown instead; an ORCID iD is public by design.
 The `sub` of any other provider is never shown. Guests cannot search for
 people or see who a project is shared with.
 
+Institutions write names differently, and the provider passes them on as
+they are. atima keeps and shows them all as "First Middle Last": "Smith,
+Daniel Patrick" becomes "Daniel Patrick Smith", and what a directory adds
+in brackets is left out. A name without a comma is kept in the order it
+came in. The name is taken again each time the person signs in. The search
+finds a person with the words of their name in any order.
+
 
 ## Before you register
 

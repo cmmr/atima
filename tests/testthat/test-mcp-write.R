@@ -594,6 +594,7 @@ test_that("sharing through tools follows the browser's rules, and waits for conf
   expect_match(first$email, "^bo\\*+le@lab\\.test$")
   expect_false(grepl("secret-sub-bob|bob.example@", to_json(found)))
   expect_false(as.integer(guest) %in% vapply(found$people, function (p) p$user_id, integer(1)))
+  expect_identical(call("find_users", list(query = "Example, Bob"))$structuredContent$people[[1]]$name, "Bob Example")
   expect_tool_error(call("find_users", list(query = "'; DROP TABLE users; --")), "Argument 'query'")
 
   # Without confirm: told what it would mean, nothing changed.

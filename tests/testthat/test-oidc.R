@@ -241,7 +241,8 @@ test_that("signing in again finds the same user, and follows the provider's deta
   expect_identical(first$callback$status, 302L)
   expect_identical(first$callback$headers[["Location"]], "/")
 
-  mock$identity <- list(sub = "sub-ada", name = "Ada King", email = "ada.king@example.org")
+  # The name as some institutions have it: stored in atima's one order.
+  mock$identity <- list(sub = "sub-ada", name = "King, Ada", email = "ada.king@example.org")
   second <- sign_in_through(s$app, mock, cookies = first$cookies)
   expect_identical(second$callback$status, 302L)
 
@@ -714,4 +715,36 @@ test_that("oidc_profile takes what it is given and nothing unsafe", {
 
   expect_identical(nchar(oidc_profile(list(name = strrep("x", 500)))$full_name), 100L)
   expect_identical(oidc_profile(list(name = list("Ada")))$full_name, "Unnamed user")
+
+  # A name is stored in one order, and one with nothing in it is no name.
+  expect_identical(oidc_profile(list(name = "Lovelace, Ada King"))$full_name, "Ada King Lovelace")
+  expect_identical(oidc_profile(list(name = " , ", preferred_username = "ada"))$full_name, "ada")
+  expect_identical(oidc_profile(list(name = "[E]"))$full_name, "Unnamed user")
+})
+
+
+test_that("person_name gives every name as \"First Middle Last\"", {
+
+  same <- c("Daniel Smith", "Daniel Patrick Smith", "Daniel Smith, PhD", "Daniel van der Berg", "Daniel")
+  for (name in same) expect_identical(person_name(name), name)
+
+  expect_identical(person_name("Smith, Daniel Patrick"),         "Daniel Patrick Smith")
+  expect_identical(person_name("smith,daniel"),                  "daniel smith")
+  expect_identical(person_name("van der Berg, Anna"),            "Anna van der Berg")
+  expect_identical(person_name("Garcia  Lopez,  Maria"),         "Maria Garcia Lopez")
+
+  # Suffixes and degrees stay at the end, also ones it does not know.
+  expect_identical(person_name("Smith, Daniel, Jr."),            "Daniel Smith, Jr.")
+  expect_identical(person_name("Smith, Jr., Daniel"),            "Daniel Smith, Jr.")
+  expect_identical(person_name("Smith, Daniel P., M.D., Ph.D."), "Daniel P. Smith, M.D., Ph.D.")
+  expect_identical(person_name("Smith, Daniel, XYZ"),            "Daniel Smith, XYZ")
+  # After a single word the letters are a given name's.
+  expect_identical(person_name("Smith, JD"),                     "JD Smith")
+
+  # What a directory adds in brackets.
+  expect_identical(person_name("Smith, Daniel (NIH/NIAID) [E]"), "Daniel Smith")
+  expect_identical(person_name("Daniel (Dan) Smith"),            "Daniel Smith")
+
+  expect_identical(person_name("Smith,"),                        "Smith")
+  expect_identical(person_name(" , "),                           "")
 })

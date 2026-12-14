@@ -91,7 +91,7 @@ export function show(container) {
   async function find() {
     const query = search.value.trim();
     if (!query) { fill(results); return; }
-    if (!/^[A-Za-z0-9@_ .-]+$/.test(query)) { fill(results, h('p.hint', 'Search with letters, digits, spaces and @ . - _ only.')); return; }
+    if (!/^[A-Za-z0-9@_ .,-]+$/.test(query)) { fill(results, h('p.hint', 'Search with letters, digits, spaces and @ . , - _ only.')); return; }
     try {
       const biom = store.get('biom');
       const data = await call('/api/sharing/user_search', { query });

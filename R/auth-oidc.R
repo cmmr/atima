@@ -329,10 +329,46 @@ oidc_exchange <- function (provider, oidc, code, verifier) {
 
 
 #______________________________________________________________________________
+#' A person's name in the one order atima keeps and shows: "First Middle
+#' Last".
+#'
+#' Globus passes on the name as the person's institution has it in its
+#' directory, and nothing that says which part is which. With a comma it is
+#' "Smith, Daniel Patrick", unless what follows is a suffix or a degree
+#' ("Daniel Smith, PhD"), which stays at the end; after a single word the
+#' same letters are a given name's ("Smith, JD"). What a directory adds in
+#' brackets ("Smith, Daniel (NIH/NIAID) [E]") is left out. A name without a
+#' comma is taken to be in order.
+#' @param name A name, as the provider sent it.
+#' @return The name, `""` if there is none.
+#' @noRd
+person_name <- function (name) {
+
+  suffixes <- paste0(
+    "^(jr|sr|ii|iii|iv|md|phd|dphil|pharmd|dvm|dds|dmd|drph|scd|edd|jd|rn|np|pa",
+    "|ms|msc|bsc|mph|mhs|mba|mbbs)$" )
+
+  name  <- gsub("\\([^()]*\\)|\\[[^][]*\\]", " ", name)
+  parts <- trimws(strsplit(name, ",", fixed = TRUE)[[1]])
+  parts <- parts[nzchar(parts)]
+  last  <- grepl(suffixes, gsub("[. ]", "", parts), ignore.case = TRUE)
+
+  if (sum(!last) == 1 && !grepl(" ", parts[!last], fixed = TRUE)) last[] <- FALSE
+
+  names <- parts[!last]
+  if (length(names) > 1) names <- c(paste(names[[2]], names[[1]]), names[-(1:2)])
+
+  gsub(" +", " ", paste(c(names, parts[last]), collapse = ", "))
+}
+
+
+#______________________________________________________________________________
 #' Name, email and affiliation from a set of claims.
 #'
 #' Providers differ: Globus sends `name`, `email` and `organization`; ORCID
-#' sends `given_name` and `family_name` and no email.
+#' sends `given_name` and `family_name` and no email. The name is put in
+#' atima's order (`person_name()`) here, so that whatever shows a name
+#' shows it as it is stored.
 #' @return `list(full_name, email, affiliation)`; the last two may be `NULL`.
 #' @noRd
 oidc_profile <- function (claims) {
@@ -343,13 +379,16 @@ oidc_profile <- function (claims) {
     if (nzchar(x)) substr(x, 1, max) else NULL
   }
 
+  name <- text(claims[['name']], 100L)
+  if (!is.null(name)) name <- text(person_name(name), 100L)
+
   given_family <- paste(c(text(claims[['given_name']], 50L), text(claims[['family_name']], 50L)), collapse = " ")
 
   email <- text(claims[['email']], 200L)
   if (!is.null(email) && !grepl("^[^@[:space:]]+@[^@[:space:]]+$", email)) email <- NULL
 
   list(
-    full_name   = text(claims[['name']], 100L) %||% text(given_family, 100L) %||%
+    full_name   = name %||% text(given_family, 100L) %||%
                   text(claims[['preferred_username']], 100L) %||% "Unnamed user",
     email       = if (!is.null(email)) tolower(email),
     affiliation = text(claims[['organization']], 100L) )

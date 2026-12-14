@@ -199,6 +199,33 @@ test_that("other users see a name, an affiliation and a redacted email, nothing 
 })
 
 
+test_that("a person is found by the words of their name, in any order", {
+
+  REQ <- local_test_req(auth = "oidc")
+  DB  <- REQ$DB
+  for (name in c("Danielle Smits", "Smith Danielson", "Dana Smythe", "Samuel Daniels", "Danny Smit", "Danika Schmidt", "Dan Smitherson"))
+    add_test_user(DB, name)
+  add_test_user(DB, "Daniel Patrick Smith")
+  me  <- add_test_user(DB, "Grace Hopper")
+  pid <- add_test_project(DB, me)$project_id
+
+  for (query in c("Daniel Patrick Smith", "Smith, Daniel Patrick", "Daniel P Smith", "Smith, Daniel P", "patrick", "smith, pat"))
+    expect_identical(api_sharing_user_search(REQ, query)$users$full_name[[1]], "Daniel Patrick Smith", info = query)
+  for (query in c("Smith, Daniel", "Daniel Smith", "smith daniel", "Smith, "))
+    expect_true("Daniel Patrick Smith" %in% api_sharing_user_search(REQ, query)$users$full_name, info = query)
+
+  # Nothing but a comma finds the same as no name in particular.
+  expect_identical(nrow(api_sharing_user_search(REQ, " , ")$users), 6L)
+
+  # The route takes the comma.
+  resp <- handle_request(
+    fake_request("POST", "/api/sharing/user_search", list(query = "Smith, Daniel Patrick"), add_test_session(DB, me, pid)),
+    test_app(REQ) )
+  expect_identical(resp$status, 200L)
+  expect_identical(fromJSON(resp$body)$users$full_name[[1]], "Daniel Patrick Smith")
+})
+
+
 test_that("redact_emails hides most of the user name", {
 
   expect_identical(
