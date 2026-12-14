@@ -30,6 +30,7 @@ import * as errors    from './pages/errors.js';
 import * as guided    from './pages/guided.js';
 import { watchLabels } from './label-align.js';
 import { visited } from './recent.js';
+import { initials } from './initials.js';
 
 // The pages. The open project's settings (its description, metadata,
 // taxonomy, tree, roles and sharing), its Report and the Projects are not
@@ -224,12 +225,6 @@ function markNav() {
 // The account, in the top right corner: "Sign in" for a visitor, and for
 // someone signed in their name, which opens a menu. A copy without
 // accounts says so in the same place.
-
-/** A person's initials, for the round mark beside their name. */
-function initials(name) {
-  const words = String(name || '').trim().split(/\s+/).filter(Boolean);
-  return ((words[0] || '?')[0] + (words.length > 1 ? words[words.length - 1][0] : '')).toUpperCase();
-}
 
 function accountControl(conf) {
 

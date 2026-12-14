@@ -1782,3 +1782,23 @@ test_that("the Preparation dialog offers atima's rank as auto, and the state goe
   for (f in c("autosave.js", "preparation.js", "roles.js"))
     expect_match(read_text(www("js", f)), "stateToSend(", fixed = TRUE, info = f)
 })
+
+
+test_that("the account's initials are the given name's, then the family name's, also for a name with a comma", {
+  js <- local_js("initials.js")
+  of <- function (name) js$call("initials", name)
+
+  expect_identical(of("Daniel Smith"),           "DS")
+  expect_identical(of("Daniel Patrick Smith"),   "DS")
+  expect_identical(of("Smith, Daniel Patrick"),  "DS")
+  expect_identical(of("smith,daniel"),           "DS")
+  expect_identical(of("Garcia Lopez, Maria"),    "MG")
+  # A suffix or a degree is not a given name.
+  expect_identical(of("Daniel Smith, Ph.D."),    "DS")
+  expect_identical(of("Smith, Daniel, Jr."),     "DS")
+  expect_identical(of("Smith, Jr., Daniel"),     "DS")
+  # One name, or none.
+  expect_identical(of("Smith,"),                 "S")
+  expect_identical(of("daniel"),                 "D")
+  for (none in c("''", "' , '", "null")) expect_identical(js$get(paste0("initials(", none, ")")), "?", info = none)
+})
