@@ -252,7 +252,7 @@ count.
 atima 2 (the Shiny application with a MariaDB or MySQL database) encrypted
 every project with keys that only its users' passwords unlock. Its data can
 therefore not be moved by an administrator alone. Instead, the administrator
-saves the old database to a file once with `atima::legacy_convert()` and
+saves the old database to a file with `atima::legacy_convert()` and
 names the file in the `legacy` setting (this needs the `bcrypt` package).
 Each person who is signed in then finds "Import older projects" in the
 account's menu (and is asked at sign-in when their email address had
@@ -262,7 +262,7 @@ password cannot import: nobody, including the administrator, can decrypt
 their projects without it.
 
 ```r
-# Once. `con` is a DBI connection to the old database.
+# `con` is a DBI connection to the old database.
 atima::legacy_convert(con, "atima2.sqlite")
 
 atima::run(

@@ -73,6 +73,46 @@ test_that("legacy_convert refuses an existing file and a database that is not at
 })
 
 
+test_that("converting an installation again gives the same source id", {
+
+  con     <- local_atima2_db()
+  convert <- function () {
+    file <- withr::local_tempfile(fileext = ".sqlite", .local_envir = parent.frame())
+    suppressMessages(legacy_convert(con, file))
+    file
+  }
+
+  first <- convert()
+  id    <- legacy_meta(first)[['source_id']]
+
+  # What changes on a site in use: a password, an address, a new project,
+  # a deleted one.
+  DBI::dbExecute(con, "UPDATE `Users` SET `Hashed Password` = 'x', `User Key Salt` = 'y', `Private Key` = 'z', `Email Address` = 'ada@new.example' WHERE `UserID` = 101")
+  DBI::dbExecute(con, "INSERT INTO `Projects` (`ProjectID`, `Encryption IV`, `Key Check`, `Created`) VALUES (99, '', '', '2026-12-01 00:00:00')")
+  DBI::dbExecute(con, "INSERT INTO `Permissions` (`UserID`, `ProjectID`, `Editor`, `Encryption Key`) VALUES (102, 99, 1, 'k')")
+  DBI::dbExecute(con, "UPDATE `Projects` SET `Deleted` = '2026-12-02 00:00:00' WHERE `ProjectID` = 11")
+
+  second <- convert()
+  expect_identical(legacy_meta(second)[['source_id']], id)
+
+  db <- legacy_open(second)
+  withr::defer(DBI::dbDisconnect(db))
+  expect_true(99 %in% DBI::dbGetQuery(db, "SELECT project_id FROM projects")[[1]])
+
+  # Two conversions of one installation cannot both be registered.
+  expect_error(legacy_register(c(One = first, Two = second)), "same installation")
+
+  # Another installation has a key pair of its own for user 1.
+  expect_false(identical(legacy_meta(legacy_file)[['source_id']], id))
+
+  # Without that account there is nothing to make the id from.
+  DBI::dbExecute(con, "DELETE FROM `Users` WHERE `UserID` = 1")
+  file <- withr::local_tempfile(fileext = ".sqlite")
+  expect_error(legacy_convert(con, file), "user 1")
+  expect_false(file.exists(file))
+})
+
+
 test_that("legacy_convert finds tables whatever the case of their names", {
 
   con <- local_atima2_db()
@@ -113,7 +153,7 @@ test_that("legacy files are checked when the server starts", {
   expect_identical(names(sources), sources[[1]]$id)
 
   expect_error(legacy_register(c(Gone = file.path(tempdir(), "no-such-file.sqlite"))), "does not exist")
-  expect_error(legacy_register(c(One = legacy_file, Two = legacy_file)), "same conversion")
+  expect_error(legacy_register(c(One = legacy_file, Two = legacy_file)), "same installation")
 
   not_one <- withr::local_tempfile(fileext = ".sqlite")
   writeLines("not a database", not_one)

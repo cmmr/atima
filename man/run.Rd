@@ -288,7 +288,7 @@ atima never reports use to anyone.
 
 atima 2 kept every project encrypted with keys that only its users'
 passwords unlock, so its data cannot be moved by an administrator alone.
-Instead, save the old database to a file once with \code{\link[=legacy_convert]{legacy_convert()}},
+Instead, save the old database to a file with \code{\link[=legacy_convert]{legacy_convert()}},
 and name the file in \code{legacy}. Someone who is signed in (or, with
 \code{auth = "none"}, the local user) then finds "Import older projects"
 in the account's menu, types the email address and password they used

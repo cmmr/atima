@@ -1,7 +1,7 @@
 #______________________________________________________________________________
 # Importing projects from an older atima.
 #
-# An administrator converts the old installation's database to a file once
+# An administrator converts the old installation's database to a file
 # (`legacy_convert()`) and names that file when starting the server
 # (`run(legacy = )`). A signed-in user then chooses the old installation,
 # types the email address and password they had there, and picks the
@@ -127,7 +127,7 @@ legacy_register <- function (files) {
     id <- meta[['source_id']]
 
     if (hasName(sources, id))
-      stop("The legacy files for '", sources[[id]][['label']], "' and '", label, "' are the same conversion.")
+      stop("The legacy files for '", sources[[id]][['label']], "' and '", label, "' come from the same installation. Name only the newest.")
 
     sources[[id]] <- list(id = id, label = label, path = path, format = meta[['format']])
   }

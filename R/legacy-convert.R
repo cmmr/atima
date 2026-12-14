@@ -2,9 +2,8 @@
 #' Save an atima 2 database for importing
 #'
 #' Copies what the "Import from an older atima" page needs out of an
-#' atima 2 database (MariaDB or MySQL) into one SQLite file. Run it once,
-#' then name the file in the `legacy` setting of [run()]. The old database
-#' is only read.
+#' atima 2 database (MariaDB or MySQL) into one SQLite file, to be named in
+#' the `legacy` setting of [run()]. The old database is only read.
 #'
 #' The file holds, for every account with an email address: the email
 #' address, the bcrypt hash of the password, and the account's encrypted
@@ -17,6 +16,15 @@
 #' results are left out. People who could only view a public project of
 #' the old site are not listed for it, since everyone had every public
 #' project.
+#'
+#' @section Converting again:
+#' While the old site is still in use, its database can be converted again
+#' to pick up new accounts and projects and changed passwords. Write to a
+#' new file, put it in the place of the old one, and restart the server.
+#' Every conversion of the same atima 2 installation carries the same id,
+#' so projects that were already imported are recognised and not imported
+#' twice. They are not changed either: what was edited on the old site
+#' after a project was imported does not come over.
 #'
 #' @param con   A DBI connection to the atima 2 database, for example from
 #'              `DBI::dbConnect(RMariaDB::MariaDB(), ...)`. An account that
@@ -61,6 +69,8 @@ legacy_convert <- function (con, file) {
   # Ids are BIGINT, which some drivers return as 64-bit integers or text.
   id   <- function (x) as.numeric(as.character(x))
   time <- function (x) if (inherits(x, "POSIXt")) format(x, "%Y-%m-%d %H:%M:%S", tz = "UTC") else as.character(x)
+
+  source_id <- legacy_source_id(con, t_users)
 
   message("Reading accounts")
 
@@ -174,7 +184,7 @@ legacy_convert <- function (con, file) {
   insert("meta", data.frame(
     stringsAsFactors = FALSE,
     key   = c("format", "source_id", "converted_utc"),
-    value = c("atima2", random_key(20L), format(Sys.time(), "%Y-%m-%d %H:%M:%S", tz = "UTC")) ))
+    value = c("atima2", source_id, format(Sys.time(), "%Y-%m-%d %H:%M:%S", tz = "UTC")) ))
 
   dbExecute(out, "COMMIT")
   ok <- TRUE
@@ -184,4 +194,30 @@ legacy_convert <- function (con, file) {
     nrow(projects), " project", if (nrow(projects) != 1) "s", ", ", n_objects, " objects." )
 
   invisible(file)
+}
+
+
+#______________________________________________________________________________
+#' The id of an atima 2 installation: the same each time its database is
+#' converted, and different for every installation.
+#'
+#' `legacy_imports` knows an imported project by this id and the project's
+#' old number, so a later conversion must give the same one. It is a hash of
+#' the public key of user 1, atima 2's stand-in for "everyone". atima 2 made
+#' that key pair when it created the database, and never changed an
+#' account's public key afterwards (a new password only encrypts the
+#' private key again); the keys of all public projects depend on it.
+#'
+#' @param con    The connection to the atima 2 database.
+#' @param users  The quoted name of its users table.
+#' @return 20 lower-case letters and digits.
+#' @noRd
+legacy_source_id <- function (con, users) {
+
+  key <- dbGetQuery(con, paste("SELECT `Public Key` FROM", users, "WHERE `UserID` = 1"))[[1]]
+
+  if (!is_scalar_character(key) || is.na(key) || !nzchar(key))
+    stop("This is not a complete atima 2 database: user 1 (\"Guest\") is missing or has no public key.")
+
+  substr(as.character(sha256(paste("atima2", key))), 1, 20)
 }

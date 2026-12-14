@@ -19,9 +19,8 @@ copied are reported as messages.
 }
 \description{
 Copies what the "Import from an older atima" page needs out of an
-atima 2 database (MariaDB or MySQL) into one SQLite file. Run it once,
-then name the file in the \code{legacy} setting of \code{\link[=run]{run()}}. The old database
-is only read.
+atima 2 database (MariaDB or MySQL) into one SQLite file, to be named in
+the \code{legacy} setting of \code{\link[=run]{run()}}. The old database is only read.
 }
 \details{
 The file holds, for every account with an email address: the email
@@ -36,6 +35,17 @@ results are left out. People who could only view a public project of
 the old site are not listed for it, since everyone had every public
 project.
 }
+\section{Converting again}{
+
+While the old site is still in use, its database can be converted again
+to pick up new accounts and projects and changed passwords. Write to a
+new file, put it in the place of the old one, and restart the server.
+Every conversion of the same atima 2 installation carries the same id,
+so projects that were already imported are recognised and not imported
+twice. They are not changed either: what was edited on the old site
+after a project was imported does not come over.
+}
+
 \examples{
 \dontrun{
 con <- DBI::dbConnect(

@@ -28,7 +28,7 @@ form anyone can use without the password.
 Because of that encryption, an administrator cannot move the data alone.
 Instead:
 
-1. The administrator saves the old database to one file, once.
+1. The administrator saves the old database to one file.
 2. The administrator tells the new server where the file is.
 3. Each person signs in to the new server, types the email address and
    password they had on the old site, and chooses which projects to bring
@@ -77,6 +77,25 @@ Nothing is decrypted by the conversion. The file is as sensitive as the
 old database was: it holds password hashes and email addresses. Keep it
 out of version control and readable only by the account the server runs
 as.
+
+### Converting again
+
+While people still use the old site, convert its database again whenever
+you want the new server to know about new accounts, new projects and
+changed passwords, and once more when the old site is switched off. The
+steps are the same:
+
+1. Convert to a file with a new name, such as `atima2.new.sqlite`.
+2. Give it the same owner and permissions as the file in use, and rename
+   it over that file.
+3. Restart the server. In a container, the server keeps the old file until
+   then; see [Running a shared server](server.html) for the command.
+
+Every conversion of the same atima 2 installation carries the same id,
+wherever and whenever it is made, so the server recognises the projects
+that were already imported: they are listed as "Already in your projects"
+and not imported twice. They are also not changed. What someone edits on
+the old site after importing a project does not come over.
 
 
 ## Step 2: register the file

@@ -834,6 +834,17 @@ keep it readable only by user id 10001 (`chown 10001`, `chmod 400`). An
 import can keep a worker busy for up to 15 minutes per project, so give
 the server at least three cores (two workers) while people are importing.
 
+When you have converted the old database again, put the new file in the
+place of the old one, with the same owner and permissions, and make the
+container again, because a running container keeps the file it was started
+with:
+
+```sh
+docker compose -f compose.yaml -f compose.legacy.yaml up -d --force-recreate atima
+```
+
+This ends the imports that are running; people can start them again.
+
 
 ## How large a server
 

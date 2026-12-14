@@ -466,6 +466,14 @@ it to that step's list instead of fixing it now.
   (l) One project of a background import may run for 15 minutes
   (`legacy_time_limit`), not the 60 seconds a request gets. (m) Each
   person has one import at a time, kept until they start another.
+- **Converting atima 2 again (step 8, 2026-12-14).** Daniel asked to be
+  able to refresh the converted file while atima 2 is still in use. The
+  `source_id` in it was random, so a second conversion looked like another
+  installation and its projects would have been imported twice. It is now
+  a hash of the public key of atima 2's user 1 (`legacy_source_id()`),
+  which atima 2 made with the database and never changes. Files converted
+  before this have a random id and are not recognised; Daniel starts the
+  trial server's database afresh, so nothing was done for them.
 
 - **MCP protocol revision (step 9).** The specification had moved on
   since the plan was written. The current revision, 2026-07-28, is
