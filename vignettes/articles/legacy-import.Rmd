@@ -40,30 +40,106 @@ The old database server is only needed for step 1.
 
 ## Step 1: save the old database
 
-Do this on a computer that can reach the old database, with the `atima`
-and `RMariaDB` packages installed. A database account that may only
-`SELECT` is enough. The old database is read and not changed.
-
-```{r}
-con <- DBI::dbConnect(
-  RMariaDB::MariaDB(),
-  dbname   = "atima",
-  host     = "<database host>",
-  user     = "<user>",
-  password = Sys.getenv("ATIMA2_DB_PASSWORD") )
-
-atima::legacy_convert(con, "atima2.sqlite")
-DBI::dbDisconnect(con)
-```
+The old database is read and not changed, and a database account that may
+only `SELECT` is enough. There are two ways to do it, below. Both write a
+file called `atima2.new.sqlite`, which you then rename to `atima2.sqlite`.
+That way the same commands serve for the first conversion and for every
+later one.
 
 `legacy_convert()` reports how many accounts, projects and objects it
-copied. The file it names must not exist yet. Converting a database with
-about 5,000 projects took less than a minute and gave a file of a little
-under 1 GB.
+copied. The file it names must not exist yet, and is removed again if the
+conversion fails. Converting a database with about 5,000 projects took
+less than a minute and gave a file of a little under 1 GB.
 
 If all you have is a `mysqldump` file, restore it into any MariaDB server
 first and connect to that. The tables needed are `Users`, `Projects`,
 `Permissions` and `Objects`.
+
+### From R
+
+On a computer that can reach the old database, with the `atima` and
+`RMariaDB` packages installed:
+
+```{r}
+con <- DBI::dbConnect(
+  RMariaDB::MariaDB(),
+  dbname   = "atima2",
+  host     = "<database host>",
+  user     = "<user>",
+  password = Sys.getenv("ATIMA2_DB_PASSWORD") )
+
+atima::legacy_convert(con, "atima2.new.sqlite")
+DBI::dbDisconnect(con)
+```
+
+Then copy the file to the server.
+
+### With Docker, on the old database's machine
+
+If the new atima runs in Docker on the machine that holds the old
+database, nothing needs to be installed: a throwaway container made from
+the atima image does the conversion, and connects through the database's
+socket file. Run these commands as root. Change `atima2` if your old
+database has another name, and `/srv/atima` if you want the file
+elsewhere.
+
+Make a database account for the conversion, with a random password, that
+can only read the old database:
+
+```sh
+export ATIMA2_DB_USER=atima_convert ATIMA2_DB_PASSWORD=$(openssl rand -hex 24)
+mysql -u root -e "CREATE USER 'atima_convert'@'localhost' IDENTIFIED BY '$ATIMA2_DB_PASSWORD'; GRANT SELECT ON atima2.* TO 'atima_convert'@'localhost'"
+```
+
+Write the script, and run it in the container:
+
+```sh
+mkdir -p /srv/atima
+cat > /srv/atima/convert.R <<'EOF'
+install.packages("RMariaDB", quiet = TRUE)
+con <- DBI::dbConnect(
+  RMariaDB::MariaDB(),
+  dbname      = "atima2",
+  host        = "localhost",
+  unix.socket = "/var/run/mysqld/mysqld.sock",
+  user        = Sys.getenv("ATIMA2_DB_USER"),
+  password    = Sys.getenv("ATIMA2_DB_PASSWORD") )
+atima::legacy_convert(con, "/out/atima2.new.sqlite")
+DBI::dbDisconnect(con)
+EOF
+
+docker run --rm -u 0 -e ATIMA2_DB_USER -e ATIMA2_DB_PASSWORD \
+  -v /var/run/mysqld:/var/run/mysqld -v /srv/atima:/out atima:local \
+  sh -c 'apt-get update -qq && apt-get install -y -qq default-libmysqlclient-dev >/dev/null && Rscript /out/convert.R'
+```
+
+The last line it prints begins with "Wrote /out/atima2.new.sqlite". If it
+cannot connect, `mysql -u root -e "SELECT @@socket"` shows where the
+socket file is.
+
+Remove the account again:
+
+```sh
+mysql -u root -e "DROP USER 'atima_convert'@'localhost'"
+unset ATIMA2_DB_USER ATIMA2_DB_PASSWORD
+```
+
+### Put the file in place
+
+Let only the account that the server runs as read the file, and give it
+its final name. In the atima container that account has the user id 10001;
+without a container, use the name of the account.
+
+```sh
+cd /srv/atima
+chown 10001 atima2.new.sqlite
+chmod 400 atima2.new.sqlite
+mv atima2.new.sqlite atima2.sqlite
+```
+
+The first time, go on to [step 2](#step-2-register-the-file). After a
+later conversion, restart the server; see
+[Converting again](#converting-again).
 
 ### What is in the file
 
@@ -82,14 +158,21 @@ as.
 
 While people still use the old site, convert its database again whenever
 you want the new server to know about new accounts, new projects and
-changed passwords, and once more when the old site is switched off. The
-steps are the same:
+changed passwords, and once more when the old site is switched off.
 
-1. Convert to a file with a new name, such as `atima2.new.sqlite`.
-2. Give it the same owner and permissions as the file in use, and rename
-   it over that file.
-3. Restart the server. In a container, the server keeps the old file until
-   then; see [Running a shared server](server.html) for the command.
+Use the same commands as the first time, up to and including
+`mv atima2.new.sqlite atima2.sqlite`, which replaces the file in use. Then
+restart the server. In Docker, make the container again, because a running
+container keeps the file it was started with:
+
+```sh
+cd atima/deploy
+docker compose -f compose.yaml -f compose.legacy.yaml up -d --force-recreate atima
+```
+
+Leave out the two `-f` options if your `.env` names the files in
+`COMPOSE_FILE`. The restart ends the imports that are running; people can
+start them again.
 
 Every conversion of the same atima 2 installation carries the same id,
 wherever and whenever it is made, so the server recognises the projects
