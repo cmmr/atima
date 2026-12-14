@@ -462,7 +462,7 @@ test_that("the account route shows a signed-in user their own details only", {
 
   expect_identical(
     response_json(post(user)),
-    list(full_name = "Ada Lovelace", affiliation = NULL, email = "ada@example.org", issuer = "https://issuer.test") )
+    list(full_name = "Ada Lovelace", affiliation = NULL, email = "ada@example.org") )
 
   expect_identical(post(guest)$status, 403L)
 })

@@ -482,10 +482,10 @@ api_sign_out <- function (REQ) {
 
 #______________________________________________________________________________
 #' The signed-in user's own details, for an account menu.
-#' @return list(full_name, affiliation, email, issuer)
+#' @return list(full_name, affiliation, email)
 #' @noRd
 api_account_details <- function (REQ) {
-  sql <- "SELECT full_name, affiliation, email, issuer FROM users WHERE user_id = ?"
+  sql <- "SELECT full_name, affiliation, email FROM users WHERE user_id = ?"
   res <- db_query(REQ[['DB']], sql, "AADeta1", list(REQ[['SESSION']][['user_id']]), simplify = FALSE)
   lapply(as.list(res), unbox)
 }

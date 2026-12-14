@@ -263,8 +263,7 @@ function accountControl(conf) {
   const about = h('div.account-about');
   const showAbout = () => fill(about, details ? [
     details.email ? h('span', details.email) : null,
-    details.affiliation ? h('span', details.affiliation) : null,
-    details.issuer ? h('span.hint', `Signed in through ${String(details.issuer).replace(/^https?:\/\//, '').replace(/\/.*$/, '')}`) : null ] : null);
+    details.affiliation ? h('span', details.affiliation) : null ] : null);
 
   return menu({
     label: `Account: ${conf.full_name}`, kind: 'account-button',
