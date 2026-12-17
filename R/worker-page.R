@@ -228,11 +228,19 @@ work_page_run <- function (ctx, file, out_dir, page, def, request, state, image,
       plot[['args']][['arrows']] <- arrows
     }
   }
+  # Contours of a column, fitted to the ordination (`R/contours.R`).
+  surface <- NULL
+  if (!draws && !is.null(plot[['contours']])) {
+    got <- page_contours(cache, list(keys[[step]], prepared[['key']], request[['made']]), biom, results[[step]], plot[['contours']])
+    if (!is.null(got[['error']]))
+      warnings <- c(warnings, paste0("The contours could not be fitted, so none are drawn: ", got[['error']]))
+    else surface <- got[['value']]
+  }
   if (!draws && isTRUE(plot[['arrows_auto']]) && !is.null(plot[['arrows_said']]))
     autos <- c(autos, list(list(step = "plot", arg = "arrows_rank", label = "Arrows", value = plot[['arrows_said']], reason = "", message = "")))
   fig   <- draw_page_plot(
     out_dir, keys[[step]], if (draws) drawing[[step]] else results[[step]], plot, biom, image,
-    cache = cache, keep = draws, cpus = if (draws) as.integer(ctx[['cpus']]), rank = prep[['rank']] )
+    cache = cache, keep = draws, cpus = if (draws) as.integer(ctx[['cpus']]), rank = prep[['rank']], surface = surface )
   warnings <- c(warnings, fig[['warnings']])
   autos    <- c(autos, auto_reports(def, if (draws) step else "plot", plot[['fn']], fig[['auto']]))
   if (draws) results[[step]] <- fig[['value']]
@@ -241,8 +249,12 @@ work_page_run <- function (ctx, file, out_dir, page, def, request, state, image,
   tables <- unlist(recursive = FALSE, lapply(intersect(drawn, names(results)), function (name)
     step_tables(name, def[['chain']][[name]], results[[name]], titles[[name]], drawing = name %in% names(drawing)) ))
 
+  # The contours' fit: how much of the column the surface explains.
+  if (!is.null(surface)) tables <- c(tables, list(result_table("contours", surface, "Contours")))
+
   frames <- if (full) unlist(recursive = FALSE, lapply(intersect(drawn, names(results)), function (name)
     step_frames(def[['chain']][[name]], results[[name]], titles[[name]], drawing = name %in% names(drawing)) ))
+  if (full && !is.null(surface)) frames <- c(frames, list(list(title = "Contours", df = result_frame(surface))))
 
   n       <- list(start = prepared[['n_start']], kept = prepared[['n_kept']], rarefied = prepared[['n_samples']],
                   features = prepared[['n_features']], unfiltered = prepared[['n_unfiltered']])
@@ -250,7 +262,7 @@ work_page_run <- function (ctx, file, out_dir, page, def, request, state, image,
   sizes   <- list(features = prepared[['n_features']], kept = prepared[['n_samples']],
                   selected = prepared[['n_kept']], start = prepared[['n_start']], unfiltered = prepared[['n_unfiltered']])
   shown   <- methods_results(c(lapply(drawn, function (name) if (name %in% names(drawing)) drawing[[name]] else results[[name]]),
-                               if (!is.null(arrows)) list(arrows)))
+                               if (!is.null(arrows)) list(arrows), if (!is.null(surface)) list(surface)))
   methods <- page_methods(
     results     = shown,
     preparation = prep_methods(prep, state, n, def = def, override = request[['preparation']],
@@ -267,7 +279,8 @@ work_page_run <- function (ctx, file, out_dir, page, def, request, state, image,
     plot     = list(
       fn = plot[['fn']], step = if (draws) unlist(inputs[[step]])[1] %||% "counts" else step,
       args = plot[['args']][setdiff(names(plot[['args']]), "arrows")],
-      data = plot_takes_data(plot), columns = plot[['columns']], arrows = if (!is.null(arrows)) plot[['arrows']] ) )
+      data = plot_takes_data(plot), columns = plot[['columns']], arrows = if (!is.null(arrows)) plot[['arrows']],
+      contours = if (!is.null(surface)) plot[['contours']] ) )
 
   list(
     file        = fig[['file']],
@@ -867,12 +880,13 @@ plot_takes_data <- function (plot) {
 #'               what it chose for arguments given "auto": for a drawing
 #'               step, whose result it is. Else only the warnings and those
 #'               choices are kept, under the plot's own key.
+#' @param surface  Contours to draw over the figure (`ord_surface()`), or `NULL`.
 #' @return `list(file, warnings, auto, value)`: the file's name in
 #'         `out_dir`, the plot's warnings and its reports of what mieco
 #'         chose (`run_captured()`), and, with `keep`, what the plot
 #'         function returned.
 #' @noRd
-draw_page_plot <- function (out_dir, key, result, plot, biom, image, cache = NULL, cpus = NULL, rank = NULL, keep = TRUE) {
+draw_page_plot <- function (out_dir, key, result, plot, biom, image, cache = NULL, cpus = NULL, rank = NULL, keep = TRUE, surface = NULL) {
 
   name  <- paste0(hash_key("fig", list(key, plot, image, figure_font())), ".", image[['format']])
   path  <- file.path(out_dir, name)
@@ -898,6 +912,7 @@ draw_page_plot <- function (out_dir, key, result, plot, biom, image, cache = NUL
   value <- NULL
   out   <- run_captured(function () draw_figure(path, image, function () {
     value <<- do.call(fn, args)
+    if (!is.null(surface)) mieco::plot_contour(surface, add = TRUE, labcex = plot[['contours']][['labcex']])
     invisible(NULL)
   }))
 
@@ -1075,6 +1090,21 @@ table_max_cells <- 200000L
 #' @noRd
 table_rows_sent <- function (df) {
   min(table_max_rows, max(1L, table_max_cells %/% max(1L, ncol(df))))
+}
+
+
+#' The contours of an ordination (`R/contours.R`): `ord_surface()` of a
+#' column of the prepared object's metadata, cached by the ordination's key,
+#' the table's and the column; mieco's errors caught as the arrows' are.
+#' @return list(value) or list(error).
+#' @noRd
+page_contours <- function (cache, key, biom, ord, contours) {
+  ckey <- hash_key("contours", list(key, contours[['y']]))
+  if (!is.null(cache) && !is.null(kept <- cache_get(cache, ckey))) return (list(value = kept))
+  out <- run_captured(function () mieco::ord_surface(ord, contours[['y']], data = biom))
+  if (!is.null(out[['error']])) return (list(error = out[['error']]))
+  if (!is.null(cache)) cache_put(cache, ckey, out[['value']])
+  list(value = out[['value']])
 }
 
 

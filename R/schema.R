@@ -927,7 +927,7 @@ plot_schemas <- function (def, wired) {
       if (length(kind) == 0) next
       params <- offered_params(kinds[[kind[[1]]]][['args']], fn = plot_fn)
       # atima's arrows, where the plot takes those `ord_biplot()` makes.
-      if (!is.null(arr <- arrows_arg(kinds[[kind[[1]]]][['args']]))) params <- c(params, arrows_controls(arr))
+      if (!is.null(arr <- arrows_arg(kinds[[kind[[1]]]][['args']]))) params <- c(params, arrows_controls(arr), contours_control())
       # Colours and symbols by the palette button, and switches of them (`R/aesthetics.R`).
       params <- aesthetic_controls(params, kinds[[kind[[1]]]][['args']])
       own    <- def[['plot_defaults']][[step]]
@@ -1040,7 +1040,7 @@ page_schema <- function (id, summary, state) {
     steps       = said_switches(unname(lapply(names(def[['chain']]), function (name) c(
       step_schema(name, def[['chain']][[name]], ctx, wired, calls[[name]]),
       list(unmet = step_unmet(def[['chain']][[name]], state, ctx[['tree']])) ))), data),
-    plots       = said_plot_switches(arrows_ranks_in(plots, summary)),
+    plots       = said_plot_switches(contours_columns_in(arrows_ranks_in(plots, summary), summary, state)),
     chosen      = chosen,
     role_args   = role_args(def[['wired']]) ))
 }
@@ -2118,8 +2118,8 @@ check_plot <- function (def, steps, plot, wired, data, state = list(), judged = 
     function (p) vapply(p[['params']], function (q) q[['name']], character(1))))
   given <- renamed_args(given, offered)
   # atima's arrows (`R/arrows.R`), apart from what mieco is given.
-  arrows_given <- given[intersect(names(given), arrows_params)]
-  given <- given[setdiff(names(given), arrows_params)]
+  arrows_given <- given[intersect(names(given), c(arrows_params, contours_params))]
+  given <- given[setdiff(names(given), c(arrows_params, contours_params))]
   # The switches of colours and symbols (`R/aesthetics.R`), and the page's
   # own symbols, by group (the palette dialog's "Only this page").
   aes_given <- given[intersect(names(given), aesthetic_params)]
@@ -2191,6 +2191,8 @@ check_plot <- function (def, steps, plot, wired, data, state = list(), judged = 
       arrows <- NULL
     }
   }
+  # The contours, on any ordination's scatter plot (`R/contours.R`).
+  contours <- if (!is.null(arr)) contours_resolve(arrows_given, data)
 
   # Arguments the worker gives columns of the metadata: the data frame of
   # the columns a role stands for, for an argument only R can give (a map's
@@ -2207,6 +2209,7 @@ check_plot <- function (def, steps, plot, wired, data, state = list(), judged = 
   c(list(step = step, type = type, fn = plot_fn, kind = kind, args = args, columns = columns, chosen = chosen, note = note,
          wired_here = intersect(wired_here, names(args))),
     if (!is.null(arrows)) list(arrows = arrows),
+    if (!is.null(contours)) list(contours = contours),
     # How the groups are told apart, where the plot takes symbols too.
     if (all(c("groups", "pch", "col") %in% vapply(kinds[[kind]][['args']], `[[`, "", "name")))
       list(aes = list(colors = !isFALSE(as.logical(aes_given[['use_colors']] %||% TRUE)),

@@ -2190,3 +2190,11 @@ most of the gaps atima had worked around (the list sent to mieco, items
   project's groups drops them (`finish_design()`): they were passed on as
   its term of interest and refused, for `alpha_lm()` as for `alpha_gam()`.
   (4) `core_features()` and `shared_features()` have no `norm` any more.
+
+- **2026-12-17, contours on ordinations (mieco `ord_surface()`).** Every
+  ordination's scatter plot has a "Contours" control beside Arrows: none,
+  or a numeric column, fitted as a smooth surface over the finished
+  ordination (vegan's `ordisurf()`) and drawn over its samples
+  (`plot_contour(add = TRUE)`), with the fit as a table of its own
+  ("Contours"), in the R code and the Methods (`R/contours.R`). Like the
+  arrows, it does not run the ordination again.

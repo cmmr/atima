@@ -164,8 +164,13 @@ page_code <- function (file, calls, history, steps, plot, made = list()) {
       sprintf("arrows <- ord_biplot(%s, %s, norm = %s)", drawn, tab, r_literal(a[['norm']])))
     extra <- c(extra, "arrows = arrows")
   }
+  # Contours of a column, fitted to the ordination and drawn over it
+  # (`R/contours.R`).
+  if (!is.null(k <- plot[['contours']]))
+    lines <- c(lines, if (length(lines) > 0) "", sprintf("surface <- ord_surface(%s, %s, data = biom)", drawn, r_literal(k[['y']])))
   if (length(lines) > 0) lines <- c(lines, "")
-  body <- c(lines, call_line(plot[['fn']], drawn, args, data = plot[['data']], extra = extra))
+  body <- c(lines, call_line(plot[['fn']], drawn, args, data = plot[['data']], extra = extra),
+            if (!is.null(plot[['contours']])) sprintf("plot_contour(surface, add = TRUE, labcex = %s)", plot[['contours']][['labcex']]))
 
   sections <- list(head = head, prep = prep, body = body)
   structure(paste(c(head, prep, "", body), collapse = "\n"), sections = sections)

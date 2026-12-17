@@ -29,7 +29,8 @@ Shannon and other metrics between groups (Compare), and estimate how many
 taxa a sample or group would reach (Richness estimates).
 
 **Beta diversity**: how different the samples are from each other. A map
-of the samples (Ordination), the distances themselves (Distances), tests
+of the samples (Ordination, with arrows for the taxa that change along
+its axes, or contours of a numeric column such as age or pH), the distances themselves (Distances), tests
 of whether groups differ (Group tests, with PERMANOVA), which metadata
 explain the differences (What explains it), how much of a difference
 comes from taxa replacing each other and how much from one community

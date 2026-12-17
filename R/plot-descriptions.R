@@ -235,7 +235,9 @@ plot_descriptions <- list(
       "{groups}]. Each axis is a direction along which the samples differ, with the share of the variation it shows in its",
       "label. Groups that sit apart differ in composition; groups that overlap may not. Distances on the map are",
       "approximations, and only a test (such as PERMANOVA) says whether a separation is real.[ The arrows ({arrows_rank})",
-      "show which taxa change along the axes; they are fitted afterwards and do not change the ordination.]"),
+      "show which taxa change along the axes; they are fitted afterwards and do not change the ordination.][ The contours",
+      "show {contours} as a smooth surface over the map: where its values are high or low. Contours bunched together mark where",
+      "it changes fast; widely spaced or few, that it hardly follows the map.]"),
     `ord/rank` = paste(
       "The features sorted by their loading on one axis of the ordination[ ({method})]: how strongly, and in which direction,",
       "each one pulls the samples along it. Features at either end drive the separation the axis shows; those near the",
