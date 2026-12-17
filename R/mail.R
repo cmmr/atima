@@ -32,11 +32,12 @@ mail_timeout <- 30
 #' The names are those of earlier versions of atima, so that a server's
 #' environment (`ATIMA_SMTP_SERVER`, ...) keeps working.
 #'
-#' @return `list(server, port, username, password, from, ssl)`, the password
-#'         as a `secret()`; `NULL` if no mail server is named.
+#' @return `list(server, port, username, password, from, ssl, reply_to)`, the
+#'         password as a `secret()`; `NULL` if no mail server is named.
 #' @noRd
 mail_settings <- function (
-    server = NULL, port = NULL, username = NULL, password = NULL, from = NULL, ssl = TRUE ) {
+    server = NULL, port = NULL, username = NULL, password = NULL, from = NULL, ssl = TRUE,
+    reply_to = NULL ) {
 
   given <- function (x) is_scalar_character(x) && !is.na(x) && nzchar(trimws(x))
 
@@ -48,6 +49,9 @@ mail_settings <- function (
 
   if (!given(from) || !email_valid(trimws(from)))
     stop('smtp_fromaddr must be the email address that messages come from, such as "atima@example.org".', call. = FALSE)
+
+  if (given(reply_to) && !email_valid(trimws(reply_to)))
+    stop('smtp_replyto must be the email address that replies go to, such as "support@example.org".', call. = FALSE)
 
   if (is.na(ssl))
     stop('smtp_ssl must be TRUE or FALSE.', call. = FALSE)
@@ -68,7 +72,8 @@ mail_settings <- function (
     username = if (given(username)) username,
     password = if (given(password)) secret(password),
     from     = trimws(from),
-    ssl      = ssl )
+    ssl      = ssl,
+    reply_to = if (given(reply_to)) trimws(reply_to) )
 }
 
 
@@ -151,7 +156,7 @@ work_mail <- function (settings, to, subject, text) {
   options <- list(
     mail_from      = settings[['from']],
     mail_rcpt      = to,
-    message        = charToRaw(mail_message(settings[['from']], to, subject, text)),
+    message        = charToRaw(mail_message(settings[['from']], to, subject, text, settings[['reply_to']])),
     smtp_server    = sprintf("%s://%s:%i", scheme, settings[['server']], settings[['port']]),
     use_ssl        = if (settings[['ssl']]) "force" else "no",
     verbose        = FALSE,
@@ -173,7 +178,7 @@ work_mail <- function (settings, to, subject, text) {
 #______________________________________________________________________________
 #' A message as mail servers take it (RFC 5322), in UTF-8.
 #' @noRd
-mail_message <- function (from, to, subject, text, now = Sys.time()) {
+mail_message <- function (from, to, subject, text, reply_to = NULL, now = Sys.time()) {
 
   now <- as.POSIXlt(now, tz = "UTC")
 
@@ -190,6 +195,7 @@ mail_message <- function (from, to, subject, text, now = Sys.time()) {
   lines <- c(
     paste0("Date: ", date),
     paste0("From: ATIMA <", from, ">"),
+    if (!is.null(reply_to)) paste0("Reply-To: <", reply_to, ">"),
     paste0("To: <", to, ">"),
     paste0("Subject: ", gsub("[[:cntrl:]]+", " ", subject)),
     paste0("Message-ID: <", random_string(32), "@", sub("^.*@", "", from), ">"),

@@ -14,6 +14,7 @@ run(
   smtp_username = NULL,
   smtp_password = NULL,
   smtp_fromaddr = NULL,
+  smtp_replyto = NULL,
   smtp_ssl = TRUE,
   admins = NULL,
   forwarded_proto_header = NULL,
@@ -79,6 +80,10 @@ script.}
 \item{smtp_fromaddr}{The address the messages come from, such as
 \code{"atima@example.org"}. The mail server must be willing
 to send for it.}
+
+\item{smtp_replyto}{The address that replies to the messages go to, if not
+to \code{smtp_fromaddr}: somebody's mailbox, when the
+messages come from an address that nobody reads.}
 
 \item{smtp_ssl}{Encrypt the connection to the mail server? With \code{TRUE},
 the default, nothing is sent to a server that cannot.

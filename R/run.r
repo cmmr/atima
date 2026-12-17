@@ -49,6 +49,9 @@
 #' @param smtp_fromaddr  The address the messages come from, such as
 #'                    `"atima@example.org"`. The mail server must be willing
 #'                    to send for it.
+#' @param smtp_replyto  The address that replies to the messages go to, if not
+#'                    to `smtp_fromaddr`: somebody's mailbox, when the
+#'                    messages come from an address that nobody reads.
 #' @param smtp_ssl    Encrypt the connection to the mail server? With `TRUE`,
 #'                    the default, nothing is sent to a server that cannot.
 #'                    `FALSE` is for a mail server inside your own network
@@ -353,6 +356,7 @@ run <- function(
     smtp_username = NULL,
     smtp_password = NULL,
     smtp_fromaddr = NULL,
+    smtp_replyto  = NULL,
     smtp_ssl      = TRUE,
     admins        = NULL,
     forwarded_proto_header = NULL,
@@ -392,7 +396,7 @@ run <- function(
 
   optional <- c(
     'time_limit', 'public_url', 'smtp_server', 'smtp_username', 'smtp_password', 'smtp_fromaddr',
-    'admins', 'forwarded_proto_header', 'client_ip_header', 'operator', 'contact' )
+    'smtp_replyto', 'admins', 'forwarded_proto_header', 'client_ip_header', 'operator', 'contact' )
 
   find_arg <- function(param, cls) {
 
@@ -467,7 +471,8 @@ run <- function(
       username = find_arg('smtp_username', 'chr'),
       password = find_arg('smtp_password', 'chr'),
       from     = find_arg('smtp_fromaddr', 'chr'),
-      ssl      = find_arg('smtp_ssl',      'bool') ),
+      ssl      = find_arg('smtp_ssl',      'bool'),
+      reply_to = find_arg('smtp_replyto',  'chr') ),
     forwarded_proto_header = find_arg('forwarded_proto_header', 'chr') )
 
   if (is.null(time_limit))

@@ -616,6 +616,12 @@ test_that("the mail settings are checked", {
   expect_error(mail_settings("smtp.example.org", username = "user", from = "a@example.org"), "belong together")
   expect_error(mail_settings("smtp.example.org", username = "user", password = "x", from = "a@example.org", ssl = FALSE), "unencrypted")
   expect_no_error(mail_settings("smtp.example.org", 25L, from = "a@example.org", ssl = FALSE))
+
+  # Replies go elsewhere only if that is asked for.
+  expect_null(ok$reply_to)
+  expect_null(mail_settings("smtp.example.org", from = "a@example.org", reply_to = "")$reply_to)
+  expect_identical(mail_settings("smtp.example.org", from = "a@example.org", reply_to = "b@example.org")$reply_to, "b@example.org")
+  expect_error(mail_settings("smtp.example.org", from = "a@example.org", reply_to = "b@example.org\r\nBcc: x@evil.test"), "smtp_replyto")
 })
 
 
@@ -633,6 +639,11 @@ test_that("mail goes to the server that was set, encrypted, and a failure is log
   expect_identical(given$mail_rcpt, "ada@example.org")
   expect_identical(given$password, "hunter2")
   expect_identical(log()[[1]]$event, "mail_sent")
+  expect_no_match(rawToChar(given$message), "Reply-To")
+
+  mail_submit(list(mail = c(settings[names(settings) != "reply_to"], list(reply_to = "support@example.org"))), mail)
+  expect_match(rawToChar(given$message), "\r\nReply-To: <support@example.org>\r\n", fixed = TRUE)
+  expect_identical(given$mail_from, "atima@example.org")
 
   mail_submit(list(mail = utils::modifyList(settings, list(port = 465L))), mail)
   expect_identical(given$smtp_server, "smtps://smtp.example.org:465")

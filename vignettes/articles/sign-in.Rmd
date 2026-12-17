@@ -54,6 +54,7 @@ needs no mail software on its own machine.
 | `smtp_port` | `ATIMA_SMTP_PORT` | `587` | `587` (the usual one for sending), `465` or `25`. |
 | `smtp_username`, `smtp_password` | `ATIMA_SMTP_USERNAME`, `ATIMA_SMTP_PASSWORD` | none | If the mail server asks who is sending. Set both or neither. |
 | `smtp_fromaddr` | `ATIMA_SMTP_FROMADDR` | none, required | The address the messages come from. The mail server must be willing to send for it. |
+| `smtp_replyto` | `ATIMA_SMTP_REPLYTO` | none | The address that replies go to, when nobody reads mail to `smtp_fromaddr`. |
 | `smtp_ssl` | `ATIMA_SMTP_SSL` | `TRUE` | Encrypt the connection. On port 465 it is encrypted from the start; on any other port the server is asked to switch to encryption (STARTTLS), and if it cannot, nothing is sent. `FALSE` is for a mail server inside your own network that offers none, and is refused together with a password. |
 
 Ask your institution's IT department for these. Many institutions have a

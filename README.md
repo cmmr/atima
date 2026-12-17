@@ -146,6 +146,7 @@ default is used if none is set.
 | `smtp_port` | `ATIMA_SMTP_PORT` | `587` | The mail server's port. |
 | `smtp_username`, `smtp_password` | `ATIMA_SMTP_USERNAME`, `ATIMA_SMTP_PASSWORD` | none | What the mail server asks for, if it does. Set the password in the environment, not in a script. |
 | `smtp_fromaddr` | `ATIMA_SMTP_FROMADDR` | none, required with `smtp_server` | The address the messages come from. |
+| `smtp_replyto` | `ATIMA_SMTP_REPLYTO` | none | The address that replies go to, if not to `smtp_fromaddr`. |
 | `smtp_ssl` | `ATIMA_SMTP_SSL` | `TRUE` | Encrypt the connection to the mail server. |
 | `admins` | `ATIMA_ADMINS` | none | The email addresses of the administrators, separated by commas. |
 | `forwarded_proto_header` | `ATIMA_FORWARDED_PROTO_HEADER` | none | A header in which your reverse proxy says whether the visitor used HTTPS. Not needed when `public_url` starts with `https://`. |

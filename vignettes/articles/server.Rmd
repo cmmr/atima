@@ -163,6 +163,7 @@ from `.env`:
 | `ATIMA_PUBLIC_URL` | | The address people type, with `https://` and no path. |
 | `ATIMA_SMTP_SERVER`, `ATIMA_SMTP_FROMADDR` | | The mail server, and the address its messages come from. |
 | `ATIMA_SMTP_PORT`, `ATIMA_SMTP_USERNAME`, `ATIMA_SMTP_PASSWORD`, `ATIMA_SMTP_SSL` | 587, none, none, true | If the mail server needs them. |
+| `ATIMA_SMTP_REPLYTO` | none | The address that replies go to, if not to `ATIMA_SMTP_FROMADDR`. |
 | `ATIMA_ADMINS` | none | Administrators, by their email addresses, separated by commas. |
 | `ATIMA_OPERATOR`, `ATIMA_CONTACT` | none | Shown on the "Privacy and terms" page. |
 | `ATIMA_CPUS` | every core the container has | CPU cores the server may use, its own process and its jobs together. One fewer than this many jobs run at once. |
