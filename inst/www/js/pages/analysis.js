@@ -250,8 +250,23 @@ export function show(container, id, settings = null, embed = null) {
   }
 
   function setPlotValue(key, name, value) {
+    // Letters over the boxes come from the test's pairwise comparisons:
+    // asking for them turns those on too, where the test has them.
+    if (name === 'letters' && value === true) pairsFor(key);
     setPlotValues(key, { [name]: value });
     followRole(name, value);
+  }
+
+  /** The plot's step compares the groups in pairs (its method's `pairwise`), if it can. */
+  function pairsFor(key) {
+    const step = key.split('/')[0];
+    const s    = (schema.steps || []).find(x => x.name === step);
+    if (!s) return;
+    const values = st.values[step] || {};
+    const ch     = S.chosen(s, values);
+    const params = [...s.params, ...(ch && s.methods ? s.methods[ch.id] || [] : [])];
+    if (!params.some(p => p.name === 'pairwise') || values.pairwise === true) return;
+    st = { ...st, values: { ...st.values, [step]: { ...values, pairwise: true } } };
   }
 
   /** Several of a plot's values at once (UNSET takes one away): one run. */

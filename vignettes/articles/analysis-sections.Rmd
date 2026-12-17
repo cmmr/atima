@@ -25,7 +25,8 @@ sample or group (Stacked bars, Heat map), taxa found in most samples
 community (Community types) and three-part compositions (Ternary).
 
 **Alpha diversity**: how diverse each sample is. Compare richness,
-Shannon and other metrics between groups (Compare), and estimate how many
+Shannon and other metrics between groups (Compare, with the groups'
+pairwise comparisons as brackets or as letters over the boxes), and estimate how many
 taxa a sample or group would reach (Richness estimates).
 
 **Beta diversity**: how different the samples are from each other. A map

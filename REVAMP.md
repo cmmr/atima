@@ -2198,3 +2198,11 @@ most of the gaps atima had worked around (the list sent to mieco, items
   (`plot_contour(add = TRUE)`), with the fit as a table of its own
   ("Contours"), in the R code and the Methods (`R/contours.R`). Like the
   arrows, it does not run the ordination again.
+
+- **2026-12-17, significance letters (mieco `pairwise_letters()`).** The
+  box plot of an alpha diversity test has mieco's `letters` among its
+  first controls ("Letters"): each box's compact letter display, from the
+  test's pairwise comparisons, in place of the brackets. Ticking it on the
+  page ticks the test's "Pairwise" too (`pairsFor()`), so that the request
+  says what ran; a request without the pairs (an AI app's) gets mieco's
+  need, which says to run them.
