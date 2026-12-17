@@ -1,6 +1,6 @@
 # Signing in for AI apps (R/oauth.R): atima as the authorization server for
 # its own MCP endpoint, against a mock provider and a mock app
-# (helper-oidc.R).
+# (helper-accounts.R).
 
 
 # A server with accounts, one public project, and its app.
@@ -56,7 +56,7 @@ test_that("the metadata documents say where and how an app signs in", {
   # like any others, a project's address or nothing.
   for (r in route_table())
     if (startsWith(r$handler, "oauth_"))
-      expect_identical(r$modes, "oidc", info = r$endpoint)
+      expect_identical(r$modes, "accounts", info = r$endpoint)
 
   local <- local_test_req(auth = "none")
   for (path in c("/.well-known/oauth-protected-resource", "/.well-known/oauth-authorization-server", "/oauth/authorize"))
@@ -133,7 +133,7 @@ test_that("a request to /mcp without a token is from someone who has not signed 
 test_that("an app is connected for reading, used, refreshed and disconnected", {
 
   s      <- local_oauth_app()
-  mock   <- local_mock_issuer()
+  mock   <- local_mock_web()
   client <- local_mock_app(mock)
   log    <- local_log()
 
@@ -144,7 +144,7 @@ test_that("an app is connected for reading, used, refreshed and disconnected", {
   # came back to the approval page.
   expect_true(client$client_id %in% mock$requests)
   expect_identical(out$authorize$status, 302L)
-  expect_match(out$authorize$headers[["Location"]], "^/auth/login\\?return_to=%2Foauth%2Fauthorize%3Frequest%3D[A-Za-z0-9]{43}$")
+  expect_match(out$authorize$headers[["Location"]], "^/#/signin/[A-Za-z0-9]{43}$")
 
   page <- out$page
   expect_identical(page$status, 200L)
@@ -194,7 +194,7 @@ test_that("an app is connected for reading, used, refreshed and disconnected", {
   expect_identical(stored$token_sha, c(as.character(openssl::sha256(tokens$access_token)), as.character(openssl::sha256(tokens$refresh_token))))
 
   grant <- db_query(s$DB, "SELECT * FROM app_grants", "T2")
-  user  <- db_query(s$DB, "SELECT user_id FROM users WHERE sub = 'sub-ada'", "T3")
+  user  <- db_query(s$DB, "SELECT user_id FROM users WHERE email = 'ada@example.org'", "T3")
   expect_identical(grant$user_id, user)
   expect_identical(grant$client_id, client$client_id)
   expect_identical(grant$client_name, "Test App")
@@ -302,7 +302,7 @@ test_that("an app is connected for reading, used, refreshed and disconnected", {
 test_that("an app approved for changes is offered the tools that change data", {
 
   s      <- local_oauth_app()
-  mock   <- local_mock_issuer()
+  mock   <- local_mock_web()
   client <- local_mock_app(mock)
 
   out <- connect_app(s$app, mock, client, access = "write")
@@ -313,7 +313,7 @@ test_that("an app approved for changes is offered the tools that change data", {
   expect_identical(listed$cacheScope, "private")
 
   apps <- api_apps_list(as.environment(list(DB = s$DB, CONFIG = s$REQ$CONFIG, SESSION = list(
-    user_id = db_query(s$DB, "SELECT user_id FROM users WHERE sub = 'sub-ada'", "T1") ))))$apps
+    user_id = db_query(s$DB, "SELECT user_id FROM users WHERE email = 'ada@example.org'", "T1") ))))$apps
   expect_true(as.logical(apps[[1]]$writes))
 
   # A server whose administrator switched changes off does not offer the
@@ -331,7 +331,7 @@ test_that("an app approved for changes is offered the tools that change data", {
 test_that("someone already signed in goes straight to the approval page, and can cancel", {
 
   s      <- local_oauth_app()
-  mock   <- local_mock_issuer()
+  mock   <- local_mock_web()
   client <- local_mock_app(mock)
 
   cookies <- sign_in_through(s$app, mock)$cookies
@@ -351,7 +351,7 @@ test_that("someone already signed in goes straight to the approval page, and can
   # The document is remembered for a while.
   page2 <- settled(handle_request(browser_get("/oauth/authorize", authorize_query(client), cookies), s$app))
   expect_identical(page2$status, 200L)
-  expect_identical(sum(mock$requests[-seq_len(before)] == client$client_id), 1L)
+  expect_identical(sum(mock$requests[seq_along(mock$requests) > before] == client$client_id), 1L)
 
   resp <- handle_request(form_post("/oauth/approve", c(approval_fields(page), list(decision = "cancel")), cookies), s$app)
   expect_identical(resp$status, 303L)
@@ -367,7 +367,7 @@ test_that("someone already signed in goes straight to the approval page, and can
   session <- add_test_session(s$DB, guest, add_test_project(s$DB, guest)$project_id)
   resp    <- settled(handle_request(browser_get("/oauth/authorize", authorize_query(client), list(auth_token = session$auth_token)), s$app))
   expect_identical(resp$status, 302L)
-  expect_match(resp$headers[["Location"]], "^/auth/login")
+  expect_match(resp$headers[["Location"]], "^/#/signin/")
 })
 
 
@@ -376,7 +376,7 @@ test_that("someone already signed in goes straight to the approval page, and can
 test_that("an app that cannot be identified gets a page, never a redirect", {
 
   s      <- local_oauth_app()
-  mock   <- local_mock_issuer()
+  mock   <- local_mock_web()
   client <- local_mock_app(mock)
   cookies <- sign_in_through(s$app, mock)$cookies
 
@@ -442,7 +442,7 @@ test_that("an app that cannot be identified gets a page, never a redirect", {
 test_that("an app on this computer may come back on any port, and the page says so", {
 
   s      <- local_oauth_app()
-  mock   <- local_mock_issuer()
+  mock   <- local_mock_web()
   client <- local_mock_app(mock, name = "Desk App", redirect_uri = "http://localhost/callback")
   mock$documents[[client$client_id]]$redirect_uris <- list("http://localhost/callback", "http://127.0.0.1/callback")
   cookies <- sign_in_through(s$app, mock)$cookies
@@ -469,7 +469,7 @@ test_that("an app on this computer may come back on any port, and the page says 
 test_that("a request that is wrong in itself is returned to the app with the reason", {
 
   s      <- local_oauth_app()
-  mock   <- local_mock_issuer()
+  mock   <- local_mock_web()
   client <- local_mock_app(mock)
   cookies <- sign_in_through(s$app, mock)$cookies
 
@@ -500,7 +500,7 @@ test_that("a request that is wrong in itself is returned to the app with the rea
 test_that("the approval counts once, from the page it was shown on, to the person it was shown to", {
 
   s      <- local_oauth_app()
-  mock   <- local_mock_issuer()
+  mock   <- local_mock_web()
   client <- local_mock_app(mock)
   cookies <- sign_in_through(s$app, mock)$cookies
 
@@ -557,7 +557,7 @@ test_that("the approval counts once, from the page it was shown on, to the perso
 test_that("the token endpoint gives tokens only for a code used properly", {
 
   s      <- local_oauth_app()
-  mock   <- local_mock_issuer()
+  mock   <- local_mock_web()
   client <- local_mock_app(mock)
   cookies <- sign_in_through(s$app, mock)$cookies
 
@@ -612,7 +612,7 @@ test_that("the token endpoint gives tokens only for a code used properly", {
 
   # The account was removed between approval and exchange.
   last <- code()
-  db_query(s$DB, "DELETE FROM users WHERE sub = 'sub-ada'", "T1")
+  db_query(s$DB, "DELETE FROM users WHERE email = 'ada@example.org'", "T1")
   refused(exchange(code = last))
 })
 
@@ -620,7 +620,7 @@ test_that("the token endpoint gives tokens only for a code used properly", {
 test_that("a refresh token used twice ends the connection", {
 
   s      <- local_oauth_app()
-  mock   <- local_mock_issuer()
+  mock   <- local_mock_web()
   client <- local_mock_app(mock)
 
   refresh <- function (token) {
@@ -705,7 +705,7 @@ test_that("tokens and connections run out", {
 test_that("signing out of the browser leaves apps connected; revoking ends one", {
 
   s      <- local_oauth_app()
-  mock   <- local_mock_issuer()
+  mock   <- local_mock_web()
   client <- local_mock_app(mock)
 
   out    <- connect_app(s$app, mock, client)
@@ -773,18 +773,4 @@ test_that("only addresses on the public internet count as public", {
   target <- oauth_client_target("https://app.test:8443/oauth/client.json")
   expect_identical(target$resolve, "app.test:8443:93.184.216.34")
   expect_identical(oauth_client_target("https://app.test/c.json")$resolve, "app.test:443:93.184.216.34")
-})
-
-
-test_that("the sign-in may return to an approval page, and nowhere else new", {
-
-  request <- paste0("/oauth/authorize?request=", strrep("a", 43))
-
-  expect_identical(oidc_return_to(request), request)
-  expect_identical(oidc_return_to("/hmp50"), "/hmp50")
-
-  for (bad in c(
-      "/oauth/authorize", "/oauth/authorize?request=short", paste0(request, "&x=1"),
-      "/oauth/authorize?client_id=https://evil.test/c.json", "/oauth/token", "//evil.test", "https://evil.test/" ))
-    expect_identical(oidc_return_to(bad), "/", info = bad)
 })

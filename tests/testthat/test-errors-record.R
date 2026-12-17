@@ -2,7 +2,7 @@
 # what an internal error and an error in the browser keep, who sees them,
 # and how long they are kept.
 
-errors_setup <- function (env = parent.frame(), auth = "oidc") {
+errors_setup <- function (env = parent.frame(), auth = "accounts") {
   REQ     <- local_test_req(env, auth = auth)
   ada     <- add_test_user(REQ$DB, "Ada Lovelace")
   DBI::dbExecute(REQ$DB, "UPDATE users SET email = 'ada@example.org' WHERE user_id = ?", params = list(ada))

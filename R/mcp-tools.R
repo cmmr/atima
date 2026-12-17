@@ -9,7 +9,7 @@
 # The handlers (`tool_*()`) check nothing themselves.
 #
 # A tool call has no browser tab behind it. The caller is a user (with
-# `auth = "none"` the local owner, with `auth = "oidc"` the user of the
+# `auth = "none"` the local owner, with `auth = "accounts"` the user of the
 # request's bearer token), each call names its project by key, and
 # the work is done on the saved project, never on a tab's unsaved changes.
 # For the length of the call, `REQ$SESSION` holds that user and project in

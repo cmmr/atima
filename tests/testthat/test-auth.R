@@ -12,10 +12,12 @@ test_that("auth = \"none\" refuses to start on a host other computers can reach"
 
   for (host in c("127.0.0.1", "127.0.0.53", "localhost", "LOCALHOST", "::1", "[::1]")) {
     expect_identical(settings(host)$auth, "none", info = host)
-    expect_null(settings(host)$oidc, info = host)
+    expect_null(settings(host)$mail, info = host)
   }
 
-  expect_error(auth_settings(auth = "password", host = "127.0.0.1", port = 8080L), 'must be "none" or "oidc"')
+  expect_error(auth_settings(auth = "password", host = "127.0.0.1", port = 8080L), 'must be "none" or "accounts"')
+  # The mode that accounts replaced says what to do.
+  expect_error(auth_settings(auth = "oidc", host = "127.0.0.1", port = 8080L), 'Use auth = "accounts"')
 })
 
 
@@ -35,35 +37,37 @@ test_that("run() stops before it touches anything when auth = \"none\" meets a p
 })
 
 
-test_that("auth = \"oidc\" needs a client, an issuer and an address", {
+test_that("auth = \"accounts\" needs a mail server and an address", {
+
+  mail <- mail_settings(server = "smtp.example.org", from = "atima@example.org")
 
   settings <- function (...) {
     args <- utils::modifyList(
-      list(auth = "oidc", host = "0.0.0.0", port = 8080L, public_url = "https://atima.example.org",
-           issuer = "https://auth.globus.org", client_id = "id", client_secret = "secret"),
+      list(auth = "accounts", host = "0.0.0.0", port = 8080L, public_url = "https://atima.example.org", mail = mail),
       list(...) )
     do.call(auth_settings, args)
   }
 
   ok <- settings()
-  expect_identical(ok$oidc$redirect_uri, "https://atima.example.org/auth/callback")
-  expect_identical(ok$oidc$issuer, "https://auth.globus.org")
-  expect_null(ok$oidc$admins)
+  expect_identical(ok$public_url, "https://atima.example.org")
+  expect_identical(ok$mail, mail)
+  expect_null(ok$admins)
 
-  expect_error(settings(client_id = NULL),     "client id and secret")
-  expect_error(settings(client_secret = NULL), "client id and secret")
-  expect_error(settings(client_secret = ""),   "client id and secret")
-  expect_error(settings(issuer = "http://auth.example.org"), "https")
+  expect_error(settings(mail = NULL), "smtp_server")
   expect_error(settings(public_url = NULL), "public_url")
   expect_error(settings(public_url = "http://atima.example.org"), "https")
   expect_error(settings(public_url = "https://atima.example.org/app"), "no path")
   expect_error(settings(forwarded_proto_header = "X Forwarded\r\nProto"), "forwarded_proto_header")
 
-  # A trailing slash is dropped; on this computer the address has a default.
+  # A trailing slash is dropped; on this computer the address has a default,
+  # and a trial needs no mail server.
   expect_identical(settings(public_url = "https://atima.example.org/")$public_url, "https://atima.example.org")
-  expect_identical(settings(host = "127.0.0.1", public_url = NULL)$oidc$redirect_uri, "http://localhost:8080/auth/callback")
+  expect_identical(settings(host = "127.0.0.1", public_url = NULL, mail = NULL)$public_url, "http://localhost:8080")
+  expect_null(settings(public_url = "http://localhost", mail = NULL)$mail)
 
-  expect_identical(settings(admins = " sub-1, sub-2 ,,")$oidc$admins, c("sub-1", "sub-2"))
+  # Administrators are email addresses.
+  expect_identical(settings(admins = " Ada@Example.org, grace@example.org ,,")$admins, c("ada@example.org", "grace@example.org"))
+  expect_error(settings(admins = "0000-0002-1825-0097"), "must be email addresses")
 })
 
 
@@ -101,8 +105,8 @@ test_that("in auth = \"none\" mode every browser is the one owner, with no accou
   expect_identical(post("/api/account/details")$status, 404L)
   expect_identical(post("/api/sharing/user_search", list(query = "ada"))$status, 404L)
   expect_identical(post("/api/sharing/update", list(user_id = 1, permissions = "view"))$status, 404L)
-  expect_true(handle_request(fake_request("GET", "/auth/login"), app)$status %in% c(400L, 404L))
-  expect_true(handle_request(fake_request("GET", "/auth/callback", query = "code=x&state=y"), app)$status %in% c(400L, 404L))
+  expect_identical(post("/api/account/sign_in", list(email = "ada@example.org", password = "x"))$status, 404L)
+  expect_identical(post("/api/account/register", list(email = "ada@example.org"))$status, 404L)
 
   # Everything else is there.
   expect_identical(post("/api/session/heartbeat")$status, 200L)
@@ -136,10 +140,10 @@ test_that("in auth = \"none\" mode only requests addressed to this computer are 
     expect_identical(status(host), 403L, info = host)
 
   # A shared server is reached by its own name.
-  oidc <- local_test_req()
+  shared <- local_test_req()
   req  <- fake_request("GET", "/")
   req$HTTP_HOST <- "atima.example.org"
-  expect_identical(handle_request(req, test_app(oidc))$status, 200L)
+  expect_identical(handle_request(req, test_app(shared))$status, 200L)
 })
 
 
@@ -152,7 +156,10 @@ test_that("the local owner takes over what earlier guests and password accounts 
   guest   <- add_test_user(DB, "Guest 7", is_guest = TRUE)
   account <- add_test_user(DB, "Ada Lovelace")
   signed  <- add_test_user(DB, "Grace Hopper")
-  db_update(DB, "users", signed, "T1", issuer = "https://issuer.test", sub = "sub-grace")
+  db_update(DB, "users", signed, "T1", password = password_hash(test_password))
+  # ...or one that has none yet, from when people signed in through a provider.
+  earlier <- add_test_user(DB, "Alan Turing")
+  db_update(DB, "users", earlier, "T1b", password = "!")
 
   as_guest   <- add_test_project(DB, guest,   "Made as a guest")$project_id
   as_account <- add_test_project(DB, account, "Made with a password account")$project_id
@@ -168,8 +175,8 @@ test_that("the local owner takes over what earlier guests and password accounts 
   expect_identical(db_query(DB, "SELECT user_id FROM collections WHERE collection_id = ?", "T2", list(folder)), owner)
   expect_length(response_json(resp)$tree$private, 3)
 
-  # The earlier rows are gone; someone with a provider identity is not touched.
-  expect_setequal(db_query(DB, "SELECT user_id FROM users", "T3"), c(owner, signed))
+  # The earlier rows are gone; someone with an account on a shared server is not touched.
+  expect_setequal(db_query(DB, "SELECT user_id FROM users", "T3"), c(owner, signed, earlier))
   expect_identical(project_access(DB, as_signed, owner),  "none")
   expect_identical(project_access(DB, as_signed, signed), "editor")
 
@@ -454,7 +461,7 @@ test_that("the account route shows a signed-in user their own details only", {
   DB   <- REQ$DB
   app  <- test_app(REQ)
   user <- add_test_user(DB, "Ada Lovelace")
-  db_update(DB, "users", user, "T1", email = "ada@example.org", issuer = "https://issuer.test", sub = "sub-ada")
+  db_update(DB, "users", user, "T1", email = "ada@example.org")
   guest <- add_test_user(DB, "Guest 2", is_guest = TRUE)
   pid   <- add_test_project(DB, is_public = TRUE)$project_id
 
@@ -462,24 +469,7 @@ test_that("the account route shows a signed-in user their own details only", {
 
   expect_identical(
     response_json(post(user)),
-    list(full_name = "Ada Lovelace", affiliation = NULL, email = "ada@example.org") )
+    list(full_name = "Ada Lovelace", affiliation = NULL, email = "ada@example.org", has_password = FALSE) )
 
   expect_identical(post(guest)$status, 403L)
-})
-
-
-test_that("nothing password-related is left in the package", {
-
-  ns <- asNamespace("atima")
-
-  gone <- c(
-    "api_create_account", "api_update_account", "api_reset_password", "api_sign_in", "api_log_out",
-    "authenticate_password", "send_email", "sanity_check" )
-  expect_false(any(vapply(gone, exists, NA, envir = ns, inherits = FALSE)))
-
-  imports <- names(getNamespaceImports(ns))
-  expect_false(any(c("sodium", "blastula") %in% imports))
-
-  paths <- vapply(route_table(), function (r) r$path, character(1))
-  expect_false(any(grepl("password|sign_in|account/create|account/update", paths)))
 })

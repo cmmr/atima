@@ -55,9 +55,9 @@ export function show(container) {
 
   const conf = store.get('conf');
 
-  if (conf.auth !== 'oidc' || !conf.usage || !conf.is_admin) {
+  if (conf.auth !== 'accounts' || !conf.usage || !conf.is_admin) {
     fill(container, h('div.page.narrow', h('h1', 'Errors'),
-      h('p.empty', conf.auth !== 'oidc'
+      h('p.empty', conf.auth !== 'accounts'
         ? 'This copy of ATIMA runs on your own computer. It keeps no record of errors: they are in its log.'
         : !conf.usage ? 'This server does not keep a record of errors.' : 'This page is for the administrators of this server.')));
     return {};

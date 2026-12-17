@@ -4,7 +4,7 @@
 
 /**
  * The first name's initial, then the last name's. The server keeps every
- * name as "Daniel Patrick Smith" (`person_name()` in `R/auth-oidc.R`); only
+ * name as "Daniel Patrick Smith" (`person_name()` in `R/accounts.R`); only
  * a suffix or a degree comes after a comma ("Daniel Smith, PhD").
  */
 export function initials(name) {

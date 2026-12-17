@@ -113,8 +113,8 @@ signing in once in the browser.
    and then `/mcp` inside Claude Code, or `claude mcp login atima`, to
    sign in.
 2. The app opens a browser window on the atima server. If you are not
-   signed in there, you sign in as usual, through your institution or
-   ORCID.
+   signed in there, you sign in as usual, with your email address and
+   password.
 3. atima shows an approval page. It names the app, says where you will
    be returned to, and asks what the app may do:
    - **See your projects and run analyses.** The app gets the tools
@@ -426,7 +426,7 @@ An app that has not signed in has what a guest has in the browser:
 | `set_level_order` | Puts a categorical field's values in an order, which every figure then follows. |
 | `set_group_colors` | Gives the groups of a categorical field colors of their own, which every figure colored by that field then uses; or puts them back to the defaults. |
 | `copy_project` | Saves a copy as a new private project of yours, of all samples or of some. |
-| `find_users` | Shared servers only. Searches the people who have signed in, to find the one to share with: up to six closest matches, with name, affiliation, and a partly hidden email address or an ORCID iD. |
+| `find_users` | Shared servers only. Searches the people who have signed in, to find the one to share with: up to six closest matches, with name, affiliation, and a partly hidden email address. |
 | `list_access` | Shared servers only. Lists who a project is shared with. |
 | `share_project` | Shared servers only. Gives a person view or edit access, changes it, or takes it away. **Waits for `confirm`.** |
 | `new_share_link` | Replaces a project's share link, so that every link handed out before stops working. **Waits for `confirm`.** |

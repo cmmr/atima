@@ -18,22 +18,24 @@ may only \code{SELECT} is enough.}
 copied are reported as messages.
 }
 \description{
-Copies what the "Import from an older atima" page needs out of an
-atima 2 database (MariaDB or MySQL) into one SQLite file, to be named in
-the \code{legacy} setting of \code{\link[=run]{run()}}. The old database is only read.
+Copies the accounts and projects of an atima 2 database (MariaDB or
+MySQL) into one SQLite file, to be named in the \code{legacy} setting of
+\code{\link[=run]{run()}}. People then sign in with the email address and password they had
+in atima 2, and their account and projects come over. The old database is
+only read.
 }
 \details{
 The file holds, for every account with an email address: the email
-address, the bcrypt hash of the password, and the account's encrypted
-private key; and for every project that was not deleted: who could open
+address, the name and affiliation, the bcrypt hash of the password, and
+the account's encrypted private key; and for every project that was not
+deleted: who could open
 it, and its BIOM file, metadata, taxonomy, tree, name and rarefaction
 depth, each still encrypted exactly as atima 2 stored it. Nothing is
 decrypted, so the file is as sensitive as the old database and no more:
 a project in it can only be read with the password of someone who had
-access to it. Names, affiliations, sessions, sign-in tokens and cached
-results are left out. People who could only view a public project of
-the old site are not listed for it, since everyone had every public
-project.
+access to it. Sessions, sign-in tokens and cached results are left out.
+People who could only view a public project of the old site are not
+listed for it, since everyone had every public project.
 }
 \section{Converting again}{
 
@@ -56,6 +58,6 @@ con <- DBI::dbConnect(
 atima::legacy_convert(con, "atima2.sqlite")
 DBI::dbDisconnect(con)
 
-atima::run(auth = "oidc", legacy = c("ATIMA 2" = "atima2.sqlite"))
+atima::run(auth = "accounts", legacy = c("ATIMA 2" = "atima2.sqlite"))
 }
 }

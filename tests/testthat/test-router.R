@@ -26,6 +26,16 @@ valid_args <- list(
   "POST /api/public/move"              = list(node_id = "G1", parent_node_id = "C1"),
   "POST /api/sharing/user_search"      = list(query = "ada"),
   "POST /api/sharing/update"           = list(user_id = 5, permissions = "view"),
+  "POST /api/account/sign_in"          = list(email = "ada@example.org", password = "a password"),
+  "POST /api/account/register"         = list(email = "ada@example.org", full_name = "Ada Lovelace", affiliation = "Analytical Engines", password = "a password"),
+  "POST /api/account/forgot"           = list(email = "ada@example.org"),
+  "POST /api/account/link"             = list(token = strrep("a", 64)),
+  "POST /api/account/verify"           = list(token = strrep("a", 64), password = "a password"),
+  "POST /api/account/verify_email"     = list(token = strrep("a", 64)),
+  "POST /api/account/reset"            = list(token = strrep("a", 64), password = "a password"),
+  "POST /api/account/update"           = list(full_name = "Ada Lovelace", affiliation = "Analytical Engines"),
+  "POST /api/account/password"         = list(password = "a password", new_password = "another password"),
+  "POST /api/account/email"            = list(email = "ada@example.org", password = "a password"),
   "POST /api/legacy/list"              = list(source = "abc123", email = "ada@example.org", password = "old password"),
   "POST /api/legacy/start"             = list(source = "abc123", email = "ada@example.org", password = "old password", projects = list("11", "12")),
   "POST /api/metadata/change_class"    = list(col_num = 2),
@@ -94,7 +104,7 @@ test_that("every route is well formed and has a handler that takes its arguments
 
     expect_s3_class(r, "route")
     expect_true(r$permission %in% c("public", "session", "viewer", "editor", "admin"), info = r$endpoint)
-    expect_true(all(r$modes %in% c("none", "oidc")), info = r$endpoint)
+    expect_true(all(r$modes %in% c("none", "accounts")), info = r$endpoint)
     if (!is.null(r$rule)) expect_true(r$rule %in% names(access_rules), info = r$endpoint)
 
     # A route that acts on a tree node, or changes a grant, or is opened
@@ -165,9 +175,9 @@ test_that("the health check is found before the routes that take any word", {
   expect_identical(m$route$permission, "public")
   expect_identical(m$route$lane, "fast")
   expect_length(m$params, 0)
-  expect_setequal(m$route$modes, c("none", "oidc"))
+  expect_setequal(m$route$modes, c("none", "accounts"))
 
-  for (mode in c("none", "oidc"))
+  for (mode in c("none", "accounts"))
     expect_identical(match_route("GET", "/api/health", mode = mode)$route$handler, "api_health", info = mode)
 
   # Its neighbours are still what they were.
@@ -284,12 +294,11 @@ test_that("every route refuses unknown arguments", {
     # must ignore request parameters it does not know (RFC 6749, 3.1, 3.2).
     if (!r$strict) {
       expect_true(r$endpoint %in% c(
-        "GET /auth/callback", "GET /", "GET /:access_key",
+        "GET /", "GET /:access_key",
         "GET /oauth/authorize", "POST /oauth/token", "POST /oauth/revoke" ), info = r$endpoint)
       expect_identical(r$html, r$method == "GET", info = r$endpoint)
       known <- switch(
         EXPR = r$endpoint,
-        "GET /auth/callback"   = list(code = "abc", state = "xyz"),
         "GET /oauth/authorize" = list(client_id = "https://app.example/client.json"),
         "POST /oauth/token"    = list(grant_type = "refresh_token"),
         "POST /oauth/revoke"   = list(token_type_hint = "access_token"),
@@ -569,7 +578,7 @@ test_that("every route enforces its permission level before calling its handler"
     # This server has accounts. A route that only exists without them
     # would not be found. (A GET to such a path is then, like any other
     # word after the slash, a request for the app's page.)
-    if (!("oidc" %in% r$modes)) {
+    if (!("accounts" %in% r$modes)) {
       if (r$method == "POST") {
         resp <- handle_request(route_request(r, list(), setup$sessions$editor), setup$app)
         expect_identical(resp$status, 404L, info = r$endpoint)
@@ -780,7 +789,7 @@ test_that("the index page is served for the app's own URLs", {
 
 test_that("the health check answers without making a session, a guest or a cookie", {
 
-  for (auth in c("oidc", "none")) {
+  for (auth in c("accounts", "none")) {
 
     REQ <- local_test_req(auth = auth)
     DB  <- REQ$DB
@@ -828,7 +837,7 @@ test_that("the health check is only answered on localhost when there are no acco
   expect_identical(handle_request(request, test_app(REQ))$status, 403L)
 
   # A shared server is reached by its own name.
-  shared <- local_test_req(auth = "oidc")
+  shared <- local_test_req(auth = "accounts")
   expect_identical(handle_request(request, test_app(shared))$status, 200L)
 })
 

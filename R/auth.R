@@ -7,9 +7,9 @@
 #           the loopback interface and only answers requests addressed to
 #           it by a loopback name. There are no accounts: every session
 #           belongs to one implicit owner.
-#   "oidc"  For a shared server. Visitors start as guests and sign in
-#           through an OpenID Connect provider (`R/auth-oidc.R`). A user is
-#           the pair (issuer, sub) that the provider vouches for.
+#   "accounts"  For a shared server. Visitors start as guests, and register
+#           or sign in with an email address and a password
+#           (`R/accounts.R`).
 #
 # Either way a browser is recognised by one cookie, `auth_token`: a random
 # string of which the database keeps only the SHA-256. Tokens expire, and
@@ -24,7 +24,7 @@
 #______________________________________________________________________________
 
 
-auth_modes <- c("none", "oidc")
+auth_modes <- c("none", "accounts")
 
 
 #______________________________________________________________________________
@@ -108,21 +108,21 @@ check_origin <- function (REQ, request) {
 #______________________________________________________________________________
 #' The state the auth code keeps while the server runs.
 #'
-#' @param mode  `"none"` or `"oidc"`.
-#' @param oidc  For `"oidc"`: `list(issuer, client_id, client_secret,
-#'              redirect_uri, admins)`. The client secret lives only here,
-#'              never in the configuration that is passed to workers.
+#' @param mode    `"none"` or `"accounts"`.
+#' @param mail    For `"accounts"`: the mail server's settings
+#'                (`mail_settings()`), or `NULL`. Its password lives only
+#'                here, never in the configuration.
+#' @param admins  The administrators' email addresses, or `NULL`.
 #' @return An environment.
 #' @noRd
-auth_new <- function (mode = "none", oidc = NULL) {
+auth_new <- function (mode = "none", mail = NULL, admins = NULL) {
   stopifnot(is_one_of(mode, auth_modes))
   as.environment(list(
-    mode     = mode,
-    oidc     = oidc,
-    provider = NULL,
-    pending  = new.env(parent = emptyenv()),
+    mode   = mode,
+    mail   = mail,
+    admins = admins,
     # AI apps that are in the middle of being connected (`R/oauth.R`).
-    oauth    = oauth_state() ))
+    oauth  = oauth_state() ))
 }
 
 
@@ -131,25 +131,25 @@ auth_new <- function (mode = "none", oidc = NULL) {
 #' the first time it is needed. The owner is an ordinary user, not a guest
 #' (so cleanup never removes them) and not an administrator.
 #'
-#' A local install has one user, so whatever earlier guests and password
-#' accounts left in the database (from before an upgrade) is that user's
-#' own work, and the owner takes it over. Users who signed in through a
-#' provider are left alone: a database with those came from a shared server.
+#' A local install has one user, so whatever guests and the accounts of
+#' atima 5.0.x left in the database (from before an upgrade) is that user's
+#' own work, and the owner takes it over. Accounts with a password are left
+#' alone: a database with those came from a shared server.
 #' @return A user_id.
 #' @noRd
 local_owner <- function (DB) {
 
-  sql     <- "SELECT user_id FROM users WHERE issuer = 'local' AND sub = 'owner'"
+  sql     <- "SELECT user_id FROM users WHERE is_local = 1"
   user_id <- db_query(DB, sql, "LOwn1")
 
   if (is.null(user_id))
     user_id <- db_insert(
       DB = DB, table = "users", err_code = "LOwn2",
-      full_name = "Local user", issuer = "local", sub = "owner", is_guest = FALSE )
+      full_name = "Local user", is_local = TRUE, is_guest = FALSE )
 
   user_id <- as.integer(user_id)
 
-  earlier <- db_query(DB, "SELECT user_id FROM users WHERE issuer IS NULL", "LOwn3")
+  earlier <- db_query(DB, "SELECT user_id FROM users WHERE is_local = 0 AND password IS NULL", "LOwn3")
 
   for (other in earlier) {
     db_update(DB, "users", other, "LOwn4", is_guest = TRUE)
@@ -324,53 +324,34 @@ request_is_https <- function (request, config) {
 
 
 #______________________________________________________________________________
-#' Record that a person has proved who they are, and give their browser a
-#' new auth token.
+#' Give the browser of a person who has proved who they are a new auth
+#' token.
 #'
-#' The user is found by (issuer, sub) or created. Their name, email and
-#' affiliation follow what the provider says now. If the browser was a guest
-#' until this moment, everything the guest had becomes the user's.
+#' If the browser was a guest until this moment, everything the guest had
+#' becomes the user's. With a list of administrators (`run(admins = )`), the
+#' list decides, at every sign-in, whether the user is one.
 #'
-#' @param issuer,sub  The identity.
-#' @param profile     `list(full_name, email, affiliation)`; `email` and
-#'                    `affiliation` may be `NULL`.
-#' @param is_admin    `TRUE` or `FALSE` to set the flag, `NULL` to leave it.
 #' @return `list(auth_token, auth_token_id, user_id)`.
 #' @noRd
-sign_in <- function (REQ, issuer, sub, profile, is_admin = NULL) {
+sign_in <- function (REQ, user_id) {
 
-  DB <- REQ[['DB']]
-
-  sql     <- "SELECT user_id FROM users WHERE issuer = ? AND sub = ?"
-  user_id <- db_query(DB, sql, "SIn1", list(issuer, sub))
-
-  if (is.null(user_id))
-    user_id <- db_insert(DB, "users", "SIn2", issuer = issuer, sub = sub)
-
+  DB      <- REQ[['DB']]
   user_id <- as.integer(user_id)
+  admins  <- REQ[['AUTH']][['admins']]
 
-  db_update(
-    DB          = DB,
-    table       = "users",
-    id          = user_id,
-    err_code    = "SIn3",
-    full_name   = profile[['full_name']],
-    email       = profile[['email']],
-    affiliation = profile[['affiliation']],
-    is_guest    = FALSE )
-
-  if (!is.null(is_admin))
-    db_update(DB, "users", user_id, "SIn4", is_admin = isTRUE(is_admin))
-
+  if (!is.null(admins)) {
+    email <- db_query(DB, "SELECT email FROM users WHERE user_id = ?", "SIn1", list(user_id))
+    db_update(DB, "users", user_id, "SIn2", is_admin = is_one_of(email, admins))
+  }
 
   token <- auth_token_new(DB, user_id, REQ[['CONFIG']][['signin_ttl']])
 
   # Whoever this browser was before, it is not any more. A guest's tabs (or
   # the same person's, signing in again) go on under the new token, with
   # their working copies as they are, unsaved changes included: the guest's
-  # work becomes the user's (`adopt_guest()`), and the tab that went to
-  # the provider takes its session up again when it comes back
-  # (`api_init_session()`'s `resume`). Another person's tabs are closed.
+  # work becomes the user's (`adopt_guest()`), and the tab takes its session
+  # up again when its page has loaded anew (`api_init_session()`'s
+  # `resume`). Another person's tabs are closed.
   previous <- auth_token_find(DB, REQ[['CLIENT']][['auth_token']])
 
   if (!is.null(previous)) {
@@ -383,6 +364,11 @@ sign_in <- function (REQ, issuer, sub, profile, is_admin = NULL) {
     if (previous[['is_guest']] && !identical(as.integer(previous[['user_id']]), user_id))
       adopt_guest(DB, previous[['user_id']], user_id)
   }
+
+  # Whoever the request was from, the log and the record of use count it as
+  # this person's.
+  REQ[['SESSION']][['user_id']] <- user_id
+  log_event("info", "sign_in", user_id = user_id)
 
   list(auth_token = token[['auth_token']], auth_token_id = token[['auth_token_id']], user_id = user_id)
 }
@@ -460,7 +446,7 @@ adopt_guest <- function (DB, guest_id, user_id) {
 #______________________________________________________________________________
 #' Sign out: revoke the browser's auth token, which also closes every tab
 #' that was using it, and remove the cookie. The page then starts again as
-#' a guest. This does not end the person's session with the provider.
+#' a guest.
 #' @return list(signed_out = TRUE), with the cookie removed.
 #' @noRd
 api_sign_out <- function (REQ) {
@@ -477,15 +463,4 @@ api_sign_out <- function (REQ) {
   log_event("info", "sign_out", user_id = session[['user_id']])
 
   response(list(signed_out = unbox(TRUE)), auth_cookie(REQ, NULL))
-}
-
-
-#______________________________________________________________________________
-#' The signed-in user's own details, for an account menu.
-#' @return list(full_name, affiliation, email)
-#' @noRd
-api_account_details <- function (REQ) {
-  sql <- "SELECT full_name, affiliation, email FROM users WHERE user_id = ?"
-  res <- db_query(REQ[['DB']], sql, "AADeta1", list(REQ[['SESSION']][['user_id']]), simplify = FALSE)
-  lapply(as.list(res), unbox)
 }

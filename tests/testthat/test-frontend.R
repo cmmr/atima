@@ -1794,3 +1794,29 @@ test_that("the account's initials are the first name's, then the last name's", {
   expect_identical(of("Daniel"),               "D")
   for (none in c("''", "' '", "null")) expect_identical(js$get(paste0("initials(", none, ")")), "?", info = none)
 })
+
+
+test_that("the sign-in forms say what the server asks for, and lead nowhere but to this site", {
+
+  forms  <- read_text(www("js", "account.js"))
+  signin <- read_text(www("js", "pages", "signin.js"))
+  main   <- read_text(www("js", "main.js"))
+
+  expect_match(forms, sprintf("export const PASSWORD_MIN = %i;", password_min), fixed = TRUE)
+
+  # Every route of `R/accounts.R` the forms call exists.
+  account <- read_text(www("js", "pages", "account.js"))
+  called  <- unique(all_matches(paste(forms, signin, account), "/api/account/[a-z_]+"))
+  expect_true(all(called %in% vapply(route_table(), function (r) r$path, "")))
+  expect_true(all(paste0("/api/account/", c("sign_in", "register", "forgot", "link", "verify", "verify_email", "reset", "update", "password", "email", "details")) %in% called))
+
+  # The pages that links in emails and AI apps open.
+  for (page in c("signin", "verify", "reset", "account"))
+    expect_match(main, sprintf("\\n  %s: +\\{ show:", page))
+
+  # An address can be written by anyone: what follows #/signin/ only names a
+  # request, and the way on is this server's own approval page.
+  expect_match(signin, "const known = /^[A-Za-z0-9]{43}$/.test(request || '');", fixed = TRUE)
+  expect_match(signin, "window.location.assign(known ? `/oauth/authorize?request=${request}` : '/')", fixed = TRUE)
+  expect_length(all_matches(paste(forms, signin), "location\\.assign|location\\.href|location\\.replace"), 1L)
+})

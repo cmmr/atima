@@ -189,7 +189,7 @@ mcp_session_touch <- function (REQ, found) {
 mcp_resolve_caller <- function (REQ, caller, msg, legacy, headers, guest_id = NULL) {
 
   # Guests are for a server with accounts only.
-  if (!identical(REQ[['CONFIG']][['auth']], "oidc")) return (caller)
+  if (!identical(REQ[['CONFIG']][['auth']], "accounts")) return (caller)
 
   DB        <- REQ[['DB']]
   signed_in <- !isTRUE(caller[['anonymous']])
@@ -536,7 +536,7 @@ tool_guest_failed <- function (REQ) {
 #' @noRd
 mcp_delete <- function (REQ, body, headers) {
 
-  if (!identical(REQ[['CONFIG']][['auth']], "oidc"))
+  if (!identical(REQ[['CONFIG']][['auth']], "accounts"))
     return (response(
       body    = list(error = list(message = unbox("This server has no sessions to end."))),
       status  = 405L,

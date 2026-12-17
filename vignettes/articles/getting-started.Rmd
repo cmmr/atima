@@ -19,15 +19,19 @@ days unless the site says otherwise; its "Privacy and terms" page, under
 About, gives the site's own numbers).
 
 **Sign in** (top right) to keep your work for good and to use it from
-another browser or computer. The site sends you to its sign-in provider
-(Globus, CILogon or ORCID, depending on the site), where you choose your
-institution or another account; the first time, that creates your account.
-If your institution's page says that you may not use the provider, choose
-another account there, or carry on as a guest. Whatever you did as a guest
-in that browser becomes your account's, and the tab you were in carries on
-where it was. Signing in also lets you share projects with people by name
-and bring over projects from the earlier ATIMA
+another browser or computer. The first time, choose **Create an account**
+and give your email address, your name, your institution and a password of
+at least eight characters. ATIMA sends you a link; open it and enter the
+password once more, and you are signed in. If you had an account on the
+earlier ATIMA, you need not create one: sign in with the email address and
+password you had there, and your projects come along
 ([Bringing projects from the earlier ATIMA](older-projects.html)).
+
+Whatever you did as a guest in that browser becomes your account's, and the
+tab you were in carries on where it was. Signing in also lets you share
+projects with people by name. **My account**, in the menu under your name,
+is where you change your details and your password; **Forgot your
+password?** in the sign-in window sends you a link to choose a new one.
 
 On ATIMA installed on your own computer there is no sign-in: the account
 menu reads "Local", and everything is yours.

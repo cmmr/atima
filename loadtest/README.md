@@ -3,14 +3,13 @@
 Scripts for testing an atima server under load. They are kept in the
 repository so that the tests can be run again, on other hardware and after
 changes; they are not part of the R package. Use them on a test server
-only: they make guests, sign made-up people in, and fill the queue on
+only: they make guests, try made-up passwords, and fill the queue on
 purpose.
 
 | File | What it is |
 |---|---|
 | `loadtest.R` | The load generator. One R process (packages curl and jsonlite) that plays many clients at once and times every request. |
 | `run-series.sh` | Runs the load test against the container stack on this machine at several numbers of CPU cores. |
-| `mock-issuer.R`, `compose.mock.yaml` | A stand-in sign-in provider that signs anyone in under any name, and can be made slow. |
 | `compose.loadtest.yaml`, `loadtest.env` | The load generator as a service of the test stack, and that stack's settings (plain HTTP, no rate limits). |
 | `compose.local.yaml` | A server without accounts in a container, with the load generator beside it. |
 | `shutdown-stress.sh`, `shutdown-once.R` | Stops a busy worker pool many times, looking for a stop that never returns. |
@@ -63,9 +62,12 @@ answered 429.
 twice a second. That request needs no worker; its response time shows
 whether the main process keeps answering while the workers are busy.
 
-**Signing in.** Afterwards ten people sign in at the same moment through
-the mock provider, which waits 2 seconds before it answers the token
-request, while the probe runs five times a second.
+**Signing in.** Afterwards ten people try to sign in at the same moment,
+while the probe runs five times a second. None of them has an account: an
+unknown address costs the server what a wrong password does, one bcrypt
+hash in a worker, so no accounts have to be made first. (The results below
+are from when atima signed people in through a provider; that part was
+then measured with a stand-in for one that took 2 seconds to answer.)
 
 **AI apps.** The apps do not sign in: on a server with accounts they are
 callers who have not signed in, as a browser is before it signs in, and
@@ -106,8 +108,8 @@ To run one test by hand against the test stack:
 
 ```sh
 cd deploy
-stack="docker compose -p atima-loadtest --env-file ../loadtest/loadtest.env -f compose.yaml -f ../loadtest/compose.mock.yaml -f ../loadtest/compose.loadtest.yaml"
-ATIMA_CPUS=3 MOCK_DELAY=2 $stack up -d
+stack="docker compose -p atima-loadtest --env-file ../loadtest/loadtest.env -f compose.yaml -f ../loadtest/compose.loadtest.yaml"
+ATIMA_CPUS=3 $stack up -d
 $stack run --rm loadtest --users 20 --minutes 3 --label my-test
 $stack down --volumes
 ```

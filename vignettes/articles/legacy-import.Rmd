@@ -9,15 +9,15 @@ knitr::opts_chunk$set(eval = FALSE)
 
 This article is for the administrator of a site that ran atima 2, the
 Shiny application with a MariaDB or MySQL database, and wants its users'
-projects on a current atima. It describes the three things the
+accounts and projects on a current atima. It describes the three things the
 administrator does, what each person then does, what comes over and what
 does not, and what to watch for while people move. Other old versions of
 atima cannot be imported from. The steps for the people who import are
 also in a guide of their own, which you can send them:
 [Bringing projects from the earlier ATIMA](older-projects.html).
 
-**A person who has forgotten their old password cannot import their
-projects, and nobody else can do it for them.** atima 2 encrypted every
+**A person who has forgotten their old password can have their account, but
+not its projects, and nobody else can unlock them.** atima 2 encrypted every
 project with keys that only its users' passwords unlock. The administrator
 does not have those keys, and the old database does not contain them in a
 form anyone can use without the password.
@@ -30,10 +30,11 @@ Instead:
 
 1. The administrator saves the old database to one file.
 2. The administrator tells the new server where the file is.
-3. Each person signs in to the new server, types the email address and
-   password they had on the old site, and chooses which projects to bring
-   over. The server checks the password against the file and decrypts that
-   person's projects in memory.
+3. Each person signs in to the new server with the email address and
+   password they had on the old site. The server checks the password
+   against the file, makes their account with the name, institution and
+   password it had there, and imports their projects in the background,
+   decrypting them in memory.
 
 The old database server is only needed for step 1.
 
@@ -145,12 +146,12 @@ later conversion, restart the server; see
 
 | In the file | Not in the file |
 |-------------|-----------------|
-| For each account with an email address: the email address, the bcrypt hash of the password, and the account's encrypted private key. | Names and affiliations. |
+| For each account with an email address, whether or not it has projects: the email address, the name and affiliation, the bcrypt hash of the password, and the account's encrypted private key. | Accounts without an email address. |
 | For each project that was not deleted: who could open it and at what level, and its BIOM file, metadata, taxonomy, tree, name and rarefaction depth, each still encrypted as atima 2 stored it. | Sessions, sign-in tokens and cached results. |
 | | Who could view the old site's public example projects, since every account could. |
 
 Nothing is decrypted by the conversion. The file is as sensitive as the
-old database was: it holds password hashes and email addresses. Keep it
+old database was: it holds names, email addresses and password hashes. Keep it
 out of version control and readable only by the account the server runs
 as.
 
@@ -178,23 +179,24 @@ Every conversion of the same atima 2 installation carries the same id,
 wherever and whenever it is made, so the server recognises the projects
 that were already imported: they are listed as "Already in your projects"
 and not imported twice. They are also not changed. What someone edits on
-the old site after importing a project does not come over.
+the old site after importing a project does not come over. Someone who
+signs in again with the same password gets the projects that are new.
+Changing the password on one site does not change it on the other.
+
+**A file made before December 2026** has no names, institutions or accounts
+without projects in it. It still works, but someone who comes from it is
+called by the first part of their email address until they change their
+name. Convert the database once more.
 
 
 ## Step 2: register the file
 
-Install the `bcrypt` package where the server runs:
-
-```{r}
-install.packages("bcrypt")
-```
-
-Then name the file when starting the server, with the label people should
+Name the file when starting the server, with the label people should
 see for it:
 
 ```{r}
 atima::run(
-  auth   = "oidc",
+  auth   = "accounts",
   legacy = c("ATIMA 2 (2019 to 2026)" = "/srv/atima/atima2.sqlite") )
 ```
 
@@ -208,8 +210,7 @@ Several installations are separated by `;`. A label may have at most 60
 characters.
 
 The server only reads the file. It refuses to start if the file is
-missing, was not made by `legacy_convert()`, or if `bcrypt` is not
-installed, and says which.
+missing or was not made by `legacy_convert()`, and says which.
 
 When the server runs in a container, mount the file read-only. The article
 [Running a shared server](server.html) shows how.
@@ -226,31 +227,42 @@ with that many cores.
 
 ## Step 3: what each person does
 
-Someone who has signed in finds **Import older projects** in the
-account's menu (top right). (A guest is asked to sign in first. On a
-local atima, `auth = "none"`, the entry is there for the local user.)
-They:
+They choose "Sign in" and enter the email address and password they had on
+the old site. The sign-in form says that this works, with the label you
+gave the installation. That is all:
+
+- The first time, it makes their account here, with the name, institution
+  and password of the old one. They can change all three under "My
+  account".
+- Their projects are imported in the background while they work. A notice
+  says how far it is, and when it is done.
+- If a restart or a full queue cut the import short, it goes on at the
+  next sign-in. What they deleted here since, or cancelled, does not come
+  back.
+
+**When the password here is another one.** Someone who registered on the
+new server, with a password of its own, or who changed it on either
+site, cannot have their projects imported that way. If their email address
+had projects on the old site that never came over, atima asks them once,
+right after they sign in, for the old password. "Not now" asks again at
+the next sign-in; "Don't ask again" is kept with their account.
+
+**From the account's menu.** **Import older projects** is always there for
+someone who is signed in (and for the local user of an atima with
+`auth = "none"`), for example for an old account with another email
+address. They:
 
 1. Enter the email address and password they used on the old site, and
-   choose "Find my projects". The address starts as the one their
-   sign-in provider gave, and can be changed.
+   choose "Find my projects".
 2. Tick the projects to bring over, and choose "Import selected".
-3. Keep working, or close the page. The import runs on the server in the
-   background, and a notice says when it is done.
+3. Keep working, or close the page.
 
-**Asked at sign-in.** When someone signs in and the email address their
-provider gives (unless the provider says it is not verified, with
-`email_verified`) has projects in the file that are not in their account
-yet, atima asks them once, right after the sign-in, whether to bring
-them over. The dialog starts with that address, which they can change
-for the one they used on the old site (Globus, for one, passes on only a
-person's primary address), asks for the old password and continues as
-above. "Not now" asks again at the next sign-in; "Don't ask again" is
-kept with their account. The check takes no password and no address
-from the browser: the server looks up the signed-in person's own address
-in the file, and says only whether there is something to import. It is
-not logged and does not count against the limit on wrong passwords.
-ORCID gives no address, so people who sign in with ORCID use the menu.
+**When the old password is forgotten.** "Forgot your password?" works for
+an address that only had an account on the old site: the message it sends
+explains the choice. With the link in it the person chooses a new password
+and has their account here, with its old name and institution, and no
+projects. If they remember the old password later, the menu brings the
+projects over.
 
 Tell your users the following.
 
@@ -265,8 +277,9 @@ imported stays, and the rest can be started again with the same steps.
 **Values that are not whole numbers** are kept as they are, as for an
 upload: atima detects that they are relative or other abundances.
 
-**Five wrong passwords.** After five wrong passwords in 15 minutes, the
-person must wait, and so must anyone else who tries that old account.
+**Five wrong passwords.** After five wrong passwords in 15 minutes the
+person must wait. On the import page, so must anyone else who tries that
+old account.
 
 **One import at a time.** A person has one import running at a time.
 
@@ -275,7 +288,8 @@ person must wait, and so must anyone else who tries that old account.
 
 | Comes over | Does not come over |
 |------------|--------------------|
-| Samples, counts, metadata, taxonomy and tree, as the project last had them on the old site, including edits made there. | The old account itself. The person's name on the new server comes from the sign-in provider. |
+| The account: email address, name, institution and password, when the person first signs in with it. | What an account shows as its history on the old site. |
+| Samples, counts, metadata, taxonomy and tree, as the project last had them on the old site, including edits made there. | |
 | The project's name, creation date and rarefaction depth, which becomes the depth its pages rarefy to. | Sessions and cached results. |
 | Sharing, as people arrive (see below). | The old site's public example projects, except for people who could edit them. |
 | | Projects that were deleted on the old site. |
@@ -319,8 +333,9 @@ Importing a project again does not duplicate it: the list shows it as
   process.
 - The server keeps the password in memory while that person's import
   runs, and drops it when the last project is done.
-- The password and the keys it unlocks are never written to the database,
-  the log or a file.
+- The password itself and the keys it unlocks are never written to the
+  database, the log or a file. When it becomes the password of an account
+  here, the database keeps a new bcrypt hash of it, as of any password.
 - Wrong attempts are counted in the database, so a restart does not reset
   the count. The old email address is kept there only as a hash. These
   rows are removed after a day, the next time anyone makes an attempt.
@@ -333,14 +348,16 @@ The server log is one line of JSON per event. Search it for:
 | In the log | Meaning | What to do |
 |------------|---------|------------|
 | `legacy_import_failed` | A project could not be imported for a reason the person cannot do anything about. They see "Not imported" with an error id; the log line has the same `id`, the old project's id (`old_project`) and the reason (`message`). | If the message says the project took longer than the 900 seconds allowed, the project is too large for the 15 minute limit. Otherwise report it at <https://github.com/cmmr/atima/issues> with the log line, after checking that it holds nothing private. The person's other projects are not affected. |
-| `encryption key could not be rebuilt` | The person's password was right, but atima could not rebuild the key that atima 2 derived from it. atima 2 derived this key in a way that depended on the old server's software, and atima tries the variants that are known. The line names the old user id. | Report it. That person cannot import until atima knows the variant their account used. |
+| `encryption key could not be rebuilt` | The person's password was right, but atima could not rebuild the key that atima 2 derived from it. atima 2 derived this key in a way that depended on the old server's software, and atima tries the variants that are known. The line names the old user id. | Report it. That person can sign in, but has no projects until atima knows the variant their account used. |
+| `legacy_account` | Someone signed in here with their old account for the first time. | Nothing. |
 | `legacy_start`, `legacy_import`, `legacy_done` | An import started, a project arrived, an import finished. | Nothing. They show how the move is going. |
 | An `error` line with status 429 and "Too many wrong passwords" | Someone is locked out for up to 15 minutes. | Nothing, unless one address does it many times: see below. |
 
 Each password check costs a worker about a second of work. A person is
 stopped after five wrong passwords, but a script could try many accounts.
 If the server is public, have the reverse proxy limit how often one
-address may call the paths under `/api/legacy/`; see
+address may call `/api/account/sign_in` and the paths under `/api/legacy/`;
+see
 [Running a shared server](server.html).
 
 Imports count towards `jobs_per_user`, and wait their turn in the same
@@ -362,15 +379,15 @@ every five seconds.
 ## When everyone has moved
 
 Remove the `legacy` setting, restart the server, and delete the file and
-every copy of it. People who have not imported by then cannot do so
-afterwards, so announce a date first. If you keep the file for stragglers,
+every copy of it. People who have not signed in by then have to register,
+and cannot bring their projects over, so announce a date first. If you keep the file for stragglers,
 keep it as carefully as the old database.
 
 
 ## Related articles
 
-- [Setting up sign-in](sign-in.html): people must be able to sign in to
-  the new server before they can import.
+- [Accounts and sign-in](sign-in.html): accounts on the new server, and
+  the mail server it needs.
 - [Running a shared server](server.html): workers, the reverse proxy,
   mounting the file in a container.
 - `?atima::legacy_convert` and `?atima::run`.

@@ -50,12 +50,15 @@
 #'                many as there are (a page run, whose mieco functions take
 #'                `cpus`). The pool tells the worker to use that many or
 #'                fewer.
+#' @param urgent  Go to the head of the queue? For work that is over in an
+#'                instant and that somebody waits for, such as checking a
+#'                password, so that it does not stand behind analyses.
 #' @return An object of class `job`, for a handler to return.
 #' @noRd
-job <- function (fn, args = list(), finish = function (result) result, failed = NULL, cpus = 1L) {
+job <- function (fn, args = list(), finish = function (result) result, failed = NULL, cpus = 1L, urgent = FALSE) {
   stopifnot(is_scalar_character(fn), is.list(args), is.function(finish), is.null(failed) || is.function(failed))
   stopifnot(is.numeric(cpus), length(cpus) == 1, !is.na(cpus), cpus >= 1)
-  structure(list(fn = fn, args = args, finish = finish, failed = failed, cpus = cpus), class = "job")
+  structure(list(fn = fn, args = args, finish = finish, failed = failed, cpus = cpus, urgent = isTRUE(urgent)), class = "job")
 }
 
 
@@ -269,13 +272,14 @@ pool_stop <- function (pool) {
 #'                    running.
 #' @param time_limit  Longest the job may run, in seconds.
 #' @param cpus        The most CPU cores the job can use; see `job()`.
+#' @param urgent      Put it at the head of the queue; see `job()`.
 #' @return A promise. It is fulfilled with what `worker_run()` returned. It
 #'         is rejected with an `atima_http_error` if the job was superseded
 #'         or cancelled (409), ran out of time (504), found the queue full
 #'         (503) or is one too many for its user (429), and with an ordinary
 #'         error if the worker failed.
 #' @noRd
-pool_submit <- function (pool, fn, args, session_id = NULL, key = NULL, time_limit = pool$time_limit, user_id = NULL, cpus = 1L) {
+pool_submit <- function (pool, fn, args, session_id = NULL, key = NULL, time_limit = pool$time_limit, user_id = NULL, cpus = 1L, urgent = FALSE) {
 
   if (isTRUE(pool$stopped))
     return (promises::promise_reject(http_condition(503L, "The server is shutting down.")))
@@ -318,7 +322,7 @@ pool_submit <- function (pool, fn, args, session_id = NULL, key = NULL, time_lim
   })
 
   pool$jobs[[j$id]] <- j
-  pool$queue        <- c(pool$queue, j$id)
+  pool$queue        <- if (urgent) c(j$id, pool$queue) else c(pool$queue, j$id)
 
   pool_dispatch(pool)
 
@@ -717,7 +721,7 @@ system_memory <- function () {
 #' may run as long as they like. On a shared server the limit is what keeps
 #' one person's long analysis from holding a worker that others wait for.
 #'
-#' @param auth  `"none"` or `"oidc"`.
+#' @param auth  `"none"` or `"accounts"`.
 #' @return Seconds; `Inf` for no limit.
 #' @noRd
 default_time_limit <- function (auth) {

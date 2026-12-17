@@ -46,3 +46,11 @@ log_truncate <- function (x, max = 500L) {
   if (nchar(x) > max) x <- paste0(substr(x, 1, max), "...")
   return (x)
 }
+
+#' A value given to the database, as the log shows it: shortened, and the
+#' hash of a password not at all.
+#' @noRd
+log_param <- function (x, max = 500L) {
+  if (is.character(x) && length(x) == 1 && isTRUE(startsWith(x, "$2"))) return ("(a password's hash)")
+  log_truncate(x, max)
+}

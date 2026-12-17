@@ -157,9 +157,7 @@ test_that("other users see a name, an affiliation and a redacted email, nothing 
   REQ <- local_test_req()
   DB  <- REQ$DB
   ada <- add_test_user(DB, "Ada Lovelace")
-  db_update(DB, "users", ada, "T1", email = "ada.lovelace@example.org", affiliation = "Analytical Engines", issuer = "https://issuer.test", sub = "sub-ada")
-  orcid <- add_test_user(DB, "Rosalind Franklin")
-  db_update(DB, "users", orcid, "T2", issuer = "https://orcid.org", sub = "0000-0002-1825-0097")
+  db_update(DB, "users", ada, "T1", email = "ada.lovelace@example.org", affiliation = "Analytical Engines", password = password_hash(test_password))
   add_test_user(DB, "Guest 3", is_guest = TRUE)
 
   me  <- add_test_user(DB, "Grace Hopper")
@@ -168,40 +166,29 @@ test_that("other users see a name, an affiliation and a redacted email, nothing 
   REQ$SESSION <- list(user_id = me, project_id = pid, is_public = FALSE)
 
   found <- api_sharing_user_search(REQ, "lovelace")$users
-  expect_named(found, c("user_id", "full_name", "affiliation", "email", "orcid"))
+  expect_named(found, c("user_id", "full_name", "affiliation", "email"))
   expect_identical(found$full_name[[1]], "Ada Lovelace")
   expect_identical(found$email[[1]], "ad********ce@example.org")
-  expect_true(is.na(found$orcid[[1]]))
   expect_false(any(grepl("Guest", found$full_name)))
 
-  # Someone with no email (ORCID sends none) is found by name, and is shown
-  # with their ORCID iD, which is what tells two people of one name apart.
-  found <- api_sharing_user_search(REQ, "Rosalind")$users
-  expect_identical(found$full_name[[1]], "Rosalind Franklin")
-  expect_true(is.na(found$email[[1]]))
-  expect_identical(found$orcid[[1]], "0000-0002-1825-0097")
-  expect_identical(api_sharing_user_search(REQ, "0000-0002-1825")$users$full_name[[1]], "Rosalind Franklin")
-
   editors <- api_get_editors(REQ)$users
-  expect_named(editors, c("user_id", "full_name", "affiliation", "email", "orcid"))
+  expect_named(editors, c("user_id", "full_name", "affiliation", "email"))
   expect_setequal(editors$full_name, c("Ada Lovelace", "Grace Hopper"))
 
   shared <- api_sharing_with(REQ)$users
-  expect_named(shared, c("user_id", "full_name", "affiliation", "email", "is_editor", "orcid"))
+  expect_named(shared, c("user_id", "full_name", "affiliation", "email", "is_editor"))
   expect_identical(shared$is_editor, c(TRUE, TRUE))
 
-  # An ORCID iD is public. What any other provider calls a person, and
-  # their whole email address, never leave the server.
+  # A whole email address, and anything of a password, never leave the server.
   everything <- paste(unlist(list(api_sharing_user_search(REQ, "lovelace")$users, editors, shared)), collapse = " ")
-  expect_no_match(everything, "sub-ada")
-  expect_no_match(everything, "issuer.test")
+  expect_no_match(everything, "$2a$", fixed = TRUE)
   expect_no_match(everything, "ada.lovelace@")
 })
 
 
 test_that("a person is found by the words of their name, in any order", {
 
-  REQ <- local_test_req(auth = "oidc")
+  REQ <- local_test_req(auth = "accounts")
   DB  <- REQ$DB
   for (name in c("Danielle Smits", "Smith Danielson", "Dana Smythe", "Samuel Daniels", "Danny Smit", "Danika Schmidt", "Dan Smitherson"))
     add_test_user(DB, name)

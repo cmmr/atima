@@ -15,7 +15,7 @@ need_of <- function (body, param) Filter(function (n) identical(n$param, param),
 
 # A server that keeps a usage record, with one person in a public project.
 local_usage_setup_needs <- function (env = parent.frame()) {
-  REQ <- local_test_req(env, auth = "oidc")
+  REQ <- local_test_req(env, auth = "accounts")
   local_fake_biom(env)
   ada        <- add_test_user(REQ$DB, "Ada Lovelace")
   project_id <- add_test_project(REQ$DB, ada, is_public = TRUE)$project_id

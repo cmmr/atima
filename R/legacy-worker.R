@@ -3,14 +3,17 @@
 #
 # A legacy source is a file made by `legacy_convert()` from the database of
 # an older atima. Its `meta` table names its format, and each format has an
-# adapter: three functions that verify an old email address and password,
-# list that account's projects, and rebuild one of them.
+# adapter: functions that verify an old email address and password, list
+# that account's projects, and rebuild one of them; and two that need no
+# password and run in the main process.
 #
 #   verify(con, email, password)  ->  NULL, or the account (with whatever
 #                                     keys the password unlocked)
 #   projects(con, account)        ->  list of list(id, title, created,
 #                                     is_editor, ...)
 #   fetch(con, project, dir)      ->  list(biom, file, depth)
+#   owned(con, email)             ->  ids of the projects it could open
+#   profile(con, email)           ->  NULL, or list(full_name, affiliation)
 #
 # The password arrives wrapped (`secret()`), is unwrapped only here, and
 # never leaves this process: results carry no password and no key, and
@@ -28,6 +31,7 @@ legacy_adapters <- function () {
       needs    = "bcrypt",
       verify   = atima2_verify,
       owned    = atima2_owned,
+      profile  = atima2_profile,
       projects = atima2_projects,
       fetch    = atima2_fetch ))
 }
@@ -103,6 +107,31 @@ work_legacy_list <- function (ctx, source, email, password) {
     projects <- adapter[['projects']](con, account)
     list(projects = lapply(projects, `[`, c("id", "title", "created", "is_editor")))
   })
+}
+
+
+#______________________________________________________________________________
+#' Check an old account for someone who signs in with it (`work_sign_in()`).
+#'
+#' An account whose password is right, but whose projects cannot be
+#' unlocked, is still a right password: it has no projects then.
+#' @return `list(verified, profile, projects)`
+#' @noRd
+legacy_account <- function (source, email, password) {
+
+  ask <- function (code) legacy_session(source, email, password, code)
+
+  found <- tryCatch(
+    expr             = ask(function (adapter, con, account)
+      list(projects = lapply(adapter[['projects']](con, account), `[`, c("id", "title", "created", "is_editor")))),
+    atima_http_error = function (e) if (identical(e[['code']], "legacy_key")) list(verified = TRUE) else stop(e) )
+
+  if (!isTRUE(found[['verified']])) return (list(verified = FALSE))
+
+  list(
+    verified = TRUE,
+    profile  = legacy_lookup(source, "profile", tolower(trimws(email))),
+    projects = found[['projects']] %||% list() )
 }
 
 

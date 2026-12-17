@@ -2,8 +2,9 @@
 // than one page: upload, save, publish, a new share link, sign in and out.
 
 import { h, fill, icon, button, serverHtml, newId, topLayer } from './dom.js';
-import { call, startSession, rememberForSignIn, ApiError } from './api.js';
+import { call, startSession, ApiError } from './api.js';
 import { dialog, confirm, notify, showError } from './widgets.js';
+import { openSignIn } from './account.js';
 import * as store from './store.js';
 
 /** Go to a page of the app. */
@@ -328,20 +329,11 @@ export async function copyText(text, what = 'Copied.') {
   catch (err) { notify('Copying is not allowed here; select the text and copy it yourself.', 'error'); }
 }
 
-/**
- * Go to the sign-in page. The server moves this browser's tabs, with their
- * working copies and unsaved changes, to the account; this tab notes its
- * session so that it takes it up again when it comes back.
- */
-export function signIn() {
-  const conf = store.get('conf');
-  rememberForSignIn(conf && conf.is_guest);
-  const here = /^\/[A-Za-z0-9-]{0,40}$/.test(window.location.pathname) ? window.location.pathname : '/';
-  window.location.assign('/auth/login?return_to=' + encodeURIComponent(here));
-}
+/** Sign in, or create an account: the forms in a window over the page. */
+export function signIn() { openSignIn(); }
 
 /**
- * After the page loads: if this tab is back from signing in with its own
+ * After the page loads: if this tab has just signed in, with its own
  * session, go back to the page it showed and say what was kept; and tell
  * the browser's other tabs, which go on under the new cookie, to take up
  * their sessions again so that they show the account.

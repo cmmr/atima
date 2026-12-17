@@ -14,8 +14,6 @@ services:
       - /loadtest/loadtest.R
       - --base
       - http://caddy
-      - --issuer
-      - http://atima:9000
       - --out
       - /loadtest/results
     volumes:

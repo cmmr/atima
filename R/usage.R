@@ -1,7 +1,7 @@
 #______________________________________________________________________________
 # Usage monitoring: what use of a shared server is recorded.
 #
-# A shared server (`auth = "oidc"`) keeps counts of its use, so that its
+# A shared server (`auth = "accounts"`) keeps counts of its use, so that its
 # administrators can say how many researchers use it, from where and for
 # what, and whether the server is still big enough (`R/usage-report.R`, the
 # "Usage" page). A local install records nothing: `usage_on()` is false
@@ -81,7 +81,7 @@ usage_env <- new.env(parent = emptyenv())
 #' Does this server record its use?
 #' @noRd
 usage_on <- function (config) {
-  identical(config[['auth']], "oidc") && !isFALSE(config[['usage']])
+  identical(config[['auth']], "accounts") && !isFALSE(config[['usage']])
 }
 
 
@@ -474,7 +474,7 @@ usage_rollup_day <- function (DB, day) {
     " WHERE usage_people.user_id = a.user_id" )
   db_query(DB, sql, "URDay8", span)
 
-  # For someone with an account: the institution their sign-in provider names.
+  # For someone with an account: the institution they gave.
   sql <- paste0(
     "UPDATE usage_people SET affiliation = u.affiliation",
     " FROM users u",

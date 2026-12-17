@@ -1,7 +1,9 @@
 // Importing projects from an older atima. The administrator has saved the
-// old installation's database; a signed-in person proves who they were
-// there with their old email address and password, and picks the projects
-// to bring over.
+// old installation's database. Someone who signs in with the email address
+// and password they had there needs none of this: their projects come over
+// by themselves, and this file only follows them (`watchImport()`). Anybody
+// else who is signed in proves who they were there with their old email
+// address and password, and picks the projects to bring over.
 //
 // The import itself runs on the server, in the background: this page hands
 // over the list and can be left. watchImport() asks how far it has come,
@@ -100,13 +102,12 @@ export async function watchImport() {
 
 
 //_____________________________________________________________________________
-// Offered at sign-in. The server noted the address the identity provider
-// gave; if that address has projects in an older installation that are not
-// in this account yet, it says so (`/api/legacy/offer`, once per sign-in).
-// The dialog starts with that address, which can be changed (an identity
-// provider may give another of the person's addresses than the one they
-// used there), asks for the old password, checks the two as the page does,
-// and hands over to the page with the list of projects shown.
+// Offered at sign-in, when the account's address had projects in an older
+// installation that did not come over, because the password there was
+// another: the server says so (`/api/legacy/offer`, once per sign-in). The
+// dialog starts with that address, which can be changed (they may have used
+// another one there), asks for the old password, checks the two as the
+// page does, and hands over to the page with the list of projects shown.
 
 let handover = null;    // {login, projects} for the page to start from
 let takeOver = null;    // the open page's way of taking a handover
@@ -141,8 +142,8 @@ export async function offerImport() {
   const picker   = all.length > 1
     ? h('select', { id: ids.source }, all.map(s => h('option', { value: s.id, selected: s.id === matched[0].id }, s.label)))
     : null;
-  // The provider's address to start with. Someone may have used another
-  // one there: it can be changed, and is checked with the password.
+  // The account's address to start with. Someone may have used another one
+  // there: it can be changed, and is checked with the password.
   const email    = h('input', { id: ids.email, type: 'email', autocomplete: 'off', spellcheck: false, value: offer.email });
   const password = h('input', { id: ids.password, type: 'password', autocomplete: 'off' });
 

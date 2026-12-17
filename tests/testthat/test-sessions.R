@@ -20,7 +20,7 @@ test_that("a first visit opens the oldest public project as a guest", {
 
   body <- response_json(resp)
   expect_named(body, c("tree", "BIOM", "PREFS", "CONF"))
-  expect_identical(body$CONF$auth, "oidc")
+  expect_identical(body$CONF$auth, "accounts")
   expect_true(body$CONF$is_guest)
   expect_false(body$CONF$is_admin)
   expect_match(body$CONF$full_name, "^Guest [0-9]+$")
@@ -400,7 +400,7 @@ test_that("a shared server tells the page who runs it and how long things are ke
   conf <- function (REQ)
     response_json(handle_request(fake_request("POST", "/api/session/init", list()), test_app(REQ)))$CONF
 
-  who <- c("auth", "user_id", "full_name", "is_guest", "is_admin", "legacy", "legacy_offer", "trash_days", "max_upload_mb", "mcp_writes", "mcp_url", "usage")
+  who <- c("auth", "user_id", "full_name", "is_guest", "is_admin", "legacy", "legacy_label", "legacy_offer", "trash_days", "max_upload_mb", "mcp_writes", "mcp_url", "usage")
 
   REQ <- local_test_req()
   add_test_project(REQ$DB, is_public = TRUE)

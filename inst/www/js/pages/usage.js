@@ -230,7 +230,7 @@ function whereCards(data) {
       rankedBars({ rows: w.networks, name: 'name', value: 'users' })),
 
     card(`Institutions of people with an account (${fmt(w.n_affiliations)})`, { name: 'institutions', rows: w.affiliations },
-      h('p.hint', 'The organisation the sign-in provider names for each active person who signed in. Guests have none.'),
+      h('p.hint', 'The institution each active person gave for their account, as they wrote it. Guests have none.'),
       rankedBars({ rows: w.affiliations, name: 'name', value: 'users' })),
 
     card('Sites that sent visitors', { name: 'referring-sites', rows: w.sites },
@@ -396,8 +396,8 @@ function reportText(data) {
   const s = data.summary;
   const places = data.range.lookup
     ? ` They came from ${plural(s.countries, 'country', 'countries')} and ${plural(s.networks, 'network')} (the organisations that own the networks they connected from)` +
-      `${s.affiliations ? `; the sign-in provider named ${plural(s.affiliations, 'institution')} for those with an account` : ''}.`
-    : (s.affiliations ? ` The sign-in provider named ${plural(s.affiliations, 'institution')} for those with an account.` : '');
+      `${s.affiliations ? `; those with an account gave ${plural(s.affiliations, 'institution')}` : ''}.`
+    : (s.affiliations ? ` Those with an account gave ${plural(s.affiliations, 'institution')}.` : '');
 
   return [
     `Between ${longDay(data.range.from)} and ${longDay(data.range.to)}, ${plural(s.active, 'person', 'people')} used ATIMA to run at least one analysis` +
@@ -439,9 +439,9 @@ export function show(container) {
 
   const conf = store.get('conf');
 
-  if (conf.auth !== 'oidc' || !conf.usage || !conf.is_admin) {
+  if (conf.auth !== 'accounts' || !conf.usage || !conf.is_admin) {
     fill(container, h('div.page.narrow', h('h1', 'Usage'),
-      h('p.empty', conf.auth !== 'oidc'
+      h('p.empty', conf.auth !== 'accounts'
         ? 'This copy of ATIMA runs on your own computer. It records nothing about how it is used, and reports nothing to anyone.'
         : !conf.usage ? 'This server does not record how it is used.' : 'This page is for the administrators of this server.')));
     return {};

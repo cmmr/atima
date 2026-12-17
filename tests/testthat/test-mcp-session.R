@@ -11,7 +11,7 @@ alpha_request <- list(steps = list(test = list(groups = "Body Site")))
 # A server with accounts and the two example projects.
 local_sessions <- function (env = parent.frame()) {
   testthat::skip_if_not(pandoc::pandoc_available(), "pandoc is not installed")
-  REQ <- local_test_req(env, auth = "oidc")
+  REQ <- local_test_req(env, auth = "accounts")
   test_seed(REQ$DB, REQ$CONFIG)
   list(REQ = REQ, DB = REQ$DB, app = test_app(REQ))
 }
@@ -361,7 +361,7 @@ test_that("an app that sends its token with its guest's session keeps the guest'
 test_that("the sign-in request of a guest's session carries a code that moves the guest's work to whoever signs in with it", {
 
   s      <- local_sessions()
-  mock   <- local_mock_issuer()
+  mock   <- local_mock_web()
   client <- local_mock_app(mock)
   id     <- mcp_open_session(s$app)
 
@@ -398,7 +398,7 @@ test_that("the sign-in request of a guest's session carries a code that moves th
   expect_identical(session_call(s$app, id, "list_projects")$status, 401L)
 
   # The code works once: Bob signing in with it gets nothing of Ada's.
-  mock$identity <- list(sub = "sub-bob", name = "Bob Babbage", email = "bob@example.org")
+  mock$person <- list(full_name = "Bob Babbage", email = "bob@example.org")
   again <- connect_app(s$app, mock, client, scope = paste("read", link))
   expect_identical(again$token$status, 200L)
   expect_no_match(again$page$body, "without signing in")
@@ -413,7 +413,7 @@ test_that("the sign-in request of a guest's session carries a code that moves th
 test_that("a link code that ran out, was cancelled, or is held by another app moves nothing", {
 
   s       <- local_sessions()
-  mock    <- local_mock_issuer()
+  mock    <- local_mock_web()
   client  <- local_mock_app(mock)
   other   <- local_mock_app(mock, client_id = "https://other.test/oauth/client.json", name = "Other App", redirect_uri = "https://other.test/callback")
   links   <- s$REQ$AUTH$oauth$links

@@ -4,7 +4,7 @@ The files here start atima behind Caddy with a nightly backup, in Docker.
 The guide is the article
 [Running a shared server](../vignettes/articles/server.Rmd)
 (published at <https://cmmr.github.io/atima/articles/server.html>): what
-you need, every setting, sign-in, a proxy in front, backups, upgrades.
+you need, every setting, accounts, a proxy in front, backups, upgrades.
 Read it before changing anything here. Nothing in this folder is specific
 to one server, and no server's own names, addresses or secrets belong in
 the repository.

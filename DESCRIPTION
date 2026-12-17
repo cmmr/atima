@@ -30,13 +30,13 @@ Config/testthat/edition: 3
 Depends:
     R (>= 4.3.0)
 Imports:
+    bcrypt,
     curl,
     DBI,
     grDevices,
     h5lite,
     httpuv,
     httr2 (>= 1.3.0),
-    jose,
     jsonlite,
     later,
     Matrix,
@@ -64,7 +64,6 @@ Remotes:
     cmmr/mieco,
     cmmr/rbiom
 Suggests:
-    bcrypt,
     Biostrings,
     jsonvalidate,
     openxlsx,

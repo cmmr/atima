@@ -76,9 +76,13 @@
 		}
 	}
 
-	# Signing in: each attempt is remembered by the server for ten minutes
-	# and calls the sign-in provider.
-	@signin path /auth/*
+	# Accounts: signing in, registering, new passwords. Checking a password
+	# costs a worker a quarter of a second. atima also limits wrong
+	# passwords and emails by itself.
+	@signin {
+		method POST
+		path /api/account/sign_in /api/account/register /api/account/forgot /api/account/verify /api/account/reset /api/account/password /api/account/email
+	}
 	rate_limit @signin {
 		zone signin {
 			key    {client_ip}

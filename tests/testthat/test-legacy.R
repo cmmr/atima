@@ -36,10 +36,13 @@ test_that("legacy_convert copies what an import needs and nothing else", {
   expect_identical(meta[['format']], "atima2")
   expect_match(meta[['source_id']], "^[a-z0-9]{20}$")
 
-  # Accounts with an email address, lower-cased; no names or affiliations.
+  # Accounts with an email address, lower-cased, whether or not they have a
+  # project; with what their account here will need.
   users <- DBI::dbGetQuery(con, "SELECT * FROM users ORDER BY user_id")
-  expect_identical(users$email, c("ada@example.org", "grace@example.org", "dot@example.org"))
-  expect_setequal(names(users), c("user_id", "email", "hashed_password", "user_key_salt", "private_key"))
+  expect_identical(users$email, c("ada@example.org", "grace@example.org", "dot@example.org", "new@example.org"))
+  expect_identical(users$full_name, c("ada Example", "grace Example", "dot Example", "new Example"))
+  expect_identical(unique(users$affiliation), "Analytical Engines")
+  expect_setequal(names(users), c("user_id", "email", "full_name", "affiliation", "hashed_password", "user_key_salt", "private_key"))
 
   # Not the deleted project (15), and not the public one (14), which only
   # an account without an email address could edit.
@@ -55,7 +58,7 @@ test_that("legacy_convert copies what an import needs and nothing else", {
   expect_false("OTU Counts" %in% objects)
 
   everything <- paste(unlist(lapply(DBI::dbListTables(con), function (t) unlist(DBI::dbGetQuery(con, sprintf("SELECT * FROM %s", t))))), collapse = " ")
-  expect_no_match(everything, "Example|Analytical Engines|Gut study|must not be copied")
+  expect_no_match(everything, "Gut study|must not be copied")
 })
 
 
@@ -123,7 +126,7 @@ test_that("legacy_convert finds tables whatever the case of their names", {
 
   file <- withr::local_tempfile(fileext = ".sqlite")
   said <- paste(capture_messages(legacy_convert(con, file)), collapse = "")
-  expect_match(said, "3 accounts, 5 projects")
+  expect_match(said, "4 accounts, 5 projects")
 })
 
 
@@ -271,7 +274,7 @@ test_that("the import routes are for people with an account", {
     expect_identical(resp$status, 403L, info = path)
   }
 
-  expect_identical(n_rows(app$DB, "legacy_attempts"), 0L)
+  expect_identical(n_rows(app$DB, "attempts"), 0L)
 
   user <- app$sign_in("Ada New")
   DBI::dbExecute(app$DB, "UPDATE users SET email = NULL WHERE user_id = ?", params = list(user$user_id))
@@ -413,7 +416,7 @@ test_that("a project is imported once, readable by rbiom, with its old level and
   # Projects that are not hers, or do not exist, are not started at all.
   resp <- ada$post("/api/legacy/start", c(ada_login(app), list(projects = list("13", "999"))))
   expect_identical(resp$status, 404L)
-  expect_identical(n_rows(app$DB, "legacy_attempts"), 0L)
+  expect_identical(n_rows(app$DB, "attempts"), 0L)
 })
 
 
@@ -438,7 +441,7 @@ test_that("a batch imports several projects, each with its own outcome", {
   expect_null(problems[['12']]$message)
 
   expect_identical(n_rows(app$DB, "legacy_imports"), 2L)
-  expect_identical(n_rows(app$DB, "legacy_attempts"), 0L)
+  expect_identical(n_rows(app$DB, "attempts"), 0L)
 
   twelve <- DBI::dbGetQuery(app$DB, "SELECT project_id FROM legacy_imports WHERE old_project = '12'")[[1]]
   biom   <- project_biom(app$REQ, twelve)
@@ -564,10 +567,10 @@ test_that("a project that cannot be imported is logged under an id, and the batc
 
 # Offered at sign-in ----------------------------------------------------------
 
-# Note a sign-in of `user` with `email`, as the OpenID Connect callback does.
-note_sign_in <- function (app, user, email = "ada@example.org", verified = TRUE) {
+# Note a sign-in of `user` with `email`, as `api_sign_in()` does.
+note_sign_in <- function (app, user, email = "ada@example.org") {
   token <- auth_token_find(app$DB, user$session$auth_token)
-  legacy_offer_note(app$REQ, token$auth_token_id, user$user_id, email, verified)
+  legacy_offer_note(app$REQ, token$auth_token_id, user$user_id, email)
 }
 
 # A server with sign-in, one public project to land on, and the legacy file.
@@ -586,98 +589,212 @@ offer_of <- function (user, args = list()) {
 }
 
 
-test_that("an email address the provider calls unverified is not looked up", {
-  expect_true(legacy_email_verified(list()))
-  expect_true(legacy_email_verified(list(email_verified = TRUE)))
-  expect_true(legacy_email_verified(list(email_verified = "true")))
-  expect_false(legacy_email_verified(list(email_verified = FALSE)))
-  expect_false(legacy_email_verified(list(email_verified = "false")))
-  expect_false(legacy_email_verified(list(email_verified = NA)))
-  expect_false(legacy_email_verified(list(email_verified = list())))
-})
+test_that("someone with a password of their own is offered their old projects, once", {
 
+  s       <- local_signin_app()
+  log     <- local_log()
+  browser <- test_browser(s$app)
+  add_test_account(s$DB, "Ada Lovelace", "ada@example.org")
 
-test_that("signing in offers the projects of the provider's address, once", {
-
-  s    <- local_signin_app()
-  mock <- local_mock_issuer()
-  log  <- local_log()
-
-  open_tab <- function (cookies) {
-    init <- handle_request(fake_request("POST", "/api/session/init", list(), list(auth_token = cookies$auth_token)), s$app)
-    expect_identical(init$status, 200L)
-    session <- list(auth_token = cookies$auth_token, session_key = init$headers[["x-session-key"]])
-    list(
-      conf  = response_json(init)$CONF,
-      offer = function (args = list()) handle_request(fake_request("POST", "/api/legacy/offer", args, session), s$app),
-      post  = function (path, args) handle_request(fake_request("POST", path, args, session), s$app) )
-  }
-
-  # The provider gives "Ada@Example.org": ada had projects 11, 12 and 17
-  # (15 was deleted, and 14 was public).
-  cookies <- sign_in_through(s$app, mock)$cookies
-  tab     <- open_tab(cookies)
-  expect_true(tab$conf$legacy_offer)
+  # ada had projects 11, 12 and 17 there (15 was deleted, 14 was public).
+  resp <- browser$sign_in("ada@example.org")
+  expect_identical(response_json(resp), list(signed_in = TRUE, created = FALSE, importing = 0L))
+  expect_true(browser$conf()$legacy_offer)
 
   # No address can be asked about: the route takes none.
-  expect_identical(tab$offer(list(email = "grace@example.org"))$status, 400L)
+  expect_identical(browser$post("/api/legacy/offer", list(email = "grace@example.org"))$status, 400L)
 
-  body <- response_json(tab$offer())
+  body <- response_json(browser$post("/api/legacy/offer"))
   expect_identical(body$email, "ada@example.org")
   expect_identical(body$sources, list(list(id = names(s$REQ$CONFIG$legacy), label = "Old ATIMA", count = 3L)))
 
   # Once per sign-in: asked again, or in another tab, there is nothing.
-  expect_identical(response_json(tab$offer())$sources, list())
-  expect_false(open_tab(cookies)$conf$legacy_offer)
+  expect_identical(response_json(browser$post("/api/legacy/offer"))$sources, list())
+  expect_false(test_browser(s$app, browser$session$auth_token)$data$CONF$legacy_offer)
 
   # Nothing was counted against the wrong-password limit; a wrong password
   # given in the dialog counts as before.
-  expect_identical(n_rows(s$DB, "legacy_attempts"), 0L)
-  wrong <- tab$post("/api/legacy/list", list(source = names(s$REQ$CONFIG$legacy), email = "ada@example.org", password = "a guess"))
+  expect_identical(n_rows(s$DB, "attempts"), 0L)
+  wrong <- browser$post("/api/legacy/list", list(source = names(s$REQ$CONFIG$legacy), email = "ada@example.org", password = "a guess"))
   expect_identical(wrong$status, 400L)
-  expect_identical(n_rows(s$DB, "legacy_attempts"), 2L)
+  expect_identical(n_rows(s$DB, "attempts"), 2L)
 
   # The address is not written to the log.
   expect_true(length(log()) > 0)
   expect_false(any(grepl("ada@example.org", readLines(getOption("atima.log")), ignore.case = TRUE)))
 
   # Signing in again offers it again.
-  again <- open_tab(sign_in_through(s$app, mock)$cookies)
-  expect_true(again$conf$legacy_offer)
-  expect_length(response_json(again$offer())$sources, 1L)
-})
-
-
-test_that("no offer without a verified address, or for an address with no projects there", {
-
-  s    <- local_signin_app()
-  mock <- local_mock_issuer()
-
-  conf_after <- function () {
-    cookies <- sign_in_through(s$app, mock)$cookies
-    init    <- handle_request(fake_request("POST", "/api/session/init", list(), list(auth_token = cookies$auth_token)), s$app)
-    response_json(init)$CONF
-  }
-
-  mock$identity$email_verified <- FALSE
-  expect_false(conf_after()$legacy_offer)
-
-  mock$identity$email_verified <- "false"
-  expect_false(conf_after()$legacy_offer)
-
-  # A provider that sends no address (ORCID).
-  mock$identity$email_verified <- NULL
-  mock$identity$email          <- NULL
-  expect_false(conf_after()$legacy_offer)
-
-  expect_length(ls(legacy_offers(s$REQ$LEGACY)), 0L)
+  again <- test_browser(s$app)
+  again$sign_in("ada@example.org")
+  expect_true(again$conf()$legacy_offer)
+  expect_length(response_json(again$post("/api/legacy/offer"))$sources, 1L)
 
   # No legacy source: nothing is noted.
   s$REQ$CONFIG$legacy <- list()
   s$app$config        <- s$REQ$CONFIG
-  mock$identity$email <- "Ada@Example.org"
-  expect_false(conf_after()$legacy_offer)
-  expect_length(ls(legacy_offers(s$REQ$LEGACY)), 0L)
+  browser <- test_browser(s$app)
+  browser$sign_in("ada@example.org")
+  expect_false(browser$conf()$legacy_offer)
+})
+
+
+# Signing in with an old account ----------------------------------------------
+
+# Let a user's background import run to its end; returns {old id: state}.
+import_done <- function (s, browser, seconds = 120) {
+  user_id  <- browser$conf()$user_id
+  deadline <- Sys.time() + seconds
+  while (legacy_active(legacy_batch(s$REQ$LEGACY, user_id))) {
+    later::run_now(timeoutSecs = 0.05)
+    if (Sys.time() > deadline) stop("The import did not finish.")
+  }
+  later::run_now()
+  states(response_json(browser$post("/api/legacy/status")))
+}
+
+test_that("an atima 2 account signs in here, and its projects come over by themselves", {
+
+  skip_if_not(pandoc::pandoc_available(), "pandoc is not installed")
+
+  s       <- local_signin_app()
+  log     <- local_log()
+  browser <- test_browser(s$app)
+  guest   <- browser$data$CONF$user_id
+  mine    <- add_test_project(s$DB, guest, "Uploaded as a guest")$project_id
+
+  # A wrong password makes nothing, and is answered as for no account.
+  wrong  <- browser$sign_in("ada@example.org", "a guess")
+  nobody <- browser$sign_in("nobody@example.org", "a guess")
+  expect_identical(wrong$status, 400L)
+  expect_identical(response_json(wrong)$error$message, response_json(nobody)$error$message)
+  expect_identical(n_rows(s$DB, "users"), 1L)
+
+  resp <- browser$sign_in(" Ada@Example.org", legacy_password("ada"))
+  expect_identical(resp$status, 200L)
+  expect_identical(response_json(resp), list(signed_in = TRUE, created = TRUE, importing = 3L))
+
+  # The account has what it had there, and the old password works on.
+  conf <- browser$conf()
+  expect_false(conf$is_guest)
+  expect_identical(conf$full_name, "ada Example")
+  details <- response_json(browser$post("/api/account/details"))
+  expect_identical(details, list(full_name = "ada Example", affiliation = "Analytical Engines", email = "ada@example.org", has_password = TRUE))
+  stored <- db_query(s$DB, "SELECT password FROM users WHERE user_id = ?", "T1", list(conf$user_id))
+  expect_true(password_matches(legacy_password("ada"), stored))
+
+  # What the guest had is hers.
+  expect_identical(project_access(s$DB, mine, conf$user_id), "editor")
+
+  # Two projects arrive; the third is damaged.
+  expect_identical(import_done(s, browser), c(`11` = "imported", `12` = "imported", `17` = "failed"))
+  titles <- db_query(s$DB, "SELECT title FROM projects JOIN permissions USING (project_id) WHERE user_id = ? ORDER BY title", "T2", list(conf$user_id))
+  expect_identical(titles, c("Fractions", "Gut study", "Uploaded as a guest"))
+
+  # Nothing is left to do, nor to offer, at the next sign-in: not even what
+  # she deleted here since, or what could not be read.
+  db_query(s$DB, "UPDATE projects SET deleted_utc = CURRENT_TIMESTAMP WHERE title = 'Fractions'", "T3")
+  again <- test_browser(s$app)
+  expect_identical(response_json(again$sign_in("ada@example.org", legacy_password("ada"))), list(signed_in = TRUE, created = FALSE, importing = 0L))
+  expect_false(again$conf()$legacy_active %||% FALSE)
+  expect_identical(response_json(again$post("/api/legacy/offer"))$sources, list())
+  expect_identical(n_rows(s$DB, "legacy_imports"), 2L)
+
+  # Sharing carries over: grace could view project 11.
+  grace <- test_browser(s$app)
+  expect_identical(response_json(grace$sign_in("grace@example.org", legacy_password("grace")))$importing, 2L)
+  expect_identical(import_done(s, grace), c(`13` = "imported", `11` = "added"))
+
+  # Neither password nor address is in the log, and nothing is counted but
+  # the two wrong guesses.
+  text <- paste(readLines(getOption("atima.log")), collapse = "\n")
+  for (word in c(legacy_password("ada"), legacy_password("grace"), "ada@example.org"))
+    expect_no_match(text, word, fixed = TRUE)
+  expect_identical(n_rows(s$DB, "attempts"), 6L)
+})
+
+
+test_that("an import that a restart cut short goes on at the next sign-in", {
+
+  skip_if_not(pandoc::pandoc_available(), "pandoc is not installed")
+
+  s       <- local_signin_app()
+  browser <- test_browser(s$app)
+  expect_identical(response_json(browser$sign_in("ada@example.org", legacy_password("ada")))$importing, 3L)
+
+  # The restart: whatever was running is forgotten.
+  while (!later::loop_empty() && n_rows(s$DB, "legacy_imports") == 0) later::run_now(0.05)
+  batch <- legacy_batch(s$REQ$LEGACY, browser$conf()$user_id)
+  for (id in names(batch$items)) if (batch$items[[id]]$state == "queued") batch$items[[id]]$state <- "lost"
+  while (!later::loop_empty()) later::run_now(0.05)
+  rm(list = ls(s$REQ$LEGACY), envir = s$REQ$LEGACY)
+  done <- n_rows(s$DB, "legacy_imports")
+  expect_lt(done, 2L)
+
+  again <- test_browser(s$app)
+  expect_identical(response_json(again$sign_in("ada@example.org", legacy_password("ada"))), list(signed_in = TRUE, created = FALSE, importing = 3L - done))
+  import_done(s, again)
+  expect_identical(n_rows(s$DB, "legacy_imports"), 2L)
+})
+
+
+test_that("cancelled projects do not come back at the next sign-in", {
+
+  s       <- local_signin_app()
+  browser <- test_browser(s$app)
+  browser$sign_in("ada@example.org", legacy_password("ada"))
+  expect_identical(states(response_json(browser$post("/api/legacy/cancel"))), c(`11` = "cancelled", `12` = "cancelled", `17` = "cancelled"))
+
+  again <- test_browser(s$app)
+  expect_identical(response_json(again$sign_in("ada@example.org", legacy_password("ada")))$importing, 0L)
+})
+
+
+test_that("an old account without projects, and one whose projects cannot be unlocked, sign in too", {
+
+  s <- local_signin_app()
+
+  fresh <- test_browser(s$app)
+  expect_identical(response_json(fresh$sign_in("new@example.org", legacy_password("new"))), list(signed_in = TRUE, created = TRUE, importing = 0L))
+  expect_identical(fresh$conf()$full_name, "new Example")
+
+  # The private key does not open: the account comes over, its projects not.
+  broken <- withr::local_tempfile(fileext = ".sqlite")
+  file.copy(legacy_file, broken)
+  con <- DBI::dbConnect(RSQLite::SQLite(), broken)
+  DBI::dbExecute(con, "UPDATE users SET private_key = (SELECT private_key FROM users WHERE email = 'ada@example.org') WHERE email = 'grace@example.org'")
+  # ...and a file from an earlier legacy_convert(), without names.
+  DBI::dbExecute(con, "ALTER TABLE users DROP COLUMN full_name")
+  DBI::dbExecute(con, "ALTER TABLE users DROP COLUMN affiliation")
+  DBI::dbDisconnect(con)
+  s$REQ$CONFIG$legacy <- legacy_register(c("Old ATIMA" = broken))
+  s$app$config        <- s$REQ$CONFIG
+
+  grace <- test_browser(s$app)
+  expect_identical(response_json(grace$sign_in("grace@example.org", legacy_password("grace"))), list(signed_in = TRUE, created = TRUE, importing = 0L))
+  expect_identical(grace$conf()$full_name, "grace")
+})
+
+
+test_that("registering or resetting the password says what becomes of an old account", {
+
+  s       <- local_signin_app()
+  box     <- local_mailbox()
+  browser <- test_browser(s$app)
+
+  browser$post("/api/account/register", list(email = "ada@example.org", full_name = "Ada L", affiliation = "Elsewhere", password = test_password))
+  expect_match(box$last()$text, "also has an account in Old ATIMA")
+
+  # The old password is forgotten: a new one, with the old name.
+  browser$post("/api/account/forgot", list(email = "ada@example.org"))
+  expect_match(box$last()$text, "You have an account in Old ATIMA")
+  link <- box$link()
+  expect_identical(link$page, "reset")
+  resp <- browser$post("/api/account/reset", list(token = link$token, password = test_password))
+  expect_identical(response_json(resp), list(signed_in = TRUE, created = TRUE, importing = 0L))
+  expect_identical(browser$conf()$full_name, "ada Example")
+
+  # Her projects are locked with the old one, which is asked for.
+  expect_identical(response_json(browser$post("/api/legacy/offer"))$sources[[1]]$count, 3L)
 })
 
 
@@ -690,7 +807,7 @@ test_that("the offer counts only projects the person does not have here yet", {
   # An address with no account there, or one that cannot be read.
   note_sign_in(app, ada, "nobody@example.org")
   expect_identical(offer_of(ada)$sources, list())
-  expect_identical(legacy_owned(list(path = tempfile(), format = "atima2"), "ada@example.org"), character(0))
+  expect_null(legacy_lookup(list(path = tempfile(), format = "atima2"), "owned", "ada@example.org"))
 
   # Project 11 imported by ada, 12 imported by someone else and shared with
   # her: only 17 is left.
@@ -768,7 +885,7 @@ test_that("five wrong passwords lock the person out for a while", {
   expect_identical(ada$post("/api/legacy/start", c(ada_login(app), list(projects = list("11"))))$status, 429L)
 
   # Refused requests are not counted on top.
-  expect_identical(n_rows(app$DB, "legacy_attempts"), 10L)
+  expect_identical(n_rows(app$DB, "attempts"), 10L)
 
   # The old account is locked for everyone, whoever asks.
   other <- app$sign_in("Someone Else")
@@ -776,7 +893,7 @@ test_that("five wrong passwords lock the person out for a while", {
   expect_identical(other$post("/api/legacy/list", grace_login(app))$status, 200L)
 
   # Fifteen minutes later.
-  DBI::dbExecute(app$DB, "UPDATE legacy_attempts SET attempt_utc = datetime('now', '-16 minutes')")
+  DBI::dbExecute(app$DB, "UPDATE attempts SET attempt_utc = datetime('now', '-16 minutes')")
   expect_identical(ada$post("/api/legacy/list", ada_login(app))$status, 200L)
 })
 
@@ -789,18 +906,18 @@ test_that("a right password is not counted, and old counts are forgotten", {
   for (i in 1:4)
     ada$post("/api/legacy/list", list(source = app$source, email = "ada@example.org", password = "a guess"))
 
-  expect_identical(n_rows(app$DB, "legacy_attempts"), 8L)
+  expect_identical(n_rows(app$DB, "attempts"), 8L)
 
   for (i in 1:3) expect_identical(ada$post("/api/legacy/list", ada_login(app))$status, 200L)
-  expect_identical(n_rows(app$DB, "legacy_attempts"), 8L)
+  expect_identical(n_rows(app$DB, "attempts"), 8L)
 
   # No email address is kept, only a hash of it.
-  subjects <- DBI::dbGetQuery(app$DB, "SELECT DISTINCT subject FROM legacy_attempts")[[1]]
+  subjects <- DBI::dbGetQuery(app$DB, "SELECT DISTINCT subject FROM attempts")[[1]]
   expect_true(all(grepl("^(user:[0-9]+|account:[0-9a-f]{64})$", subjects)))
 
-  DBI::dbExecute(app$DB, "UPDATE legacy_attempts SET attempt_utc = datetime('now', '-2 days')")
+  DBI::dbExecute(app$DB, "UPDATE attempts SET attempt_utc = datetime('now', '-2 days')")
   ada$post("/api/legacy/list", ada_login(app))
-  expect_identical(n_rows(app$DB, "legacy_attempts"), 0L)
+  expect_identical(n_rows(app$DB, "attempts"), 0L)
 })
 
 

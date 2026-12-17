@@ -12,7 +12,7 @@ alpha_request <- list(steps = list(test = list(groups = "Body Site")))
 
 local_guests <- function (env = parent.frame()) {
   testthat::skip_if_not(pandoc::pandoc_available(), "pandoc is not installed")
-  REQ <- local_test_req(env, auth = "oidc")
+  REQ <- local_test_req(env, auth = "accounts")
   test_seed(REQ$DB, REQ$CONFIG)
   list(REQ = REQ, DB = REQ$DB, app = test_app(REQ))
 }
@@ -404,7 +404,7 @@ test_that("a token with a guest_id brings the guest's work to the account, once;
 test_that("the sign-in request of a guest named by guest_id carries the code that moves its work", {
 
   s      <- local_guests()
-  mock   <- local_mock_issuer()
+  mock   <- local_mock_web()
   client <- local_mock_app(mock)
 
   gid   <- guest_result(s$app, "keep_result", list(project = "hmp50", page = "alpha", request = alpha_request, caption = "From the guest"))$structuredContent$guest_id

@@ -4,8 +4,8 @@
 // share link, for people who have signed in. (Export is the save button's
 // menu's: `js/save.js`.)
 //
-// Names, affiliations, email addresses and ORCID iDs come from the
-// identity provider: they are inserted as text.
+// Names, affiliations and email addresses are what people typed: they are
+// inserted as text.
 
 import { h, fill, button, copyButton, debounce } from '../dom.js';
 import { call } from '../api.js';
@@ -13,18 +13,12 @@ import { confirm, showError, spinner } from '../widgets.js';
 import { newShareLink, publishProject, copyText, projectUrl, signIn, busy } from '../actions.js';
 import * as store from '../store.js';
 
-/** What tells two people of the same name apart: a partly hidden email, or an ORCID iD. */
-function identifier(user) {
-  if (user.orcid) return h('span.user-id', 'ORCID ', user.orcid);
-  if (user.email) return h('span.user-id', user.email);
-  return null;
-}
-
 function person(user) {
   return h('div.person',
     h('strong', user.full_name),
     user.affiliation ? h('span', user.affiliation) : null,
-    identifier(user));
+    // Partly hidden: what tells two people of the same name apart.
+    user.email ? h('span.user-id', user.email) : null);
 }
 
 /** The public address of a public project, a row with no more words than it needs; null for any other. */

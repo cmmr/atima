@@ -84,13 +84,13 @@ async function send(path, { body = {}, form = null, signal = null, keepalive = f
   return data;
 }
 
-// Where this tab was when it left to sign in (`signIn()` in actions.js):
-// its session key, the page it showed, and whether it was a guest. Kept in
-// sessionStorage, which is this tab's own and lasts while it goes to the
-// sign-in provider and back. Read once, by the first session start.
+// Where this tab was when it signed in (`arrive()` in account.js): its
+// session key, the page it showed, and whether it was a guest. Kept in
+// sessionStorage, which is this tab's own and lasts while its page loads
+// again. Read once, by the first session start.
 const RESUME_KEY = 'atima.resume';
 
-/** Remember this tab's session for when it comes back from signing in. */
+/** Remember this tab's session for when its page loads again, signed in. */
 export function rememberForSignIn(guest) {
   const key = store.get('sessionKey');
   if (!key) return;
@@ -111,11 +111,11 @@ function takeRemembered() {
 /**
  * Start this tab's session. The server decides who the browser is (by its
  * cookie) and which project to open (the key in the address, else the last
- * one viewed, else the first public one). A tab back from signing in, or
+ * one viewed, else the first public one). A tab that just signed in, or was
  * told that another tab signed in (`resume`), takes up its own session
  * again: the server moved it to the new cookie, working copy and all, and
  * the answer says `resumed`. The answer also carries `remembered`, what
- * the tab had noted before it left.
+ * the tab had noted before its page loaded again.
  */
 export function startSession({ resume = null } = {}) {
   if (!starting) {

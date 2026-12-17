@@ -44,7 +44,7 @@
 # (`mcp_identify()`). With `auth = "none"` it is the local owner;
 # `check_host()` and `check_origin()` in `R/auth.R` apply to the route as to
 # every route, which is what the specification asks of a local server
-# against DNS rebinding. With `auth = "oidc"` it is the user of the bearer
+# against DNS rebinding. With `auth = "accounts"` it is the user of the bearer
 # token in the `Authorization` header (`R/oauth.R`); a request with a token
 # that is not valid is answered 401 with a `WWW-Authenticate` header, which
 # is how an app learns where to sign in. Signing in is optional, as it is
@@ -527,7 +527,7 @@ mcp_dispatch <- function (REQ, msg) {
           X      = mcp_tools(REQ[['CONFIG']], REQ[['CALLER']]),
           FUN    = tool_definition,
           caller = REQ[['CALLER']],
-          guests = identical(REQ[['CONFIG']][['auth']], "oidc") )) ))
+          guests = identical(REQ[['CONFIG']][['auth']], "accounts") )) ))
     },
 
     "tools/call" = mcp_call_tool(REQ, msg),

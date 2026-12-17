@@ -3,7 +3,7 @@
 //
 // "Privacy and terms": what a shared server keeps about the people who use
 // it, who can see what, and the terms of use. Only shown on a server with
-// accounts (auth = "oidc"); a local install has nobody to tell.
+// accounts (auth = "accounts"); a local install has nobody to tell.
 //
 // The text ships with the package, and other labs run it, so it describes
 // what the software does and names nobody. Who runs this server and how to
@@ -13,7 +13,8 @@
 // Each statement was checked against the code when it was written. When the
 // behaviour changes, change the sentence: R/cleanup.R (what is deleted and
 // when), R/access.R (who can see what), R/permissions.r (what other users
-// are shown), R/auth-oidc.R (what comes from the provider), R/router.R
+// are shown), R/accounts.R and
+// inst/sql/020_accounts.sql (what an account is), R/router.R
 // `request_done()` and R/errors.R `error_report()` (what is logged),
 // R/usage.R and inst/sql/008_usage.sql (what use is recorded), and for AI
 // apps the files named above that section.
@@ -39,7 +40,7 @@ export function show(container) {
 
   const conf = store.get('conf');
 
-  if (conf.auth !== 'oidc') {
+  if (conf.auth !== 'accounts') {
     fill(container, h('div.page.narrow', h('h1', 'Privacy and terms'),
       h('p.empty', 'This copy of ATIMA runs on your own computer. Your data stays on it, and there is nobody else to share it with.')));
     return {};
@@ -62,13 +63,14 @@ export function show(container) {
       list(
         ['Your data. The files you upload, and what ATIMA makes from them: the saved project (its title, description and a rarefied copy of the counts), ',
          'your working copy while you have changes that are not saved, results kept so that they need not be computed twice, and the figures and exports you ask for.'],
-        ['Who you are, if you sign in. Your name, your email address and your affiliation if the sign-in provider sends them, and the provider\'s identifier for you. ',
-         'They are received from the sign-in provider each time you sign in. ATIMA keeps no passwords, and never sees the one you use with the provider.'],
+        ['Who you are, if you create an account: your name, your institution and your email address, as you typed them. You can change them under "My account". ',
+         'Your password is stored only in a form from which it cannot be read back.'],
         'What you can open. Which projects you have access to, who gave you that access, and when you last opened each project.',
         'Your open browser tabs. For each one, the network address the server saw it come from and the time it was last heard from.'),
-      h('p', 'One cookie identifies your browser, so that the server knows which projects are yours. A second cookie exists only while you are signing in, for ten minutes at most. ',
-        'There are no advertising or tracking cookies, and the pages of this server load nothing from other sites. ',
-        'Signing in takes your browser to the sign-in provider, which has terms of its own.')),
+      h('p', 'One cookie identifies your browser, so that the server knows which projects are yours. ',
+        'There are no advertising or tracking cookies, and the pages of this server load nothing from other sites.'),
+      h('p', 'Your email address is used to sign you in, to confirm that it is yours, to send you a link when you forget your password, and to tell you when your password or address was changed. ',
+        'Wrong passwords and requests for an email are counted for a day, by network address, to stop people from guessing.')),
 
     section('If you do not sign in',
       h('p', 'You can use this server without signing in. What you upload is then tied to the cookie in your browser. ',
@@ -77,7 +79,8 @@ export function show(container) {
 
     section('How long things are kept',
       list(
-        `Changes you have not saved are deleted when their browser tab has been closed, or not heard from, for ${sessionTime}. Signing in or out also discards them.`,
+        `Changes you have not saved are deleted when their browser tab has been closed, or not heard from, for ${sessionTime}. Signing out also discards them.`,
+        'An account is kept until whoever runs this server is asked to remove it. The details of someone who registered and never confirmed their address are deleted after a day.',
         `Figures and exports are temporary files. They are deleted ${sessionTime} after they were made.`,
         'Saved projects of people who have signed in are kept until they are deleted. A project is erased once nobody has it among their own projects and it is not public.',
         `A project that somebody deletes is kept for ${count(conf.trash_days, 'day')}, during which the people who could edit it can restore it, and is then erased.`,
@@ -91,7 +94,7 @@ export function show(container) {
         ['Sharing by name. If you have signed in, you can give other people who have signed in view or edit access to a project. ',
          'People who can edit a project can change it, share it and publish it. People who can view it can let others view it.'],
         ['Being found. Anyone who has signed in can search for other people who have signed in, in order to share with them. ',
-         'They see your name, your affiliation, and your email address with most of it hidden; for someone who signs in with ORCID, the ORCID iD in place of an email address.'],
+         'They see your name, your institution, and your email address with most of it hidden.'],
         ['The administrators of this server cannot open your private projects in the app. ',
          'Whoever runs the server can reach everything that is stored on it.'])),
 
@@ -108,7 +111,7 @@ export function show(container) {
       h('p', 'The server writes a line to its log for every request: what kind of request it was, whether it succeeded, how long it took, and the number that stands for the user. ',
         'It does not log what requests contain: not your files, your settings or your results. ',
         'When a request fails, technical details of the error are logged too, and these can include values from that request. ',
-        'Signing in and signing out are logged, and so are connecting and disconnecting an AI app and each change an app makes.')),
+        'Signing in, signing out, and changes of a password or address are logged, without the address, and so are connecting and disconnecting an AI app and each change an app makes.')),
 
     // Checked against R/usage.R: `usage_write()` (what is written),
     // `usage_visitor_hash()` (the daily hash), `usage_expire()` (how long),
@@ -123,7 +126,7 @@ export function show(container) {
         ['Where you came from. When you open the site: the country and the organisation that owns the network you connected from (such as a university or an internet provider), ',
          'looked up from your network address in a file on this server, and the address of the page that linked you here if you followed a link from another site. ',
          'The network address itself is not kept with these counts.'],
-        ['If you have signed in, the organisation your sign-in provider names for you is counted with the number that stands for you.'],
+        ['If you have an account, the institution you gave is counted with the number that stands for you.'],
         ['Requests without a cookie, such as a download by link from a script, are counted by a code made from the network address, the name of the program and a secret that is replaced every day and never stored. ',
          'The code cannot be turned back into an address, and is deleted after two days.'],
         [`How long. The record of single actions and visits is deleted after ${count(conf.usage_months, 'month')}. Daily counts made from it are kept: `,
@@ -165,8 +168,9 @@ export function show(container) {
          'With projects from other people, including public ones, let an app change things only if it asks you first.'])),
 
     conf.legacy ? section('Importing from an older ATIMA',
-      h('p', 'If you import your projects from an older ATIMA, the email address and password you type are used to find your old projects and to decrypt them. ',
-        'The password is held in memory only while your import runs. It is never stored and never written to the log.')) : null,
+      h('p', 'If you had an account in an older ATIMA, you can sign in here with its email address and password. Your name, institution and projects there are then copied to an account here. ',
+        'The same happens for single projects when you import them yourself. The password is used to find your old projects and to decrypt them. ',
+        'The password is held in memory only while your import runs. It is never written to the log, and stored only as any password here is, in a form from which it cannot be read back.')) : null,
 
     section('Terms of use',
       list(

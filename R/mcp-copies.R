@@ -360,7 +360,7 @@ mcp_copy_tools <- function (project) {
         "have one. Calling this asks the app to sign in: it answers with the server's sign-in request, which the app",
         "takes the person through." ),
       permission  = "session",
-      modes       = "oidc" ) )
+      modes       = "accounts" ) )
 }
 
 

@@ -36,7 +36,7 @@ function when(utc, { time = false } = {}) {
 export function show(container) {
 
   const conf   = store.get('conf');
-  const shared = conf.auth === 'oidc';
+  const shared = conf.auth === 'accounts';
   const title  = shared ? 'Connected apps' : 'AI apps';
 
   if (shared && conf.is_guest) {

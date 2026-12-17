@@ -1,21 +1,23 @@
 #______________________________________________________________________________
 #' Save an atima 2 database for importing
 #'
-#' Copies what the "Import from an older atima" page needs out of an
-#' atima 2 database (MariaDB or MySQL) into one SQLite file, to be named in
-#' the `legacy` setting of [run()]. The old database is only read.
+#' Copies the accounts and projects of an atima 2 database (MariaDB or
+#' MySQL) into one SQLite file, to be named in the `legacy` setting of
+#' [run()]. People then sign in with the email address and password they had
+#' in atima 2, and their account and projects come over. The old database is
+#' only read.
 #'
 #' The file holds, for every account with an email address: the email
-#' address, the bcrypt hash of the password, and the account's encrypted
-#' private key; and for every project that was not deleted: who could open
+#' address, the name and affiliation, the bcrypt hash of the password, and
+#' the account's encrypted private key; and for every project that was not
+#' deleted: who could open
 #' it, and its BIOM file, metadata, taxonomy, tree, name and rarefaction
 #' depth, each still encrypted exactly as atima 2 stored it. Nothing is
 #' decrypted, so the file is as sensitive as the old database and no more:
 #' a project in it can only be read with the password of someone who had
-#' access to it. Names, affiliations, sessions, sign-in tokens and cached
-#' results are left out. People who could only view a public project of
-#' the old site are not listed for it, since everyone had every public
-#' project.
+#' access to it. Sessions, sign-in tokens and cached results are left out.
+#' People who could only view a public project of the old site are not
+#' listed for it, since everyone had every public project.
 #'
 #' @section Converting again:
 #' While the old site is still in use, its database can be converted again
@@ -44,7 +46,7 @@
 #' atima::legacy_convert(con, "atima2.sqlite")
 #' DBI::dbDisconnect(con)
 #'
-#' atima::run(auth = "oidc", legacy = c("ATIMA 2" = "atima2.sqlite"))
+#' atima::run(auth = "accounts", legacy = c("ATIMA 2" = "atima2.sqlite"))
 #' }
 legacy_convert <- function (con, file) {
 
@@ -75,7 +77,7 @@ legacy_convert <- function (con, file) {
   message("Reading accounts")
 
   users <- dbGetQuery(con, paste(
-    "SELECT `UserID`, `Email Address`, `Hashed Password`, `User Key Salt`, `Private Key`",
+    "SELECT `UserID`, `Email Address`, `Full Name`, `Affiliation`, `Hashed Password`, `User Key Salt`, `Private Key`",
     "FROM", t_users,
     "WHERE `Email Address` IS NOT NULL AND `Hashed Password` IS NOT NULL AND `User Key Salt` IS NOT NULL" ))
 
@@ -83,9 +85,11 @@ legacy_convert <- function (con, file) {
     stringsAsFactors = FALSE,
     user_id         = id(users[[1]]),
     email           = tolower(trimws(users[[2]])),
-    hashed_password = users[[3]],
-    user_key_salt   = users[[4]],
-    private_key     = users[[5]] )
+    full_name       = as.character(users[[3]]),
+    affiliation     = as.character(users[[4]]),
+    hashed_password = users[[5]],
+    user_key_salt   = users[[6]],
+    private_key     = users[[7]] )
 
   users <- users[nzchar(users[['email']]) & !duplicated(users[['email']]), , drop = FALSE]
 
@@ -118,8 +122,9 @@ legacy_convert <- function (con, file) {
     perms[['project_id']] %in% projects[['project_id']] &
     (perms[['is_editor']] == 1L | !perms[['project_id']] %in% public), , drop = FALSE]
 
+  # Every account is kept, also one without projects: its owner can still
+  # sign in with it.
   projects <- projects[projects[['project_id']] %in% perms[['project_id']], , drop = FALSE]
-  users    <- users[users[['user_id']] %in% perms[['user_id']], , drop = FALSE]
 
   out <- dbConnect(SQLite(), dbname = file)
   ok  <- FALSE
@@ -132,7 +137,8 @@ legacy_convert <- function (con, file) {
   for (sql in c(
     "CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)",
     "CREATE TABLE users (
-       user_id INTEGER PRIMARY KEY, email TEXT NOT NULL UNIQUE, hashed_password TEXT NOT NULL,
+       user_id INTEGER PRIMARY KEY, email TEXT NOT NULL UNIQUE, full_name TEXT NULL, affiliation TEXT NULL,
+       hashed_password TEXT NOT NULL,
        user_key_salt TEXT NOT NULL, private_key TEXT NOT NULL)",
     "CREATE TABLE projects (project_id INTEGER PRIMARY KEY, created TEXT NULL)",
     "CREATE TABLE permissions (

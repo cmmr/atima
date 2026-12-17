@@ -60,7 +60,7 @@ export function on(keys, fn) {
 export function hasAccount() { return !!state.conf && !state.conf.is_guest; }
 
 /** Does this server have accounts at all? */
-export function hasAccounts() { return !!state.conf && state.conf.auth === 'oidc'; }
+export function hasAccounts() { return !!state.conf && state.conf.auth === 'accounts'; }
 
 
 /**

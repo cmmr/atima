@@ -55,22 +55,56 @@ route_table <- function () {
 
 
     #__________________________________________________________________________
-    # Signing in and out. These only exist when the server has accounts.
-    # The two GET routes are pages the browser itself goes to, on the way to
-    # and from the identity provider (`R/auth-oidc.R`).
+    # Accounts (`R/accounts.R`). These only exist when the server has them.
+    # Passwords are checked by a worker; `arg_secret()` keeps them, and the
+    # tokens of the links sent by email, out of logs and errors. The routes
+    # need the caller's tab session, which a guest has too and another web
+    # site cannot use, so nobody can be signed in from elsewhere.
 
-    route("GET /auth/login", "auth_login", "public", "fast", modes = "oidc", html = TRUE, args = list(
-      return_to = arg_string(max = 100L, default = "/") )),
+    route("POST /api/account/sign_in", "api_sign_in", "session", "compute", modes = "accounts", args = list(
+      email    = arg_email(),
+      password = arg_secret(min = 1L, max = 200L) )),
 
-    route("GET /auth/callback", "auth_callback", "public", "fast", modes = "oidc", html = TRUE, strict = FALSE, args = list(
-      code              = arg_string(max = 4000L, optional = TRUE),
-      state             = arg_string(max = 200L,  optional = TRUE),
-      error             = arg_string(max = 200L,  optional = TRUE),
-      error_description = arg_string(max = 2000L, optional = TRUE) )),
+    route("POST /api/account/register", "api_account_register", "session", "compute", modes = "accounts", args = list(
+      email       = arg_email(),
+      full_name   = arg_string(max = 100L),
+      affiliation = arg_string(max = 100L),
+      password    = arg_secret(min = 1L, max = 200L) )),
 
-    route("POST /api/account/sign_out", "api_sign_out", "session", "fast", modes = "oidc"),
+    route("POST /api/account/forgot", "api_account_forgot", "session", "fast", modes = "accounts", args = list(
+      email = arg_email() )),
 
-    route("POST /api/account/details", "api_account_details", "session", "fast", account = TRUE, modes = "oidc"),
+    # The links sent by email: what one is for, and using it.
+    route("POST /api/account/link", "api_account_link", "session", "fast", modes = "accounts", args = list(
+      token = arg_secret(min = 1L, max = 100L) )),
+
+    route("POST /api/account/verify", "api_account_verify", "session", "compute", modes = "accounts", args = list(
+      token    = arg_secret(min = 1L, max = 100L),
+      password = arg_secret(min = 1L, max = 200L) )),
+
+    route("POST /api/account/verify_email", "api_account_verify_email", "session", "fast", modes = "accounts", args = list(
+      token = arg_secret(min = 1L, max = 100L) )),
+
+    route("POST /api/account/reset", "api_account_reset", "session", "compute", modes = "accounts", args = list(
+      token    = arg_secret(min = 1L, max = 100L),
+      password = arg_secret(min = 1L, max = 200L) )),
+
+    # The signed-in person's own account.
+    route("POST /api/account/update", "api_account_update", "session", "fast", account = TRUE, modes = "accounts", args = list(
+      full_name   = arg_string(max = 100L),
+      affiliation = arg_string(max = 100L) )),
+
+    route("POST /api/account/password", "api_account_password", "session", "compute", account = TRUE, modes = "accounts", args = list(
+      password     = arg_secret(min = 1L, max = 200L),
+      new_password = arg_secret(min = 1L, max = 200L) )),
+
+    route("POST /api/account/email", "api_account_email", "session", "compute", account = TRUE, modes = "accounts", args = list(
+      email    = arg_email(),
+      password = arg_secret(min = 1L, max = 200L) )),
+
+    route("POST /api/account/sign_out", "api_sign_out", "session", "fast", modes = "accounts"),
+
+    route("POST /api/account/details", "api_account_details", "session", "fast", account = TRUE, modes = "accounts"),
 
 
     #__________________________________________________________________________
@@ -214,14 +248,14 @@ route_table <- function () {
     # signed in, so not at all when the server has no accounts. The `grant`
     # rule decides whose access the caller may change, and how.
 
-    route("POST /api/sharing/user_search", "api_sharing_user_search", "session", "fast", account = TRUE, modes = "oidc", args = list(
+    route("POST /api/sharing/user_search", "api_sharing_user_search", "session", "fast", account = TRUE, modes = "accounts", args = list(
       query = arg_string(min = 1L, max = 99L, pattern = "^[A-Za-z0-9@_ .,\\-]+$") )),
 
-    route("POST /api/sharing/editors", "api_get_editors", "viewer", "fast", account = TRUE, modes = "oidc"),
+    route("POST /api/sharing/editors", "api_get_editors", "viewer", "fast", account = TRUE, modes = "accounts"),
 
-    route("POST /api/sharing/list", "api_sharing_with", "viewer", "fast", account = TRUE, modes = "oidc"),
+    route("POST /api/sharing/list", "api_sharing_with", "viewer", "fast", account = TRUE, modes = "accounts"),
 
-    route("POST /api/sharing/update", "api_update_permissions", "viewer", "fast", usage = "share", account = TRUE, modes = "oidc", rule = "grant", args = list(
+    route("POST /api/sharing/update", "api_update_permissions", "viewer", "fast", usage = "share", account = TRUE, modes = "accounts", rule = "grant", args = list(
       user_id     = arg_int(min = 1L),
       permissions = arg_choice(c("none", "view", "edit", "any")) )),
 
@@ -236,7 +270,8 @@ route_table <- function () {
     route("POST /api/legacy/sources", "api_legacy_sources", "session", "fast", account = TRUE),
 
     # Once per sign-in: does the signed-in person's own email address have
-    # projects there? It takes no address, and no password.
+    # projects there that did not come over by themselves? It takes no
+    # address, and no password.
     route("POST /api/legacy/offer", "api_legacy_offer", "session", "fast", account = TRUE),
 
     route("POST /api/legacy/list", "api_legacy_list", "session", "compute", account = TRUE, args = list(
@@ -416,13 +451,13 @@ route_table <- function () {
     # revocation endpoints are called by the apps and take no cookie:
     # what proves the caller is the code, PKCE verifier or token it sends.
 
-    route("GET /.well-known/oauth-protected-resource", "oauth_protected_resource", "public", "fast", modes = "oidc"),
+    route("GET /.well-known/oauth-protected-resource", "oauth_protected_resource", "public", "fast", modes = "accounts"),
 
-    route("GET /.well-known/oauth-protected-resource/mcp", "oauth_protected_resource", "public", "fast", modes = "oidc"),
+    route("GET /.well-known/oauth-protected-resource/mcp", "oauth_protected_resource", "public", "fast", modes = "accounts"),
 
-    route("GET /.well-known/oauth-authorization-server", "oauth_server_metadata", "public", "fast", modes = "oidc"),
+    route("GET /.well-known/oauth-authorization-server", "oauth_server_metadata", "public", "fast", modes = "accounts"),
 
-    route("GET /oauth/authorize", "oauth_authorize", "public", "fast", modes = "oidc", html = TRUE, strict = FALSE, args = list(
+    route("GET /oauth/authorize", "oauth_authorize", "public", "fast", modes = "accounts", html = TRUE, strict = FALSE, args = list(
       response_type         = arg_string(max = 40L,   optional = TRUE),
       client_id             = arg_string(max = 300L,  optional = TRUE),
       redirect_uri          = arg_string(max = 500L,  optional = TRUE),
@@ -433,13 +468,13 @@ route_table <- function () {
       resource              = arg_string(max = 500L,  optional = TRUE),
       request               = arg_string(max = 43L,   optional = TRUE, pattern = "^[A-Za-z0-9]{43}$") )),
 
-    route("POST /oauth/approve", "oauth_approve", "public", "fast", modes = "oidc", html = TRUE, args = list(
+    route("POST /oauth/approve", "oauth_approve", "public", "fast", modes = "accounts", html = TRUE, args = list(
       request  = arg_string(max = 43L, pattern = "^[A-Za-z0-9]{43}$"),
       csrf     = arg_secret(min = 43L, max = 43L),
       decision = arg_choice(c("connect", "cancel")),
       access   = arg_choice(c("read", "write"), default = "read") )),
 
-    route("POST /oauth/token", "oauth_token", "public", "fast", modes = "oidc", strict = FALSE, args = list(
+    route("POST /oauth/token", "oauth_token", "public", "fast", modes = "accounts", strict = FALSE, args = list(
       grant_type    = arg_string(max = 40L,  optional = TRUE),
       client_id     = arg_string(max = 300L, optional = TRUE),
       code          = arg_secret(max = 200L, optional = TRUE),
@@ -449,7 +484,7 @@ route_table <- function () {
       resource      = arg_string(max = 500L, optional = TRUE),
       scope         = arg_string(max = 200L, optional = TRUE) )),
 
-    route("POST /oauth/revoke", "oauth_revoke", "public", "fast", modes = "oidc", strict = FALSE, args = list(
+    route("POST /oauth/revoke", "oauth_revoke", "public", "fast", modes = "accounts", strict = FALSE, args = list(
       token           = arg_secret(max = 200L, optional = TRUE),
       token_type_hint = arg_string(max = 40L,  optional = TRUE) )),
 
@@ -462,7 +497,7 @@ route_table <- function () {
 
     route("POST /api/apps/list", "api_apps_list", "session", "fast", account = TRUE),
 
-    route("POST /api/apps/disconnect", "api_apps_disconnect", "session", "fast", account = TRUE, modes = "oidc", rule = "app_grant", args = list(
+    route("POST /api/apps/disconnect", "api_apps_disconnect", "session", "fast", account = TRUE, modes = "accounts", rule = "app_grant", args = list(
       grant_id = arg_int(min = 1L, optional = TRUE) )),
 
 
@@ -472,7 +507,7 @@ route_table <- function () {
     # days. Only a server with accounts records its use, so the route does
     # not exist on a local install.
 
-    route("POST /api/usage/data", "api_usage_data", "admin", "fast", modes = "oidc", args = list(
+    route("POST /api/usage/data", "api_usage_data", "admin", "fast", modes = "accounts", args = list(
       from = arg_string(pattern = "^[0-9]{4}-[0-9]{2}-[0-9]{2}$", optional = TRUE),
       to   = arg_string(pattern = "^[0-9]{4}-[0-9]{2}-[0-9]{2}$", optional = TRUE) )),
 
@@ -482,13 +517,13 @@ route_table <- function () {
     # the browser's own code, sent by the page, and the list of those kept,
     # for the administrators' "Errors" page. Only a shared server keeps it.
 
-    route("POST /api/error", "api_error_report", "session", "fast", modes = "oidc", args = list(
+    route("POST /api/error", "api_error_report", "session", "fast", modes = "accounts", args = list(
       message  = arg_string(max = 2000L),
       stack    = arg_string(max = 10000L, trim = FALSE, optional = TRUE),
       page     = arg_string(max = 200L, optional = TRUE),
       settings = arg_string(max = 10000L, optional = TRUE) )),
 
-    route("POST /api/errors/list", "api_errors_list", "admin", "fast", modes = "oidc", args = list(
+    route("POST /api/errors/list", "api_errors_list", "admin", "fast", modes = "accounts", args = list(
       search = arg_string(max = 200L, optional = TRUE),
       before = arg_string(pattern = "^[A-Za-z0-9]{1,20}$", optional = TRUE) )),
 

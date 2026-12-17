@@ -42,8 +42,8 @@ old_encode_object <- function (obj, key, long_iv = FALSE) {
 # standing in for MariaDB; the table and column names are atima 2's).
 #
 # Accounts: ada (2 projects of her own), grace (views ada's "Gut study",
-# owns one), dot (her user key is the "nothing decoded" kind), and atima 2's
-# two built-in accounts without an email address.
+# owns one), dot (her user key is the "nothing decoded" kind), new (has no
+# projects), and atima 2's two built-in accounts without an email address.
 # Projects: 11 "Gut study" (ada edits, grace views; metadata edited after
 # upload), 12 "Fractions" (ada; counts are not whole numbers), 13 "Soil"
 # (grace), 14 "Example" (public: user 1 and everyone else may view),
@@ -92,6 +92,7 @@ local_atima2_db <- function (env = parent.frame()) {
   add_user(101, "ada",   "Ada@Example.org")
   add_user(102, "grace", "grace@example.org")
   add_user(103, "dot",   "dot@example.org", dotted = TRUE)
+  add_user(104, "new",   "new@example.org")
 
   add_project <- function (id, objects, editors, viewers = character(0), created = "2021-03-04 05:06:07", deleted = FALSE, long_iv = FALSE) {
 
@@ -172,7 +173,7 @@ local_atima2_db <- function (env = parent.frame()) {
 
 
 # The synthetic database, converted, as a legacy source. Building it takes
-# a few seconds (five RSA key pairs), so one file serves a whole test file.
+# a few seconds (six RSA key pairs), so one file serves a whole test file.
 local_legacy_file <- function (env = parent.frame()) {
 
   testthat::skip_if_not_installed("bcrypt")

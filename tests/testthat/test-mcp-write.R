@@ -562,7 +562,7 @@ test_that("delete, publish and a new link do nothing until confirmed", {
 test_that("sharing through tools follows the browser's rules, and waits for confirm", {
 
   local_fake_biom()
-  REQ <- local_test_req(auth = "oidc")
+  REQ <- local_test_req(auth = "accounts")
   DB  <- REQ$DB
   app <- test_app(REQ)
 
@@ -570,7 +570,7 @@ test_that("sharing through tools follows the browser's rules, and waits for conf
   bob   <- add_test_user(DB, "Bob Example")
   carol <- add_test_user(DB, "Carol Example")
   guest <- add_test_user(DB, "Guest 7", is_guest = TRUE)
-  db_query(DB, "UPDATE users SET email = 'bob.example@lab.test', affiliation = 'Example Lab', issuer = 'https://issuer.test', sub = 'secret-sub-bob' WHERE user_id = ?", "T1", list(bob))
+  db_query(DB, "UPDATE users SET email = 'bob.example@lab.test', affiliation = 'Example Lab' WHERE user_id = ?", "T1", list(bob))
 
   project <- add_test_project(DB, ada, "Ada's study")
   key     <- db_query(DB, "SELECT access_key FROM projects WHERE project_id = ?", "T2", list(project$project_id))
@@ -850,7 +850,7 @@ test_that("the per-account job limit holds an app that calls with a token", {
   skip_if_not(pandoc::pandoc_available(), "pandoc is not installed")
 
   pool <- local_test_pool(workers = 1L, time_limit = 60)
-  REQ  <- local_test_req(auth = "oidc")
+  REQ  <- local_test_req(auth = "accounts")
   test_seed(REQ$DB, REQ$CONFIG)
   app  <- test_app(REQ, pool)
 

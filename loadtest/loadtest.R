@@ -6,7 +6,7 @@
 #
 # loadtest/README.md says how to run it against the container stack, what
 # each phase does and how to read the results. Only use it on a test server:
-# it makes guests, signs made-up people in and fills the queue on purpose.
+# it makes guests, tries made-up passwords and fills the queue on purpose.
 #
 # Needs the packages curl and jsonlite, and nothing from atima. One R
 # process drives every simulated client through libcurl's multi interface,
@@ -23,8 +23,6 @@
 #   calls     run_page calls an app makes at once      6
 #   rounds    how many times each app does that        5
 #   signins   people signing in at once (shared mode)  10   (0 to skip)
-#   issuer    address of the mock sign-in provider, as this script reaches
-#             it (loadtest/mock-issuer.R)              (none: skip sign-in)
 #   label     a name for this run                      run
 #   out       directory for the result files           loadtest/results
 #   note      free text stored with the results (hardware, settings)
@@ -53,7 +51,7 @@ options_from <- function (args, defaults) {
 opt <- options_from(commandArgs(trailingOnly = TRUE), list(
   base = "http://127.0.0.1:8080", mode = "shared", users = "10", minutes = "2",
   think = "5", flood = "40", agents = "1", calls = "6", rounds = "5",
-  signins = "10", issuer = "", label = "run", out = "loadtest/results",
+  signins = "10", label = "run", out = "loadtest/results",
   note = "", seed = "1" ))
 
 for (name in c("users", "flood", "agents", "calls", "rounds", "signins", "seed"))
@@ -62,7 +60,6 @@ for (name in c("minutes", "think"))
   opt[[name]] <- as.numeric(opt[[name]])
 
 opt$base   <- sub("/+$", "", opt$base)
-opt$issuer <- sub("/+$", "", opt$issuer)
 stopifnot(opt$mode %in% c("shared", "local"))
 
 set.seed(opt$seed)
@@ -595,9 +592,11 @@ phase_agents <- function () {
 }
 
 
-# People sign in, all at once, through the mock provider (whose answer can
-# be made slow: MOCK_DELAY), while a probe keeps asking the server something
-# quick. If sign-in holds the server up, the probe's times show it.
+# People sign in, all at once, while a probe keeps asking the server
+# something quick. If checking passwords holds the server up, the probe's
+# times show it. Nobody here has an account: an unknown address is made to
+# cost what a wrong password costs, and is answered 400, which is what is
+# expected and counts as 200.
 phase_signin <- function () {
 
   phase <<- "signin"
@@ -615,34 +614,15 @@ phase_signin <- function () {
     beat()
   })
 
-  location <- function (headers) header_value(headers, "location")[[1]]
-  path_of  <- function (url) sub("^[a-z]+://[^/]+", "", url)
-
   sign_in <- function (i) {
-
-    person  <- new_person(2000L + i, "hmp50")
-    finish  <- function () left <<- left - 1L
-
+    person <- new_person(2000L + i, "hmp50")
     start_session(person, function () {
-      send("sign-in: start", "GET", paste0(opt$base, "/auth/login?return_to=/"), who = person$id,
-           headers = person_headers(person)["Cookie"], done = function (status, content, headers) {
-
-        if (status != 302L) return (finish())
-
-        login  <- header_value(headers, "set-cookie")
-        login  <- sub("^oidc_login=([^;]*).*$", "\\1", login[startsWith(login, "oidc_login=")][[1]])
-        target <- paste0(opt$issuer, path_of(location(headers)), "&as=load-test-", i)
-
-        send("sign-in: provider page", "GET", target, who = person$id, done = function (status, content, headers) {
-
-          if (status != 302L) return (finish())
-
-          # Back to atima, which now asks the provider for the token.
-          send("sign-in: callback", "GET", paste0(opt$base, path_of(location(headers))), who = person$id,
-               headers = c(Cookie = paste0("auth_token=", person$cookie, "; oidc_login=", login)),
-               done = function (...) finish() )
-        })
-      })
+      send("sign-in", "POST", paste0(opt$base, "/api/account/sign_in"), who = person$id, headers = person_headers(person),
+           body = list(email = paste0("load-test-", i, "@example.org"), password = "not a real password"),
+           done = function (status, ...) {
+             if (status == 400L) records$rows[[length(records$rows)]]$status <- 200L
+             left <<- left - 1L
+           })
     })
   }
 
@@ -708,7 +688,7 @@ if (opt$agents > 0) {
   phase_agents()
 }
 
-if (opt$mode == "shared" && opt$signins > 0 && nzchar(opt$issuer)) {
+if (opt$mode == "shared" && opt$signins > 0) {
   message("Signing in: ", opt$signins, " people at once.")
   phase_signin()
 }

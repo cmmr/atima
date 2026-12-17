@@ -210,13 +210,13 @@ you want and start atima again.
 |---------|---------------------|
 | `openxlsx` | Exporting a project as an Excel workbook. |
 | `phyloseq` | Exporting a project as a phyloseq object. It is on Bioconductor, not CRAN. |
-| `bcrypt` | [Importing from an older atima](legacy-import.html). |
 
-(`zip` and `svglite`, once optional, are now installed with atima: the
-Report, downloads and SVG figures need them.)
+(`zip`, `svglite` and `bcrypt`, once optional, are now installed with
+atima: the Report, downloads, SVG figures and the import from an older
+atima need them.)
 
 ```{r}
-install.packages(c("openxlsx", "bcrypt"))
+install.packages("openxlsx")
 
 # phyloseq, from Bioconductor
 install.packages("BiocManager")

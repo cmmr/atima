@@ -159,11 +159,14 @@ cleanup_guests <- function (DB, cutoff) {
 
 
 #______________________________________________________________________________
-#' Rule 3, second part: auth tokens that have expired. A browser that still
-#' holds one starts again as a guest, or signs in again.
-#' @return The number of tokens deleted.
+#' Rule 3, second part: auth tokens that have expired, and links sent by
+#' email that no longer work (with the details of whoever registered and
+#' never confirmed their address). A browser that still holds an expired
+#' token starts again as a guest, or signs in again.
+#' @return The number of auth tokens deleted.
 #' @noRd
 cleanup_tokens <- function (DB, now) {
+  delete_where(DB, "account_tokens", "expires_utc < ?", list(sql_time(now)))
   delete_where(DB, "auth_tokens", "expires_utc IS NULL OR expires_utc < ?", list(sql_time(now)))
 }
 

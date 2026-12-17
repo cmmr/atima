@@ -85,6 +85,14 @@ random_string <- function (len) {
 }
 
 
+#______________________________________________________________________________
+#' Bytes as base64url without padding (RFC 4648, section 5).
+#' @noRd
+base64url <- function (bytes) {
+  chartr("+/", "-_", sub("=+$", "", openssl::base64_encode(bytes)))
+}
+
+
 #' Is an R package installed where this process can load it?
 #' @noRd
 has_package <- function (pkg) {

@@ -28,6 +28,8 @@ import * as apps      from './pages/apps.js';
 import * as usage     from './pages/usage.js';
 import * as errors    from './pages/errors.js';
 import * as guided    from './pages/guided.js';
+import * as account   from './pages/account.js';
+import * as signin    from './pages/signin.js';
 import { watchLabels } from './label-align.js';
 import { visited } from './recent.js';
 import { initials } from './initials.js';
@@ -46,6 +48,11 @@ const pages = {
   usage:    { show: usage.show },
   errors:   { show: errors.show },
   guided:   { show: guided.show },
+  account:  { show: account.show },
+  // Where AI apps and the links in emails send people.
+  signin:   { show: signin.showSignin },
+  verify:   { show: signin.showVerify },
+  reset:    { show: signin.showReset },
 };
 
 // Where the documentation (its guides for people who use ATIMA, which
@@ -230,13 +237,14 @@ function accountControl(conf) {
 
   const places = [
     { label: 'My projects', icon: 'folder-open', onclick: () => openPart('projects') },
+    store.hasAccounts() && store.hasAccount() ? { label: 'My account', icon: 'user-gear', href: '#/account' } : null,
     conf.legacy && store.hasAccount() ? { label: 'Import older projects', icon: 'file-import', href: '#/legacy' } : null,
     // The AI apps that use ATIMA for this person, and what they changed.
-    { label: conf.auth === 'oidc' ? 'Connected apps' : 'AI apps', icon: 'plug', href: '#/apps' },
+    { label: conf.auth === 'accounts' ? 'Connected apps' : 'AI apps', icon: 'plug', href: '#/apps' },
     { label: 'Privacy and terms', icon: 'shield-halved', href: '#/privacy' } ];
 
   // No accounts: this copy has one user, the person at this computer.
-  if (conf.auth !== 'oidc')
+  if (conf.auth !== 'accounts')
     return menu({
       label: 'This copy of ATIMA', kind: 'account-button',
       face: [h('span.avatar', icon('laptop')), h('span.account-name', 'Local')],
@@ -244,14 +252,13 @@ function accountControl(conf) {
         h('span', 'This copy of ATIMA runs on your computer and has no accounts. Your projects stay here.')],
       items: places });
 
-  // A visitor. Signing in is also how an account is made: the first time,
-  // the sign-in provider's details become the account.
+  // A visitor. The window has both: signing in and creating an account.
   if (conf.is_guest)
     return h('div.account',
       button('Sign in', signIn, { icon: 'right-to-bracket', kind: 'signin',
-        title: 'Sign in, or create an account, with your institution or ORCID' }));
+        title: 'Sign in, or create an account' }));
 
-  // Signed in. The name comes from the identity provider: text, never HTML.
+  // Signed in. The name is what the person typed: text, never HTML.
   // The rest of what the server knows about the person is fetched when the
   // menu first opens.
   let details = null;

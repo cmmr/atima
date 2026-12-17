@@ -9,9 +9,8 @@
 # The first argument is the values of ATIMA_CPUS to try (the cores atima's
 # jobs may use, and so the jobs that run at once), the second the numbers
 # of simulated people. For each pair a new, empty server is started (shared
-# mode, behind Caddy, with the mock sign-in provider answering after
-# MOCK_DELAY seconds, default 2), the test runs, and the server and its data
-# are removed. Then, for each number of cores, a server without accounts is
+# mode, behind Caddy), the test runs, and the server and its data are
+# removed. Then, for each number of cores, a server without accounts is
 # started for the AI-app part. Results go to loadtest/results/.
 #
 # THINK is the mean number of seconds between one person's actions (default
@@ -26,14 +25,13 @@ minutes="${MINUTES:-3}"
 think="${THINK:-5}"
 note="${NOTE:-}"
 
-export MOCK_DELAY="${MOCK_DELAY:-2}"
 export MSYS_NO_PATHCONV=1
 
 # BLAS1=1 starts the servers with one linear algebra thread (compose.blas1.yaml).
 blas=""; tag=""
 [ "${BLAS1:-0}" = "1" ] && { blas="-f loadtest/compose.blas1.yaml"; tag="-blas1"; }
 
-shared="docker compose -p atima-loadtest --env-file loadtest/loadtest.env -f deploy/compose.yaml -f loadtest/compose.mock.yaml -f loadtest/compose.loadtest.yaml $blas"
+shared="docker compose -p atima-loadtest --env-file loadtest/loadtest.env -f deploy/compose.yaml -f loadtest/compose.loadtest.yaml $blas"
 local="docker compose -f loadtest/compose.local.yaml $blas"
 
 for cpus in $cpus_list; do
@@ -41,9 +39,9 @@ for cpus in $cpus_list; do
 
   for users in $users_list; do
     echo "=== shared server, $cpus cores, $users people ==="
-    { $shared up -d --wait atima caddy && $shared up -d mock-issuer; } >/dev/null 2>&1 || { echo "the stack did not start"; exit 1; }
+    $shared up -d --wait atima caddy >/dev/null 2>&1 || { echo "the stack did not start"; exit 1; }
     $shared run --rm -T loadtest --users "$users" --minutes "$minutes" --think "$think" --flood 40 --signins 10 \
-      --label "shared-c$cpus-u$users-think$think$tag" --note "$note; cpus=$cpus mock_delay=$MOCK_DELAY" 2>&1 | grep -v "Container"
+      --label "shared-c$cpus-u$users-think$think$tag" --note "$note; cpus=$cpus" 2>&1 | grep -v "Container"
     $shared logs atima 2>/dev/null | grep -c '"event":"job_timeout"' | sed 's/^/jobs stopped at the time limit: /'
     # The server's own account of anything that went wrong, kept with the results.
     $shared logs --no-log-prefix atima 2>/dev/null | grep -E '"level":"error"|"status":500'       > "loadtest/results/$(date -u +%Y%m%dT%H%M%SZ)-shared-c$cpus-u$users-think$think$tag.errors.jsonl"

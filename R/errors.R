@@ -134,7 +134,7 @@ error_report <- function (e, REQ = NULL, calls = NULL) {
 
   params <- e[['params']]
   if (!is.null(params))
-    params <- lapply(unname(as.list(params)), log_truncate, max = 200L)
+    params <- lapply(unname(as.list(params)), log_param, max = 200L)
 
   log_event(
     level    = level,

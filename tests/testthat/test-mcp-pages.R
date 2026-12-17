@@ -570,7 +570,7 @@ test_that("results can be kept, listed, ordered, downloaded as the Report, taken
 
 test_that("on a server with accounts, the analysis tools follow the app's scope and are recorded as their routes", {
 
-  REQ <- local_test_req(auth = "oidc")
+  REQ <- local_test_req(auth = "accounts")
   test_seed(REQ$DB, REQ$CONFIG)
   app <- test_app(REQ)
   DB  <- REQ$DB

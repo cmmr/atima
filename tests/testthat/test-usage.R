@@ -3,7 +3,7 @@
 
 
 # A shared server with one public project, and the people of the tests.
-local_usage_setup <- function (env = parent.frame(), auth = "oidc") {
+local_usage_setup <- function (env = parent.frame(), auth = "accounts") {
 
   REQ <- local_test_req(env, auth = auth)
   DB  <- REQ$DB
@@ -70,8 +70,8 @@ test_that("a local install records nothing and has no usage route", {
   expect_error(api_usage_data(setup$REQ), class = "atima_http_error")
 
   # Switched off on a shared server: the same.
-  expect_true(usage_on(list(auth = "oidc")))
-  expect_false(usage_on(list(auth = "oidc", usage = FALSE)))
+  expect_true(usage_on(list(auth = "accounts")))
+  expect_false(usage_on(list(auth = "accounts", usage = FALSE)))
   expect_false(usage_on(list(auth = "none", usage = TRUE)))
 })
 
@@ -632,7 +632,7 @@ test_that("someone with an account is counted with their institution, not their 
   REQ <- local_test_req()
   DB  <- REQ$DB
 
-  ada <- db_insert(DB, "users", "T1", full_name = "Ada", is_guest = FALSE, affiliation = "Analytical Engines", issuer = "https://auth.globus.org", sub = "s1")
+  ada <- db_insert(DB, "users", "T1", full_name = "Ada", is_guest = FALSE, affiliation = "Analytical Engines")
   gus <- add_test_user(DB, "Guest 9", is_guest = TRUE)
 
   add_usage_event(DB, "2026-03-01 10:00:00", ada, "plot", is_account = TRUE)
@@ -1074,7 +1074,7 @@ test_that("the Usage page is offered to administrators only, and the privacy tex
 
   # The page itself shows nothing to anyone else, and asks the server once.
   page <- read("pages", "usage.js")
-  expect_match(page, "conf.auth !== 'oidc' || !conf.usage || !conf.is_admin", fixed = TRUE)
+  expect_match(page, "conf.auth !== 'accounts' || !conf.usage || !conf.is_admin", fixed = TRUE)
   expect_identical(lengths(regmatches(page, gregexpr("call('/api/", page, fixed = TRUE))), 1L)
   expect_match(page, "call('/api/usage/data'", fixed = TRUE)
 
@@ -1087,7 +1087,7 @@ test_that("the Usage page is offered to administrators only, and the privacy tex
   expect_match(privacy, "conf.usage ? section('How use of this server is counted'", fixed = TRUE)
   expect_match(privacy, "conf.usage_months", fixed = TRUE)
   for (said in c("No cookie is set", "the number that stands for you", "country", "organisation that owns the network",
-                 "page that linked you here", "sign-in provider names", "deleted after two days", "Only the administrators"))
+                 "page that linked you here", "the institution you gave", "deleted after two days", "Only the administrators"))
     expect_match(privacy, said, fixed = TRUE, info = said)
 
   # The browser sends where it came from only when that is another site.

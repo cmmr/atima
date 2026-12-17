@@ -18,8 +18,8 @@ backup. To use atima alone on your own computer you need none of this; see
 
 This setup has been run on a development machine with Docker Desktop and
 on a Linux server behind an institution's proxy and a web server on the
-same machine, with Globus Auth as the sign-in provider. Not yet tried:
-Caddy facing the internet itself and fetching its own certificate.
+same machine. Not yet tried: Caddy facing the internet itself and fetching
+its own certificate.
 
 
 ## What you need
@@ -32,10 +32,11 @@ Caddy facing the internet itself and fetching its own certificate.
   that Caddy can get a certificate from Let's Encrypt. If your institution
   puts its own proxy in front, see
   [Behind another proxy](#behind-another-proxy).
-- A registration with a sign-in provider: a client id and a client secret.
-  [Setting up sign-in](sign-in.html) explains how to get them from Globus
-  Auth, CILogon or ORCID. You can start without them and try the server as
-  a guest.
+- A mail server that atima may send through, for the links with which people
+  confirm their address or choose a new password. Your institution's IT
+  department can tell you its name;
+  [Accounts and sign-in](sign-in.html#the-mail-server) says what to ask for.
+  You can start without one on your own machine.
 - Disk space for the data: the database is small; each uploaded dataset is
   stored once, as a file of at most the upload limit (50 MB by default).
   Backups should go to a different disk.
@@ -69,7 +70,7 @@ one.
 ## A trial run on your own machine
 
 This starts the whole stack on `http://localhost`, without a certificate
-and without a sign-in provider. You can use it as a guest.
+and without a mail server.
 
 ```sh
 git clone https://github.com/cmmr/atima.git
@@ -88,15 +89,12 @@ docker compose ps
 ```
 
 Then open <http://localhost>. The two example projects are there, and you
-can upload a file. "Sign in" will not work yet: the example `.env` has a
-placeholder where the client id and secret go.
-
-To try signing in before you have registered with a provider, the
-repository has a mock provider that signs anyone in under any name they
-type. It is for a test on your own machine only:
+can upload a file. To try an account, choose "Sign in", then "Create an
+account". Nothing is sent: the message with the link is in the server's
+log, which is only so on a `localhost` address.
 
 ```sh
-docker compose -f compose.yaml -f ../loadtest/compose.mock.yaml up -d
+docker compose logs atima | grep -A 12 "Email (shown here"
 ```
 
 To stop the trial and delete its data:
@@ -113,8 +111,9 @@ Edit `deploy/.env`. The settings that every server needs:
 ```sh
 ATIMA_SITE_ADDRESS=atima.example.org
 ATIMA_PUBLIC_URL=https://atima.example.org
-ATIMA_OIDC_CLIENT_ID=<client id from the provider>
-ATIMA_OIDC_CLIENT_SECRET=<client secret from the provider>
+ATIMA_SMTP_SERVER=smtp.example.org
+ATIMA_SMTP_FROMADDR=atima@example.org
+ATIMA_ADMINS=<your own email address>
 ATIMA_OPERATOR=the Example Lab at Example University
 ATIMA_CONTACT=atima@example.org
 ATIMA_BACKUP_DIR=/mnt/backup/atima
@@ -122,9 +121,12 @@ ATIMA_BACKUP_DIR=/mnt/backup/atima
 
 - `ATIMA_SITE_ADDRESS` is what Caddy serves. A bare host name means HTTPS
   with a certificate from Let's Encrypt.
-- `ATIMA_PUBLIC_URL` is the address people type. The sign-in provider sends
-  people back to `<ATIMA_PUBLIC_URL>/auth/callback`, and that exact address
-  is what you register with the provider.
+- `ATIMA_PUBLIC_URL` is the address people type. The links in emails begin
+  with it.
+- `ATIMA_SMTP_SERVER` and `ATIMA_SMTP_FROMADDR` are the mail server and the
+  address its messages come from. Add `ATIMA_SMTP_USERNAME`,
+  `ATIMA_SMTP_PASSWORD` and `ATIMA_SMTP_PORT` if it needs them; see
+  [Accounts and sign-in](sign-in.html#the-mail-server).
 - `ATIMA_OPERATOR` and `ATIMA_CONTACT` are shown on the app's "Privacy and
   terms" page: who runs this server, and an email address or web page for
   questions.
@@ -133,10 +135,10 @@ ATIMA_BACKUP_DIR=/mnt/backup/atima
   by user id 10001, the user the containers run as:
   `sudo chown 10001 /mnt/backup/atima`.
 
-Keep `.env` readable by you alone (`chmod 600 .env`): it holds the client
-secret. If you use Docker secrets or another secret store instead, give the
-`atima` container `ATIMA_OIDC_CLIENT_SECRET_FILE`, the path of a file that
-holds the secret, in place of `ATIMA_OIDC_CLIENT_SECRET`.
+Keep `.env` readable by you alone (`chmod 600 .env`): it may hold the mail
+server's password. If you use Docker secrets or another secret store
+instead, give the `atima` container `ATIMA_SMTP_PASSWORD_FILE`, the path of
+a file that holds the password, in place of `ATIMA_SMTP_PASSWORD`.
 
 Then start it:
 
@@ -159,9 +161,9 @@ from `.env`:
 |---|---|---|
 | `ATIMA_SITE_ADDRESS` | | What Caddy serves: a host name (HTTPS), `http://localhost` (trial), or `:80` (behind another proxy). |
 | `ATIMA_PUBLIC_URL` | | The address people type, with `https://` and no path. |
-| `ATIMA_OIDC_ISSUER` | `https://auth.globus.org` | The sign-in provider. |
-| `ATIMA_OIDC_CLIENT_ID`, `ATIMA_OIDC_CLIENT_SECRET` | | From the provider. |
-| `ATIMA_ADMINS` | none | Administrators, by the provider's identifier for them, separated by commas. |
+| `ATIMA_SMTP_SERVER`, `ATIMA_SMTP_FROMADDR` | | The mail server, and the address its messages come from. |
+| `ATIMA_SMTP_PORT`, `ATIMA_SMTP_USERNAME`, `ATIMA_SMTP_PASSWORD`, `ATIMA_SMTP_SSL` | 587, none, none, true | If the mail server needs them. |
+| `ATIMA_ADMINS` | none | Administrators, by their email addresses, separated by commas. |
 | `ATIMA_OPERATOR`, `ATIMA_CONTACT` | none | Shown on the "Privacy and terms" page. |
 | `ATIMA_CPUS` | every core the container has | CPU cores the server may use, its own process and its jobs together. One fewer than this many jobs run at once. |
 | `ATIMA_TIME_LIMIT` | 60 | Seconds a job may run. |
@@ -193,14 +195,8 @@ rename, move and delete the collections (folders) that public projects are
 listed under, and to move public projects between them. Administrators
 cannot open other people's private projects.
 
-To make someone an administrator, have them sign in once, then find the
-provider's identifier for them:
-
-```sh
-docker compose exec atima Rscript -e 'con <- DBI::dbConnect(RSQLite::SQLite(), "/var/lib/atima/sqlite.db"); print(DBI::dbGetQuery(con, "SELECT full_name, sub FROM users WHERE is_guest = 0"))'
-```
-
-Put the `sub` values, separated by commas, in `ATIMA_ADMINS` in `.env`, run
+To make someone an administrator, put their email address in
+`ATIMA_ADMINS` in `.env` (several are separated by commas), run
 `docker compose up -d`, and have them sign in again. From then on
 `ATIMA_ADMINS` decides who is an administrator, at every sign-in.
 
@@ -270,11 +266,9 @@ request for a tool that needs someone signed in (or its call of
 `/.well-known/oauth-protected-resource/mcp`; from there the app finds
 `/.well-known/oauth-authorization-server`, sends the person's browser to
 `/oauth/authorize`, and exchanges the code it is returned with at
-`/oauth/token`. The person signs in through your sign-in provider exactly
-as in the browser, then sees atima's own approval page and chooses
-whether the app may only read, or may also change things. Nothing is
-registered with your sign-in provider for this, and the provider never
-hears of the app.
+`/oauth/token`. The person signs in with their atima account exactly as in
+the browser, then sees the approval page and chooses whether the app may
+only read, or may also change things.
 
 **Which apps.** Any app may ask. An app names itself with a Client ID
 Metadata Document: an `https://` address that atima fetches (once an
@@ -341,8 +335,8 @@ Other apps have not been tried.
 The configuration is `deploy/caddy/Caddyfile`. You should not need to
 change it, but if you use a different proxy, this is the list to reproduce.
 
-- **Passes everything on.** `/api/` (the app's requests), `/auth/` (the
-  way to and from the sign-in provider), `/www/` (the app's own files),
+- **Passes everything on.** `/api/` (the app's requests, signing in among
+  them), `/www/` (the app's own files),
   `/tmp/` (figures and exports), `/mcp` (for AI apps), `/oauth/` and
   `/.well-known/` (where AI apps sign in), and the pages and downloads at
   `/<project key>` and `/<project key>/<file>`.
@@ -387,7 +381,7 @@ wait.
 | Setting | Default | Applies to | Why |
 |---|---|---|---|
 | `ATIMA_LIMIT_SESSION_INIT` | 120 | `POST /api/session/init` | Each call from a new browser makes a guest account. |
-| `ATIMA_LIMIT_SIGNIN` | 30 | `/auth/` | Each sign-in is remembered for ten minutes and calls the provider. |
+| `ATIMA_LIMIT_SIGNIN` | 30 | `POST /api/account/sign_in`, `register`, `forgot`, `verify`, `reset`, `password`, `email` | Checking a password takes a worker a quarter of a second. atima itself also limits wrong passwords and emails; see [Accounts and sign-in](sign-in.html#how-passwords-are-protected). |
 | `ATIMA_LIMIT_LEGACY` | 10 | `POST /api/legacy/list`, `/api/legacy/start` | Checking an old password takes a worker about a second. |
 | `ATIMA_LIMIT_DOWNLOADS` | 60 | `GET /<key>/<file>` | Needs no session, so anyone with a key can queue work. |
 | `ATIMA_LIMIT_OAUTH` | 30 | `/oauth/authorize`, `/oauth/approve` | A person connecting an AI app. Each request makes atima fetch the app's description from another site. |
@@ -479,7 +473,7 @@ server, from where and for what; and is the server still big enough.
   again in each later month; and on how many days each person used the
   server.
 - **Where from.** Countries, the organisations that own the networks
-  people connect from, the institutions the sign-in provider names, and
+  people connect from, the institutions people gave for their accounts, and
   the sites and pages that link to the server.
 - **What for.** Analyses per month by kind of diversity, each analysis
   page ranked, browser against AI apps, uploads, exports and
@@ -583,7 +577,9 @@ can include values from the failed request. Other events worth knowing:
 | Event | Meaning |
 |---|---|
 | `sign_in`, `sign_out` | Someone signed in or out. |
-| `oidc_discovery_failed` | The sign-in provider could not be reached at start-up. The server runs and tries again at the first sign-in. |
+| `account_created`, `password_changed`, `password_reset`, `email_changed` | What happened to an account. |
+| `legacy_account` | Someone signed in with their atima 2 account for the first time. |
+| `mail_sent`, `mail_failed` | The mail server took a message, or refused it. At level `error`, it was given up after three tries. |
 | `job_timeout` | A job passed the time limit and was stopped. |
 | `worker_killed`, `worker_lost` | A worker process had to be ended, or died; a new one took its place. |
 | `cleanup` | Old sessions, guests, drafts or files were deleted. |
@@ -732,7 +728,7 @@ plots. For a server built from `deploy/`:
    (fillpattern, Rtsne, uwot, ggdensity, lmerTest, ggbeeswarm, ggrepel)
    are no longer installed.
 3. Start it: `docker compose up -d`. The database is upgraded to schema
-   version 19 (atima 5.0.1 has version 8), after a copy of it is saved
+   version 20 (atima 5.0.1 has version 8), after a copy of it is saved
    (`sqlite.db.v8.<date>.bak`): migration 9 keeps one stored file per
    project, the counts as uploaded, and gives each project a `state` (its
    data type, the roles of its columns and its preparation); the rarefied
@@ -746,9 +742,12 @@ plots. For a server built from `deploy/`:
    per address (`guest_starts`), migration 15 the record of errors
    (`errors`), migrations 16 and 17 each person's starred pages, plots
    and choices (`stars`, `star_choices`), migration 18 a working copy's
-   own title and description (`drafts.title`, `drafts.description`), and
+   own title and description (`drafts.title`, `drafts.description`),
    migration 19 each person's preferences (`user_prefs`: a plot size set
-   by hand, the download format, and the like). The log shows a `db_backup` line and
+   by hand, the download format, and the like), and migration 20 accounts
+   with a password in place of a sign-in provider; what to change in your
+   settings for that, and what to tell people, is in
+   [Accounts and sign-in](sign-in.html#upgrading-a-server-that-used-a-sign-in-provider). The log shows a `db_backup` line and
    a `db_migration` line for each step.
 4. Check `docker compose ps` (healthy) and open a project you can edit:
    it opens with its Settings on the Roles tab, where an editor checks
@@ -877,12 +876,13 @@ What happens when the server is too small: requests that need a worker
 wait in a queue of ten per worker. A run that would take one second takes
 longer because it waits; when the queue is full, new requests are answered
 503 ("The server is busy") until there is room. Requests that need no
-worker (loading the page, the project list, signing in) are answered by
-the main process and stay fast.
+worker (loading the page, the project list) are answered by the main
+process and stay fast. Checking a password needs a worker, but goes to the
+head of the queue.
 
 The repository has a load test (`loadtest/`) that simulates people
 browsing, one account starting many jobs at once, many people signing in
-together through a slow provider, and AI apps calling tools. On the
+together, and AI apps calling tools. On the
 development machine (a six-core desktop from 2018, everything in
 containers on that one machine, so five workers):
 
@@ -898,8 +898,6 @@ containers on that one machine, so five workers):
   half of their jobs waited 11 seconds or more. Nobody was turned away.
   With OpenBLAS left at its defaults, ten of the long permutation tests
   were stopped at the time limit; with one thread, none was.
-- Ten sign-ins at once through a provider that took two seconds to answer
-  did not slow the server for anyone else.
 
 Those runs were made with atima 5. A first run of the current version (4 December
 2026, a four-core virtual machine, three workers, ten people) answered

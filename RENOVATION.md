@@ -1106,6 +1106,21 @@ it to that step's list instead of fixing it now.
   He also said that `ecodive` is about to be replaced by a package that
   ordinates much faster and uses every core it is given, so computation
   benchmarks are not to be pursued now.
+- **Accounts of atima's own in place of a sign-in provider (2026-12-17).**
+  Daniel found OpenID Connect too much of a pain and asked for accounts
+  with an email address and a password, as atima 2 and 5.0 had:
+  registering, signing in, changing one's details and password, new
+  passwords by email, and atima 2 accounts that come over when someone
+  signs in with them. `auth = "accounts"` replaces `"oidc"`
+  (`R/accounts.R`, `R/mail.R`, schema version 20). Chosen without asking
+  him: an address is confirmed before the account exists; an account is
+  asked for its password once more when the link is opened; bcrypt, in a
+  worker; a mail server is required except on localhost; the settings keep
+  the names of atima 2 and 5.0 (`smtp_server`, ...); administrators are
+  named by email address. What this file says elsewhere of step 5's
+  sign-in, of Globus, CILogon and ORCID, and of the mock provider is
+  history. atima is still an OAuth *server* for AI apps (`R/oauth.R`),
+  because the MCP specification asks for that.
 
 ## Conventions (apply from step 2 onward)
 

@@ -27,7 +27,7 @@ n_guests <- function (DB) db_query(DB, "SELECT COUNT(*) FROM users WHERE is_gues
 # A server with accounts and the two example projects.
 local_accounts <- function (env = parent.frame()) {
   testthat::skip_if_not(pandoc::pandoc_available(), "pandoc is not installed")
-  REQ <- local_test_req(env, auth = "oidc")
+  REQ <- local_test_req(env, auth = "accounts")
   test_seed(REQ$DB, REQ$CONFIG)
   list(REQ = REQ, DB = REQ$DB, app = test_app(REQ))
 }

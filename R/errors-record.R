@@ -106,9 +106,10 @@ error_record_details <- function (e, REQ, calls, report) {
     detail   = e[['detail']],
     err_code = e[['err_code']],
     sql      = e[['sql']],
-    params   = if (!is.null(e[['params']])) lapply(unname(as.list(e[['params']])), log_truncate, max = 2000L),
+    params   = if (!is.null(e[['params']])) lapply(unname(as.list(e[['params']])), log_param, max = 2000L),
     calls    = format_calls(e[['stack']] %||% calls, n = 40L),
-    args     = REQ[['ARGS']],
+    # What must not be seen (`secret()`) is not kept either.
+    args     = lapply(REQ[['ARGS']], function (x) if (inherits(x, "atima_secret")) "(not recorded)" else x),
     state    = REQ[['SESSION']][['state']],
     report   = report )
 }

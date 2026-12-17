@@ -1,7 +1,7 @@
 #______________________________________________________________________________
 # Signing in for AI apps: atima as an OAuth 2.1 authorization server.
 #
-# On a shared server (`auth = "oidc"`) every request to the Model Context
+# On a shared server (`auth = "accounts"`) every request to the Model Context
 # Protocol endpoint (`/mcp`, `R/mcp.R`) needs an access token. An app gets
 # one the way the MCP specification (revision 2026-07-28, "Authorization")
 # lays out:
@@ -18,8 +18,8 @@
 #      there names the app and the addresses it may be returned to. Dynamic
 #      Client Registration, which the specification has deprecated, is not
 #      offered, and every app is a public client (no secret).
-#   3. The person signs in through the server's OpenID Connect provider if
-#      they have not (`R/auth-oidc.R`), and is shown the approval page:
+#   3. The person signs in with their atima account if they have not
+#      (`R/accounts.R`), and is shown the approval page:
 #      which app is asking, where it will be returned to, and the choice
 #      between letting it read and letting it also change things. Approval
 #      is asked every time; nothing is remembered from an earlier one.
@@ -493,8 +493,9 @@ oauth_return <- function (REQ, entry, params) {
 #' let in.
 #'
 #' Called twice for one authorization when the person has to sign in first:
-#' by the app, with the OAuth parameters, and then by `/auth/callback`,
-#' with `request`, the name under which those parameters were kept.
+#' by the app, with the OAuth parameters, and then by the app's sign-in page
+#' (`js/pages/signin.js`), with `request`, the name under which those
+#' parameters were kept.
 #'
 #' Nothing is ever sent back to `redirect_uri` until the app's document has
 #' been fetched and names that address: until then every failure is a page
@@ -625,13 +626,11 @@ oauth_approval <- function (REQ, request, entry) {
 
   user <- browser_account(REQ)
 
-  if (is.null(user)) {
-    back <- utils::URLencode(paste0("/oauth/authorize?request=", request), reserved = TRUE)
+  if (is.null(user))
     return (response(
       status = 302L,
-      header(Location = paste0("/auth/login?return_to=", back)),
+      header(Location = paste0("/#/signin/", request)),
       header('Cache-Control' = "no-store") ))
-  }
 
   entry[['csrf']]    <- random_string(43)
   entry[['user_id']] <- user[['user_id']]
@@ -844,7 +843,7 @@ oauth_token_from_code <- function (REQ, client_id, code, redirect_uri, code_veri
 
   verifier <- reveal(code_verifier)
   if (!grepl("^[A-Za-z0-9._~-]{43,128}$", verifier) ||
-      !identical(jose::base64url_encode(sha256(charToRaw(verifier))), entry[['code_challenge']]))
+      !identical(base64url(sha256(charToRaw(verifier))), entry[['code_challenge']]))
     stop_oauth("invalid_grant", "code_verifier does not match the code_challenge.")
 
   DB <- REQ[['DB']]

@@ -42,9 +42,9 @@ test_that("a new database gets the latest schema and no placeholder rows", {
 
   expect_setequal(
     DBI::dbListTables(DB),
-    c("app_changes", "app_grants", "app_tokens", "app_uploads",
+    c("account_tokens", "app_changes", "app_grants", "app_tokens", "app_uploads",
       "auth_tokens", "biom_files", "collections", "drafts", "errors", "guest_starts", "last_access",
-      "legacy_attempts", "mcp_sessions", "legacy_imports", "page_visits", "permissions", "projects", "report_items", "sessions", "star_choices", "stars", "user_prefs", "users", "workflow_runs",
+      "attempts", "mcp_sessions", "legacy_imports", "legacy_seen", "page_visits", "permissions", "projects", "report_items", "sessions", "star_choices", "stars", "user_prefs", "users", "workflow_runs",
       "usage_arrivals", "usage_daily", "usage_daily_actions", "usage_daily_arrivals", "usage_events",
       "usage_hours", "usage_people", "usage_person_days", "usage_requests", "usage_visitors") )
 
@@ -66,19 +66,20 @@ test_that("the schema has the public-project columns, delete rules and indexes",
 
   expect_true(all(c("public_key", "public_collection_id") %in% schema$projects$columns$name))
 
-  # Nothing about passwords is left, and users have an identity instead.
-  expect_false(any(c("password", "alt_password", "n_attempts", "locked_utc") %in% schema$users$columns$name))
-  expect_true(all(c("issuer", "sub") %in% schema$users$columns$name))
+  # An account is an email address and a password; nothing is left of 5.0's
+  # second password, nor of sign-in through a provider.
+  expect_true(all(c("email", "password", "is_local") %in% schema$users$columns$name))
+  expect_false(any(c("alt_password", "n_attempts", "locked_utc", "issuer", "sub") %in% schema$users$columns$name))
   expect_true("expires_utc" %in% schema$auth_tokens$columns$name)
 
   unique_index <- function (table, columns) {
     idx <- schema[[table]]$indexes
     any(idx$columns == columns & idx$unique == 1)
   }
-  expect_true(unique_index("users", "issuer,sub"))
+  expect_true(unique_index("users", "email"))
   expect_true(unique_index("projects", "access_key"))
   expect_true(unique_index("projects", "public_key"))
-  expect_false(unique_index("users", "email"))
+  expect_true(unique_index("account_tokens", "token_sha"))
 
   rule <- function (table, from) {
     fk <- schema[[table]]$foreign_keys
@@ -182,11 +183,11 @@ test_that("a 5.0.x database is upgraded in place", {
   expect_match(projects$access_key[c(1, 3)], "^[a-z0-9]{12}$")
   expect_identical(anyDuplicated(projects$access_key), 0L)
 
-  # Accounts keep their rows, but have no identity to sign in with yet.
-  users <- q("SELECT user_id, issuer, sub, is_guest, is_admin FROM users ORDER BY 1")
+  # Accounts keep their rows, but have no password to sign in with yet.
+  users <- q("SELECT user_id, password, is_guest, is_admin FROM users ORDER BY 1")
   expect_identical(users$is_guest, c(0L, 0L, 1L))
   expect_identical(users$is_admin, c(1L, 0L, 0L))
-  expect_true(all(is.na(users$issuer)) && all(is.na(users$sub)))
+  expect_true(all(is.na(users$password)))
 
   # The cookie of a password account stops working; a guest's now expires.
   tokens <- q("SELECT auth_token_id, user_id, expires_utc FROM auth_tokens")
@@ -232,7 +233,7 @@ test_that("a 5.0.x database is upgraded in place", {
 })
 
 
-test_that("the upgrade to version 4 drops passwords and replaces guessable private keys", {
+test_that("the upgrade from version 3 drops old passwords and replaces guessable private keys", {
 
   data_dir <- withr::local_tempdir(pattern = "atima_v3_")
   DB       <- DBI::dbConnect(RSQLite::SQLite(), file.path(data_dir, "sqlite.db"))
@@ -263,12 +264,12 @@ test_that("the upgrade to version 4 drops passwords and replaces guessable priva
   db_migrate(DB, data_dir)
   expect_identical(db_version(DB), latest_version())
 
-  # Every row is still there; the password columns are not, anywhere.
+  # Every row is still there; the old passwords are not, anywhere.
   users <- q("SELECT * FROM users ORDER BY user_id")
   expect_identical(users$full_name, c("Ada Lovelace", "Ada Lovelace", "Guest 3"))
   expect_identical(users$email, c("ada@example.org", "ada+2@example.org", NA))
-  expect_false(any(grepl("password|attempts|locked", names(users))))
-  expect_no_match(paste(unlist(q("SELECT sql FROM sqlite_master")), collapse = " "), "password")
+  expect_true(all(is.na(users$password)))
+  expect_false(any(grepl("alt_password|attempts|locked", names(users))))
   expect_identical(q("SELECT user_id FROM permissions")[[1]], 1L)
 
   # The hashes are kept in the backup, for claiming the account later.
@@ -278,12 +279,8 @@ test_that("the upgrade to version 4 drops passwords and replaces guessable priva
   withr::defer(DBI::dbDisconnect(old))
   expect_identical(DBI::dbGetQuery(old, "SELECT password FROM users WHERE user_id = 1")[[1]], "a-stored-password-hash")
 
-  # Two accounts may now have one email address.
-  expect_no_error(run("UPDATE users SET email = 'ada@example.org' WHERE user_id = 2"))
-
-  # ...but not one identity.
-  run("UPDATE users SET issuer = 'https://issuer.test', sub = 'sub-1' WHERE user_id = 1")
-  expect_error(run("UPDATE users SET issuer = 'https://issuer.test', sub = 'sub-1' WHERE user_id = 2"), "UNIQUE")
+  # An email address is one account's.
+  expect_error(run("UPDATE users SET email = 'ada@example.org' WHERE user_id = 2"), "UNIQUE")
 
   # Private keys shorter than twelve characters were replaced; longer ones,
   # which old links may use, were kept. The public project's address is now
@@ -331,6 +328,55 @@ test_that("the old database is backed up before it is upgraded", {
   withr::defer(db_close(DB))
   expect_identical(db_version(DB), latest_version())
   expect_length(list.files(data_dir, pattern = "\\.bak$"), 1)
+})
+
+
+test_that("the upgrade to version 20 gives every email address one account", {
+
+  data_dir <- withr::local_tempdir()
+  DB <- DBI::dbConnect(RSQLite::SQLite(), file.path(data_dir, "sqlite.db"))
+  withr::defer(DBI::dbDisconnect(DB))
+  run <- function (sql) DBI::dbExecute(DB, sql)
+  q   <- function (sql) DBI::dbGetQuery(DB, sql)
+
+  db_migrate(DB, data_dir, db_migrations()[1:19, ])
+
+  user <- function (id, name, email, issuer, sub, guest = 0, seen = "2026-01-01 00:00:00") DBI::dbExecute(
+    DB, "INSERT INTO users (user_id, full_name, email, issuer, sub, is_guest, is_admin, seen_utc) VALUES (?, ?, ?, ?, ?, ?, 0, ?)",
+    params = list(id, name, email, issuer, sub, guest, seen) )
+
+  user(1, "Local user",    NA,                  "local",               "owner")
+  user(2, "Ada (Globus)",  "ada@example.org",   "https://issuer.test", "a", seen = "2026-03-01 00:00:00")
+  user(3, "Ada (ORCID)",   "Ada@Example.org ",  "https://other.test",  "b", seen = "2026-02-01 00:00:00")
+  user(4, "From 5.0",      "grace@example.org", NA, NA)
+  user(5, "Guest 5",       "grace@example.org", NA, NA, guest = 1)
+
+  run("INSERT INTO biom_files (biom_file_id, file, hash) VALUES (1, 'a.biom', 'x')")
+  for (id in 1:3) run(sprintf("INSERT INTO projects (project_id, title, bf_id, access_key) VALUES (%i, 'P%i', 1, 'key-number-%i')", id, id, id))
+  run("INSERT INTO collections (collection_id, user_id, jstree_text) VALUES (1, 3, 'Hers')")
+  grant <- function (user, project, editor) run(sprintf("INSERT INTO permissions (user_id, project_id, is_editor) VALUES (%i, %i, %i)", user, project, editor))
+  grant(2, 1, 1); grant(2, 2, 0); grant(3, 2, 1); grant(3, 3, 0)
+  run("INSERT INTO legacy_attempts (subject) VALUES ('user:2')")
+  run("INSERT INTO legacy_imports (source, old_project, project_id, user_id) VALUES ('src', '11', 1, 2)")
+
+  db_migrate(DB, data_dir)
+
+  users <- q("SELECT user_id, email, password, is_local FROM users ORDER BY user_id")
+  expect_identical(users$user_id,  1:5)
+  expect_identical(users$email,    c(NA, "ada@example.org", NA, "grace@example.org", NA))
+  expect_identical(users$password, c(NA, "!", "!", NA, NA))
+  expect_identical(users$is_local, c(1L, 0L, 0L, 0L, 0L))
+
+  # Ada's two accounts' projects are with the one that has her address, at
+  # the higher level of the two.
+  expect_identical(
+    q("SELECT project_id, is_editor FROM permissions WHERE user_id = 2 ORDER BY 1"),
+    data.frame(project_id = 1:3, is_editor = c(1L, 1L, 0L)) )
+  expect_identical(q("SELECT user_id FROM collections")[[1]], 2L)
+
+  expect_identical(q("SELECT subject FROM attempts")[[1]], "user:2")
+  expect_identical(q("SELECT user_id, source, old_project FROM legacy_seen"), data.frame(user_id = 2L, source = "src", old_project = "11"))
+  expect_false("same_email" %in% DBI::dbListTables(DB))
 })
 
 

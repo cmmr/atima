@@ -1,140 +1,65 @@
-# A mock OpenID Connect provider, and a "browser" to sign in through it.
+# A "browser" that registers and signs in, the email the server sends, and
+# the part of the web that AI apps live on (their client documents).
+
+
+# The passwords that tests use: the hash is made with bcrypt's least work
+# (setup.R), so that they do not take a quarter of a second each.
+test_password <- "correct horse battery"
+
+
+# Collect the messages the server would send, instead of sending them. Each
+# is a list(to, subject, text); `$link(i)` is the link in one, as
+# list(page, token).
+local_mailbox <- function (env = parent.frame()) {
+
+  box      <- new.env()
+  box$sent <- list()
+  testthat::local_mocked_bindings(
+    mail_submit = function (app, mail, try = 1L) { box$sent[[length(box$sent) + 1L]] <- mail; invisible(NULL) },
+    .package = "atima", .env = env )
+
+  # What is sent is sent after the request: let that happen first.
+  box$messages <- function () { while (!later::loop_empty()) later::run_now(0); box$sent }
+  box$last     <- function () { all <- box$messages(); all[[length(all)]] }
+
+  box$link <- function (mail = box$last()) {
+    found <- regmatches(mail$text, regexpr("http://localhost:8080/#/[a-z]+/[A-Za-z0-9]+", mail$text))
+    if (length(found) == 0) return (NULL)
+    parts <- strsplit(sub("^.*/#/", "", found), "/", fixed = TRUE)[[1]]
+    list(page = parts[[1]], token = parts[[2]])
+  }
+
+  box
+}
+
+
+# Other sites the server may fetch something from, answered through httr2's
+# mocking, so nothing goes over the network.
 #
-# The provider has a discovery document, a JWKS, a token endpoint and a
-# userinfo endpoint, and signs ID tokens with an RSA key made for the test.
-# It answers atima's HTTP requests through httr2's mocking, so nothing goes
-# over the network and no real provider or secret is involved.
-#
-# Fields a test can change before signing in:
-#   identity   the claims about the person (sub, name, email, ...)
-#   tamper     function (claims) -> claims, applied before signing
-#   sign       function (claims) -> JWT, to sign differently
-#   userinfo   the userinfo endpoint's answer, or NULL to answer 500
-#   documents  other addresses the mock answers, by URL: what an AI app's
-#              Client ID Metadata Document says (see local_mock_app())
-#   client_id  the id atima is registered under
-# and one it can look at afterwards:
-#   proof      how atima last sent its id and secret, "basic" or "form"
-local_mock_issuer <- function (
-    issuer = test_oidc$issuer, alg = "RS256", auth_method = "client_secret_basic",
-    scopes = c("openid", "profile", "email"), env = parent.frame() ) {
+#   documents  what the mock answers, by URL: an AI app's Client ID
+#              Metadata Document (see local_mock_app())
+#   requests   the URLs that were asked for
+#   person     who signs in in `sign_in_through()`
+local_mock_web <- function (env = parent.frame()) {
 
   mock <- new.env()
 
-  mock$issuer   <- issuer
-  mock$key      <- openssl::rsa_keygen(2048)
-  mock$kid      <- "test-key-1"
-  mock$requests <- character(0)
-  mock$codes    <- list()
-  mock$userinfo <- NULL
-  mock$client_id <- test_oidc$client_id
+  mock$requests  <- character(0)
   mock$documents <- list()
-  mock$tamper   <- identity
-  mock$identity <- list(sub = "sub-ada", name = "Ada Lovelace", email = "Ada@Example.org", organization = "Analytical Engines")
-
-  mock$jwks <- function () {
-    jwk <- jsonlite::fromJSON(jose::write_jwk(mock$key$pubkey))
-    list(keys = list(c(jwk, list(kid = mock$kid, use = "sig", alg = alg))))
-  }
-
-  mock$sign <- function (claims) {
-    # The audience is put in by hand: jwt_claim() takes no colon there
-    # except in a URL, and a provider may (CILogon's client ids have one).
-    claim     <- do.call(jose::jwt_claim, claims[names(claims) != "aud"])
-    claim$aud <- claims$aud
-    jose::jwt_encode_sig(claim, mock$key, size = as.integer(substr(alg, 3, 5)), header = list(kid = mock$kid))
-  }
-
-  # What the authorization endpoint does: remember what the sign-in asked
-  # for and hand out a code.
-  mock$authorize <- function (query) {
-    code <- paste0("code-", random_string(20))
-    mock$codes[[code]] <- query
-    code
-  }
-
-  url <- function (path) paste0(sub("/+$", "", issuer), path)
+  mock$person    <- list(full_name = "Ada Lovelace", email = "ada@example.org", affiliation = "Analytical Engines")
 
   respond <- function (req) {
 
-    path <- sub(sub("/+$", "", issuer), "", httr2::req_get_url(req), fixed = TRUE)
-    mock$requests <- c(mock$requests, path)
+    url <- httr2::req_get_url(req)
+    mock$requests <- c(mock$requests, url)
 
-    # Something else on the web that the test put there: an AI app's
-    # Client ID Metadata Document. A list is sent as JSON, a string as it
-    # is, a number as that status with no body.
-    if (path %in% names(mock$documents)) {
-      document <- mock$documents[[path]]
-      if (is.numeric(document)) return (httr2::response(status_code = as.integer(document)))
-      if (is.list(document))    return (httr2::response_json(body = document))
-      return (httr2::response(status_code = 200L, body = charToRaw(document)))
-    }
-
-    if (path == "/.well-known/openid-configuration")
-      return (httr2::response_json(body = list(
-        issuer                                = issuer,
-        authorization_endpoint                = url("/authorize"),
-        token_endpoint                        = url("/token"),
-        userinfo_endpoint                     = url("/userinfo"),
-        jwks_uri                              = url("/jwks"),
-        scopes_supported                      = as.list(scopes),
-        id_token_signing_alg_values_supported = list(alg),
-        token_endpoint_auth_methods_supported = as.list(auth_method) )))
-
-    if (path == "/jwks")
-      return (httr2::response_json(body = mock$jwks()))
-
-    if (path == "/userinfo") {
-      bearer <- httr2::req_get_headers(req, redacted = "reveal")$Authorization
-      if (is.null(mock$userinfo) || !identical(bearer, "Bearer test-access-token"))
-        return (httr2::response_json(status_code = 500L, body = list(error = "server_error")))
-      return (httr2::response_json(body = mock$userinfo))
-    }
-
-    if (path == "/token") {
-
-      form    <- lapply(httr2::req_get_body(req), function (x) utils::URLdecode(as.character(x)))
-      headers <- httr2::req_get_headers(req, redacted = "reveal")
-      refuse  <- function (error) httr2::response_json(status_code = 400L, body = list(error = error))
-
-      # The client must prove who it is, in a way the provider takes. HTTP
-      # Basic is read as the standard says: the id ends at the first colon.
-      if (!is.null(headers$Authorization)) {
-        if (!("client_secret_basic" %in% auth_method)) return (refuse("invalid_client"))
-        basic  <- rawToChar(openssl::base64_decode(sub("^Basic ", "", headers$Authorization)))
-        client <- list(id = sub(":.*$", "", basic), secret = sub("^[^:]*:", "", basic))
-        mock$proof <- "basic"
-      } else {
-        if (!("client_secret_post" %in% auth_method)) return (refuse("invalid_client"))
-        client <- list(id = form$client_id, secret = form$client_secret)
-        mock$proof <- "form"
-      }
-      if (!identical(client$id, mock$client_id))              return (refuse("invalid_client"))
-      if (!identical(client$secret, test_oidc$client_secret)) return (refuse("invalid_client"))
-
-      # A code works once, for the redirect URI and PKCE challenge it was
-      # made for.
-      asked <- mock$codes[[form$code %||% ""]]
-      mock$codes[[form$code %||% ""]] <- NULL
-
-      if (is.null(asked) || !identical(form$grant_type, "authorization_code")) return (refuse("invalid_grant"))
-      if (!identical(form$redirect_uri, asked$redirect_uri))                   return (refuse("invalid_grant"))
-
-      challenge <- jose::base64url_encode(openssl::sha256(charToRaw(form$code_verifier %||% "")))
-      if (!identical(asked$code_challenge_method, "S256") || !identical(challenge, asked$code_challenge))
-        return (refuse("invalid_grant"))
-
-      claims <- c(
-        list(iss = issuer, aud = asked$client_id, exp = Sys.time() + 300, iat = Sys.time(), nonce = asked$nonce),
-        mock$identity )
-
-      return (httr2::response_json(body = list(
-        access_token = "test-access-token",
-        token_type   = "Bearer",
-        id_token     = mock$sign(mock$tamper(claims)) )))
-    }
-
-    httr2::response_json(status_code = 404L, body = list(error = "not_found"))
+    # A list is sent as JSON, a string as it is, a number as that status
+    # with no body.
+    document <- mock$documents[[url]]
+    if (is.null(document))    return (httr2::response_json(status_code = 404L, body = list(error = "not_found")))
+    if (is.numeric(document)) return (httr2::response(status_code = as.integer(document)))
+    if (is.list(document))    return (httr2::response_json(body = document))
+    httr2::response(status_code = 200L, body = charToRaw(document))
   }
 
   httr2::local_mocked_responses(respond, env = env)
@@ -168,9 +93,7 @@ browser_get <- function (path, query = "", cookies = list()) {
 }
 
 
-# The response a request ends in. The callback asks the provider in the
-# background, so its answer is a promise; a sign-in refused before that is
-# a response at once.
+# The response a request ends in, whether it is one or a promise of one.
 settled <- function (resp) {
   if (!promises::is.promise(resp)) return (resp)
   result <- await(resp)
@@ -179,38 +102,62 @@ settled <- function (resp) {
 }
 
 
-# Go through a whole sign-in the way a browser would.
+# Add an account with a password; returns its user_id.
+add_test_account <- function (DB, full_name, email, password = test_password, affiliation = "Analytical Engines") {
+  account_create(DB, email, list(full_name = full_name, affiliation = affiliation), password_hash(password))
+}
+
+
+# A browser with one tab open. Its cookie changes when it signs in or out,
+# as a real one's does.
 #
-#   cookies   the cookies the browser holds before it starts (auth_token)
-#   between   function (login) run after the browser has been sent to the
-#             provider and before it comes back; it may return a changed
-#             list(query =, cookies =) for the callback
+#   auth_token  the cookie it holds before, if any
 #
-# Returns list(login, callback, cookies): the two responses, and the cookies
-# the browser holds at the end.
-sign_in_through <- function (app, mock, cookies = list(), return_to = NULL, between = NULL) {
+# `$post(path, args)` sends a request from the tab and returns the response;
+# `$session` is what the tab holds now; `$conf()` is who the server says it
+# is; `$sign_in(email, password)` is the sign-in form.
+test_browser <- function (app, auth_token = NULL) {
 
-  query <- if (is.null(return_to)) "" else paste0("return_to=", utils::URLencode(return_to, reserved = TRUE))
-  login <- handle_request(browser_get("/auth/login", query, cookies), app)
+  b <- new.env()
 
-  if (login$status != 302L) return (list(login = login, callback = NULL, cookies = cookies))
-
-  asked   <- url_query(login$headers[["Location"]])
-  code    <- mock$authorize(asked)
-  cookies <- utils::modifyList(cookies, lapply(set_cookies(login), cookie_value))
-
-  back <- list(query = list(code = code, state = asked$state), cookies = cookies)
-  if (!is.null(between)) back <- between(back, asked) %||% back
-
-  query <- paste0(names(back$query), "=", vapply(back$query, utils::URLencode, "", reserved = TRUE), collapse = "&")
-  callback <- settled(handle_request(browser_get("/auth/callback", query, back$cookies), app))
-
-  for (name in names(set_cookies(callback))) {
-    header <- set_cookies(callback)[[name]]
-    cookies[[name]] <- if (grepl("Max-Age=0(;|$)", header)) NULL else cookie_value(header)
+  b$open <- function (args = list()) {
+    resp <- settled(handle_request(fake_request("POST", "/api/session/init", args, list(auth_token = b$session$auth_token %||% "")), app))
+    if (resp$status != 200L) stop("No session: ", resp$status, " ", resp$body)
+    b$session <- session_from(resp)
+    response_json(resp)
   }
 
-  list(login = login, callback = callback, cookies = cookies, asked = asked)
+  b$session <- list(auth_token = auth_token)
+  b$data    <- b$open()
+
+  b$post <- function (path, args = list()) {
+    resp <- settled(handle_request(fake_request("POST", path, args, b$session), app))
+    set  <- set_cookies(resp)[["auth_token"]]
+    if (!is.null(set)) b$session$auth_token <- if (grepl("Max-Age=0(;|$)", set)) "" else cookie_value(set)
+    resp
+  }
+
+  b$sign_in <- function (email, password = test_password) b$post("/api/account/sign_in", list(email = email, password = password))
+  b$conf    <- function () b$open(list(resume = b$session$session_key))$CONF
+
+  b
+}
+
+
+# Sign the mock's person in, with the browser that holds these cookies. The
+# account is made first if there is none. Returns list(resp, cookies).
+sign_in_through <- function (app, mock, cookies = list()) {
+
+  person <- mock$person
+  if (is.null(account_find(app$db, person$email)))
+    add_test_account(app$db, person$full_name, person$email, affiliation = person$affiliation)
+
+  browser <- test_browser(app, cookies$auth_token)
+  resp    <- browser$sign_in(person$email)
+  if (resp$status != 200L) stop("Not signed in: ", resp$status, " ", resp$body)
+
+  cookies$auth_token <- browser$session$auth_token
+  list(resp = resp, cookies = cookies, browser = browser)
 }
 
 
@@ -238,7 +185,7 @@ local_mock_app <- function (
     client_id    = client_id,
     redirect_uri = redirect_uri,
     verifier     = verifier,
-    challenge    = jose::base64url_encode(openssl::sha256(charToRaw(verifier))) )
+    challenge    = base64url(openssl::sha256(charToRaw(verifier))) )
 }
 
 
@@ -302,12 +249,11 @@ connect_app <- function (app, mock, client, cookies = list(), access = "read", .
   out$authorize <- settled(handle_request(browser_get("/oauth/authorize", authorize_query(client, ...), cookies), app))
   page <- out$authorize
 
-  # Not signed in: off to the provider and back to the approval page.
-  if (page$status == 302L && startsWith(page$headers[["Location"]], "/auth/login")) {
-    signed      <- sign_in_through(app, mock, cookies, return_to = url_query(page$headers[["Location"]])$return_to)
-    out$cookies <- signed$cookies
-    back        <- signed$callback$headers[["Location"]]
-    page        <- settled(handle_request(browser_get(sub("\\?.*$", "", back), sub("^[^?]*\\?", "", back), out$cookies), app))
+  # Not signed in: to the app's sign-in page, and back to the approval page.
+  if (page$status == 302L && startsWith(page$headers[["Location"]], "/#/signin/")) {
+    request     <- sub("^/#/signin/", "", page$headers[["Location"]])
+    out$cookies <- sign_in_through(app, mock, cookies)$cookies
+    page        <- settled(handle_request(browser_get("/oauth/authorize", paste0("request=", request), out$cookies), app))
   }
 
   out$page <- page

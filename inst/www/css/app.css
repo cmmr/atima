@@ -857,6 +857,27 @@ table.people select { width: auto; }
 .tree-image.fit { max-height: calc(100dvh - 300px); width: auto; }
 .tree-figure .hint { margin: 6px 0 0; }
 .tree-none p:last-child { margin-bottom: 0; }
+/* Signing in, registering, one's own account (js/account.js): one box under
+   the other, each as wide as the form. */
+dialog.modal.small { width: min(430px, 94vw); }
+.account-page { max-width: 474px; }
+.account-form .field { margin: 0 0 12px; }
+.account-form .field label { display: block; margin-bottom: 4px; }
+.account-form .field input { width: 100%; }
+.account-form .field input[readonly] { background: var(--bg); color: var(--text-soft); }
+.account-form .field .hint { margin: 4px 0 0; }
+.account-form .dialog-buttons { margin: 16px 0 0; padding: 12px 0 0; }
+.account-form > p:first-child { margin-top: 0; }
+.account-form > p:last-child { margin-bottom: 0; }
+.account-form > form + .hint { margin-top: 12px; }
+.account-form .link-button, .account-page .link-button { padding: 0; }
+.account-page p .link-button, .account-other .link-button { font-size: inherit; }
+.account-other { margin: 14px 0 0; font-size: 13px; text-align: center; }
+.password-field { position: relative; }
+.password-field input { padding-right: 36px; }
+.password-eye { position: absolute; right: 2px; top: 0; bottom: 0; width: 32px; border: 0; background: none; color: var(--text-soft); cursor: pointer; }
+.password-eye:hover { color: var(--text); }
+
 /* The import page: a short form, and a list of projects to tick. */
 .form-grid { display: grid; grid-template-columns: max-content minmax(0, 340px); gap: 8px 14px; align-items: center; margin: 14px 0 4px; }
 .form-grid label { font-size: 13px; font-weight: 600; }

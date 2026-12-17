@@ -4,40 +4,44 @@ output: rmarkdown::html_document
 ---
 
 If you had an account on an earlier version of your ATIMA site (ATIMA 2),
-you can bring its projects into the account you sign in with now. This is
-possible only where the people who run the site have set it up; if they
-have not, the steps below are not offered. (For them:
+you do not need a new one. This is possible only where the people who run
+the site have set it up: the sign-in window then says so. (For them:
 [Importing from an older atima](legacy-import.html).)
 
-The earlier ATIMA kept every project locked with your old password, so
-you need that password: nobody else, the site's administrators included,
-can unlock your old projects without it. It is used while your projects
-are copied and is not stored.
+
+## Sign in with your old account
+
+Choose **Sign in** (top right) and enter the **email address and password
+you used on the earlier site**. The first time, this creates your account
+here with the same name, institution and password, and brings all your
+projects over. They are copied in the background: keep working, or leave
+the page. A notice says when they have arrived.
+
+You can change your name, institution, email address and password under
+**My account** in your account's menu.
 
 
-## When you sign in
+## If your password here is another one
 
-If the email address your sign-in provider gives ATIMA had projects on
-the earlier site that are not in your account yet, ATIMA asks once, just
-after you sign in: **You may have projects in ...**. Enter your old
-password and choose **Find my projects**. **Not now** asks again the next
-time you sign in; **Don't ask again** stops asking (the import stays in
-your account's menu).
+If you registered here with a new password, your old projects cannot come
+over by themselves: the earlier ATIMA kept every project locked with your
+old password, and nobody else, the site's administrators included, can
+unlock them without it. It is used while your projects are copied and is
+not stored.
 
-The email address is filled in from your sign-in. If you used a different
-address on the earlier site, type that one instead: a sign-in provider
-may know several of your addresses and pass on only one of them.
+ATIMA asks once, just after you sign in: **You may have projects in ...**.
+Enter your old password and choose **Find my projects**. **Not now** asks
+again the next time you sign in; **Don't ask again** stops asking (the
+import stays in your account's menu).
 
-![The question asked at sign-in.](images/legacy-offer.jpg)
+![The question asked after signing in.](images/legacy-offer.jpg)
 
 
 ## From the account menu
 
 At any time: sign in, open your account's menu (top right) and choose
-**Import older projects**. Use this if you were not asked at sign-in,
-for example because your old address is not the one your sign-in
-provider gives, or because your provider (such as ORCID) gives no
-address at all.
+**Import older projects**. Use this if your account on the earlier site
+had another email address than the one you use here.
 
 1. Enter the **email address and password you used on the earlier
    site**, and choose **Find my projects**.
@@ -68,5 +72,7 @@ address at all.
   is on the Counts tab.)
 - **Values that are not whole numbers** come over as they are, as
   relative or other abundances.
-- **A forgotten old password** cannot be recovered or reset here: the
-  projects stay locked.
+- **A forgotten old password** cannot be recovered. **Forgot your
+  password?** in the sign-in window still gives you your account here, with
+  a new password, but the old projects stay locked. Should you remember the
+  password later, import them from the account menu.

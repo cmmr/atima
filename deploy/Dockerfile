@@ -48,12 +48,10 @@ RUN if [ -n "$CRAN_REPO" ]; then       echo "options(repos = c(CRAN = '$CRAN_REP
 # Without one of these atima quietly leaves out what needs it, so this list
 # is the place to get right:
 #   openxlsx     the Excel export
-#   bcrypt       importing from atima 2 (the server refuses to start with a
-#                legacy file and no bcrypt)
 # Not in the list: phyloseq (the phyloseq export). It is a Bioconductor
-# package, large, and this step installs from CRAN only. (zip and svglite,
-# once in this list, are now required: atima imports them.)
-ARG OPTIONAL_PACKAGES="openxlsx bcrypt"
+# package, large, and this step installs from CRAN only. (zip, svglite and
+# bcrypt, once in this list, are now required: atima imports them.)
+ARG OPTIONAL_PACKAGES="openxlsx"
 
 # (A build argument is an environment variable while a RUN step runs.)
 RUN Rscript -e 'pkgs <- strsplit(Sys.getenv("OPTIONAL_PACKAGES"), " ")[[1]]; \
@@ -102,7 +100,7 @@ USER atima
 ENV HOME=/tmp \
     ATIMA_HOST=0.0.0.0 \
     ATIMA_PORT=8080 \
-    ATIMA_AUTH=oidc \
+    ATIMA_AUTH=accounts \
     ATIMA_DATA_DIR=/var/lib/atima \
     ATIMA_TEMP_DIR=/var/tmp/atima \
     ATIMA_OPEN=false

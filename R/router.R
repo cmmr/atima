@@ -45,9 +45,9 @@ lanes             <- c("fast", "compute")
 #' @param modes       The authentication modes in which the route exists.
 #' @param strict      Refuse arguments that are not declared? Only switched
 #'                    off for pages that browsers are sent to from elsewhere:
-#'                    the one an identity provider returns them to, since
-#'                    providers add parameters of their own, and the app's
-#'                    page, since links gather tracking parameters.
+#'                    the one an AI app sends them to, since apps add
+#'                    parameters of their own, and the app's page, since
+#'                    links gather tracking parameters.
 #' @param html        Is the route a page that people see? Its errors are
 #'                    then sent as a small HTML page instead of JSON.
 #' @param raw         Hand the handler the request as it came, as the two
@@ -181,6 +181,18 @@ arg_secret <- function (min = 1L, max = 1000L, ...) {
     if (nchar(x) < min) stop("must be at least ", min, " characters")
     if (nchar(x) > max) stop("must be at most ", max, " characters")
     secret(x)
+  })
+}
+
+#' An email address. The handler gets it in lower case, as addresses are
+#' kept. A refusal is worded for the person who typed it.
+#' @noRd
+arg_email <- function (...) {
+  arg_spec("email", ..., check = function (x) {
+    if (!is.character(x) || length(x) != 1 || is.na(x)) stop("must be a string")
+    x <- tolower(trimws(x))
+    if (!email_valid(x)) stop_user("Please enter a valid email address.")
+    x
   })
 }
 
@@ -738,7 +750,7 @@ handle_request <- function (request, app) {
   promises::then(
     promise     = pool_submit(
       pool, out[['fn']], out[['args']], session[['session_id']], key, user_id = session[['job_user']] %||% session[['user_id']],
-      cpus = out[['cpus']] %||% 1L ),
+      cpus = out[['cpus']] %||% 1L, urgent = isTRUE(out[['urgent']]) ),
     onFulfilled = function (value) finish(function () value),
     onRejected  = function (error) finish(function () stop(error)) )
 }
@@ -837,13 +849,9 @@ request_client <- function (request, config = list()) {
   if (!isTRUE(grepl("^[a-zA-Z0-9]{64}$", auth_token)))    auth_token  <- NULL
   if (!isTRUE(grepl("^[a-zA-Z0-9]{1,40}$", session_key))) session_key <- NULL
 
-  oidc_login <- cookies[['oidc_login']]
-  if (!isTRUE(grepl("^[a-zA-Z0-9]{43}$", oidc_login)))    oidc_login  <- NULL
-
   list(
     auth_token  = auth_token,
     session_key = session_key,
-    oidc_login  = oidc_login,
     https       = request_is_https(request, config),
     ip_address  = request_address(request, config),
     user_agent  = request_agent(request) )

@@ -24,32 +24,41 @@
 #' @param host        IP address to listen on. The default, `"127.0.0.1"`,
 #'                    only accepts connections from this computer. Use
 #'                    `"0.0.0.0"` to listen on all interfaces; that needs
-#'                    `auth = "oidc"`.
+#'                    `auth = "accounts"`.
 #' @param auth        Who may use the server. `"none"`, the default, is for
 #'                    one person on their own computer: there are no
 #'                    accounts and nothing to sign in to, and `host` must be
-#'                    a loopback address. `"oidc"` is for a shared server:
-#'                    visitors sign in through an OpenID Connect provider.
-#'                    See the section on signing in.
-#' @param public_url  With `auth = "oidc"`: the address people type to reach
+#'                    a loopback address. `"accounts"` is for a shared
+#'                    server: visitors register and sign in with an email
+#'                    address and a password. See the section on signing in.
+#' @param public_url  With `auth = "accounts"`: the address people type to reach
 #'                    the server, such as `"https://atima.example.org"`.
 #'                    Needed unless the server is only used from this
 #'                    computer, when it defaults to `http://localhost:<port>`.
-#' @param oidc_issuer  The OpenID Connect provider's issuer URL. The default
-#'                    is Globus Auth; for CILogon use
-#'                    `"https://cilogon.org"`, for ORCID
-#'                    `"https://orcid.org"`.
-#' @param oidc_client_id,oidc_client_secret  The client id and secret that
-#'                    the provider gave you when you registered this
-#'                    server with it. Prefer the environment variables
-#'                    `ATIMA_OIDC_CLIENT_ID` and `ATIMA_OIDC_CLIENT_SECRET`
-#'                    to writing the secret in a script.
-#' @param admins      With `auth = "oidc"`: the provider's identifiers
-#'                    (`sub` claims) of the people who are administrators,
-#'                    as a character vector or one comma-separated string.
-#'                    Administrators can change public projects. The
-#'                    default, `NULL`, leaves administrators as they are in
-#'                    the database.
+#' @param smtp_server  With `auth = "accounts"`: the mail server that sends
+#'                    the messages people need to confirm their address or
+#'                    to set a new password, such as `"smtp.example.org"`.
+#'                    Needed unless `public_url` is a localhost address; on
+#'                    such a trial server, messages are written to the
+#'                    console when no mail server is given.
+#' @param smtp_port   The mail server's port: 587 (the default), 465 or 25.
+#' @param smtp_username,smtp_password  What the mail server asks for, if it
+#'                    does. Prefer the environment variable
+#'                    `ATIMA_SMTP_PASSWORD` to writing the password in a
+#'                    script.
+#' @param smtp_fromaddr  The address the messages come from, such as
+#'                    `"atima@example.org"`. The mail server must be willing
+#'                    to send for it.
+#' @param smtp_ssl    Encrypt the connection to the mail server? With `TRUE`,
+#'                    the default, nothing is sent to a server that cannot.
+#'                    `FALSE` is for a mail server inside your own network
+#'                    that offers no encryption.
+#' @param admins      With `auth = "accounts"`: the email addresses of the
+#'                    people who are administrators, as a character vector or
+#'                    one comma-separated string. Administrators can change
+#'                    public projects. Decided anew each time someone signs
+#'                    in. The default, `NULL`, leaves administrators as they
+#'                    are in the database.
 #' @param forwarded_proto_header  The name of a request header, set by a
 #'                    reverse proxy you control, that says whether the
 #'                    visitor used HTTPS; usually `"X-Forwarded-Proto"`. The
@@ -64,12 +73,12 @@
 #'                    proxy's.
 #' @param signin_days  How long a sign-in lasts before the browser has to
 #'                    sign in again.
-#' @param operator    With `auth = "oidc"`: who runs this server, as the
+#' @param operator    With `auth = "accounts"`: who runs this server, as the
 #'                    words to finish the sentence "This server is run by
 #'                    ...", such as `"the Example Lab at Example University"`.
 #'                    Shown on the app's "Privacy and terms" page. The
 #'                    default, `NULL`, leaves that sentence out.
-#' @param contact     With `auth = "oidc"`: how the people who use the server
+#' @param contact     With `auth = "accounts"`: how the people who use the server
 #'                    can reach whoever runs it: an email address, or the
 #'                    `https://` address of a page. Shown on the same page.
 #' @param data_dir    Directory for the database and stored BIOM files. It
@@ -88,9 +97,9 @@
 #'                    takes longer is stopped and the user is told so. The
 #'                    default, `NULL`, is no limit with `auth = "none"`,
 #'                    where the computer is the user's own, and 60 seconds
-#'                    with `auth = "oidc"`, where the limit keeps one
+#'                    with `auth = "accounts"`, where the limit keeps one
 #'                    person's long analysis from holding up everyone else.
-#' @param jobs_per_user  With `auth = "oidc"`: the most jobs one person (or
+#' @param jobs_per_user  With `auth = "accounts"`: the most jobs one person (or
 #'                    one guest) may have waiting or running at the same
 #'                    time. See the section on jobs.
 #' @param cache_size_mb  Upper limit, in megabytes, for the cache of
@@ -102,7 +111,7 @@
 #'                    after this many days without a visit, along with any
 #'                    projects that only they could open. An AI app's
 #'                    session is kept as long.
-#' @param guests_per_hour  With `auth = "oidc"`: the most guests that
+#' @param guests_per_hour  With `auth = "accounts"`: the most guests that
 #'                    browsers and AI apps from one address may start in an
 #'                    hour. A lecture room, or a hosted AI app's servers,
 #'                    may share one address.
@@ -113,12 +122,12 @@
 #'                    publish and delete projects? `FALSE` offers them only
 #'                    the tools that read and compute. See the section on
 #'                    AI apps.
-#' @param app_days    With `auth = "oidc"`: an AI app that a person has
+#' @param app_days    With `auth = "accounts"`: an AI app that a person has
 #'                    connected stays connected until it has not been used
 #'                    for this many days.
 #' @param app_changes_per_hour  The most changes one connected AI app may
 #'                    make in an hour.
-#' @param usage       With `auth = "oidc"`: record how the server is used,
+#' @param usage       With `auth = "accounts"`: record how the server is used,
 #'                    for the administrators' "Usage" page? See the section
 #'                    on usage. A local install never records anything.
 #' @param usage_months  How many months the record of single actions and
@@ -145,15 +154,23 @@
 #' made with an earlier version of atima. Anyone who can use this computer
 #' while the server runs can open the app.
 #'
-#' With `auth = "oidc"` atima keeps no passwords. Register the server with
-#' the provider as a web application (a confidential client) whose redirect
-#' URL is `<public_url>/auth/callback`, and give `run()` the client id and
-#' secret. atima reads everything else from the provider's discovery
-#' document and uses the authorization code flow with PKCE. A person is
-#' recognised by the provider's identifier for them, never by their email
-#' address. Visitors who have not signed in are guests: they can explore
-#' public projects, and what they upload is kept for `guest_days` and
-#' becomes theirs when they sign in.
+#' With `auth = "accounts"` atima keeps accounts of its own. Someone who
+#' registers gives an email address, a full name, an institution and a
+#' password. A link is sent to the address, and the account is made when
+#' the link is opened. A forgotten password is replaced the same way, with
+#' a link that works for an hour; and people can change their details,
+#' their password and their address when they have signed in. Passwords are
+#' stored as bcrypt hashes, must have at least eight characters, and may not
+#' be one of the most used ones. After five wrong passwords for an account
+#' from one network address, the next try has to wait, for 15 minutes at
+#' most.
+#'
+#' Visitors who have not signed in are guests: they can explore public
+#' projects, and what they upload is kept for `guest_days` and becomes
+#' theirs when they sign in.
+#'
+#' People who had an account in atima 2 need not register: see the section
+#' "Importing from an older atima".
 #'
 #' The browser is recognised by one cookie. It cannot be read by scripts,
 #' is not sent with requests made by other sites, and is marked `Secure`
@@ -162,7 +179,7 @@
 #' reverse proxy.
 #'
 #' @section Privacy and terms:
-#' With `auth = "oidc"` the app has a page, "Privacy and terms", linked from
+#' With `auth = "accounts"` the app has a page, "Privacy and terms", linked from
 #' the menu and from beside the sign-in button. Its text ships with the
 #' package and describes what the software does: what it stores and for how
 #' long (using this server's `guest_days` and `session_hours`), who can see
@@ -173,7 +190,7 @@
 #' to them from `contact`.
 #'
 #' @section Usage:
-#' A shared server (`auth = "oidc"`) keeps a record of how it is used, and
+#' A shared server (`auth = "accounts"`) keeps a record of how it is used, and
 #' its administrators find a page, "Usage", in the menu: how many people
 #' used the server over time and how many came back, the countries and
 #' institutions they came from and the sites that sent them, which analyses
@@ -208,22 +225,27 @@
 #' atima 2 kept every project encrypted with keys that only its users'
 #' passwords unlock, so its data cannot be moved by an administrator alone.
 #' Instead, save the old database to a file with [legacy_convert()],
-#' and name the file in `legacy`. Someone who is signed in (or, with
-#' `auth = "none"`, the local user) then finds "Import older projects"
-#' in the account's menu, types the email address and password they used
-#' on the old site, and chooses the projects to bring over. Someone who
-#' signs in with an email address (one the provider does not call
-#' unverified) that had projects there not yet in their account is asked
-#' once, at sign-in, whether to import them; the address can be changed
-#' for the one they used there. They are imported in the
-#' background, one at a time, while the person keeps working. The password
-#' is checked and the projects are decrypted in memory; the server holds
-#' the password only while that person's import runs, and neither it nor
-#' any key is stored or logged. A project is imported once: when someone else
-#' who could open it on the old site imports it later, they are given the
-#' same project with the access they had (editor or viewer). After five
-#' wrong passwords a person, and the old account they tried, must wait 15
-#' minutes. This needs the 'bcrypt' package.
+#' and name the file in `legacy`. With `auth = "accounts"`, people then
+#' simply sign in with the email address and password they had in atima 2.
+#' The first time, that makes their account here, with the same name,
+#' institution and password, and their projects are imported in the
+#' background, one at a time, while they work.
+#'
+#' Someone who cannot do that (they registered here with another address or
+#' password, or use atima with `auth = "none"`) finds "Import older
+#' projects" in the account's menu, types the email address and password
+#' they used on the old site, and chooses the projects to bring over. If
+#' their address had projects there, they are asked about it when they sign
+#' in. Someone who forgot their atima 2 password can set a new one and keep
+#' the account, but its projects stay locked: nobody can decrypt them
+#' without the old password.
+#'
+#' The password is checked and the projects are decrypted in memory; the
+#' server holds the password only while that person's import runs, and
+#' neither it nor any key is stored or logged. A project is imported once:
+#' when someone else who could open it on the old site imports it later,
+#' they are given the same project with the access they had (editor or
+#' viewer).
 #'
 #' @section AI apps:
 #' The server is also a Model Context Protocol (MCP) server, at the path
@@ -241,10 +263,11 @@
 #' only if the data may leave the computer that way.
 #'
 #' With `auth = "none"` any app that is given the address is let in, as the
-#' local user. With `auth = "oidc"` an app that has not signed in is a
+#' local user. With `auth = "accounts"` an app that has not signed in is a
 #' guest, with the public projects, as a browser is; to act for a person,
-#' the app must be approved by that person: the server is an OAuth 2.1 authorization server for its
-#' own `/mcp` endpoint, the person signs in as they do in the browser and
+#' the app must be approved by that person: the server is an OAuth 2.1
+#' authorization server for its own `/mcp` endpoint, as the MCP
+#' specification asks. The person signs in as they do in the browser and
 #' chooses whether the app may only read or may also change things, and can
 #' disconnect it again. An app identifies itself with a Client ID Metadata
 #' Document, an https address that the server fetches; addresses inside
@@ -325,9 +348,12 @@ run <- function(
     host          = '127.0.0.1',
     auth          = 'none',
     public_url    = NULL,
-    oidc_issuer   = 'https://auth.globus.org',
-    oidc_client_id     = NULL,
-    oidc_client_secret = NULL,
+    smtp_server   = NULL,
+    smtp_port     = 587,
+    smtp_username = NULL,
+    smtp_password = NULL,
+    smtp_fromaddr = NULL,
+    smtp_ssl      = TRUE,
     admins        = NULL,
     forwarded_proto_header = NULL,
     client_ip_header = NULL,
@@ -365,7 +391,7 @@ run <- function(
   explicits <- if (nargs() > 0) mget(names(match.call())[-1]) else list()
 
   optional <- c(
-    'time_limit', 'public_url', 'oidc_client_id', 'oidc_client_secret',
+    'time_limit', 'public_url', 'smtp_server', 'smtp_username', 'smtp_password', 'smtp_fromaddr',
     'admins', 'forwarded_proto_header', 'client_ip_header', 'operator', 'contact' )
 
   find_arg <- function(param, cls) {
@@ -434,10 +460,14 @@ run <- function(
     host          = host,
     port          = port,
     public_url    = find_arg('public_url', 'chr'),
-    issuer        = find_arg('oidc_issuer', 'chr'),
-    client_id     = find_arg('oidc_client_id', 'chr'),
-    client_secret = find_arg('oidc_client_secret', 'chr'),
     admins        = find_arg('admins', 'chr'),
+    mail          = mail_settings(
+      server   = find_arg('smtp_server',   'chr'),
+      port     = find_arg('smtp_port',     'int'),
+      username = find_arg('smtp_username', 'chr'),
+      password = find_arg('smtp_password', 'chr'),
+      from     = find_arg('smtp_fromaddr', 'chr'),
+      ssl      = find_arg('smtp_ssl',      'bool') ),
     forwarded_proto_header = find_arg('forwarded_proto_header', 'chr') )
 
   if (is.null(time_limit))
@@ -515,7 +545,7 @@ run <- function(
     forwarded_proto_header = auth_cfg[['forwarded_proto_header']],
     # Usage monitoring (`R/usage.R`): only ever on a server with accounts.
     client_ip_header = client_ip_header,
-    usage        = usage && auth_cfg[['auth']] == 'oidc',
+    usage        = usage && auth_cfg[['auth']] == 'accounts',
     usage_months = usage_months
   )
 
@@ -524,7 +554,12 @@ run <- function(
   for (file in if (!is.null(geo)) geo_db)
     message(' - Country and network lookup: ', file)
 
-  message(' - Sign-in: ', if (config[['auth']] == 'none') 'none (single local user)' else paste('OpenID Connect,', auth_cfg[['oidc']][['issuer']]))
+  message(' - Sign-in: ', if (config[['auth']] == 'none') 'none (single local user)' else 'accounts with an email address and a password')
+
+  if (config[['auth']] == 'accounts') {
+    mail <- auth_cfg[['mail']]
+    message(' - Email: ', if (is.null(mail)) 'shown in this console (smtp_server is not set)' else sprintf('%s, port %i, from %s', mail[['server']], mail[['port']], mail[['from']]))
+  }
 
   for (source in legacy)
     message(' - Legacy import: ', source[['label']], ' (', source[['path']], ')')
@@ -567,18 +602,7 @@ run <- function(
     db_seed(db, config, pool)
   }
 
-  auth_state <- auth_new(config[['auth']], auth_cfg[['oidc']])
-
-  # Find the provider now, so that a wrong issuer shows at start-up. If it
-  # cannot be reached, the server still starts and tries again when
-  # someone signs in.
-  if (config[['auth']] == 'oidc')
-    tryCatch(
-      expr  = auth_state[['provider']] <- oidc_discover(auth_cfg[['oidc']][['issuer']]),
-      error = function (e) {
-        message(' - Warning: the sign-in provider is not usable yet: ', conditionMessage(e))
-        log_event("error", "oidc_discovery_failed", message = log_truncate(conditionMessage(e), 2000L))
-      })
+  auth_state <- auth_new(config[['auth']], auth_cfg[['mail']], auth_cfg[['admins']])
 
   # A local install has one user, who owns whatever is in the database.
   if (config[['auth']] == 'none')
@@ -621,11 +645,11 @@ run <- function(
   #______________________________________________
   # 4. Start Server
   #
-  url <- if (config[['auth']] == 'oidc') config[['public_url']] else local_url(host, port)
+  url <- if (config[['auth']] == 'accounts') config[['public_url']] else local_url(host, port)
   message("Server listening on ", host, " port ", port, ". Open ", url)
   message(
     "AI apps can connect to ", url, "/mcp",
-    if (config[['auth']] == 'oidc') " (a person approves an app that signs in; one that does not is a guest)",
+    if (config[['auth']] == 'accounts') " (a person approves an app that signs in; one that does not is a guest)",
     if (!mcp_writes) "; they can read and analyse, not save or change projects" )
 
   if (open) utils::browseURL(url)
@@ -639,16 +663,18 @@ run <- function(
 #______________________________________________________________________________
 #' Internal: check the authentication settings and put them in order.
 #'
-#' @return `list(auth, public_url, forwarded_proto_header, oidc)`, where
-#'         `oidc` is `NULL` or `list(issuer, client_id, client_secret,
-#'         redirect_uri, admins)`. Stops if the settings cannot be used.
+#' @param mail  What `mail_settings()` returned.
+#' @return `list(auth, public_url, forwarded_proto_header, mail, admins)`.
+#'         Stops if the settings cannot be used.
 #' @noRd
 auth_settings <- function (
-    auth, host, port, public_url = NULL, issuer = NULL, client_id = NULL,
-    client_secret = NULL, admins = NULL, forwarded_proto_header = NULL ) {
+    auth, host, port, public_url = NULL, mail = NULL, admins = NULL, forwarded_proto_header = NULL ) {
+
+  if (identical(auth, "oidc"))
+    stop('auth = "oidc" is gone: atima has accounts of its own now. Use auth = "accounts", and set smtp_server to the mail server that sends its messages.', call. = FALSE)
 
   if (!is_one_of(auth, auth_modes))
-    stop('auth must be "none" or "oidc".', call. = FALSE)
+    stop('auth must be "none" or "accounts".', call. = FALSE)
 
   if (!is.null(forwarded_proto_header) && !grepl("^[A-Za-z0-9-]+$", forwarded_proto_header))
     stop('forwarded_proto_header must be the name of a request header, such as "X-Forwarded-Proto".', call. = FALSE)
@@ -661,24 +687,15 @@ auth_settings <- function (
       stop(call. = FALSE, sprintf(paste(
         'auth = "none" has no accounts, so it only runs on this computer,',
         'and host = "%s" would let other computers connect.',
-        'Use host = "127.0.0.1", or set auth = "oidc" for a shared server.' ), host))
+        'Use host = "127.0.0.1", or set auth = "accounts" for a shared server.' ), host))
 
-    return (list(auth = auth, public_url = NULL, forwarded_proto_header = forwarded_proto_header, oidc = NULL))
+    return (list(auth = auth, public_url = NULL, forwarded_proto_header = forwarded_proto_header, mail = NULL, admins = NULL))
   }
 
 
-  if (is.null(client_id) || !nzchar(client_id) || is.null(client_secret) || !nzchar(client_secret))
-    stop(call. = FALSE, paste(
-      'auth = "oidc" needs the client id and secret from your provider:',
-      'set oidc_client_id and oidc_client_secret, or the environment variables',
-      'ATIMA_OIDC_CLIENT_ID and ATIMA_OIDC_CLIENT_SECRET.' ))
-
-  if (!oidc_url_ok(issuer))
-    stop('oidc_issuer must be an https:// URL.', call. = FALSE)
-
   if (is.null(public_url)) {
     if (!is_loopback_host(host))
-      stop('auth = "oidc" needs public_url, the address people use to reach this server, e.g. "https://atima.example.org".', call. = FALSE)
+      stop('auth = "accounts" needs public_url, the address people use to reach this server, e.g. "https://atima.example.org".', call. = FALSE)
     public_url <- sprintf("http://localhost:%d", as.integer(port))
   }
 
@@ -687,24 +704,33 @@ auth_settings <- function (
   if (!grepl("^https?://[^/?#[:space:]]+$", public_url))
     stop('public_url must look like "https://atima.example.org", with no path.', call. = FALSE)
 
-  if (!oidc_url_ok(public_url))
+  # Passwords and cookies must not cross a network unencrypted.
+  local <- is_loopback_host(host_name(sub("^https?://", "", public_url)))
+
+  if (!startsWith(public_url, "https://") && !local)
     stop('public_url must start with https://, unless it is a localhost address.', call. = FALSE)
 
+  # Without mail, nobody's address can be confirmed and no password reset.
+  if (is.null(mail) && !local)
+    stop(call. = FALSE, paste(
+      'auth = "accounts" needs a mail server, to confirm addresses and to reset passwords:',
+      'set smtp_server and smtp_fromaddr, or the environment variables',
+      'ATIMA_SMTP_SERVER and ATIMA_SMTP_FROMADDR.' ))
+
   if (!is.null(admins)) {
-    admins <- trimws(strsplit(admins, ",", fixed = TRUE)[[1]])
+    admins <- tolower(trimws(strsplit(admins, ",", fixed = TRUE)[[1]]))
     admins <- admins[nzchar(admins)]
+    wrong  <- admins[!vapply(admins, email_valid, logical(1))]
+    if (length(wrong) > 0)
+      stop('admins must be email addresses, and "', wrong[[1]], '" is not one.', call. = FALSE)
   }
 
   list(
     auth                   = auth,
     public_url             = public_url,
     forwarded_proto_header = forwarded_proto_header,
-    oidc                   = list(
-      issuer        = issuer,
-      client_id     = client_id,
-      client_secret = client_secret,
-      redirect_uri  = paste0(public_url, "/auth/callback"),
-      admins        = admins ))
+    mail                   = mail,
+    admins                 = admins )
 }
 
 

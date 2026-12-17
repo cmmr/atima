@@ -1,13 +1,3 @@
-# The OpenID Connect client settings that tests run with. No such provider
-# exists; tests that sign in put a mock one in its place (helper-oidc.R).
-test_oidc <- list(
-  issuer        = "https://issuer.test",
-  client_id     = "atima-test-client",
-  client_secret = "test-client-secret-not-a-real-one",
-  redirect_uri  = "http://localhost:8080/auth/callback",
-  admins        = NULL )
-
-
 # The demo projects, seeded into a test's database (`db_seed()`): their
 # import (`work_seed()`, about 3 s for the two) is made once per test run,
 # and each test after the first gets a copy of the stored files and cached
@@ -43,7 +33,7 @@ test_seed <- function (DB, config) {
 # A new, fully migrated atima database in a temporary data directory, wrapped
 # in the `REQ` environment that request handlers expect. Everything is
 # removed when the calling test finishes.
-local_test_req <- function (env = parent.frame(), auth = "oidc") {
+local_test_req <- function (env = parent.frame(), auth = "accounts") {
 
   data_dir <- withr::local_tempdir(pattern = "atima_test_", .local_envir = env)
   temp_dir <- withr::local_tempdir(pattern = "atima_temp_", .local_envir = env)
@@ -66,12 +56,12 @@ local_test_req <- function (env = parent.frame(), auth = "oidc") {
       app_ttl     = 30 * 86400,
       mcp_writes  = TRUE,
       app_changes_per_hour = 60L,
-      public_url  = if (auth == "oidc") "http://localhost:8080",
-      base_url    = if (auth == "oidc") "http://localhost:8080" else "http://127.0.0.1:8080",
+      public_url  = if (auth == "accounts") "http://localhost:8080",
+      base_url    = if (auth == "accounts") "http://localhost:8080" else "http://127.0.0.1:8080",
       auth        = auth ),
     MEMO    = memo_new(),
     LEGACY  = legacy_state(),
-    AUTH    = auth_new(auth, if (auth == "oidc") test_oidc),
+    AUTH    = auth_new(auth),
     SESSION = list() ))
 }
 

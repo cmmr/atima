@@ -9,9 +9,12 @@ run(
   host = "127.0.0.1",
   auth = "none",
   public_url = NULL,
-  oidc_issuer = "https://auth.globus.org",
-  oidc_client_id = NULL,
-  oidc_client_secret = NULL,
+  smtp_server = NULL,
+  smtp_port = 587,
+  smtp_username = NULL,
+  smtp_password = NULL,
+  smtp_fromaddr = NULL,
+  smtp_ssl = TRUE,
   admins = NULL,
   forwarded_proto_header = NULL,
   client_ip_header = NULL,
@@ -45,37 +48,49 @@ run(
 \item{host}{IP address to listen on. The default, \code{"127.0.0.1"},
 only accepts connections from this computer. Use
 \code{"0.0.0.0"} to listen on all interfaces; that needs
-\code{auth = "oidc"}.}
+\code{auth = "accounts"}.}
 
 \item{auth}{Who may use the server. \code{"none"}, the default, is for
 one person on their own computer: there are no
 accounts and nothing to sign in to, and \code{host} must be
-a loopback address. \code{"oidc"} is for a shared server:
-visitors sign in through an OpenID Connect provider.
-See the section on signing in.}
+a loopback address. \code{"accounts"} is for a shared
+server: visitors register and sign in with an email
+address and a password. See the section on signing in.}
 
-\item{public_url}{With \code{auth = "oidc"}: the address people type to reach
+\item{public_url}{With \code{auth = "accounts"}: the address people type to reach
 the server, such as \code{"https://atima.example.org"}.
 Needed unless the server is only used from this
 computer, when it defaults to \verb{http://localhost:<port>}.}
 
-\item{oidc_issuer}{The OpenID Connect provider's issuer URL. The default
-is Globus Auth; for CILogon use
-\code{"https://cilogon.org"}, for ORCID
-\code{"https://orcid.org"}.}
+\item{smtp_server}{With \code{auth = "accounts"}: the mail server that sends
+the messages people need to confirm their address or
+to set a new password, such as \code{"smtp.example.org"}.
+Needed unless \code{public_url} is a localhost address; on
+such a trial server, messages are written to the
+console when no mail server is given.}
 
-\item{oidc_client_id, oidc_client_secret}{The client id and secret that
-the provider gave you when you registered this
-server with it. Prefer the environment variables
-\code{ATIMA_OIDC_CLIENT_ID} and \code{ATIMA_OIDC_CLIENT_SECRET}
-to writing the secret in a script.}
+\item{smtp_port}{The mail server's port: 587 (the default), 465 or 25.}
 
-\item{admins}{With \code{auth = "oidc"}: the provider's identifiers
-(\code{sub} claims) of the people who are administrators,
-as a character vector or one comma-separated string.
-Administrators can change public projects. The
-default, \code{NULL}, leaves administrators as they are in
-the database.}
+\item{smtp_username, smtp_password}{What the mail server asks for, if it
+does. Prefer the environment variable
+\code{ATIMA_SMTP_PASSWORD} to writing the password in a
+script.}
+
+\item{smtp_fromaddr}{The address the messages come from, such as
+\code{"atima@example.org"}. The mail server must be willing
+to send for it.}
+
+\item{smtp_ssl}{Encrypt the connection to the mail server? With \code{TRUE},
+the default, nothing is sent to a server that cannot.
+\code{FALSE} is for a mail server inside your own network
+that offers no encryption.}
+
+\item{admins}{With \code{auth = "accounts"}: the email addresses of the
+people who are administrators, as a character vector or
+one comma-separated string. Administrators can change
+public projects. Decided anew each time someone signs
+in. The default, \code{NULL}, leaves administrators as they
+are in the database.}
 
 \item{forwarded_proto_header}{The name of a request header, set by a
 reverse proxy you control, that says whether the
@@ -94,13 +109,13 @@ proxy's.}
 \item{signin_days}{How long a sign-in lasts before the browser has to
 sign in again.}
 
-\item{operator}{With \code{auth = "oidc"}: who runs this server, as the
+\item{operator}{With \code{auth = "accounts"}: who runs this server, as the
 words to finish the sentence "This server is run by
 ...", such as \code{"the Example Lab at Example University"}.
 Shown on the app's "Privacy and terms" page. The
 default, \code{NULL}, leaves that sentence out.}
 
-\item{contact}{With \code{auth = "oidc"}: how the people who use the server
+\item{contact}{With \code{auth = "accounts"}: how the people who use the server
 can reach whoever runs it: an email address, or the
 \verb{https://} address of a page. Shown on the same page.}
 
@@ -123,10 +138,10 @@ jobs.}
 takes longer is stopped and the user is told so. The
 default, \code{NULL}, is no limit with \code{auth = "none"},
 where the computer is the user's own, and 60 seconds
-with \code{auth = "oidc"}, where the limit keeps one
+with \code{auth = "accounts"}, where the limit keeps one
 person's long analysis from holding up everyone else.}
 
-\item{jobs_per_user}{With \code{auth = "oidc"}: the most jobs one person (or
+\item{jobs_per_user}{With \code{auth = "accounts"}: the most jobs one person (or
 one guest) may have waiting or running at the same
 time. See the section on jobs.}
 
@@ -144,7 +159,7 @@ after this many days without a visit, along with any
 projects that only they could open. An AI app's
 session is kept as long.}
 
-\item{guests_per_hour}{With \code{auth = "oidc"}: the most guests that
+\item{guests_per_hour}{With \code{auth = "accounts"}: the most guests that
 browsers and AI apps from one address may start in an
 hour. A lecture room, or a hosted AI app's servers,
 may share one address.}
@@ -157,14 +172,14 @@ publish and delete projects? \code{FALSE} offers them only
 the tools that read and compute. See the section on
 AI apps.}
 
-\item{app_days}{With \code{auth = "oidc"}: an AI app that a person has
+\item{app_days}{With \code{auth = "accounts"}: an AI app that a person has
 connected stays connected until it has not been used
 for this many days.}
 
 \item{app_changes_per_hour}{The most changes one connected AI app may
 make in an hour.}
 
-\item{usage}{With \code{auth = "oidc"}: record how the server is used,
+\item{usage}{With \code{auth = "accounts"}: record how the server is used,
 for the administrators' "Usage" page? See the section
 on usage. A local install never records anything.}
 
@@ -222,15 +237,23 @@ one local user, including projects that guests or password accounts
 made with an earlier version of atima. Anyone who can use this computer
 while the server runs can open the app.
 
-With \code{auth = "oidc"} atima keeps no passwords. Register the server with
-the provider as a web application (a confidential client) whose redirect
-URL is \verb{<public_url>/auth/callback}, and give \code{run()} the client id and
-secret. atima reads everything else from the provider's discovery
-document and uses the authorization code flow with PKCE. A person is
-recognised by the provider's identifier for them, never by their email
-address. Visitors who have not signed in are guests: they can explore
-public projects, and what they upload is kept for \code{guest_days} and
-becomes theirs when they sign in.
+With \code{auth = "accounts"} atima keeps accounts of its own. Someone who
+registers gives an email address, a full name, an institution and a
+password. A link is sent to the address, and the account is made when
+the link is opened. A forgotten password is replaced the same way, with
+a link that works for an hour; and people can change their details,
+their password and their address when they have signed in. Passwords are
+stored as bcrypt hashes, must have at least eight characters, and may not
+be one of the most used ones. After five wrong passwords for an account
+from one network address, the next try has to wait, for 15 minutes at
+most.
+
+Visitors who have not signed in are guests: they can explore public
+projects, and what they upload is kept for \code{guest_days} and becomes
+theirs when they sign in.
+
+People who had an account in atima 2 need not register: see the section
+"Importing from an older atima".
 
 The browser is recognised by one cookie. It cannot be read by scripts,
 is not sent with requests made by other sites, and is marked \code{Secure}
@@ -241,7 +264,7 @@ reverse proxy.
 
 \section{Privacy and terms}{
 
-With \code{auth = "oidc"} the app has a page, "Privacy and terms", linked from
+With \code{auth = "accounts"} the app has a page, "Privacy and terms", linked from
 the menu and from beside the sign-in button. Its text ships with the
 package and describes what the software does: what it stores and for how
 long (using this server's \code{guest_days} and \code{session_hours}), who can see
@@ -254,7 +277,7 @@ to them from \code{contact}.
 
 \section{Usage}{
 
-A shared server (\code{auth = "oidc"}) keeps a record of how it is used, and
+A shared server (\code{auth = "accounts"}) keeps a record of how it is used, and
 its administrators find a page, "Usage", in the menu: how many people
 used the server over time and how many came back, the countries and
 institutions they came from and the sites that sent them, which analyses
@@ -291,22 +314,27 @@ atima never reports use to anyone.
 atima 2 kept every project encrypted with keys that only its users'
 passwords unlock, so its data cannot be moved by an administrator alone.
 Instead, save the old database to a file with \code{\link[=legacy_convert]{legacy_convert()}},
-and name the file in \code{legacy}. Someone who is signed in (or, with
-\code{auth = "none"}, the local user) then finds "Import older projects"
-in the account's menu, types the email address and password they used
-on the old site, and chooses the projects to bring over. Someone who
-signs in with an email address (one the provider does not call
-unverified) that had projects there not yet in their account is asked
-once, at sign-in, whether to import them; the address can be changed
-for the one they used there. They are imported in the
-background, one at a time, while the person keeps working. The password
-is checked and the projects are decrypted in memory; the server holds
-the password only while that person's import runs, and neither it nor
-any key is stored or logged. A project is imported once: when someone else
-who could open it on the old site imports it later, they are given the
-same project with the access they had (editor or viewer). After five
-wrong passwords a person, and the old account they tried, must wait 15
-minutes. This needs the 'bcrypt' package.
+and name the file in \code{legacy}. With \code{auth = "accounts"}, people then
+simply sign in with the email address and password they had in atima 2.
+The first time, that makes their account here, with the same name,
+institution and password, and their projects are imported in the
+background, one at a time, while they work.
+
+Someone who cannot do that (they registered here with another address or
+password, or use atima with \code{auth = "none"}) finds "Import older
+projects" in the account's menu, types the email address and password
+they used on the old site, and chooses the projects to bring over. If
+their address had projects there, they are asked about it when they sign
+in. Someone who forgot their atima 2 password can set a new one and keep
+the account, but its projects stay locked: nobody can decrypt them
+without the old password.
+
+The password is checked and the projects are decrypted in memory; the
+server holds the password only while that person's import runs, and
+neither it nor any key is stored or logged. A project is imported once:
+when someone else who could open it on the old site imports it later,
+they are given the same project with the access they had (editor or
+viewer).
 }
 
 \section{AI apps}{
@@ -326,10 +354,11 @@ app, which may send it to its provider's servers, so connect an app
 only if the data may leave the computer that way.
 
 With \code{auth = "none"} any app that is given the address is let in, as the
-local user. With \code{auth = "oidc"} an app that has not signed in is a
+local user. With \code{auth = "accounts"} an app that has not signed in is a
 guest, with the public projects, as a browser is; to act for a person,
-the app must be approved by that person: the server is an OAuth 2.1 authorization server for its
-own \verb{/mcp} endpoint, the person signs in as they do in the browser and
+the app must be approved by that person: the server is an OAuth 2.1
+authorization server for its own \verb{/mcp} endpoint, as the MCP
+specification asks. The person signs in as they do in the browser and
 chooses whether the app may only read or may also change things, and can
 disconnect it again. An app identifies itself with a Client ID Metadata
 Document, an https address that the server fetches; addresses inside

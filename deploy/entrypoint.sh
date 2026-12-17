@@ -8,13 +8,13 @@
 #   backups            list the backups there are
 #
 # A setting that is a secret can be given as a file instead of a value, for
-# Docker or Kubernetes secrets: ATIMA_OIDC_CLIENT_SECRET_FILE names a file
-# whose contents become ATIMA_OIDC_CLIENT_SECRET.
+# Docker or Kubernetes secrets: ATIMA_SMTP_PASSWORD_FILE names a file
+# whose contents become ATIMA_SMTP_PASSWORD.
 set -eu
 
-if [ -n "${ATIMA_OIDC_CLIENT_SECRET_FILE:-}" ]; then
-  ATIMA_OIDC_CLIENT_SECRET="$(cat "$ATIMA_OIDC_CLIENT_SECRET_FILE")"
-  export ATIMA_OIDC_CLIENT_SECRET
+if [ -n "${ATIMA_SMTP_PASSWORD_FILE:-}" ]; then
+  ATIMA_SMTP_PASSWORD="$(cat "$ATIMA_SMTP_PASSWORD_FILE")"
+  export ATIMA_SMTP_PASSWORD
 fi
 
 case "${1:-server}" in

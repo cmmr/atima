@@ -37,8 +37,8 @@ api_abort <- function (REQ) {
 #'                    key, or a private key (a share link).
 #' @param referrer    The page that sent the browser here. Not used here:
 #'                    the router passes it to usage monitoring.
-#' @param resume      The session key this tab had before it left the page
-#'                    to sign in (`signIn()` in `js/actions.js`). If that
+#' @param resume      The session key this tab had before its page loaded
+#'                    again for a sign-in (`js/account.js`). If that
 #'                    session is still open under this browser's cookie
 #'                    (`sign_in()` moves a guest's tabs to the new one), and
 #'                    is on the project the address names, the tab takes it
@@ -331,6 +331,8 @@ get_session_data <- function (REQ) {
           is_admin  = unbox(REQ[['SESSION']][['is_admin']]),
           # Is there an older installation to import projects from?
           legacy    = unbox(length(REQ[['CONFIG']][['legacy']]) > 0),
+          # Its name, for the sign-in form: an account from there works here.
+          legacy_label = unbox(paste(vapply(REQ[['CONFIG']][['legacy']], `[[`, "", "label"), collapse = " or ")),
           # Has this sign-in an import to offer, to ask about
           # (`/api/legacy/offer`)?
           legacy_offer = unbox(legacy_offer_waiting(REQ, prefs)),
@@ -364,7 +366,7 @@ get_session_data <- function (REQ) {
 #' @noRd
 shared_server_conf <- function (CONFIG) {
 
-  if (!identical(CONFIG[['auth']], "oidc")) return (NULL)
+  if (!identical(CONFIG[['auth']], "accounts")) return (NULL)
 
   conf <- list(
     session_hours = unbox(CONFIG[['session_ttl']] / 3600),

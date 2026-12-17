@@ -3,9 +3,15 @@
 #
 # An administrator converts the old installation's database to a file
 # (`legacy_convert()`) and names that file when starting the server
-# (`run(legacy = )`). A signed-in user then chooses the old installation,
-# types the email address and password they had there, and picks the
-# projects to bring over.
+# (`run(legacy = )`). Projects then come over in two ways:
+#
+#  * By themselves. Someone who signs in here with the email address and
+#    password of their old account gets an account here (`api_sign_in()` in
+#    `R/accounts.R`), and their projects are imported in the background
+#    (`legacy_start_auto()`).
+#  * By hand. Someone who is signed in (or the local user) chooses the old
+#    installation, types the email address and password they had there, and
+#    picks the projects to bring over.
 #
 # What happens where:
 #
@@ -14,9 +20,10 @@
 #    and the database rows of an imported project.
 #  * `R/legacy-worker.R` and the adapters (`R/legacy-atima2.R`) run in a
 #    worker. Only there is the password checked and anything decrypted, and
-#    only there is the old database read, but for one exception: the ids of
-#    the projects of the signed-in person's own address, looked up when an
-#    import is offered at sign-in (`api_legacy_offer()`).
+#    only there is the old database read, but for what needs no password
+#    (`legacy_lookup()`): the ids of the projects of the signed-in person's
+#    own address, to offer an import, and the name and institution of an
+#    address, for an account that is made here.
 #
 # The old password is needed for every project, because atima 2 encrypted
 # each one with keys that only the password unlocks. It is held in memory,
@@ -28,8 +35,10 @@
 # project became which new one. The first person to import a project gets
 # it with the level they had (editor or viewer); anyone else who could open
 # the old project and imports it later is added to that same project with
-# their old level. That is how sharing carries over, although with
-# OpenID Connect nobody exists here until they have signed in.
+# their old level. That is how sharing carries over, although nobody exists
+# here until they have signed in. `legacy_seen` remembers what was brought
+# over for a person, so that what they deleted since does not come back the
+# next time they sign in; by hand they can still import it again.
 #______________________________________________________________________________
 
 
@@ -159,51 +168,16 @@ legacy_source <- function (REQ, source) {
 
 
 #______________________________________________________________________________
-#' Count a check of an old password before it is made.
-#'
-#' Called by a handler, whose transaction is committed before the worker
-#' starts, so the count stands whatever becomes of the job. `legacy_settle()`
-#' takes it back once the password has proved right. Counting first also
-#' means that many requests sent at once cannot each see a clean record.
-#'
-#' @return The ids of the rows that were added. Stops with a 429 if the
-#'         user, or the old account, has used up its attempts.
+#' Count a check of an old password before it is made (`attempts_charge()`):
+#' against the user who asks, and against the old account.
+#' @return What `attempts_settle()` takes.
 #' @noRd
 legacy_charge <- function (DB, user_id, source, email) {
-
-  db_query(DB, "DELETE FROM legacy_attempts WHERE attempt_utc < datetime('now', '-1 day')", "LChg1")
-
-  account  <- as.character(sha256(paste(source[['id']], tolower(trimws(email)), sep = "\n")))
-  subjects <- c(paste0("user:", user_id), paste0("account:", account))
-  window   <- sprintf("-%i minutes", legacy_window)
-
-  for (subject in subjects) {
-
-    sql  <- "SELECT attempt_utc FROM legacy_attempts WHERE subject = ? AND attempt_utc > datetime('now', ?) ORDER BY attempt_utc"
-    past <- db_query(DB, sql, "LChg2", list(subject, window), simplify = FALSE)
-
-    if (nrow(past) >= legacy_max_attempts) {
-      # Another try is possible once the oldest of the last five is forgotten.
-      oldest <- past[['attempt_utc']][[nrow(past) - legacy_max_attempts + 1L]]
-      wait   <- legacy_window - as.numeric(difftime(Sys.time(), oldest, units = "mins"))
-      wait   <- max(1L, as.integer(ceiling(wait)))
-      stop_http(429L, sprintf(
-        "Too many wrong passwords. Please wait %i minute%s and try again.", wait, if (wait == 1) "" else "s" ))
-    }
-  }
-
-  vapply(subjects, FUN.VALUE = numeric(1), function (subject) {
-    as.numeric(db_query(DB, "INSERT INTO legacy_attempts (subject) VALUES (?)", "LChg3", list(subject))) })
-}
-
-
-#______________________________________________________________________________
-#' Take back the count of a check that found the password right.
-#' @noRd
-legacy_settle <- function (DB, charge) {
-  for (id in charge)
-    db_query(DB, "DELETE FROM legacy_attempts WHERE legacy_attempt_id = ?", "LSet1", list(id))
-  invisible(NULL)
+  account <- as.character(sha256(paste(source[['id']], tolower(trimws(email)), sep = "\n")))
+  limits  <- stats::setNames(
+    rep(legacy_max_attempts, 2L),
+    c(paste0("user:", user_id), paste0("account:", account)) )
+  attempts_charge(DB, limits, legacy_window)
 }
 
 
@@ -216,10 +190,8 @@ legacy_settle <- function (DB, charge) {
 #' @noRd
 legacy_refused <- function (REQ, source) {
 
-  sql  <- "SELECT COUNT(*) FROM legacy_attempts WHERE subject = ? AND attempt_utc > datetime('now', ?)"
-  used <- db_query(REQ[['DB']], sql, "LRef1", list(
-    paste0("user:", REQ[['SESSION']][['user_id']]), sprintf("-%i minutes", legacy_window) ))
-  left <- max(0L, legacy_max_attempts - as.integer(used))
+  left <- attempts_left(
+    REQ[['DB']], paste0("user:", REQ[['SESSION']][['user_id']]), legacy_max_attempts, legacy_window )
 
   error_response(REQ = REQ, e = http_condition(
     status  = 400L,
@@ -246,8 +218,8 @@ legacy_imported <- function (DB, source, old_project) {
 
 #______________________________________________________________________________
 #' The older installations this server can import from, and the caller's
-#' own email address as their identity provider gave it, to start the form
-#' with (it may not be the one they used there, so it can be changed).
+#' own email address, to start the form with (it may not be the one they
+#' used there, so it can be changed).
 #' @return list(sources = list(list(id, label)), email); `email` is left
 #'         out when the account has none.
 #' @noRd
@@ -263,35 +235,21 @@ api_legacy_sources <- function (REQ) {
 #______________________________________________________________________________
 # Offering the import at sign-in.
 #
-# When someone signs in with OpenID Connect and the provider gives an email
-# address (and does not say it is unverified), `legacy_offer_note()` keeps
-# that address, in memory, for the auth token the sign-in made. The first
-# tab of that sign-in that can show a dialog asks `/api/legacy/offer`,
-# which takes the note away (one offer per sign-in) and says whether that
-# address has projects in an older installation that the person does not
-# have here yet: how many, and nothing else. No password is involved, so
-# `legacy_attempts` is not touched, and the route takes no address: it can
-# only ever ask about the signed-in person's own. The lookup is one query
-# on the converted file's unique email column, in this process; a file
-# that cannot be read answers "nothing".
+# An old account's projects come over by themselves if its password is the
+# one typed at sign-in. If it is not (the person registered here with a new
+# one, or the old one is forgotten), they are asked for it.
+# `legacy_offer_note()` keeps the address, in memory, for the auth token the
+# sign-in made. The first tab of that sign-in that can show a dialog asks
+# `/api/legacy/offer`, which takes the note away (one offer per sign-in)
+# and says whether that address has projects in an older installation that
+# never came over: how many, and nothing else. No password is involved, so
+# nothing is counted against the limit on wrong ones, and the route takes
+# no address: it can only ever ask about the signed-in person's own.
 #______________________________________________________________________________
 
 
 # How long a sign-in's note waits for a tab to ask about it, in seconds.
 legacy_offer_ttl <- 86400
-
-
-#______________________________________________________________________________
-#' Did the provider say the email address is verified, or say nothing
-#' about it? Only an explicit "no" counts against it.
-#' @noRd
-legacy_email_verified <- function (claims) {
-  v <- claims[['email_verified']]
-  if (is.null(v))                    return (TRUE)
-  if (is.logical(v) && length(v) == 1) return (isTRUE(v))
-  if (is.character(v) && length(v) == 1) return (identical(tolower(trimws(v)), "true"))
-  FALSE
-}
 
 
 #______________________________________________________________________________
@@ -309,14 +267,12 @@ legacy_offers <- function (state) {
 #'
 #' @param auth_token_id  The token the sign-in made.
 #' @param user_id        Whose it is.
-#' @param email          The address the provider gave (`oidc_profile()`),
-#'                       or `NULL`.
-#' @param verified       `legacy_email_verified()` of the claims.
+#' @param email          Their address.
 #' @noRd
-legacy_offer_note <- function (REQ, auth_token_id, user_id, email, verified) {
+legacy_offer_note <- function (REQ, auth_token_id, user_id, email) {
 
   if (length(REQ[['CONFIG']][['legacy']]) == 0) return (invisible(NULL))
-  if (!is_scalar_character(email) || is.na(email) || !isTRUE(verified)) return (invisible(NULL))
+  if (!is_scalar_character(email) || is.na(email)) return (invisible(NULL))
 
   offers <- legacy_offers(REQ[['LEGACY']])
   if (is.null(offers)) return (invisible(NULL))
@@ -365,18 +321,68 @@ legacy_offer_waiting <- function (REQ, prefs = NULL) {
 
 
 #______________________________________________________________________________
-#' The ids of the projects an address had in an older installation, read
-#' without a password. Anything that goes wrong is no projects.
+#' Look something up about an address in an older installation, without a
+#' password: one query on the file's unique email column, in this process.
+#' @param what  `"owned"`, the ids of the projects it could open, or
+#'              `"profile"`, its name and institution.
+#' @return What the adapter says; `NULL` if the file cannot be read.
 #' @noRd
-legacy_owned <- function (source, email) {
+legacy_lookup <- function (source, what, email) {
   tryCatch(
-    error = function (e) character(0),
+    error = function (e) NULL,
     expr  = {
       adapter <- legacy_adapters()[[source[['format']]]]
       con     <- legacy_open(source[['path']])
       on.exit(dbDisconnect(con), add = TRUE)
-      as.character(adapter[['owned']](con, email))
+      adapter[[what]](con, email)
     })
+}
+
+
+#______________________________________________________________________________
+#' The projects an address had in an older installation that never came over
+#' for a user: not here among their projects, and not imported for them
+#' before.
+#' @param ids  Old project ids to choose from; by default all that
+#'             the address could open.
+#' @return A character vector of old project ids.
+#' @noRd
+legacy_unseen <- function (DB, source, user_id, email, ids = legacy_lookup(source, "owned", email)) {
+
+  ids  <- as.character(unlist(ids))
+  sql  <- "SELECT old_project FROM legacy_seen WHERE user_id = ? AND source = ?"
+  seen <- as.character(db_query(DB, sql, "LUns1", list(user_id, source[['id']])))
+  ids  <- setdiff(ids, seen)
+
+  ids[!vapply(ids, function (id) legacy_have(DB, source, id, user_id), logical(1))]
+}
+
+
+#______________________________________________________________________________
+#' Remember that old projects were brought over for a user, or that it was
+#' tried and cannot be done.
+#' @noRd
+legacy_saw <- function (DB, source, user_id, ids) {
+  sql <- "INSERT INTO legacy_seen (user_id, source, old_project) VALUES (?, ?, ?) ON CONFLICT DO NOTHING"
+  for (id in ids) db_query(DB, sql, "LSaw1", list(user_id, source[['id']], id))
+  invisible(NULL)
+}
+
+
+#______________________________________________________________________________
+#' The older installations that still have projects for someone who signs in
+#' and has an account here. None once they said "Don't ask again".
+#' @return A list of sources, possibly empty.
+#' @noRd
+legacy_pending <- function (REQ, user_id, email) {
+
+  DB <- REQ[['DB']]
+
+  if (length(REQ[['CONFIG']][['legacy']]) == 0)                  return (list())
+  if (identical(as.character(prefs_of(DB, user_id)[['legacy_offer']] %||% ""), "never")) return (list())
+  if (legacy_active(legacy_batch(REQ[['LEGACY']], user_id)))     return (list())
+
+  Filter(function (source) length(legacy_unseen(DB, source, user_id, email)) > 0, REQ[['CONFIG']][['legacy']])
 }
 
 
@@ -397,7 +403,7 @@ legacy_have <- function (DB, source, old_project, user_id) {
 #' Once per sign-in: the sign-in's note is taken away whatever the answer.
 #' Nothing is offered when the person said "Don't ask again" (the
 #' `legacy_offer` preference), while an import of theirs is running, or
-#' when they already have every project their address had.
+#' when every project their address had has come over.
 #'
 #' @return `list(sources)`, empty when there is nothing to offer;
 #'         otherwise also `email`, the signed-in person's own address, and
@@ -418,8 +424,7 @@ api_legacy_offer <- function (REQ) {
   found <- list()
 
   for (source in REQ[['CONFIG']][['legacy']]) {
-    owned <- legacy_owned(source, entry[['email']])
-    new   <- sum(!vapply(owned, function (id) legacy_have(DB, source, id, user_id), logical(1)))
+    new <- length(legacy_unseen(DB, source, user_id, entry[['email']]))
     if (new > 0) found[[length(found) + 1L]] <- list(
       id = unbox(source[['id']]), label = unbox(source[['label']]), count = unbox(as.integer(new)) )
   }
@@ -452,7 +457,7 @@ api_legacy_list <- function (REQ, source, email, password) {
 
       if (!isTRUE(result[['verified']])) return (legacy_refused(REQ, source))
 
-      legacy_settle(DB, charge)
+      attempts_settle(DB, charge)
 
       if (!is.null(result[['error']])) return (legacy_error(REQ, result[['error']]))
 
@@ -557,7 +562,7 @@ api_legacy_start <- function (REQ, source, email, password, projects) {
 
       if (!isTRUE(result[['verified']])) return (legacy_refused(REQ, source))
 
-      legacy_settle(DB, charge)
+      attempts_settle(DB, charge)
 
       if (!is.null(result[['error']])) return (legacy_error(REQ, result[['error']]))
 
@@ -571,25 +576,64 @@ api_legacy_start <- function (REQ, source, email, password, projects) {
       if (length(chosen) == 0)
         return (legacy_error(REQ, list(status = 404L, message = "None of those projects is one this account can open.")))
 
-      batch <- new.env(parent = emptyenv())
-
-      batch$user_id   <- user_id
-      batch$full_name <- REQ[['SESSION']][['full_name']]
-      batch$source    <- source
-      batch$email     <- email
-      batch$password  <- password
-      batch$items     <- lapply(chosen, function (p) c(p[c("id", "title")], list(state = "queued", message = NULL, tries = 0L)))
-
-      state[[as.character(user_id)]] <- batch
-
-      log_event("info", "legacy_start", user_id = user_id, source = source[['id']], projects = length(chosen))
-
-      # After this request has been answered and its transaction closed.
-      app <- list(db = DB, config = REQ[['CONFIG']], pool = REQ[['POOL']])
-      later::later(function () legacy_advance(app, batch), 0)
+      legacy_begin(REQ, user_id, source, email, password, chosen)
 
       api_legacy_status(REQ)
     })
+}
+
+
+#______________________________________________________________________________
+#' Begin a batch, for a user who has none running.
+#' @param chosen  The projects, as `work_legacy_list()` lists them, named
+#'                by id.
+#' @noRd
+legacy_begin <- function (REQ, user_id, source, email, password, chosen, auto = FALSE) {
+
+  DB    <- REQ[['DB']]
+  batch <- new.env(parent = emptyenv())
+
+  batch$user_id   <- user_id
+  batch$full_name <- db_query(DB, "SELECT full_name FROM users WHERE user_id = ?", "LBeg1", list(user_id))
+  batch$source    <- source
+  batch$email     <- email
+  batch$password  <- password
+  batch$items     <- lapply(chosen, function (p) c(p[c("id", "title")], list(state = "queued", message = NULL, tries = 0L)))
+
+  assign(as.character(user_id), batch, envir = REQ[['LEGACY']])
+
+  log_event("info", "legacy_start", user_id = user_id, source = source[['id']], projects = length(chosen), auto = auto)
+
+  # After this request has been answered and its transaction closed.
+  app <- list(db = DB, config = REQ[['CONFIG']], pool = REQ[['POOL']])
+  later::later(function () legacy_advance(app, batch), 0)
+
+  invisible(NULL)
+}
+
+
+#______________________________________________________________________________
+#' Import the projects of an old account whose password was just used to
+#' sign in: those that never came over for this user.
+#' @param result  What `work_sign_in()` returned, with `source` and
+#'                `projects`.
+#' @return The number of projects that are on their way.
+#' @noRd
+legacy_start_auto <- function (REQ, user_id, email, password, result) {
+
+  source   <- REQ[['CONFIG']][['legacy']][[result[['source']]]]
+  projects <- result[['projects']]
+
+  if (is.null(source) || length(projects) == 0)              return (0L)
+  if (legacy_active(legacy_batch(REQ[['LEGACY']], user_id))) return (0L)
+
+  names(projects) <- vapply(projects, function (p) p[['id']], character(1))
+  projects        <- projects[legacy_unseen(REQ[['DB']], source, user_id, email, names(projects))]
+
+  if (length(projects) > 0)
+    legacy_begin(REQ, user_id, source, email, password, projects, auto = TRUE)
+
+  length(projects)
 }
 
 
@@ -634,7 +678,11 @@ api_legacy_cancel <- function (REQ) {
 
   if (!is.null(batch)) {
     for (id in names(batch$items))
-      if (batch$items[[id]]$state == "queued") batch$items[[id]]$state <- "cancelled"
+      if (batch$items[[id]]$state == "queued") {
+        batch$items[[id]]$state <- "cancelled"
+        # Not wanted: the next sign-in does not start it again.
+        legacy_saw(REQ[['DB']], batch$source, batch$user_id, batch$items[[id]]$id)
+      }
     if (!legacy_active(batch)) batch$password <- NULL
   }
 
@@ -720,8 +768,9 @@ legacy_record <- function (app, batch, id, outcome) {
   # user can read is shown; any other is logged under an id.
   failed <- function (e) {
 
+    # `final`: trying again would end the same way.
     if (inherits(e, "atima_http_error") && e[['status']] < 500L)
-      return (list(state = "failed", message = conditionMessage(e)))
+      return (list(state = "failed", message = conditionMessage(e), final = e[['status']] == 400L))
 
     error_id <- random_string(8)
 
@@ -759,6 +808,10 @@ legacy_record <- function (app, batch, id, outcome) {
 
     db_transaction(DB, legacy_adopt(DB, batch, id, result))
   })
+
+  # Damaged data is no reason to try, and fail, at every sign-in.
+  if (isTRUE(done[['final']]))
+    tryCatch(legacy_saw(DB, batch$source, batch$user_id, id), error = function (e) NULL)
 
   batch$items[[id]]$state   <- done[['state']]
   batch$items[[id]]$message <- done[['message']]
@@ -828,6 +881,8 @@ legacy_adopt <- function (DB, batch, id, result) {
     }
   }
 
+  legacy_saw(DB, source, user_id, id)
+
   log_event("info", "legacy_import", user_id = user_id, source = source[['id']], project_id = project_id, status = state)
 
   list(state = state)
@@ -837,7 +892,7 @@ legacy_adopt <- function (DB, batch, id, result) {
 #______________________________________________________________________________
 #' The response to an error a worker reported after it found the password
 #' right, or to a request that cannot be met. Returned, not raised, so that
-#' the transaction it is built in (and with it `legacy_settle()`) is kept.
+#' the transaction it is built in (and with it `attempts_settle()`) is kept.
 #' @noRd
 legacy_error <- function (REQ, error) {
   error_response(REQ = REQ, e = http_condition(

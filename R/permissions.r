@@ -3,36 +3,22 @@
 # Sharing the open project with other users.
 #
 # What other users are shown about a person is decided by `shown_users()`:
-# name, affiliation, a partly hidden email address (`redact_emails()`) and,
-# for someone who signed in with ORCID (which gives no email), the ORCID iD.
+# name, affiliation and a partly hidden email address (`redact_emails()`).
 #
 # Who may change whose grant is decided by the router, with the `grant`
 # rule in `R/access.R`.
 #______________________________________________________________________________
 
 
-# Issuers whose `sub` claim is an ORCID iD.
-orcid_issuers <- c("https://orcid.org", "https://sandbox.orcid.org")
-
-
 #______________________________________________________________________________
-#' What other users are shown about people: name, affiliation, a partly
-#' hidden email address and, for people who signed in with ORCID, their
-#' ORCID iD. An iD is public by design, and since ORCID sends no email it is
-#' the only thing that tells two people of the same name apart. The
-#' identifier any other provider has for a person never leaves the server.
+#' What other users are shown about people: name, affiliation and a partly
+#' hidden email address, which tells two people of the same name apart.
 #'
-#' @param res  Rows of `users`, with the columns `issuer` and `sub`.
-#' @return The rows with `orcid` in place of `issuer` and `sub`.
+#' @param res  Rows of `users`.
 #' @noRd
 shown_users <- function (res) {
-
-  from_orcid <- !is.na(res[['issuer']]) & res[['issuer']] %in% orcid_issuers
-
   res[['email']] <- redact_emails(res[['email']])
-  res[['orcid']] <- ifelse(from_orcid, res[['sub']], NA_character_)
-
-  res[, setdiff(colnames(res), c("issuer", "sub")), drop = FALSE]
+  res
 }
 
 
@@ -41,7 +27,7 @@ shown_users <- function (res) {
 #'
 #' Each word of the query is looked for by itself, so "Smith, Daniel" and
 #' "Daniel Smith" both find "Daniel Patrick Smith".
-#' @return list(users = list(user_id, full_name, affiliation, email, orcid))
+#' @return list(users = list(user_id, full_name, affiliation, email))
 #' @noRd
 api_sharing_user_search <- function (REQ, query) {
 
@@ -49,14 +35,14 @@ api_sharing_user_search <- function (REQ, query) {
 
   # Pull all the users from the database table.
   sql <- paste0(
-    "SELECT user_id, full_name, affiliation, email, issuer, sub",
+    "SELECT user_id, full_name, affiliation, email",
     " FROM users WHERE is_guest = 0" )
   res <- shown_users(db_query(DB, sql, "ASUS1", simplify = FALSE))
 
 
   # Fuzzy matching using Levenshtein string distance.
   blank   <- function (x) ifelse(is.na(x), "", x)
-  strings <- paste(res[['full_name']], blank(res[['affiliation']]), blank(res[['email']]), blank(res[['orcid']]))
+  strings <- paste(res[['full_name']], blank(res[['affiliation']]), blank(res[['email']]))
   dists   <- function (x) colSums(adist(x = x, y = strings, partial = TRUE, ignore.case = TRUE))
   words   <- strsplit(trimws(gsub("[, ]+", " ", query)), " ", fixed = TRUE)[[1]]
 
@@ -72,7 +58,7 @@ api_sharing_user_search <- function (REQ, query) {
 
 #______________________________________________________________________________
 #' Fetch the list of current editors for the active project.
-#' @return list(users = list(user_id, full_name, affiliation, email, orcid))
+#' @return list(users = list(user_id, full_name, affiliation, email))
 #' @noRd
 api_get_editors <- function (REQ) {
 
@@ -81,7 +67,7 @@ api_get_editors <- function (REQ) {
 
   # Find users who are editors on this project.
   sql <- paste0(
-    "SELECT user_id, full_name, affiliation, email, issuer, sub",
+    "SELECT user_id, full_name, affiliation, email",
     " FROM permissions",
     "   LEFT JOIN users USING (user_id)",
     " WHERE project_id = ? AND is_editor = 1" )
@@ -94,7 +80,7 @@ api_get_editors <- function (REQ) {
 
 #______________________________________________________________________________
 #' Look up who has read-only and/or editor access to this project.
-#' @return list(users = list(user_id, full_name, affiliation, email, orcid, is_editor))
+#' @return list(users = list(user_id, full_name, affiliation, email, is_editor))
 #' @noRd
 api_sharing_with <- function (REQ) {
 
@@ -102,7 +88,7 @@ api_sharing_with <- function (REQ) {
   project_id <- REQ[['SESSION']][['project_id']]
 
   sql <- paste0(
-    "SELECT user_id, full_name, affiliation, email, issuer, sub, is_editor",
+    "SELECT user_id, full_name, affiliation, email, is_editor",
     " FROM permissions",
     "   LEFT JOIN users USING (user_id)",
     " WHERE project_id = ? AND is_guest = 0",

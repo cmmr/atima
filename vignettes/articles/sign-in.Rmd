@@ -1,5 +1,5 @@
 ---
-title: "Setting up sign-in (OpenID Connect)"
+title: "Accounts and sign-in"
 output: rmarkdown::html_document
 ---
 
@@ -7,364 +7,209 @@ output: rmarkdown::html_document
 knitr::opts_chunk$set(eval = FALSE)
 ```
 
-A shared atima server does not keep passwords. People sign in through an
-identity provider, an organisation that already knows who they are, using
-OpenID Connect (OIDC), the standard that "Sign in with ..." buttons use.
-This article is for the person who runs the server. It explains what
-`auth = "oidc"` does, how to register the server with Globus Auth, CILogon
-or ORCID, every setting involved, how to name administrators, and the
-things that go wrong if a setting is changed later. Putting the server behind HTTPS and
+A shared atima server keeps its own accounts: people register with an email
+address and a password. This article is for the person who runs the
+server. It explains what `auth = "accounts"` does, how to connect the mail
+server it needs, every setting involved, how to name administrators, and
+what to do when something goes wrong. Putting the server behind HTTPS and
 running it in a container are covered in
 [Running a shared server](server.html).
 
-Sign-in is tested against a mock provider, in automated tests, and has been
-used with Globus Auth. Nobody has yet signed in to atima through CILogon or
-ORCID themselves. Try a sign-in on a test server before you announce yours.
 
-
-## What `auth = "oidc"` does
+## What `auth = "accounts"` does
 
 - Visitors start as **guests**. A guest is a browser that has not signed
   in. Guests can explore public projects, upload data and save projects.
-- A visitor who chooses "Sign in" is sent to the provider, signs in there,
-  and is sent back. atima never sees the password they use with the
-  provider.
-- atima recognises a person by two values the provider vouches for: the
-  provider's address (the **issuer**) and the provider's identifier for the
-  person (the **`sub`**, short for subject). It never matches people by
-  email address or name.
+- A visitor who chooses "Sign in" can sign in, create an account, or ask
+  for a new password.
+- **Registering** takes an email address, a full name, an institution and a
+  password. atima sends a link to the address. The account is made when
+  the person opens the link and types the password again. Until then
+  nothing but a waiting registration exists, which is deleted after a
+  day.
+- **Forgot your password?** sends a link that works for an hour and lets
+  the person choose a new password. Using it signs them out everywhere
+  else and disconnects their AI apps.
+- **My account**, in the account's menu, is where a person changes their
+  name, institution, email address and password. The last two ask for the
+  current password. A new address is used once the link sent to it has
+  been opened, and the old address is told.
+- **People who had an account in atima 2** do not register. They sign in
+  with the email address and password they had there: the first time, that
+  makes their account here and brings their projects over. See
+  [Importing from an older atima](legacy-import.html).
 
-### What atima stores about a person
-
-| Stored | Where it comes from |
-|--------|---------------------|
-| Issuer and `sub` | The provider, at sign-in. |
-| Name, email address, affiliation | The provider, replaced with what it says at each sign-in. ORCID sends no email address and no affiliation. CILogon sends what the person's institution gives it. |
-| Whether the person is an administrator | The `admins` setting. |
-| When the person last used the server | atima. |
-| Their preferences (a plot size set by hand, the download format, ...) and stars | The person, in the browser. |
-
-On a server that imports from an older atima (the `legacy` setting), the
-email address is also looked up, at each sign-in, among the old accounts,
-so that the person can be offered their old projects: see
-[Importing from an older atima](legacy-import.html). An address the
-provider marks as not verified (`email_verified` false) is not looked up.
-
-In the browser atima sets one cookie, `auth_token`, a random string. The
-database keeps only a hash of it (SHA-256), so the database cannot be used
-to forge a cookie. The cookie cannot be read by scripts, is not sent with
-requests that other sites make, and is marked `Secure` when the site is
-served over HTTPS.
-
-atima stores no password and none of the provider's tokens.
-
-### What other people can see of a person
-
-Someone who is signed in and shares a project can search for other people
-with accounts. The search, and the list of who has access to a project,
-show a person's name, their affiliation, and their email address with part
-of it hidden. For someone who signed in with ORCID, which sends no email
-address, the ORCID iD is shown instead; an ORCID iD is public by design.
-The `sub` of any other provider is never shown. Guests cannot search for
-people or see who a project is shared with.
-
-Institutions write names differently, and the provider passes them on as
-they are. atima keeps and shows them all as "First Middle Last": "Smith,
-Daniel Patrick" becomes "Daniel Patrick Smith", and what a directory adds
-in brackets is left out. A name without a comma is kept in the order it
-came in. The name is taken again each time the person signs in. The search
-finds a person with the words of their name in any order.
+Anyone can register. There is no list of allowed addresses and no approval
+by an administrator.
 
 
-## Before you register
+## The mail server
 
-Decide the address people will type, for example
-`https://atima.example.org`. This is the server's `public_url`. Sign-in
-depends on it in two places:
+atima sends its links through a mail server you give it. It speaks SMTP and
+needs no mail software on its own machine.
 
-- The provider sends people back to `<public_url>/auth/callback`, the
-  **redirect URL**. You give this URL to the provider when you register,
-  and it must match exactly: the scheme (`https`), the host name, the port
-  if there is one, and the path. `https://atima.example.org/auth/callback`
-  and `https://www.atima.example.org/auth/callback` are different URLs.
-- `public_url` must start with `https://`, unless it is a `localhost`
-  address used for a trial.
+| Argument | Environment variable | Default | What it is |
+|----------|----------------------|---------|------------|
+| `smtp_server` | `ATIMA_SMTP_SERVER` | none, required | The mail server's name, such as `smtp.example.org`. |
+| `smtp_port` | `ATIMA_SMTP_PORT` | `587` | `587` (the usual one for sending), `465` or `25`. |
+| `smtp_username`, `smtp_password` | `ATIMA_SMTP_USERNAME`, `ATIMA_SMTP_PASSWORD` | none | If the mail server asks who is sending. Set both or neither. |
+| `smtp_fromaddr` | `ATIMA_SMTP_FROMADDR` | none, required | The address the messages come from. The mail server must be willing to send for it. |
+| `smtp_ssl` | `ATIMA_SMTP_SSL` | `TRUE` | Encrypt the connection. On port 465 it is encrypted from the start; on any other port the server is asked to switch to encryption (STARTTLS), and if it cannot, nothing is sent. `FALSE` is for a mail server inside your own network that offers none, and is refused together with a password. |
 
-A server uses one provider. Choose it before people start to use the
-server (see "Changing the provider later").
+Ask your institution's IT department for these. Many institutions have a
+mail server that accepts messages from machines on their own network
+without a password, usually on port 25. For mail to arrive in people's
+inboxes and not in their spam folders, the `smtp_fromaddr` should be an
+address of a domain that the mail server is allowed to send for.
 
-### Which provider
-
-| | Globus Auth (the default) | CILogon | ORCID |
-|---|---|---|---|
-| Who can sign in | People from the institutions Globus knows; anyone with a Google or ORCID account, or a Globus ID | People from the institutions in InCommon and eduGAIN (several thousand); anyone with a Google, GitHub, Microsoft or ORCID account | Anyone with an ORCID iD |
-| What atima is told | Name, email address, institution | Usually the same; only the identifier is certain | Name |
-| Registration | At once | Read and approved by a person | At once |
-| Cost | None | None for academic research projects | None for non-commercial use |
-
-**An institution can keep its people out.** Whichever provider you choose,
-signing in "with your institution" ends at the institution's own sign-in
-page, and its IT department decides which services may use that. It may
-allow one provider and not another, or only some of its people. The person
-then sees the institution's error page (Microsoft's begins with `AADSTS`)
-and never comes back to atima, so nothing is in atima's log. Before you
-choose, have a few people from the institutions that matter to you sign in
-to the provider's own site, not only yourself:
-
-- Globus: <https://app.globus.org>
-- CILogon: <https://test.cilogon.org/testidp/>, which also shows what the
-  institution says about the person.
-
-Someone who is kept out can sign in with one of the other accounts in the
-table, or work as a guest.
-
-
-## Registering with Globus Auth
-
-[Globus Auth](https://www.globus.org/platform/services/auth) lets people
-sign in with the account of their university or institute, and with ORCID
-and Google accounts. It is atima's default provider.
-
-1. Sign in at <https://app.globus.org/settings/developers>.
-2. Choose to register a **portal or web application that you host**. Do
-   not choose a native app or a service account.
-3. Put the registration in a Globus project that belongs to your lab or
-   group, not to you alone, so that a colleague can manage it later.
-4. Set the redirect URL to `https://atima.example.org/auth/callback`, with
-   your own host name. Globus accepts only `https://` redirect URLs, with
-   one exception: `http://localhost`.
-5. If you are asked for scopes, give `openid`, `profile` and `email`.
-6. Generate a client secret. Note the client id (a UUID) and the secret;
-   the secret is shown once.
-
-Then start the server with:
-
-| Environment variable | Value |
-|----------------------|-------|
-| `ATIMA_AUTH` | `oidc` |
-| `ATIMA_PUBLIC_URL` | `https://atima.example.org` |
-| `ATIMA_OIDC_CLIENT_ID` | `<client id>` |
-| `ATIMA_OIDC_CLIENT_SECRET` | `<client secret>` |
-
-The issuer does not have to be set: the default,
-`https://auth.globus.org`, is right.
+Messages are plain text. They are sent in the background by a worker, and
+tried three times, half a minute apart. A message that could not be sent
+leaves a `mail_failed` line in the server log, with what the mail server
+answered.
 
 ### Trying it on your own computer first
 
-Because Globus accepts `http://localhost`, you can try sign-in on a laptop
-with no HTTPS and no host name. Register a second application (or add a
-second redirect URL) with exactly `http://localhost:8080/auth/callback`,
-then, in a terminal:
+A server whose `public_url` is a `localhost` address may run without a mail
+server. atima then writes each message to its console, where you can copy
+the link from:
 
-```sh
-export ATIMA_OIDC_CLIENT_ID="<client id>"
-export ATIMA_OIDC_CLIENT_SECRET="<client secret>"
-Rscript -e 'atima::run(auth = "oidc", data_dir = tempfile("atima_trial_"))'
+```{r}
+atima::run(auth = "accounts", data_dir = tempfile("atima_trial_"))
 ```
 
-With `auth = "oidc"`, the default `host` and no `public_url`, atima takes
-`http://localhost:8080` as its address. Open exactly that address, not
-`http://127.0.0.1:8080`: the browser treats the two as different sites,
-and a sign-in started at one cannot finish at the other. The example uses a
-temporary data directory so that the trial does not touch your own local
-data (see "Moving a local data directory to a shared server").
-
-
-## Registering with CILogon instead
-
-[CILogon](https://www.cilogon.org) is run by the National Center for
-Supercomputing Applications for research projects. It passes people on to
-the sign-in page of their institution, and takes Google, GitHub, Microsoft
-and ORCID accounts too. Its "Basic Authentication" service, which is all
-atima needs, is
-[free for academic research projects](https://www.cilogon.org/subscribe).
-
-1. Fill in the form at <https://cilogon.org/oauth2/register>:
-
-   | Field | Value |
-   |-------|-------|
-   | Client Name | What people see while they sign in, for example `ATIMA at the Example Lab`. |
-   | Contact Email | An address that more than one person reads. |
-   | Home URL | `https://atima.example.org`, your own address. |
-   | Callback URLs | `https://atima.example.org/auth/callback`, with your own host name. Give every address the server will have, a test server's too: adding one later takes an email to CILogon. |
-   | Client Type | Confidential |
-   | Scopes | `openid`, `profile`, `email` and `org.cilogon.userinfo` |
-   | Refresh Tokens | No |
-
-2. Note the client id and the client secret on the next page; the secret is
-   shown once. The id begins with `cilogon:/client_id/`, and that is part
-   of it.
-3. Wait for the message that the registration is approved. Sign-in works
-   only after that.
-
-Then start the server with:
-
-| Environment variable | Value |
-|----------------------|-------|
-| `ATIMA_AUTH` | `oidc` |
-| `ATIMA_PUBLIC_URL` | `https://atima.example.org` |
-| `ATIMA_OIDC_ISSUER` | `https://cilogon.org` |
-| `ATIMA_OIDC_CLIENT_ID` | `cilogon:/client_id/<the rest of it>` |
-| `ATIMA_OIDC_CLIENT_SECRET` | `<client secret>` |
-
-What is different with CILogon:
-
-- The name, the email address and the institution are what the person's
-  institution gives CILogon. Most give all three. A person without a name
-  is shown as "Unnamed user", and one without an email address is not
-  offered their projects from an older atima at sign-in (they use the
-  account's menu).
-- The scope `org.cilogon.userinfo` is what brings the name of the
-  institution, shown as the person's affiliation. With it CILogon also
-  sends the person's user name and role at the institution, which atima
-  does not keep. Without it, sign-in works and the affiliation is empty.
-- Someone who comes with a Google, GitHub, Microsoft or ORCID account has
-  no affiliation.
-- A person's `sub` is a web address, for example
-  `http://cilogon.org/serverA/users/12345`.
-- Ask people to choose the same institution or account each time. Someone
-  who signs in with their institution one day and with Google the next
-  should expect to be two people to atima.
-
-
-## Registering with ORCID instead
-
-[ORCID](https://orcid.org) gives every researcher an identifier, the ORCID
-iD. Use it as the provider if your users are more likely to have an ORCID
-iD than an institute that Globus knows.
-
-1. Sign in at <https://orcid.org>.
-2. Open **Developer Tools** in the menu under your name, and register for
-   the public API.
-3. Add the redirect URI `https://atima.example.org/auth/callback`, with
-   your own host name. ORCID accepts only HTTPS in production, and the URI
-   must match exactly, host name included.
-4. Note the client id and the client secret.
-
-Then start the server with:
-
-| Environment variable | Value |
-|----------------------|-------|
-| `ATIMA_AUTH` | `oidc` |
-| `ATIMA_PUBLIC_URL` | `https://atima.example.org` |
-| `ATIMA_OIDC_ISSUER` | `https://orcid.org` |
-| `ATIMA_OIDC_CLIENT_ID` | `<client id>` |
-| `ATIMA_OIDC_CLIENT_SECRET` | `<client secret>` |
-
-What is different with ORCID:
-
-- ORCID sends a name and nothing else: no email address and no
-  affiliation. People are told apart by their ORCID iD.
-- A person's `sub` is their ORCID iD, for example `0000-0002-1825-0097`
-  (ORCID's own example iD).
-- ORCID has a sandbox for trying things, at <https://sandbox.orcid.org>,
-  with its own accounts and its own registrations. To use it, register
-  there and set `ATIMA_OIDC_ISSUER=https://sandbox.orcid.org`. Accounts
-  from the sandbox are not the same people as accounts from
-  `https://orcid.org`; do not let real users onto a server that points at
-  the sandbox.
+Open `http://localhost:8080`, choose "Sign in", then "Create an account",
+and look at the R console. The example uses a temporary data directory so
+that the trial does not touch your own local data (see "Moving a local
+data directory to a shared server").
 
 
 ## Settings
 
 Each setting can be an argument of `atima::run()`, an environment
 variable, or an R option (`options(atima.<name> = )`). The first that is
-set is used. On a server, environment variables are the usual way.
+set is used. On a server, environment variables are the usual way. The
+mail settings are in the table above.
 
 | Argument | Environment variable | Default | What it does |
 |----------|----------------------|---------|--------------|
-| `auth` | `ATIMA_AUTH` | `none` | `oidc` switches sign-in on. |
+| `auth` | `ATIMA_AUTH` | `none` | `accounts` switches accounts on. |
 | `host` | `ATIMA_HOST` | `127.0.0.1` | The address to listen on. `0.0.0.0` listens on all interfaces, which a server behind a reverse proxy or in a container needs. |
-| `public_url` | `ATIMA_PUBLIC_URL` | `http://localhost:<port>` when `host` is this computer, otherwise required | The address people type, with no path. The redirect URL is this plus `/auth/callback`. |
-| `oidc_issuer` | `ATIMA_OIDC_ISSUER` | `https://auth.globus.org` | The provider's issuer URL, exactly as the provider states it. |
-| `oidc_client_id` | `ATIMA_OIDC_CLIENT_ID` | none, required | The client id from the registration. |
-| `oidc_client_secret` | `ATIMA_OIDC_CLIENT_SECRET` | none, required | The client secret from the registration. |
-| `admins` | `ATIMA_ADMINS` | not set | The `sub` values of the administrators, separated by commas. See "Administrators". |
+| `public_url` | `ATIMA_PUBLIC_URL` | `http://localhost:<port>` when `host` is this computer, otherwise required | The address people type, with no path. The links in emails begin with it, so it must be exactly right. It must start with `https://`, unless it is a `localhost` address. |
+| `admins` | `ATIMA_ADMINS` | not set | The email addresses of the administrators, separated by commas. See "Administrators". |
 | `signin_days` | `ATIMA_SIGNIN_DAYS` | `30` | How long a sign-in lasts. |
 | `guest_days` | `ATIMA_GUEST_DAYS` | `30` | A guest who has not visited for this many days is forgotten, with the projects only they could open. An AI app's session is kept as long after its last use. |
-| `guests_per_hour` | `ATIMA_GUESTS_PER_HOUR` | `100` | The most guests that browsers and AI apps from one address may start in an hour. A 429 answers the next one. Raise it where many people share one address. |
+| `guests_per_hour` | `ATIMA_GUESTS_PER_HOUR` | `100` | The most guests that browsers and AI apps from one address may start in an hour, and the most emails one address may ask for. A 429 answers the next one. Raise it where many people share one address. |
 | `forwarded_proto_header` | `ATIMA_FORWARDED_PROTO_HEADER` | not set | The name of a header in which your reverse proxy says whether the visitor used HTTPS, usually `X-Forwarded-Proto`. Not needed when `public_url` starts with `https://`. If you set it, the proxy must overwrite that header on every request, so that a visitor cannot send their own. |
+| `client_ip_header` | `ATIMA_CLIENT_IP_HEADER` | not set | The name of a header in which your reverse proxy states the visitor's network address. **Set it behind a proxy:** without it every visitor seems to have the proxy's address, and the limits on wrong passwords and on emails are shared by everybody. |
 | `jobs_per_user` | `ATIMA_JOBS_PER_USER` | `16` | The most jobs one person, or one guest, may have waiting or running at once. |
 | `operator` | `ATIMA_OPERATOR` | not set | Who runs the server, as the words that finish "This server is run by ...". Shown on the app's "Privacy and terms" page. |
-| `contact` | `ATIMA_CONTACT` | not set | How users can reach whoever runs the server: an email address or the `https://` address of a page. Shown on the same page. |
+| `contact` | `ATIMA_CONTACT` | not set | How users can reach whoever runs the server: an email address or the `https://` address of a page. Shown on the same page, and in the message that tells someone their address was changed. |
 
-atima reads everything else about the provider (where to send people,
-where to exchange the code, which keys sign its tokens) from the
-provider's discovery document, at
-`<issuer>/.well-known/openid-configuration`. It reads it when the server
-starts. If the provider cannot be reached then, the server starts anyway,
-prints a warning, writes an `oidc_discovery_failed` line to the log, and
-tries again the first time someone signs in.
 
-### Where the client secret belongs
+## What atima stores about a person
 
-The client secret is a password for your server. Whoever has it can
-pretend to be your server to the provider.
+| Stored | Where it comes from |
+|--------|---------------------|
+| Email address, name and institution | The person, when they registered or under "My account". For someone who came from atima 2, their old account. |
+| The password, as a bcrypt hash | The person. The password itself cannot be read back from it. |
+| Whether the person is an administrator | The `admins` setting. |
+| When the person last used the server | atima. |
+| Their preferences (a plot size set by hand, the download format, ...) and stars | The person, in the browser. |
 
-- Give it to the server through its environment, or through the secret
-  store of whatever runs the server.
-- Do not write it in an R script, in a compose file, or in any file that
-  is kept in version control.
-- atima does not write it to the log and does not pass it to its worker
-  processes.
-- If it may have leaked, generate a new one at the provider, delete the
-  old one there, and restart the server with the new one. Nobody has to
-  sign in again because of that.
+A registration that waits to be confirmed, and every link sent by email, is
+kept in the database until it is used or runs out. The database has only a
+hash of a link (SHA-256), so the database cannot be used to make one.
+
+In the browser atima sets one cookie, `auth_token`, a random string, of
+which the database also keeps only a hash. The cookie cannot be read by
+scripts, is not sent with requests that other sites make, and is marked
+`Secure` when the site is served over HTTPS.
+
+### Names
+
+atima keeps and shows every name as "First Middle Last": "Smith, Daniel
+Patrick" becomes "Daniel Patrick Smith", and what is added in brackets is
+left out. A name without a comma is kept in the order it was typed. The
+search finds a person with the words of their name in any order.
+
+### What other people can see of a person
+
+Someone who is signed in and shares a project can search for other people
+with accounts. The search, and the list of who has access to a project,
+show a person's name, their institution, and their email address with most
+of it hidden. Nobody checks that a name or an institution is true; only
+the email address was confirmed. Guests cannot search for people or see
+who a project is shared with.
+
+
+## How passwords are protected
+
+- A new password needs at least eight characters, and may not be the
+  person's own address, one character repeated, or one of about 38,000
+  passwords that are used most. No mix of capitals and digits is asked
+  for.
+- A password is checked by a worker process. It is never written to the
+  log, the database or a file.
+- **Wrong passwords are limited.** Within 15 minutes: five for one account
+  from one network address, 30 for one account from anywhere, and 50 from
+  one address for any accounts. After that even the right password has to
+  wait. Somebody who guesses from elsewhere does not lock the owner out
+  until the 30 are used up, and choosing a new password by email clears
+  the count.
+- **Emails are limited** to five an hour for one address, and to
+  `guests_per_hour` for one sender.
+- **The forms do not say who has an account.** Signing in gives the same
+  answer for a wrong password and an unknown address; registering and
+  asking for a new password always answer that a message was sent. What
+  differs is in the message.
+- Opening a link does nothing by itself. The person has to press a button,
+  so a mail scanner that follows links does not use them up.
 
 
 ## Administrators
 
 An administrator can edit and unpublish any public project, and arranges
 the collections that public projects are listed under. An administrator
-cannot open other people's private projects, and there is no
-page for managing users.
+cannot open other people's private projects, and there is no page for
+managing users.
 
-Administrators are named by their `sub`, which you can only know after
-the person has signed in once:
+Name them by their email addresses, and restart the server:
 
-1. Have the person sign in to the server.
-2. Read their `sub` from the database, the file `sqlite.db` in the
-   server's data directory:
+```sh
+ATIMA_ADMINS="ada@example.org,grace@example.org"
+```
 
-   ```{r}
-   con <- DBI::dbConnect(
-     RSQLite::SQLite(), "<data directory>/sqlite.db",
-     flags = RSQLite::SQLITE_RO )
-   DBI::dbGetQuery(con, "
-     SELECT full_name, email, sub FROM users
-     WHERE is_guest = 0 AND issuer IS NOT NULL")
-   DBI::dbDisconnect(con)
-   ```
-
-   For Globus Auth a `sub` is a UUID. For CILogon it is a web address, all of
-   it, with `http://`. For ORCID it is the ORCID iD.
-3. Set `ATIMA_ADMINS` to the `sub` values, separated by commas, and
-   restart the server:
-
-   ```sh
-   ATIMA_ADMINS="<sub of the first administrator>,<sub of the second>"
-   ```
-
-4. The person becomes an administrator the next time they sign in. If
-   they are signed in already, they sign out and in again.
+The person becomes an administrator the next time they sign in. If they
+are signed in already, they sign out and in again.
 
 When `ATIMA_ADMINS` is set, it decides at every sign-in: a person who is
 on the list is made an administrator, and a person who is not on it stops
 being one. When it is not set, administrators stay as they are in the
-database.
+database. Someone who changes their email address needs the new one in the
+list.
+
+### Removing an account
+
+There is no button for it. Stop the server, make a backup, and delete the
+person's row from the table `users` of `sqlite.db`, with foreign keys
+switched on. Their access to projects goes with it, and private projects
+that nobody else has are erased by the next cleanup:
+
+```{r}
+con <- DBI::dbConnect(RSQLite::SQLite(), "<data directory>/sqlite.db")
+DBI::dbExecute(con, "PRAGMA foreign_keys = ON")
+DBI::dbExecute(con, "DELETE FROM users WHERE email = ?", params = list("ada@example.org"))
+DBI::dbDisconnect(con)
+```
 
 
 ## What people who use the server should know
 
 **Signing in lasts `signin_days`.** After 30 days (by default) the browser
-has to sign in again. There is no silent renewal. Signing out closes the
-browser's open atima tabs on the server, and unsaved changes in them are
-lost, so save first. Signing in keeps them (see below); signing in as
-someone else while another person is signed in closes that person's tabs.
-
-**Signing out of atima does not sign out of the provider.** On a shared
-computer, sign out of the provider as well, or the next person can sign
-straight back in.
+has to sign in again. Signing out closes the browser's open atima tabs on
+the server, and unsaved changes in them are lost, so save first. Signing
+in keeps them (see below); signing in as someone else while another person
+is signed in closes that person's tabs.
 
 **Guests.** A guest's projects are tied to a cookie in their browser. They
 are deleted `guest_days` after the guest's last visit, and are lost
@@ -381,7 +226,7 @@ projects, their collections, the access they had to other projects, and
 the working copy of every open tab, with its unsaved changes (the
 project's roles and preparation, the results kept for the Report, the
 visit log and where they are in a guided workflow). The tab they signed
-in from comes back to the same project and page, says that it kept its
+in from stays on the same project and page, says that it kept its
 unsaved changes, and offers Save as before; their other tabs go on as
 they were, now signed in. The guest is then deleted. A tab is a working
 copy of its own, so if the person already has a tab open on the same
@@ -392,10 +237,6 @@ with its working copies and their unsaved changes; an app has one working
 copy per project, so there the guest's copy is kept and the account's own
 copy of that project, if it had one, is dropped, and the app is told.
 
-**A sign-in must be finished within ten minutes** of choosing "Sign in",
-in the same browser. If the server is restarted in between, the person
-starts again.
-
 **Public projects are not reviewed.** Anyone who is signed in and can edit
 a project can publish it. Administrators can edit or unpublish it
 afterwards.
@@ -405,31 +246,64 @@ stores and for how long. Set `operator` and `contact` so that it says who
 runs the server.
 
 
-## Things that go wrong later
+## Upgrading a server that used a sign-in provider
 
-### Changing the provider later
+Earlier development versions signed people in through Globus Auth, CILogon
+or ORCID (`auth = "oidc"`). That is gone.
 
-A person is the pair (issuer, `sub`). If you change `oidc_issuer` on a
-server that people have already signed in to, every one of them is a
-stranger to atima at their next sign-in. They get a new, empty account.
-Their old account and its projects are still in the database, but nobody
-can sign in to it, and atima has no way to join the two.
+1. In the server's settings, change `ATIMA_AUTH` from `oidc` to `accounts`,
+   add the mail settings, and remove every `ATIMA_OIDC_...` setting. Write
+   the administrators' email addresses in `ATIMA_ADMINS`; the identifiers
+   it held before are refused at start-up.
+2. Start the new version. The database is upgraded (schema version 20)
+   after a copy of it is saved.
+3. Tell people to choose "Forgot your password?" the next time they sign
+   in, with the email address their provider gave. The link lets them
+   choose a password, and everything they had is there. Someone who had an
+   atima 2 account with the same address can simply sign in with that
+   password.
 
-This also applies to moving between ORCID's sandbox and ORCID, and to
-moving between Globus Auth, CILogon and ORCID even though the first two let
-people sign in with their ORCID account: each provider gives a different
-`sub` for the same person.
+Two accounts with the same email address, from two providers, become one:
+the account that was used last keeps the address and gets the projects of
+the other. An account without an email address, which is what ORCID gave,
+cannot be signed in to any more; give it an address in the table `users` of
+the database (`UPDATE users SET email = ...`, in lower case) and its owner
+can choose a password.
 
-An `ATIMA_ADMINS` list holds the old provider's `sub` values, so it has to
-be made again too.
 
-A server uses one provider at a time. Choose it before you invite anyone.
+## Things that go wrong
+
+### Messages do not arrive
+
+Look for `mail_failed` in the server log; its `message` says what went
+wrong.
+
+| In the `message` | Meaning |
+|------------------|---------|
+| `Could not resolve host`, `Failed to connect`, `Timeout` | The server's name or port is wrong, or a firewall is in the way. Networks often let only certain machines reach port 25. |
+| `SSL certificate problem` | The mail server's certificate is not one this machine trusts, or is for another name. Use the name that is in the certificate. |
+| `STARTTLS not supported`, `Requested SSL level failed` | The mail server does not offer encryption on that port. Try port 587 or 465; only inside your own network, `smtp_ssl = FALSE`. |
+| `Login denied` | The user name or password is wrong, or the mail service wants a password made for apps. |
+| `MAIL failed`, `RCPT failed` | The mail server refuses the sender or the recipient. It may not send for the address in `smtp_fromaddr`, or not to addresses outside your institution. |
+
+If the log has `mail_sent`, the mail server took the message: it is in a
+spam folder, or was held back on the way. Ask whoever runs the mail
+server.
+
+### "Too many wrong passwords" for everybody
+
+The server is behind a proxy and does not know the visitors' own addresses:
+set `client_ip_header`.
+
+### The link in a message opens the wrong address
+
+The links begin with `public_url`. Set it to the address people use.
 
 ### Moving a local data directory to a shared server
 
 A data directory that was used with `auth = "none"` contains one user, the
 local owner, who owns every project in it. If you start a server with
-`auth = "oidc"` on that directory, those projects still belong to the
+`auth = "accounts"` on that directory, those projects still belong to the
 local owner, and nobody can sign in as the local owner. The projects are
 not deleted, but they are in nobody's project list, and nobody can edit,
 share or delete them.
@@ -440,43 +314,8 @@ atima, download each project as a BIOM file, then upload the file to the
 shared server after signing in.
 
 The opposite mistake is less harmful. If a shared server's data directory
-is opened with `auth = "none"`, people who signed in through a provider
-are left as they are.
-
-### The redirect URL does not match
-
-The provider refuses the sign-in, on its own page, with a message about
-the redirect URI. Compare the URL registered at the provider with
-`<public_url>/auth/callback`, character by character. Common causes are
-`http` instead of `https`, a `www.` on one side only, a port on one side
-only, and a `public_url` that was changed after registration.
-
-### "Sign-in could not be completed. Please try again."
-
-atima shows this one message whatever the reason, and writes the reason to
-the server log, in the `detail` of an `error` line. The usual reasons:
-
-| `detail` in the log | Meaning |
-|---------------------|---------|
-| `Unknown, reused or expired state.` | The sign-in took more than ten minutes, the server was restarted meanwhile, or the browser's Back button replayed an old sign-in. |
-| `The sign-in was not started by this browser.` | The sign-in began at one address and ended at another (for example `127.0.0.1` and `localhost`), or cookies are blocked. |
-| `The provider refused the code (HTTP ..., ...).` | The provider did not accept the request, and its error code is in the brackets. `invalid_client` means that the client id or secret is wrong. |
-| `The ID token has expired (exp).` or `... is not valid yet (nbf).` | The server's clock is wrong. |
-
-### The provider's issuer does not match
-
-At start-up atima prints that the provider "says its issuer is ..., not
-...". Set `oidc_issuer` to exactly the value the provider states, without
-a trailing slash unless the provider's has one.
-
-### The provider is slow or down
-
-A sign-in waits for the provider for at most ten seconds per call, and
-then fails with the message above. The server keeps answering everyone
-else meanwhile. (One short exception: the first sign-in after a start, or
-after the provider changed its signing keys, fetches the keys while other
-requests wait.) People who are already signed in are not affected by a
-provider that is down, until their sign-in runs out.
+is opened with `auth = "none"`, accounts with a password are left as they
+are.
 
 
 ## Related articles

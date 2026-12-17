@@ -139,6 +139,7 @@ atima2_verify <- function (con, email, password) {
   stop_http(
     status = 500L,
     "This account's encryption key could not be rebuilt. Please report this to the administrator.",
+    code   = "legacy_key",
     detail = paste("atima 2 user", user[['user_id']], ": no candidate user key decrypts the private key") )
 }
 
@@ -215,6 +216,32 @@ atima2_owned <- function (con, email) {
     " WHERE u.email = ?",
     "   AND EXISTS (SELECT 1 FROM objects o WHERE o.project_id = p.project_id AND o.object_name = 'Biom Data')" )
   as.character(dbGetQuery(con, sql, params = list(email))[[1]])
+}
+
+
+#______________________________________________________________________________
+#' The name and institution of an atima 2 account, by its email address, for
+#' the account that is made here. Runs in the main process too.
+#'
+#' Files made by an early `legacy_convert()` have neither; the first part
+#' of the address then stands in for the name, for the person to change.
+#' @param email  The address, lower case.
+#' @return `list(full_name, affiliation)`, or `NULL` if there is no such
+#'         account.
+#' @noRd
+atima2_profile <- function (con, email) {
+
+  user <- dbGetQuery(con, "SELECT * FROM users WHERE email = ?", params = list(email))
+  if (nrow(user) != 1) return (NULL)
+
+  text <- function (x, or) {
+    x <- if (is_scalar_character(x) && !is.na(x)) trimws(gsub("[[:space:][:cntrl:]]+", " ", x)) else ""
+    if (nzchar(x)) substr(x, 1L, 100L) else or
+  }
+
+  list(
+    full_name   = text(person_name(text(user[['full_name']], "")), sub("@.*$", "", email)),
+    affiliation = text(user[['affiliation']], NA_character_) )
 }
 
 

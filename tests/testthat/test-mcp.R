@@ -6,7 +6,7 @@
 
 test_that("the MCP route exists with and without accounts", {
 
-  for (mode in c("none", "oidc")) {
+  for (mode in c("none", "accounts")) {
     expect_identical(match_route("POST", "/mcp", mode = mode)$route$handler, "mcp_post")
     expect_identical(match_route("GET",  "/mcp", mode = mode)$route$handler, "mcp_get")
   }
@@ -14,7 +14,7 @@ test_that("the MCP route exists with and without accounts", {
   # With accounts, signing in is optional, as in the browser: a request
   # without a token is answered, one with a token that is not valid is not
   # (test-oauth.R, test-mcp-copies.R).
-  REQ  <- local_test_req(auth = "oidc")
+  REQ  <- local_test_req(auth = "accounts")
   resp <- handle_request(mcp_request("server/discover"), test_app(REQ))
   expect_identical(resp$status, 200L)
   resp <- handle_request(mcp_as("not-a-token", "server/discover"), test_app(REQ))
@@ -295,7 +295,7 @@ test_that("every tool is well formed and has a handler that takes its arguments"
     }
 
     # Sharing needs other people, and signing in accounts.
-    expect_identical(tool$modes, if (tool$name %in% c("find_users", "list_access", "share_project", "sign_in")) "oidc" else auth_modes, info = tool$name)
+    expect_identical(tool$modes, if (tool$name %in% c("find_users", "list_access", "share_project", "sign_in")) "accounts" else auth_modes, info = tool$name)
 
     expect_true(exists(tool$handler, envir = asNamespace("atima"), mode = "function"), info = tool$name)
     params <- formals(get(tool$handler, envir = asNamespace("atima")))
@@ -367,19 +367,19 @@ test_that("the real tool list follows the server's setting and its mode", {
   shared  <- c("find_users", "list_access", "share_project", "sign_in")
 
   expect_named(mcp_tools(list(auth = "none", mcp_writes = FALSE)), reading)
-  expect_named(mcp_tools(list(auth = "oidc", mcp_writes = FALSE)), c(reading, "sign_in"))   # all of them
+  expect_named(mcp_tools(list(auth = "accounts", mcp_writes = FALSE)), c(reading, "sign_in"))   # all of them
 
-  expect_named(mcp_tools(list(auth = "oidc", mcp_writes = TRUE)), names(mcp_tool_table()))
+  expect_named(mcp_tools(list(auth = "accounts", mcp_writes = TRUE)), names(mcp_tool_table()))
   expect_named(mcp_tools(list(auth = "none", mcp_writes = TRUE)), setdiff(names(mcp_tool_table()), shared))
-  expect_named(mcp_tools(list(auth = "oidc", mcp_writes = TRUE), list(scope = "read")), reading)
+  expect_named(mcp_tools(list(auth = "accounts", mcp_writes = TRUE), list(scope = "read")), reading)
 
   # Someone who has not signed in: what a browser guest has, Save as and
   # Save too, uploads and copies, and signing in, which is only for them.
   anonymous <- list(scope = "read", anonymous = TRUE)
-  expect_named(mcp_tools(list(auth = "oidc", mcp_writes = TRUE), anonymous), c(
+  expect_named(mcp_tools(list(auth = "accounts", mcp_writes = TRUE), anonymous), c(
     setdiff(reading, "discard_changes"), "save_project", "save_project_as", "discard_changes", "sign_in",
     "upload_project", "upload_component", "upload_status", "copy_project" ))
-  expect_named(mcp_tools(list(auth = "oidc", mcp_writes = FALSE), anonymous), c(reading, "sign_in"))
+  expect_named(mcp_tools(list(auth = "accounts", mcp_writes = FALSE), anonymous), c(reading, "sign_in"))
 })
 
 
@@ -513,7 +513,7 @@ test_that("caller_project applies the permission model to a named project", {
   DB  <- REQ$DB
 
   owner <- local_owner(DB)
-  other <- db_insert(DB, "users", "TUser", full_name = "Someone else", issuer = "https://issuer.test", sub = "abc", is_guest = FALSE)
+  other <- db_insert(DB, "users", "TUser", full_name = "Someone else", password = password_hash(test_password), is_guest = FALSE)
 
   mine    <- add_test_project(DB, owner)
   viewed  <- add_test_project(DB, owner, is_editor = FALSE)
@@ -557,7 +557,7 @@ test_that("a tool call on a project the caller cannot open is refused", {
 
   mcp <- local_mcp()
 
-  other  <- db_insert(mcp$DB, "users", "TUser", full_name = "Someone else", issuer = "https://issuer.test", sub = "abc", is_guest = FALSE)
+  other  <- db_insert(mcp$DB, "users", "TUser", full_name = "Someone else", password = password_hash(test_password), is_guest = FALSE)
   theirs <- add_test_project(mcp$DB, other, title = "Not the owner's")
   key    <- db_query(mcp$DB, "SELECT access_key FROM projects WHERE project_id = ?", "TKey", list(theirs$project_id))
 

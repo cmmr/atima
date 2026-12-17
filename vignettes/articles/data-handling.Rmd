@@ -68,7 +68,7 @@ storage atima keeps a copy of your preferences (the ones the database
 keeps, listed above), the pages you visited lately (the bar along the
 bottom of a page), the table chosen on each page and whether the menu
 is open; and, for the tab alone, what it needs to take its session up
-again when it comes back from signing in. Nothing in it is sent
+again when its page loads anew after signing in. Nothing in it is sent
 anywhere but to your own atima. Your browser may keep figures and pages in its own cache and
 history, as it does for any site, and files you download are wherever you
 saved them.
@@ -122,8 +122,8 @@ design. Sharing needs a server with sign-in; see
 **From atima: nothing.** In this mode atima makes no outgoing connections.
 It has no telemetry, no usage statistics, no crash reports, no update
 check and no licence check. The only code in atima that contacts another
-server is the sign-in code in `R/auth-oidc.R`, which is used only with
-`auth = "oidc"`.
+server sends email (`R/mail.R`) and reads the description an AI app gives
+of itself (`R/oauth.R`); both are used only with `auth = "accounts"`.
 
 **From the page: nothing to other sites.** Every script, style, font and
 image the page uses is part of the installed package and is served by

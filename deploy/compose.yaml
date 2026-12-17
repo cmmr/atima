@@ -23,11 +23,16 @@ services:
     # its worker processes and checkpoints the database before it exits.
     stop_grace_period: 30s
     environment:
-      ATIMA_AUTH: oidc
+      ATIMA_AUTH: accounts
       ATIMA_PUBLIC_URL: ${ATIMA_PUBLIC_URL:?Set ATIMA_PUBLIC_URL in deploy/.env}
-      ATIMA_OIDC_ISSUER: ${ATIMA_OIDC_ISSUER:-https://auth.globus.org}
-      ATIMA_OIDC_CLIENT_ID: ${ATIMA_OIDC_CLIENT_ID:?Set ATIMA_OIDC_CLIENT_ID in deploy/.env}
-      ATIMA_OIDC_CLIENT_SECRET: ${ATIMA_OIDC_CLIENT_SECRET:?Set ATIMA_OIDC_CLIENT_SECRET in deploy/.env}
+      # The mail server that sends the links people need to confirm their
+      # address or to choose a new password.
+      ATIMA_SMTP_SERVER: ${ATIMA_SMTP_SERVER:-}
+      ATIMA_SMTP_PORT: ${ATIMA_SMTP_PORT:-}
+      ATIMA_SMTP_USERNAME: ${ATIMA_SMTP_USERNAME:-}
+      ATIMA_SMTP_PASSWORD: ${ATIMA_SMTP_PASSWORD:-}
+      ATIMA_SMTP_FROMADDR: ${ATIMA_SMTP_FROMADDR:-}
+      ATIMA_SMTP_SSL: ${ATIMA_SMTP_SSL:-}
       ATIMA_ADMINS: ${ATIMA_ADMINS:-}
       ATIMA_OPERATOR: ${ATIMA_OPERATOR:-}
       ATIMA_CONTACT: ${ATIMA_CONTACT:-}
