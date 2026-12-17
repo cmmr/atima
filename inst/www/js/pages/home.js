@@ -1,6 +1,8 @@
-// The home page: what atima is, and the ways in. Under the hero, one
-// feature at a time, each with a figure: they come in as the page is
-// scrolled to them (`js/scroll-in.js`).
+// The home page: what atima is, and the ways in. Under the hero, the
+// features, each with a figure: one at a time on a stage, fading from one
+// to the next as the page is scrolled (`js/stage.js`), or, where they would
+// not fit, one above the other. They and what is under them fade in as the
+// page is scrolled to them (`js/scroll-in.js`).
 //
 // The pictures (img/home) are this version's own figures of the example
 // project, hmp50, drawn at the size they are shown, so that their text is
@@ -11,6 +13,7 @@ import { openUpload } from '../upload.js';
 import { openPart } from '../modals.js';
 import { buildHash, encodeState } from '../address.js';
 import { scrollIn } from '../scroll-in.js';
+import { startStage } from '../stage.js';
 import * as store from '../store.js';
 
 const CENTER = 'https://www.bcm.edu/research/centers/metagenomics-and-microbiome-research';
@@ -23,7 +26,8 @@ const at = (page, step = null, arg = null, value = null, plot = null, args = nul
   v: step ? { [step]: { [arg]: value } } : {}, p: plot ? { step: plot[0], type: plot[1] } : {}, q: args ? { [plot.join('/')]: args } : {} }));
 
 // The methods people come looking for, most used in papers first within
-// each kind, each a link to its page with the method chosen.
+// each kind, each a link to its page with the method chosen. Above them,
+// how many the pages offer (a test counts them).
 const METHODS = [
   ['LEfSe',         at('da-test', 'test', 'test', 'lefse', ['test', 'tree'])],
   ['DESeq2',        at('da-test', 'test', 'test', 'deseq2')],
@@ -181,13 +185,16 @@ export function show(container) {
   const aim     = () => fill(methods, METHODS.map(([name, hash]) => h('li', link(name, hash))));
   aim();
 
-  const sections = [
-    ...FEATURES.map(feature),
-    gallery(),
-    feature({ area: 'Every page', icon: 'file-lines', title: 'Take the methods and the code with you',
+  // On the stage.
+  const shown = [...FEATURES,
+    { area: 'Every page', icon: 'file-lines', title: 'Take the methods and the code with you',
       text: 'Each result comes with its tables, a Methods paragraph with references, and the mieco R code that makes it again on your own computer. Figures download as PNG, TIFF, SVG or PDF.',
-      body: writtenOut(), note: 'Written by ATIMA for the UniFrac ordination above' }),
-    cards(local) ];
+      body: writtenOut(), note: 'Written by ATIMA for the UniFrac ordination above' }];
+  const features = shown.map(feature);
+  const dots     = h('nav.stage-nav', { 'aria-label': 'Features' });
+  const stage    = h('div.stage', dots, features.map(f => h('div.stage-part', h('div.stage-place', f))));
+  // After it.
+  const after    = [gallery(), cards(local)];
 
   fill(container, h('div.page.home',
     h('section.hero',
@@ -197,9 +204,10 @@ export function show(container) {
         button('Upload a file', () => openUpload(), { icon: 'upload', kind: 'primary large' }),
         button('Browse projects', () => openPart('projects'), { icon: 'folder-open', kind: 'large' }))),
 
-    h('nav.home-methods', { 'aria-label': 'Methods' }, h('p', 'The methods you cite, ready to run'), methods),
+    h('nav.home-methods', { 'aria-label': 'Methods' }, h('p', 'Over 200 open-source methods, free to run in your browser'), methods),
 
-    sections,
+    stage,
+    after,
 
     h('footer.home-about',
       h('a', { href: CENTER, target: '_blank', rel: 'noopener noreferrer' },
@@ -209,11 +217,13 @@ export function show(container) {
 
   // The small figures come in one after the other, not all at once with
   // their section.
-  const stop = scrollIn(sections.flatMap(s => (s.matches('.feature-gallery') ? [s.firstChild, ...s.querySelectorAll('li')] : s)), container);
+  const stop = scrollIn([...features, ...after].flatMap(s => (s.matches('.feature-gallery') ? [s.firstChild, ...s.querySelectorAll('li')] : s)), container);
+
+  const down = startStage(stage, container, dots, shown.map(f => f.area), h);
 
   return {
     // The page stays as it is (and where it is scrolled to); only where the
     // methods' links lead depends on whether a project is open.
     onBiom: aim,
-    destroy: stop };
+    destroy() { down(); stop(); } };
 }

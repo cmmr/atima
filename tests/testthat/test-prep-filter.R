@@ -90,6 +90,27 @@ test_that("the taxa a page analyses are filtered, at its rank, and the code and 
 })
 
 
+test_that("the home page's count of methods is what the pages offer", {
+
+  # Each choice of a step's method (metrics, ordinations, tests, ...) and
+  # each function of a step without a choice, across the built pages.
+  summary <- withCallingHandlers(biom_summary(rbiom::hmp50), warning = function (w) invokeRestart("muffleWarning"))
+  state   <- state_effective(state_parse(NULL), summary$detected)
+  found   <- character(0)
+  for (id in built_pages()) {
+    schema <- page_schema(id, summary, state)
+    for (s in schema$steps) {
+      sel <- Find(function (p) identical(as.character(p$name), as.character(s$selector)), s$params)
+      found <- c(found, if (!is.null(sel) && length(sel$choices)) vapply(sel$choices, function (c) as.character(c$id %||% c), "") else as.character(unlist(s$fns)))
+    }
+  }
+  n    <- length(unique(found))
+  said <- as.integer(sub("(?s).*'Over (\\d+) open-source methods.*", "\\1", paste(readLines(system.file("www", "js", "pages", "home.js", package = "atima")), collapse = "\n"), perl = TRUE))
+  expect_gte(n, said)
+  expect_lt(n, said + 100)
+})
+
+
 test_that("a model without the project's groups runs without them", {
 
   op  <- local_open_project()

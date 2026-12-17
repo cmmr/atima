@@ -931,12 +931,16 @@ table.data.wrap td:nth-child(2) { white-space: normal; min-width: 220px; max-wid
 /* A feature is most of a screen high, so that one is seen at a time. Its
    figure is under its text, or beside it where the figure can be about the
    size it was drawn at: the sides alternate. */
-.feature { display: grid; grid-template-columns: minmax(0, 1fr); gap: 22px; align-items: center; align-content: center; padding: 44px 0; min-height: min(78dvh, 720px); }
+/* One a screen, each a panel that holds its words and its figure together. */
+.stage-part { display: grid; align-content: center; padding: 28px 0; min-height: min(78dvh, 720px); }
+.feature { display: grid; grid-template-columns: minmax(0, 1fr); gap: 22px 40px; align-items: center; padding: 32px 36px;
+  background: linear-gradient(160deg, #fff 30%, #eef3fa); border: 1px solid var(--line); border-radius: 18px;
+  box-shadow: 0 1px 2px rgb(0 30 64 / 6%), 0 18px 40px -22px rgb(0 30 64 / 30%); }
 .feature-text { max-width: 620px; margin: 0 auto; }
 .feature-area { display: flex; align-items: center; gap: 8px; margin: 0 0 8px; font-size: 13px; font-weight: 600; color: var(--navy-3); }
 .feature h2, .feature-cards h2, .feature-gallery h2 { font-size: 27px; line-height: 1.2; margin: 0 0 12px; letter-spacing: -0.01em; text-wrap: balance; }
 .feature-text > p:last-child { margin: 0; font-size: 16px; line-height: 1.6; color: #3d454d; text-wrap: pretty; }
-.feature-figure { margin: 0 auto; width: fit-content; max-width: 100%; background: #fff; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; box-shadow: 0 10px 30px -12px rgb(0 30 64 / 22%); }
+.feature-figure { margin: 0 auto; width: fit-content; max-width: 100%; background: #fff; border: 1px solid var(--line-soft); border-radius: 12px; overflow: hidden; box-shadow: 0 6px 18px -12px rgb(0 30 64 / 25%); }
 .feature-figure img { display: block; max-width: calc(100% - 24px); height: auto; margin: 12px; }
 .feature-figure figcaption { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 16px; padding: 10px 16px; border-top: 1px solid var(--line-soft); font-size: 12.5px; color: var(--text-soft); contain: inline-size; }
 .feature-written { padding: 16px 18px 18px; width: 620px; max-width: 100%; }
@@ -944,10 +948,36 @@ table.data.wrap td:nth-child(2) { white-space: normal; min-width: 220px; max-wid
 .feature-written p { margin: 0 0 18px; font-size: 14px; line-height: 1.6; }
 .feature-written pre { margin: 0; padding: 14px; border: 1px solid var(--line); border-radius: var(--radius); background: #fafbfc; overflow-x: auto; line-height: 1.5; }
 @container home (min-width: 940px) {
-  .feature { grid-template-columns: minmax(0, 5fr) minmax(0, 9fr); gap: 52px; }
-  .feature:nth-of-type(odd) { grid-template-columns: minmax(0, 9fr) minmax(0, 5fr); }
-  .feature:nth-of-type(odd) > .feature-text { order: 1; }
+  .feature { grid-template-columns: minmax(0, 5fr) minmax(0, 9fr); }
+  .stage:not(.staged) .stage-part:nth-of-type(even) > .feature { grid-template-columns: minmax(0, 9fr) minmax(0, 5fr); }
+  .stage:not(.staged) .stage-part:nth-of-type(even) > .feature > .feature-text { order: 1; }
 }
+
+/* The stage (js/stage.js): each feature has a stretch of the page (.9 of the
+   height, --stage) in which it stays in place, and the stretches overlap by
+   twice .15 of it, so that the next is in place before it fades in. The
+   figures keep to one side: they change where they are. */
+.stage-nav { display: none; }
+@media screen {
+  .staged > .stage-part { height: calc(2.2 * var(--stage)); pointer-events: none; }
+  .staged > .stage-part + .stage-part { margin-top: calc(-1.3 * var(--stage)); }
+  .staged > .stage-part:last-of-type { height: calc(1.7 * var(--stage)); }
+  .staged .stage-place { position: sticky; top: 0; height: var(--stage); display: grid; align-content: center; padding-bottom: 28px; opacity: 0; transition: opacity .16s ease-in; }
+  .staged > .on > .stage-place { opacity: 1; pointer-events: auto; transition: opacity .24s ease-out .08s; }
+  .staged.back .stage-place { transition: none; }
+  .staged > .stage-part { display: block; align-content: normal; min-height: 0; padding: 0; }
+  /* A figure may be a little smaller on the stage, so that its feature fits (js/stage.js says how much). */
+  .staged .feature-figure img { max-height: calc(var(--stage) - 230px); object-fit: contain; }
+  .staged .scroll-in > * { opacity: 1; transform: none; transition: none; }
+  .staged > .stage-nav { display: block; position: sticky; top: calc(var(--stage) - 44px); height: 0; z-index: 1; visibility: hidden; opacity: 0; transition: opacity .2s, visibility .2s; }
+  .staged.here > .stage-nav { visibility: visible; opacity: 1; }
+}
+.stage-nav > div { display: flex; justify-content: center; align-items: center; gap: 2px; width: fit-content; margin: 0 auto; }
+.stage-nav button { display: grid; place-items: center; width: 24px; height: 28px; padding: 0; border: 0; background: none; color: var(--navy-3); cursor: pointer; }
+.stage-dot::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: #b9c4d6; transition: background-color .15s, transform .15s; }
+.stage-dot:hover::before { background: var(--navy-3); }
+.stage-dot[aria-current]::before { background: var(--navy-2); transform: scale(1.35); }
+.stage-nav .stage-next { margin-left: 8px; font-size: 14px; }
 
 .feature-gallery { padding: 44px 0; }
 .feature-gallery > div { max-width: 620px; margin: 0 auto 24px; text-align: center; }
@@ -1212,7 +1242,8 @@ body.dropping::after {
   .prep-depth-line { flex-wrap: wrap; }
   .download-row select, .download-row .picker { width: 100%; }
   .hero { padding: 32px 18px; }
-  .feature { min-height: 0; padding: 32px 0; }
+  .stage-part { min-height: 0; padding: 14px 0; }
+  .feature { padding: 22px 18px; border-radius: 14px; }
   .feature h2, .feature-cards h2, .feature-gallery h2 { font-size: 23px; }
   .feature-gallery { padding: 32px 0; }
 }

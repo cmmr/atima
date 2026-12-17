@@ -124,64 +124,6 @@ test_that("what can be uploaded is said beside the upload buttons, with the limi
 })
 
 
-test_that("the home page presents one feature at a time, and needs no animation for it", {
-
-  home <- read_text(www("js", "pages", "home.js"))
-  css  <- read_text(www("css", "app.css"))
-  anim <- read_text(www("js", "scroll-in.js"))
-
-  # Every picture is shipped, with its narrow drawing when it has one, and
-  # every picture that is shipped is used.
-  used  <- all_matches(home, "image: '\\K[a-z]+(?=')")
-  small <- all_matches(home, "image: '\\K[a-z]+(?=', size: \\[[0-9, ]+\\], small:)")
-  expect_gte(length(used), 5L)
-  expect_setequal(dir(www("img", "home")), paste0(c(used, paste0(small, "-small"), "cmmr-bcm"), ".png"))
-  # They are small files.
-  expect_lt(sum(file.size(www("img", "home", dir(www("img", "home"))))), 700e3)
-
-  # The size each is said to have is half its pixels: drawn for screens
-  # with two pixels to each of the page's, so that its text is as large as
-  # when atima drew it.
-  png_size <- function (name) {
-    b <- as.integer(readBin(www("img", "home", paste0(name, ".png")), "raw", 24L))
-    c(sum(b[17:20] * 256^(3:0)), sum(b[21:24] * 256^(3:0)))
-  }
-  for (name in used) {
-    said <- as.numeric(strsplit(sub(sprintf("(?s).*image: '%s', size: \\[([0-9, ]+)\\].*", name), "\\1", home, perl = TRUE), ", ")[[1]])
-    expect_equal(said[[1]] / said[[2]], png_size(name)[[1]] / png_size(name)[[2]], tolerance = 0.01, info = name)
-  }
-
-  # Every link to a page with a method chosen names a page, a step, its
-  # selector and a method that the page offers.
-  summary <- biom_summary(rbiom::hmp50)
-  state   <- state_effective(state_parse(NULL), summary[['detected']])
-  links   <- all_matches(home, "at\\('[a-z-]+'(, '[a-z0-9_]+', '[a-z]+', '[a-z0-9_]+')?")
-  expect_gte(length(links), 15L)
-  for (link in links) {
-    says   <- gsub("'", "", strsplit(sub("^at\\(", "", link), ", ")[[1]])
-    schema <- page_schema(says[[1]], summary, state)
-    if (length(says) == 1) next
-    steps  <- schema[['steps']]
-    step   <- Find(function (x) identical(as.character(x[['name']]), says[[2]]), steps)
-    expect_identical(as.character(step[['selector']]), says[[3]], info = link)
-    param  <- Find(function (x) identical(as.character(x[['name']]), says[[3]]), step[['params']])
-    expect_true(says[[4]] %in% vapply(param[['choices']], function (x) as.character(x[['id']]), ""), info = link)
-  }
-
-  # The pane scrolls, not the window, and a section never stays hidden: not
-  # without the observer, for less motion, in print, when it does not
-  # answer, or when the keyboard gets there first.
-  expect_match(home, "const stop = scrollIn\\(sections.*, container\\);")
-  expect_match(home, "destroy: stop", fixed = TRUE)
-  expect_match(anim, "!('IntersectionObserver' in window) || window.matchMedia('(prefers-reduced-motion: reduce)').matches", fixed = TRUE)
-  expect_match(anim, "timer = setTimeout(check, PATIENCE);", fixed = TRUE)
-  expect_match(anim, "el.addEventListener('focusin'", fixed = TRUE)
-  hiding <- sub("(?s).*@media screen and \\(prefers-reduced-motion: no-preference\\) \\{\n(.*?)\n\\}.*", "\\1", css, perl = TRUE)
-  expect_match(hiding, ".scroll-in:not(.shown) > * { opacity: 0;", fixed = TRUE)
-  expect_identical(length(all_matches(css, "\\.scroll-in:not")), length(all_matches(hiding, "\\.scroll-in:not")))
-})
-
-
 test_that("every script is a module that main.js reaches, and every import exists", {
 
   scripts <- own_files("\\.js$")
@@ -1894,4 +1836,93 @@ test_that("the sign-in forms say what the server asks for, and lead nowhere but 
   expect_match(signin, "const known = /^[A-Za-z0-9]{43}$/.test(request || '');", fixed = TRUE)
   expect_match(signin, "window.location.assign(known ? `/oauth/authorize?request=${request}` : '/')", fixed = TRUE)
   expect_length(all_matches(paste(forms, signin), "location\\.assign|location\\.href|location\\.replace"), 1L)
+})
+
+
+test_that("the home page presents one feature at a time, and needs no animation for it", {
+
+  home <- read_text(www("js", "pages", "home.js"))
+  css  <- read_text(www("css", "app.css"))
+  anim <- read_text(www("js", "scroll-in.js"))
+
+  # Every picture is shipped, with its narrow drawing when it has one, and
+  # every picture that is shipped is used.
+  used  <- all_matches(home, "image: '\\K[a-z]+(?=')")
+  small <- all_matches(home, "image: '\\K[a-z]+(?=', size: \\[[0-9, ]+\\], small:)")
+  expect_gte(length(used), 5L)
+  expect_setequal(dir(www("img", "home")), paste0(c(used, paste0(small, "-small"), "cmmr-bcm"), ".png"))
+  # They are small files.
+  expect_lt(sum(file.size(www("img", "home", dir(www("img", "home"))))), 700e3)
+
+  # The size each is said to have is half its pixels: drawn for screens
+  # with two pixels to each of the page's, so that its text is as large as
+  # when atima drew it.
+  png_size <- function (name) {
+    b <- as.integer(readBin(www("img", "home", paste0(name, ".png")), "raw", 24L))
+    c(sum(b[17:20] * 256^(3:0)), sum(b[21:24] * 256^(3:0)))
+  }
+  for (name in used) {
+    said <- as.numeric(strsplit(sub(sprintf("(?s).*image: '%s', size: \\[([0-9, ]+)\\].*", name), "\\1", home, perl = TRUE), ", ")[[1]])
+    expect_equal(said[[1]] / said[[2]], png_size(name)[[1]] / png_size(name)[[2]], tolerance = 0.01, info = name)
+  }
+
+  # Every link to a page with a method chosen names a page, a step, its
+  # selector and a method that the page offers.
+  summary <- biom_summary(rbiom::hmp50)
+  state   <- state_effective(state_parse(NULL), summary[['detected']])
+  links   <- all_matches(home, "at\\('[a-z-]+'(, '[a-z0-9_]+', '[a-z]+', '[a-z0-9_]+')?")
+  expect_gte(length(links), 15L)
+  for (link in links) {
+    says   <- gsub("'", "", strsplit(sub("^at\\(", "", link), ", ")[[1]])
+    schema <- page_schema(says[[1]], summary, state)
+    if (length(says) == 1) next
+    steps  <- schema[['steps']]
+    step   <- Find(function (x) identical(as.character(x[['name']]), says[[2]]), steps)
+    expect_identical(as.character(step[['selector']]), says[[3]], info = link)
+    param  <- Find(function (x) identical(as.character(x[['name']]), says[[3]]), step[['params']])
+    expect_true(says[[4]] %in% vapply(param[['choices']], function (x) as.character(x[['id']]), ""), info = link)
+  }
+
+  # The pane scrolls, not the window, and a section never stays hidden: not
+  # without the observer, for less motion, in print, when it does not
+  # answer, or when the keyboard gets there first.
+  expect_match(home, "const stop = scrollIn([...features, ...after]", fixed = TRUE)
+  expect_match(home, "destroy() { down(); stop(); }", fixed = TRUE)
+  expect_match(anim, "!('IntersectionObserver' in window) || window.matchMedia('(prefers-reduced-motion: reduce)').matches", fixed = TRUE)
+  expect_match(anim, "timer = setTimeout(check, PATIENCE);", fixed = TRUE)
+  expect_match(anim, "el.addEventListener('focusin'", fixed = TRUE)
+  hiding <- sub("(?s).*@media screen and \\(prefers-reduced-motion: no-preference\\) \\{\n(.*?)\n\\}.*", "\\1", css, perl = TRUE)
+  expect_match(hiding, ".scroll-in:not(.shown) > * { opacity: 0;", fixed = TRUE)
+  expect_identical(length(all_matches(css, "\\.scroll-in:not")), length(all_matches(hiding, "\\.scroll-in:not")))
+
+  # The stage: one feature at a time, in place, as the page scrolls. The
+  # browser scrolls it: nothing takes the wheel, a finger or the keys.
+  stage <- read_text(www("js", "stage.js"))
+  expect_match(home, "startStage(stage, container, dots, shown.map(f => f.area), h)", fixed = TRUE)
+  expect_no_match(stage, "addEventListener\\('(wheel|touch|key)|preventDefault")
+  expect_match(stage, "root.addEventListener('scroll', onScroll, { passive: true });", fixed = TRUE)
+  # Only where it fits, for someone who did not ask for less motion, with
+  # the observers it needs; on paper, never.
+  expect_match(stage, "let is = !still.matches && root.clientWidth >= MIN_WIDTH;", fixed = TRUE)
+  expect_match(stage, "is = sections.every(s => s.offsetHeight <= high() - ROOM)", fixed = TRUE)
+  expect_match(stage, "if (!('ResizeObserver' in window)) return () => {};", fixed = TRUE)
+  staged <- sub("(?s).*\\n@media screen \\{\\n(  \\.staged > \\.stage-part \\{.*?)\\n\\}.*", "\\1", css, perl = TRUE)
+  expect_match(staged, ".staged .stage-place { position: sticky;", fixed = TRUE)
+  expect_identical(length(all_matches(css, "\\.staged[ .>]")), length(all_matches(staged, "\\.staged[ .>]")))
+
+  # Which feature is shown: by where the stage is, and after a jump (the
+  # browser's search brings what it found to the middle), the one that
+  # came in on the side the page went.
+  js <- local_js("stage.js")
+  shown <- function (y, jump = 0) js$get(sprintf("shownAt(%s, 6, %s)", y, jump))
+  expect_identical(vapply(c(-1, 0, 1, 1.05, 1.95, 9), shown, 0L), c(0L, 0L, 0L, 1L, 2L, 5L))
+  for (i in 0:5) {
+    expect_identical(shown(js$get(sprintf("placeOf(%i)", i))), i)
+    for (d in c(-0.2, 0, 0.2)) {
+      expect_identical(shown(i * 0.9 + d, 1), i)              # down to it
+      expect_identical(shown((i + 1) * 0.9 + 0.3 + d, -1), i) # up to it
+    }
+  }
+  # Page Down (7/8 of the window) never skips one.
+  expect_true(all(diff(vapply((1:6) * 0.875, shown, 0L)) %in% 0:1))
 })
