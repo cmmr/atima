@@ -33,7 +33,14 @@ describe_alpha_test <- list(
     "Each point is a sample, placed by its diversity[ ({metric})] (up) and its value[ of {groups}] (across).",
     "The subtitle gives the correlation and its p-value: a correlation near 0 means no trend, near 1 or -1 a strong one.",
     "A clear slope with a small p-value suggests diversity changes along this variable; a few extreme samples can make",
-    "a trend look stronger than it is.") )
+    "a trend look stronger than it is."),
+  curve = paste(
+    "Each point is a sample, placed by its diversity[ ({metric})] (up) and its value[ of {groups}] (across). The line is the",
+    "trend fitted through the samples, which may bend where they call for it (a generalized additive model); where the model",
+    "has groups, each has a line and a color of its own. The shaded band is the range the trend plausibly lies in (its",
+    "confidence interval), and the subtitle says how much of the variation the model explains. If a level line would fit",
+    "inside the band, there may be no trend at all. The band widens where there are few samples, often at the ends, and a",
+    "bend there means least.") )
 
 describe_dist_null <- paste(
   "The bars show the test's statistic[ ({test})] when the samples' labels are shuffled at random many times: what it looks",
@@ -172,7 +179,8 @@ plot_descriptions <- list(
       "High values mean the sample is dominated by the shared core; low values, by features of its own."),
     `test/box`     = describe_alpha_test[['box']],
     `test/forest`  = describe_alpha_test[['forest']],
-    `test/scatter` = describe_alpha_test[['scatter']] ),
+    `test/scatter` = describe_alpha_test[['scatter']],
+    `test/curve`   = describe_alpha_test[['curve']] ),
 
   shared = list(
     `shared/venn` = paste(
@@ -205,7 +213,8 @@ plot_descriptions <- list(
   alpha = list(
     `test/box`     = describe_alpha_test[['box']],
     `test/forest`  = describe_alpha_test[['forest']],
-    `test/scatter` = describe_alpha_test[['scatter']] ),
+    `test/scatter` = describe_alpha_test[['scatter']],
+    `test/curve`   = describe_alpha_test[['curve']] ),
 
   richness = list(
     `curve/curve` = paste(
