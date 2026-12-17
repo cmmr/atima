@@ -4955,9 +4955,9 @@ screenshots taken from the final interface.
   - Daniel has to read the privacy and terms text
     (`inst/www/js/pages/privacy.js`); its last two "Terms of use" lines
     are legal statements. Its header comment says "Draft".
-  - The app's shell shows the Baylor College of Medicine logo and the
-    home page the CMMR logo (`inst/www/img/BCM_120px.png`, `CMMR.png`)
-    on every server, including other labs'. Decide whether they ship.
+  - The foot of the home page credits the center with its Baylor College
+    of Medicine logo (`inst/www/img/home/cmmr-bcm.png`) on every server,
+    including other labs'. Decide whether it ships.
   - `projects.editors` (the creator's name, possibly "Guest 12") is sent
     to every visitor for public projects (`info.editors` in the tree);
     the interface does not show it. The privacy page says so; consider

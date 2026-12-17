@@ -54,7 +54,7 @@ export async function busy(message, work) {
 
 //_____________________________________________________________________________
 // Uploads. What a file may be is said in one place, `uploadHelp()`, which
-// the pages put beside their upload button.
+// the Projects and the upload steps put beside their upload button.
 
 /** The largest file the server accepts, in megabytes. */
 const maxUploadMb = () => store.get('conf').max_upload_mb || 50;

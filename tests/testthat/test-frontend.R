@@ -105,8 +105,14 @@ test_that("what can be uploaded is said beside the upload buttons, with the limi
   for (word in c("BIOM", "QIIME 2 artifacts and mothur files cannot be read yet", "tab-separated", "maxUploadMb()", "Templates"))
     expect_match(help, word, fixed = TRUE)
 
-  for (page in c("pages/home.js", "pages/projects.js", "upload.js"))
+  for (page in c("pages/projects.js", "upload.js"))
     expect_match(read_text(www("js", page)), "uploadHelp()", fixed = TRUE)
+
+  # The home page only names the files: its button opens the steps, which
+  # say the rest.
+  home <- read_text(www("js", "pages", "home.js"))
+  expect_match(home, "BIOM file or a plain table", fixed = TRUE)
+  expect_no_match(home, "uploadHelp", fixed = TRUE)
 
   # The limit is the server's, and a file over it is not sent.
   expect_match(actions, "store.get('conf').max_upload_mb", fixed = TRUE)
@@ -115,6 +121,64 @@ test_that("what can be uploaded is said beside the upload buttons, with the limi
   # No page still says that only BIOM files are taken.
   for (file in own_files("\\.(js|css)$"))
     expect_no_match(read_text(www(file)), "Upload a BIOM file|Drop a BIOM file")
+})
+
+
+test_that("the home page presents one feature at a time, and needs no animation for it", {
+
+  home <- read_text(www("js", "pages", "home.js"))
+  css  <- read_text(www("css", "app.css"))
+  anim <- read_text(www("js", "scroll-in.js"))
+
+  # Every picture is shipped, with its narrow drawing when it has one, and
+  # every picture that is shipped is used.
+  used  <- all_matches(home, "image: '\\K[a-z]+(?=')")
+  small <- all_matches(home, "image: '\\K[a-z]+(?=', size: \\[[0-9, ]+\\], small:)")
+  expect_gte(length(used), 5L)
+  expect_setequal(dir(www("img", "home")), paste0(c(used, paste0(small, "-small"), "cmmr-bcm"), ".png"))
+  # They are small files.
+  expect_lt(sum(file.size(www("img", "home", dir(www("img", "home"))))), 700e3)
+
+  # The size each is said to have is half its pixels: drawn for screens
+  # with two pixels to each of the page's, so that its text is as large as
+  # when atima drew it.
+  png_size <- function (name) {
+    b <- as.integer(readBin(www("img", "home", paste0(name, ".png")), "raw", 24L))
+    c(sum(b[17:20] * 256^(3:0)), sum(b[21:24] * 256^(3:0)))
+  }
+  for (name in used) {
+    said <- as.numeric(strsplit(sub(sprintf("(?s).*image: '%s', size: \\[([0-9, ]+)\\].*", name), "\\1", home, perl = TRUE), ", ")[[1]])
+    expect_equal(said[[1]] / said[[2]], png_size(name)[[1]] / png_size(name)[[2]], tolerance = 0.01, info = name)
+  }
+
+  # Every link to a page with a method chosen names a page, a step, its
+  # selector and a method that the page offers.
+  summary <- biom_summary(rbiom::hmp50)
+  state   <- state_effective(state_parse(NULL), summary[['detected']])
+  links   <- all_matches(home, "at\\('[a-z-]+'(, '[a-z0-9_]+', '[a-z]+', '[a-z0-9_]+')?")
+  expect_gte(length(links), 15L)
+  for (link in links) {
+    says   <- gsub("'", "", strsplit(sub("^at\\(", "", link), ", ")[[1]])
+    schema <- page_schema(says[[1]], summary, state)
+    if (length(says) == 1) next
+    steps  <- schema[['steps']]
+    step   <- Find(function (x) identical(as.character(x[['name']]), says[[2]]), steps)
+    expect_identical(as.character(step[['selector']]), says[[3]], info = link)
+    param  <- Find(function (x) identical(as.character(x[['name']]), says[[3]]), step[['params']])
+    expect_true(says[[4]] %in% vapply(param[['choices']], function (x) as.character(x[['id']]), ""), info = link)
+  }
+
+  # The pane scrolls, not the window, and a section never stays hidden: not
+  # without the observer, for less motion, in print, when it does not
+  # answer, or when the keyboard gets there first.
+  expect_match(home, "const stop = scrollIn\\(sections.*, container\\);")
+  expect_match(home, "destroy: stop", fixed = TRUE)
+  expect_match(anim, "!('IntersectionObserver' in window) || window.matchMedia('(prefers-reduced-motion: reduce)').matches", fixed = TRUE)
+  expect_match(anim, "timer = setTimeout(check, PATIENCE);", fixed = TRUE)
+  expect_match(anim, "el.addEventListener('focusin'", fixed = TRUE)
+  hiding <- sub("(?s).*@media screen and \\(prefers-reduced-motion: no-preference\\) \\{\n(.*?)\n\\}.*", "\\1", css, perl = TRUE)
+  expect_match(hiding, ".scroll-in:not(.shown) > * { opacity: 0;", fixed = TRUE)
+  expect_identical(length(all_matches(css, "\\.scroll-in:not")), length(all_matches(hiding, "\\.scroll-in:not")))
 })
 
 
