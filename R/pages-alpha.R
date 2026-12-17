@@ -20,6 +20,7 @@ pages_alpha <- function () list(
     result = "test",
     draw   = c("test", "alpha"),
     wired  = list(groups = role("group")),
+    all_taxa = "Diversity counts the rare taxa, so it is calculated on every taxon.",
     aspect = 1.25 ),
 
   # How many features each sample (or group) would have at other depths:
@@ -42,4 +43,5 @@ pages_alpha <- function () list(
     prep   = prep_instead(
       "Richness estimates extrapolate from the rare features of each sample's own reads, so they use the counts before rarefying.",
       depth = "as_is" ),
+    all_taxa = "Richness estimates extrapolate from the rare taxa, so they use every taxon.",
     aspect = 1.25 ) )

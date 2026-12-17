@@ -454,13 +454,7 @@ test_that("a stored choice that mieco no longer offers is back at its default, j
   set_roles(op, list(group = "Body Site"))
   js <- local_js("schema.js")
   js$eval(paste0("const biom = ", toJSON(op$BIOM, auto_unbox = TRUE, null = "null", digits = NA), ";"))
-  js$eval(paste0("const core = (", op$post("/api/page/schema", list(page = "core"))$body, ").page;"))
   js$eval(paste0("const da = (", op$post("/api/page/schema", list(page = "da-test"))$body, ").page;"))
-
-  # The owner's CLR on Core features, from before mieco offered percent or
-  # none only: the control shows its default. A choice it offers is kept.
-  expect_identical(js$get("JSON.stringify(prune(core, { values: { core: { norm: 'clr' } } }, biom).values.core)"), "{}")
-  expect_identical(js$get("prune(core, { values: { core: { norm: 'none' } } }, biom).values.core.norm"), "none")
 
   # A method's own `norm` is judged by that method's choices: the Wilcoxon
   # test offers CLR, DESeq2 does not. Kept from another method, it is
@@ -473,12 +467,9 @@ test_that("a stored choice that mieco no longer offers is back at its default, j
 
   # The server does the same with a request that still has it: no need, no
   # error, and the default runs.
-  for (req in list(list(page = "core", request = list(steps = list(core = list(norm = "clr")))),
-                   list(page = "da-test", request = list(steps = list(test = list(test = "deseq2", norm = "clr")))))) {
-    resp <- op$post("/api/page/resolve", req)
-    expect_identical(resp$status, 200L, info = resp$body)
-    expect_length(response_json(resp)$needs, 0L)
-  }
+  resp <- op$post("/api/page/resolve", list(page = "da-test", request = list(steps = list(test = list(test = "deseq2", norm = "clr")))))
+  expect_identical(resp$status, 200L, info = resp$body)
+  expect_length(response_json(resp)$needs, 0L)
 })
 
 
@@ -608,6 +599,17 @@ test_that("the Methods paragraph shows its calls as code and its citations quiet
 test_that("the Preparation dialog reads and writes its conditions on the samples, and steps the depth from sample to sample", {
 
   js <- local_js("prep-conditions.js")
+
+  # The filter of the taxa: the server's two numbers, and the dialog's with
+  # their units, there and back.
+  for (f in c("{detection:0,prevalence:0.1}", "{detection:0.001,prevalence:'all'}", "{detection:5,prevalence:7}", "{detection:0.07,prevalence:0.29}"))
+    expect_identical(js$get(sprintf("JSON.stringify(writeFilter(readFilter(%s)))", f)), js$get(sprintf("JSON.stringify(%s)", f)))
+  expect_false(js$get("readFilter(null).on"))
+  expect_false(js$get("readFilter({ detection: 0, prevalence: 0 }).on"))
+  expect_null(js$get("filterProblem({ n: 10, nUnit: '%', a: 0, aUnit: '%' }, { nSamples: 50 })"))
+  expect_match(js$get("filterProblem({ n: '', nUnit: '%', a: 0, aUnit: '%' })"), "how many samples")
+  expect_match(js$get("filterProblem({ n: 60, nUnit: 'n', a: 0, aUnit: '%' }, { nSamples: 50 })"), "has 50 samples")
+  expect_match(js$get("filterProblem({ n: 2, nUnit: 'n', a: 1.5, aUnit: 'n' }, { nSamples: 50 })"), "whole number of reads")
   js$eval("const fields = [
     { name: 'Site', class: 'categorical', levels: ['gut', 'skin', 'oral'] },
     { name: 'Age', class: 'numeric', min: 1, max: 80 } ];")
@@ -1839,7 +1841,7 @@ test_that("the Preparation dialog offers atima's rank as auto, and the state goe
   prep <- read_text(www("js", "preparation.js"))
   expect_match(prep, "autoR ? h('option', { value: '', selected: autoRank }, `auto: ${autoAs}`) : null,", fixed = TRUE)
   expect_match(prep, "h('option', { value: autoR ? '.otu' : '', selected: !autoRank && !prep.rank }, 'Features as uploaded'),", fixed = TRUE)
-  expect_match(prep, "return { samples: samples(), ...(kept ? { rank: kept } : {}), ...(d ? { depth: d } : {}) };", fixed = TRUE)
+  expect_match(prep, "return { samples: samples(), ...(kept ? { rank: kept } : {}), ...(d ? { depth: d } : {}), ...(f ? { filter: f } : {}) };", fixed = TRUE)
   # A page with the rank fixed (diversity, Rarefaction): no rank row at all,
   # the project's own rank kept on "All pages".
   expect_match(prep, "const rank   = rankFixed ? null", fixed = TRUE)

@@ -83,25 +83,25 @@ list(
     aspect = 1.25 ),
 
   # Whether samples closer together are more alike: a Mantel correlogram of
-  # the distances between communities against distance classes of the
-  # coordinates; optionally Moran's I of alpha diversity, and the spatial
-  # eigenvectors (dbMEM) of the sampling design. The coordinates are used
-  # as they are (Euclidean distances, as mieco does); longitudes and
-  # latitudes over a large area would need projecting first.
+  # the distances between communities against classes of the distances
+  # between their places; optionally Moran's I of alpha diversity, and the
+  # spatial eigenvectors (dbMEM) of the sampling design. The places are
+  # longitudes and latitudes, so the distances between them follow the
+  # Earth's surface (`geo_dist()`), in kilometres.
   spatial = page(
     area   = "ecology",
     label  = "Spatial",
     needs  = page_needs(roles = c("latitude", "longitude")),
     chain  = list(
       dist  = step("beta_div", defaults = list(metric = "bray"), hide = c("pairs", "clust"), title = "Distances"),
-      corr  = step("mantel_correlogram", dm = "dist", title = "Mantel correlogram"),
+      geo   = step("geo_dist", fixed = list(space = coords), hide = c("space", "radius", "units"), title = "Distances between places"),
+      corr  = step("mantel_correlogram", dm = "dist", y = "geo", hide = "y", title = "Mantel correlogram"),
       alpha = step("alpha_div", defaults = list(metric = "shannon"), title = "Alpha diversity"),
-      moran = step("moran_i", x = "alpha", hide = "x", fixed = list(space = coords), optional = TRUE,
+      moran = step("moran_i", x = "alpha", space = "geo", hide = c("x", "space"), optional = TRUE,
                    title = "Moran's I of alpha diversity"),
-      mem   = step("dbmem", fixed = list(space = coords), optional = TRUE, title = "Spatial eigenvectors") ),
+      mem   = step("dbmem", space = "geo", hide = "space", optional = TRUE, title = "Spatial eigenvectors") ),
     result = "corr",
     draw   = c("corr", "moran", "mem"),
-    wired  = list(y = coords),
     plot_defaults = list(mem = list(coords = coords)),
     aspect = 1.4 ),
 

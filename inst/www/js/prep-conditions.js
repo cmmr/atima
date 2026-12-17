@@ -106,3 +106,39 @@ export function bound(v) {
   if (v === null || v === undefined) return '';
   return Number.isInteger(v) ? v.toLocaleString('en-US') : String(Number(v.toPrecision(6)));
 }
+
+//_____________________________________________________________________________
+// The filter of the taxa (`filterControl()` in preparation.js).
+
+const tidy = x => Number(Number(x).toPrecision(10));
+
+/** The server's `{detection, prevalence}` as the dialog's numbers and units; none: what it starts with. */
+export function readFilter(filter) {
+  const prev = filter ? filter.prevalence : 0, det = Number((filter || {}).detection) || 0;
+  const on   = prev === 'all' || Number(prev) > 0;
+  const nPct = !on || prev === 'all' || Number(prev) < 1;
+  const aPct = det < 1;
+  return { on,
+    n: !on ? 10 : prev === 'all' ? 100 : nPct ? tidy(100 * prev) : Number(prev), nUnit: nPct ? '%' : 'n',
+    a: aPct ? tidy(100 * det) : det, aUnit: aPct ? '%' : 'n' };
+}
+
+/** The dialog's numbers and units as the server takes them. */
+export function writeFilter({ n, nUnit, a, aUnit }) {
+  const N = Number(n), A = Number(a) || 0;
+  return { detection: aUnit === '%' ? tidy(A / 100) : A, prevalence: nUnit === '%' ? (N >= 100 ? 'all' : tidy(N / 100)) : N };
+}
+
+/** What is wrong with them, or null. */
+export function filterProblem({ n, nUnit, a, aUnit }, { counts = true, nSamples = Infinity } = {}) {
+  const N = Number(n), A = Number(a || 0);
+  if (String(n).trim() === '' || !Number.isFinite(N) || N <= 0) return 'Enter how many samples a taxon must be found in.';
+  if (nUnit === '%' && N > 100) return 'A taxon cannot be found in more than 100% of the samples.';
+  if (nUnit === 'n' && !Number.isInteger(N)) return 'Enter a whole number of samples.';
+  if (nUnit === 'n' && N > nSamples) return `This project has ${Number(nSamples).toLocaleString()} samples.`;
+  if (!Number.isFinite(A) || A < 0) return 'Enter the least a taxon must have in a sample, or 0 for any amount.';
+  if (aUnit === '%' && A >= 100) return 'A taxon\u2019s share of a sample must be below 100%.';
+  if (aUnit === 'n' && counts && !Number.isInteger(A)) return 'Enter a whole number of reads.';
+  if (aUnit === 'n' && A > 0 && A < 1) return 'Enter 1 or more, or give a percent of the sample.';
+  return null;
+}

@@ -239,7 +239,7 @@ mcp_tool_table <- function () {
           "phylogenetic tree, and its state: the kind of values its table holds (whole-number counts, proportions",
           "or other abundances), whether that was confirmed, the roles its metadata columns have (sample groups,",
           "subject, time, batch, controls, ...), and the preparation every analysis starts from (samples kept,",
-          "rank, rarefying depth); `state` is the whole state as set_project_state takes it, and `detected` what",
+          "rank, rarefying depth, filter of the taxa); `state` is the whole state as set_project_state takes it, and `detected` what",
           "was guessed from the file (data type, column classes, roles, a depth). Also its metadata fields",
           "(categorical with their values, numeric with their range), and its taxonomic ranks with the most",
           "abundant taxa of each. Call this first: the other tools take field names exactly as they are spelled",
@@ -720,7 +720,8 @@ tool_describe_project <- function (REQ, project) {
         text    = preparation_text(state, summary),
         samples = state[['preparation']][['samples']],
         rank    = state[['preparation']][['rank']],
-        depth   = state[['preparation']][['depth']] ),
+        depth   = state[['preparation']][['depth']],
+        filter  = state[['preparation']][['filter']] ),
       depths      = list(lowest = min(as.numeric(unlist(summary[['depths']]))), highest = max(as.numeric(unlist(summary[['depths']])))),
       # The state as set_project_state takes it, and what was detected
       # from the file, which the confirmation screen shows as its guesses.

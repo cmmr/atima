@@ -1,6 +1,7 @@
 // The preparation every analysis page starts from (REVAMP.md, "Project
-// state"): the samples kept, the rank the features are summed to, and
-// whether counts are rarefied. It is one line above a page's figure, and
+// state"): the samples kept, the rank the features are summed to,
+// whether counts are rarefied, and the taxa left out for being found in too
+// few samples. It is one line above a page's figure, and
 // a click on it opens the editor. A change applies to every page (it is
 // part of the project's state, saved with the project), or to the open
 // page alone.
@@ -64,9 +65,10 @@ export function prepLine(text, onclick, { short = null, own = false, notes = 0, 
  *   shown when the dialog cannot work it out itself; `autoDepth`: the depth
  *   is atima's choice (the project's default, which follows the samples
  *   and the roles), which the depth reads as "auto: <depth>" and which the
- *   user can go back to.
+ *   user can go back to; `allTaxa`: why the page does not filter the taxa
+ *   (a sentence), where it does not.
  */
-export async function editPreparation(prep, { allowPage = true, notes = [], autoDepth = false, autoRank = false, autoRankName = undefined, rankFixed = false } = {}) {
+export async function editPreparation(prep, { allowPage = true, notes = [], autoDepth = false, autoRank = false, autoRankName = undefined, rankFixed = false, allTaxa = null } = {}) {
 
   const biom   = store.get('biom');
   const state  = biom.state || {};
@@ -105,6 +107,10 @@ export async function editPreparation(prep, { allowPage = true, notes = [], auto
   // Rarefying: its own control, which the upload's steps use too.
   const dc = depthControl({ biom, depth: prep.depth, autoDepth, counts, notes, samples });
   const { nId, dropped, selectedLine, askKept } = dc;
+
+  // The taxa found in enough samples. A page that needs every taxon says why
+  // in its place.
+  const fc = allTaxa ? null : filterControl({ filter: prep.filter, counts, nSamples: Number(biom.n_samples) });
 
   //___________________________________________________________________________
   // The conditions on the samples.
@@ -188,13 +194,17 @@ export async function editPreparation(prep, { allowPage = true, notes = [], auto
 
   // "auto" leaves the depth out: atima's default, for the project or, for
   // this page only, the project's.
-  const read = () => {
+  const read = scope => {
     const d = dc.read();
+    // The project's filter is kept as it is where it is not shown. "Every
+    // taxon" for this page only is said, since the project may filter.
+    const stored = ((biom.stored || {}).preparation || {}).filter;
+    const f = fc ? fc.read() || (scope === 'page' && stored ? { detection: 0, prevalence: 0 } : null) : (scope === 'all' ? stored : null);
     // On a diversity page the project's own rank, if chosen, is kept as it is.
     const kept = rankFixed ? (((biom.stored || {}).preparation || {}).rank || '') : rank.value;
-    return { samples: samples(), ...(kept ? { rank: kept } : {}), ...(d ? { depth: d } : {}) };
+    return { samples: samples(), ...(kept ? { rank: kept } : {}), ...(d ? { depth: d } : {}), ...(f ? { filter: f } : {}) };
   };
-  const check = dc.check;
+  const check = () => dc.check() || (fc ? fc.check() : null);
 
   const scope = await dialog({
     title: 'Preparation', wide: true,
@@ -204,6 +214,7 @@ export async function editPreparation(prep, { allowPage = true, notes = [], auto
       counts ? h('div.prep-row', h('label', { for: nId }, 'Rarefying'), dc.line)
         : h('p.hint', `This project holds ${state.data_type === 'proportions' ? 'proportions' : 'abundances that are not counts'}, which are used as they are.`),
       dropped,
+      fc ? h('div.prep-row', h('label', { for: fc.id }, 'Taxa to keep'), fc.line) : h('p.hint', allTaxa),
       h('h3', 'Samples'),
       (state.roles || {}).control ? h('p.hint', 'Negative controls are left out, as the project\'s roles say. Until you choose a depth, the depth is the default, chosen from the other samples.') : null,
       condBox, adder, selectedLine ],
@@ -212,7 +223,41 @@ export async function editPreparation(prep, { allowPage = true, notes = [], auto
       allowPage ? { label: 'Only this page', value: 'page', validate: check } : null,
       { label: 'All pages', value: 'all', kind: 'primary', validate: check } ].filter(Boolean) });
 
-  return scope ? { scope, preparation: read() } : null;
+  return scope ? { scope, preparation: read(scope) } : null;
+}
+
+/**
+ * The taxa to keep: every one, or those found in at least so many samples
+ * (a share of them or a number), each with at least so much of the sample.
+ * The server's `filter` (`check_prep_filter()` in R/project-state.R) has the
+ * two numbers as mieco's filter_features() takes them: below 1 a share, else
+ * a number; 100% of the samples is "all".
+ * @param {object} opts  `filter`: `{detection, prevalence}` in force, or
+ *   nothing; `counts`: the table holds counts; `nSamples`: the project's samples.
+ * @return {{line, id, read(), check()}}  `read()`: the filter, or null for every taxon.
+ */
+export function filterControl({ filter = null, counts = true, nSamples = 0 }) {
+
+  const f     = P.readFilter(filter);
+  const id    = newId('filter');
+  const which = h('select.prep-route', { id }, h('option', { value: '', selected: !f.on }, 'Every taxon'),
+    h('option', { value: 'some', selected: f.on }, 'Those found in at least'));
+  const n     = h('input.prep-share', { type: 'number', min: 0, step: 'any', value: f.n, 'aria-label': 'Samples a taxon must be found in' });
+  const nUnit = h('select', { 'aria-label': 'Percent or number of samples' },
+    h('option', { value: '%', selected: f.nUnit === '%' }, '% of samples'), h('option', { value: 'n', selected: f.nUnit === 'n' }, 'samples'));
+  const a     = h('input.prep-share', { type: 'number', min: 0, step: 'any', value: f.a, 'aria-label': 'Abundance that counts as found; 0 for any',
+    title: 'How abundant a taxon must be in a sample to count as found there. 0: any amount.' });
+  const aUnit = h('select', { 'aria-label': 'Percent of the sample, or the table\u2019s units' },
+    h('option', { value: '%', selected: f.aUnit === '%' }, '% of the sample'), h('option', { value: 'n', selected: f.aUnit === 'n' }, counts ? 'reads' : 'in its units'));
+  const more  = h('span.prep-filter-more', h('span.prep-filter-pair', n, nUnit), h('span.prep-filter-pair', h('span.unit', 'with at least'), a, aUnit));
+  const draw  = () => { more.hidden = !which.value; };
+  which.addEventListener('change', draw);
+  draw();
+
+  const now = () => ({ n: n.value, nUnit: nUnit.value, a: a.value, aUnit: aUnit.value });
+  return { id, line: h('div.prep-filter-line', which, more),
+    read:  () => (which.value ? P.writeFilter(now()) : null),
+    check: () => (which.value ? P.filterProblem(now(), { counts, nSamples }) : null) };
 }
 
 /**

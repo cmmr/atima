@@ -120,9 +120,10 @@ test_that("Spatial reads the coordinates from the roles", {
   op <- local_r5_project(roles = list(latitude = "Latitude", longitude = "Longitude"))
 
   schema <- response_json(op$post("/api/page/schema", list(page = "spatial")))$page
+  geo    <- Filter(function (s) s$name == "geo", schema$steps)[[1]]
+  expect_identical(vapply(geo$params, `[[`, "", "name"), "method")
   corr   <- Filter(function (s) s$name == "corr", schema$steps)[[1]]
-  y      <- Filter(function (p) p$name == "y", corr$params)[[1]]
-  expect_identical(unlist(y$default), c("Longitude", "Latitude"))
+  expect_false("y" %in% vapply(corr$params, `[[`, "", "name"))
   moran  <- Filter(function (s) s$name == "moran", schema$steps)[[1]]
   expect_false(any(c("x", "space") %in% vapply(moran$params, `[[`, "", "name")))
 
@@ -130,8 +131,10 @@ test_that("Spatial reads the coordinates from the roles", {
     corr = list(permutations = 99), moran = list(permutations = 99), mem = list())))
   expect_identical(vapply(body$plots, `[[`, "", "step"), c("corr", "moran", "mem"))
   expect_match(body$code, "<- moran_i(alpha,", fixed = TRUE)
-  expect_match(body$code, "space = c(\"Longitude\", \"Latitude\")", fixed = TRUE)
-  expect_match(body$code, "<- dbmem(space = c(\"Longitude\", \"Latitude\")", fixed = TRUE)
+  # Along the Earth's surface, once, for all three.
+  expect_match(body$code, "<- geo_dist(space = c(\"Longitude\", \"Latitude\"), data = biom)", fixed = TRUE)
+  expect_match(body$code, "space = geo", fixed = TRUE)
+  expect_match(body$methods$text, "geo_dist", fixed = TRUE)
 
   # The map of the spatial eigenvectors takes the coordinates from the metadata.
   body <- r5_run(op, "spatial", list(steps = list(mem = list()), plot = list(step = "mem", type = "map")))
@@ -195,8 +198,8 @@ test_that("the browser shows the steps a page uses, and the optional steps to tu
   js$eval("const used = on => schema.steps.filter(s => isUsed(schema, s, on)).map(s => s.name);")
 
   # Alpha diversity only feeds Moran's I, which is off until turned on.
-  expect_identical(js$get("used({})"), c("dist", "corr"))
-  expect_identical(js$get("used({ moran: true })"), c("dist", "corr", "alpha", "moran"))
-  expect_identical(js$get("used({ mem: true })"), c("dist", "corr", "mem"))
+  expect_identical(js$get("used({})"), c("dist", "geo", "corr"))
+  expect_identical(js$get("used({ moran: true })"), c("dist", "geo", "corr", "alpha", "moran"))
+  expect_identical(js$get("used({ mem: true })"), c("dist", "geo", "corr", "mem"))
   expect_identical(js$get("plotLabel('prc')"), "Response curves")
 })

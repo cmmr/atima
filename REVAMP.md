@@ -153,6 +153,9 @@ Shared by every page of the project, and shown on every page as one line
 2. **Rank**: `count_rollup()` to a taxonomic rank, or the features as
    uploaded.
 3. **Depth**: `rarefy` (a depth and a seed) or `as is`.
+4. **Filter**: every taxon, or those found in enough samples
+   (`filter_features()`: `prevalence`, and `detection`, the abundance that
+   counts as found). It runs last, on the taxa the page analyses.
 
 The transformation (`norm`: relative abundance, clr, rclr, ...) is **not**
 part of the preparation. It belongs with the metric or method that uses
@@ -268,7 +271,7 @@ name.
 | | Niche breadth | `niche_breadth()`, `niche_breadth_test()` | |
 | | Nestedness | `nodf()`, `nodf_test()` | |
 | | Thresholds ("Threshold indicator taxa (TITAN)") | `titan()` | a numeric column |
-| | Spatial | `moran_i()`, `dbmem()`, `mantel_correlogram()` | coordinates |
+| | Spatial | `geo_dist()`, `moran_i()`, `dbmem()`, `mantel_correlogram()` | coordinates |
 | | Source tracking | `sourcetracker()` | `source` / `sink` |
 | **Planning** | Power | `alpha_power()`, `permanova_power()`, `composition_power()` | |
 
@@ -288,7 +291,8 @@ Pages of atima 5.0 that have no mieco function, and are not rebuilt:
 | Taxa abundance box plot (one taxon across groups) | none; DA results draw volcano, effect, MA, forest and rank |
 | Taxa and beta diversity correlation plots | `alpha_cor()` covers alpha only |
 
-There is no filter of features by prevalence or abundance either.
+The filter of features by prevalence or abundance was missing too, until
+mieco had `filter_features()` (2026-12-17, below).
 
 
 ## Upload
@@ -2167,3 +2171,22 @@ most of the gaps atima had worked around (the list sent to mieco, items
   place of the confirmation screen, values that are not whole numbers
   kept as they are, migrations 16 to 19, and the preferences kept with
   the account and in the browser.
+
+- **2026-12-17, mieco d1e5abb: a filter of the taxa, distances along the
+  Earth, models without the groups.** (1) The preparation has a fourth
+  part, `filter: {detection, prevalence}`, as `filter_features()` takes
+  them ("all" for every sample): the Preparation dialog's "Taxa to keep",
+  the MCP tools, workflows, the R code and the Methods. It runs after
+  rarefying and summing to a rank, so it filters what the page analyses;
+  of the features as uploaded it is applied by name (`subset_taxa()`), so
+  the object keeps its taxonomy and tree. The box reads "23 of 179
+  Genera". Pages whose results depend on the rare taxa never use it and
+  say why (`page(all_taxa = )`: Alpha diversity, Richness estimates,
+  Rarefaction, Zeros, Contaminants). A filter that leaves fewer than two
+  taxa, or a sample with none, is an error that says so. (2) Spatial
+  measures the distances between places with `geo_dist()`, once, for the
+  correlogram, Moran's I and dbMEM; before, it took longitudes and
+  latitudes as plane coordinates. (3) A model the user types without the
+  project's groups drops them (`finish_design()`): they were passed on as
+  its term of interest and refused, for `alpha_lm()` as for `alpha_gam()`.
+  (4) `core_features()` and `shared_features()` have no `norm` any more.

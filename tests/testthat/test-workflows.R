@@ -62,7 +62,7 @@ test_that("a workflow that does not fit the pages is refused, saying where and w
   expect_match(bad(function (w) { w$steps[[4]]$preset$plot$args <- list(nope = 1); w }),
                "has an argument, 'nope', that the plot does not take", fixed = TRUE)
   expect_match(bad(function (w) { w$steps[[2]]$preset$preparation$color <- "x"; w }),
-               "may only set samples, rank and depth", fixed = TRUE)
+               "may only set samples, rank, depth and filter", fixed = TRUE)
   expect_match(bad(function (w) { w$steps[[6]]$when <- list(answers = list(nope = "yes")); w }),
                "reads a question, 'nope', that the workflow does not ask", fixed = TRUE)
   expect_match(bad(function (w) { w$steps[[6]]$when <- list(answers = list(taxa = "maybe")); w }),

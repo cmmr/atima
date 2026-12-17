@@ -204,7 +204,9 @@ split_sentences <- function (text) {
 #' @param state    The project's state in force.
 #' @param n        `list(start, kept, rarefied)`: the number of samples in
 #'                 the project, those the preparation kept, and those
-#'                 left in the prepared table (after rarefying).
+#'                 left in the prepared table (after rarefying); with
+#'                 `features` and `unfiltered`, the taxa a filter kept and
+#'                 was given.
 #' @param def      The page's definition, for what it uses instead of the
 #'                 shared preparation and why.
 #' @param override The parts of the preparation the user chose for this
@@ -265,14 +267,20 @@ prep_methods <- function (prep, state, n, def = NULL, override = NULL, rarefy_ca
       "The counts of the features were summed by %s, features with none being pooled as '%s' (count_rollup()).",
       prep[['rank']], feature_unclassified ))
 
+  # The filter of the taxa, after summing them.
+  if (prep_filters(prep))
+    out <- c(out, sprintf("Only taxa found %s were kept%s (%s).", prep_filter_text(prep),
+      if (!is.null(n[['unfiltered']])) sprintf(", %s of %s", format(n[['features']], big.mark = ","), format(n[['unfiltered']], big.mark = ",")) else "",
+      methods_call("filter_features", prep_filter_args(prep)) ))
+
   # What the user chose for this analysis alone: what differs from the
   # project's.
   project <- prep_unmarked(state[['preparation']])
   own <- Filter(function (k) !identical(override[[k]], project[[k]]) && !(length(override[[k]]) == 0 && length(project[[k]]) == 0),
-                intersect(c("samples", "rank", "depth"), names(override)))
+                intersect(c("samples", "rank", "depth", "filter"), names(override)))
   if (length(own) > 0)
     out <- c(out, sprintf("This preparation was chosen for this analysis alone (%s).",
-      words_and(c(samples = "the samples", rank = "the rank", depth = "the depth")[own])))
+      words_and(c(samples = "the samples", rank = "the rank", depth = "the depth", filter = "the filter of the taxa")[own])))
 
   out
 }

@@ -68,9 +68,15 @@ finish_design <- function (args, choice, wired, wired_here, given, takes) {
   if (identical(design, "groups"))
     return (args[setdiff(names(args), intersect(wired_here, c("given", "formula", if ("formula" %in% names(given)) "groups")))])
 
-  # The user's own model replaces the covariates from the roles.
-  if ("formula" %in% names(given))
-    return (args[setdiff(names(args), intersect(wired_here, "given"))])
+  # The user's own model replaces the covariates from the roles, and the
+  # groups too when they are not in it: they name its term of interest, so
+  # that a model without them is refused (`~ s(Age)` beside "Body Site").
+  # With covariates of the user's own too, it is refused for that alone.
+  if ("formula" %in% names(given)) {
+    vars <- model_columns(given[['formula']])
+    away <- !"given" %in% names(given) && is.character(args[['groups']]) && length(vars) > 0 && !all(args[['groups']] %in% vars)
+    return (args[setdiff(names(args), intersect(wired_here, c("given", if (away) "groups")))])
+  }
 
   if (!identical(design, "model") || "given" %in% names(given) || !"formula" %in% takes)
     return (args)
@@ -88,6 +94,16 @@ finish_design <- function (args, choice, wired, wired_here, given, takes) {
   args[['given']]   <- NULL
   args[['formula']] <- parts
   args
+}
+
+
+#' The columns a model names: of a formula as text, or of one built from
+#' parts (`list(terms, random)`); none when it cannot be read.
+#' @noRd
+model_columns <- function (model) {
+  if (is.list(model)) return (as.character(unlist(c(model[['terms']], model[['random']][['group']]))))
+  if (!is_scalar_character(model)) return (character(0))
+  tryCatch(all.vars(stats::as.formula(model)), error = function (e) character(0))
 }
 
 

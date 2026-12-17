@@ -382,7 +382,7 @@ workflow_check_preset <- function (preset, def, asks, where, fail) {
   # The preparation.
   if (!is.null(prep <- preset[['preparation']])) {
     here <- paste(where, "preset preparation")
-    if (!is.list(prep) || length(bad <- setdiff(names(prep), c("samples", "rank", "depth")))) fail(here, "may only set samples, rank and depth")
+    if (!is.list(prep) || length(bad <- setdiff(names(prep), c("samples", "rank", "depth", "filter")))) fail(here, "may only set samples, rank, depth and filter")
     if (!is.null(prep[['rank']]) && !is.character(unlist(prep[['rank']]))) fail(here, "has a rank that is not a rank's name or a list of them")
     if (!is.null(d <- prep[['depth']]) && !is_one_of(d[['route']], c("rarefy", "as_is"))) fail(here, "has a depth whose route is not rarefy or as_is")
     if (!is.null(def[['prep']][['depth']]) && !is.null(prep[['depth']])) fail(here, "sets the depth of a page that always uses the counts before rarefying")
@@ -751,8 +751,9 @@ workflow_preset <- function (preset, def, summary, state, facts) {
       hit   <- Find(function (r) r %in% ranks, as.character(unlist(p[['rank']])))
       if (!is.null(hit)) { prep['rank'] <- list(hit); given <- TRUE }
     }
-    for (part in intersect(c("samples", "depth"), names(p))) { prep[[part]] <- p[[part]]; given <- TRUE }
-    if (identical(prep[['rank']], state[['preparation']][['rank']] %||% ".otu") && !isTRUE(attr(state, "rank_auto")) && !any(c("samples", "depth") %in% names(p))) given <- FALSE
+    prep[['filter']] <- state[['preparation']][['filter']]
+    for (part in intersect(c("samples", "depth", "filter"), names(p))) { prep[[part]] <- p[[part]]; given <- TRUE }
+    if (identical(prep[['rank']], state[['preparation']][['rank']] %||% ".otu") && !isTRUE(attr(state, "rank_auto")) && !any(c("samples", "depth", "filter") %in% names(p))) given <- FALSE
     # A page that uses the counts before rarefying keeps doing so: a
     # preparation given for the page replaces the page's own.
     if (!is.null(def[['prep']][['depth']])) prep[['depth']] <- def[['prep']][['depth']]

@@ -18,7 +18,7 @@
 #' @param file     The BIOM file's address, for `rbiom::read_biom()`.
 #' @param calls    The preparation's calls, as the worker made them
 #'                 (`prepare_table()`): `list(select, edits, keep, drop,
-#'                 rarefy, rank)`.
+#'                 rarefy, rank, filter)`.
 #' @param history  The prepared table's history (`attr(, ".mieco")$history`
 #'                 of its counts), which is the start of every step's.
 #' @param steps    For each step that ran, in order, by name:
@@ -67,6 +67,14 @@ page_code <- function (file, calls, history, steps, plot, made = list()) {
   if (!is.null(calls[['rank']])) {
     input <- rank_variable(calls[['rank']], names(steps))
     prep  <- c(prep, "", sprintf("%s <- count_rollup(biom, %s)", input, r_literal(calls[['rank']])))
+  }
+  # The taxa found in enough samples. Of the rbiom object, by name, so that
+  # it stays one, with its taxonomy and tree.
+  if (length(calls[['filter']]) > 0) {
+    args <- paste(names(calls[['filter']]), "=", vapply(calls[['filter']], r_literal, ""))
+    prep <- c(prep, "", if (identical(input, "biom"))
+      c(prep_filter_line("keep", "biom", c(args, "value = \"names\"")), "biom <- rbiom::subset_taxa(biom, .otu %in% keep)")
+    else prep_filter_line(input, input, args))
   }
   var <- function (v) { v <- unname(as.character(v)); if (identical(v, "counts")) input else v }
 
@@ -172,6 +180,17 @@ prep_line <- function (fn, args) {
   one <- sprintf("biom <- %s(%s)", fn, paste(c("biom", args), collapse = ", "))
   if (nchar(one) <= 80 || length(args) == 0) return (one)
   sprintf("biom <- %s(biom,\n%s)", fn, paste0(strrep(" ", 10), args, collapse = ",\n"))
+}
+
+
+#' `genera <- filter_features(genera, ...)`, broken over lines as
+#' `prep_line()` breaks them.
+#' @param to,from  The names of the result and of the table filtered.
+#' @noRd
+prep_filter_line <- function (to, from, args) {
+  one <- sprintf("%s <- filter_features(%s)", to, paste(c(from, args), collapse = ", "))
+  if (nchar(one) <= 80) return (one)
+  sprintf("%s <- filter_features(%s,\n%s)", to, from, paste0(strrep(" ", nchar(to) + 20), args, collapse = ",\n"))
 }
 
 

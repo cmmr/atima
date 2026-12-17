@@ -19,6 +19,7 @@ pages_data <- function () list(
     result = "rarefaction",
     wired  = list(groups = role("group")),
     prep   = prep_instead("Rarefaction curves are drawn from the counts before rarefying.", depth = "as_is"),
+    all_taxa = "Rarefaction curves count the rare taxa, so they use every taxon.",
     # Curves of the features each sample shows: always the features as
     # uploaded, whatever rank the project has.
     rank      = "features",
@@ -35,6 +36,7 @@ pages_data <- function () list(
     result = "zeros",
     wired  = list(groups = role("group")),
     prep   = prep_instead("Zeros are counted before rarefying, which adds zeros of its own.", depth = "as_is"),
+    all_taxa = "Most zeros are the rare taxa's, so they are counted over every taxon.",
     aspect = 1.25 ),
 
   # Contaminants by decontam's frequency test (with the DNA concentration),
@@ -54,6 +56,7 @@ pages_data <- function () list(
     prep   = prep_instead(
       "Contaminants are found with the negative controls, which other pages leave out, in the counts before rarefying.",
       depth = "as_is", controls = "keep" ),
+    all_taxa = "Contaminants are often rare, so they are looked for among every taxon.",
     aspect = 1.4 ),
 
   # Batch effects removed from the prepared table, and how much each

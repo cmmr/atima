@@ -499,7 +499,7 @@ plot_descriptions <- list(
 
   spatial = list(
     `corr/correlogram` = paste(
-      "The correlation between community differences and distance (up) for samples at each distance apart (across); filled",
+      "The correlation between community differences and distance (up) for samples at each distance apart, in kilometres (across); filled",
       "squares are significant. Positive values at short distances mean nearby samples are alike; the distance where it falls",
       "to 0 is the scale of spatial patterns."),
     `moran/null` = paste(

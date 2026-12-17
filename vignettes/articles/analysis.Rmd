@@ -56,6 +56,11 @@ for example "421 OTUs x 49 Samples" and "auto: Rarefied to 1,183
 - **Rarefying.** The depth every sample is subsampled to, and its seed;
   or "Counts as they are". Samples with fewer reads are left out, and the
   window says how many.
+- **Taxa to keep.** Every taxon, or only those found in at least so many
+  of the samples (10% is common), each with at least so much of the
+  sample. The box then says how many were kept ("23 of 179 Genera"). Alpha
+  diversity, richness, rarefaction, zeros and contaminants depend on the
+  rare taxa, so those pages always use every one.
 - **Samples.** Choose samples by a column, to analyse some of them only.
 
 **All pages** changes the project's preparation (and is saved with the

@@ -299,12 +299,15 @@ prep_instead <- function (why, depth = NULL, controls = NULL) {
 #'                (those of its plot types that have the argument). A
 #'                `role()` for an argument only R can give is the data
 #'                frame of the role's columns (a map's `coords`).
+#' @param all_taxa  For a page whose results depend on the rare taxa: why, in
+#'                a sentence. The preparation's filter of the taxa is not used
+#'                on it, and the Preparation dialog says so.
 #' @noRd
 page <- function (area, label, needs = page_needs(), chain = NULL, result = NULL,
                   draw = result, wired = list(), prep = NULL, aspect = 1.25, fns = character(0),
                   plot_defaults = list(), title = label, rank = page_areas[[area]][['rank']],
                   rank_why = if (!is.null(rank)) page_areas[[area]][['rank_why']],
-                  auto_rank = if (identical(rank, "features")) "features" else "most") {
+                  auto_rank = if (identical(rank, "features")) "features" else "most", all_taxa = NULL) {
 
   stopifnot(is_one_of(area, names(page_areas)), is_scalar_character(label), is_scalar_character(title))
 
@@ -335,6 +338,8 @@ page <- function (area, label, needs = page_needs(), chain = NULL, result = NULL
     rank = if (!is.null(rank)) match.arg(rank, "features"),
     # Why, in a sentence (the Preparation dialog).
     rank_why = rank_why,
+    # Why the preparation's filter of the taxa is not used here, if it is not.
+    all_taxa = all_taxa,
     # The rank atima chooses on the page, when the user chose none: "most",
     # the rank with the most taxa (`auto_rank()`), or "features".
     auto_rank = match.arg(auto_rank, c("most", "features")),

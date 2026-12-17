@@ -534,6 +534,11 @@ label.inline { display: flex; align-items: center; gap: 7px; font-weight: 400; f
 .prep-row > .prep-depth-line { justify-self: start; }
 .prep-depth-line { display: flex; align-items: center; gap: 6px; flex-wrap: nowrap; min-width: 0; }
 .prep-depth-line select.prep-route { width: auto; flex: none; }
+.prep-filter-line { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; min-width: 0; }
+.prep-filter-more { display: contents; }
+.prep-filter-pair { display: inline-flex; align-items: center; gap: 6px; }
+.prep-filter-line select { width: auto; flex: none; }
+.prep-filter-line input.prep-share { width: 8ch; flex: none; }
 .prep-depth-line input.prep-depth { width: 10ch; flex: none; }
 .prep-depth-line input.prep-seed { width: 7ch; flex: none; }
 .prep-seed-box { display: flex; align-items: center; gap: 6px; margin-left: 10px; padding-left: 12px; border-left: 1px solid var(--line); }
@@ -1202,6 +1207,9 @@ body.dropping::after {
   .plot-tools .btn > span { display: none; }
   .pane { padding: 8px; }
   .form-grid { grid-template-columns: minmax(0, 1fr); }
+  .prep-row { grid-template-columns: minmax(0, 1fr); }
+  .prep-row .role-help { grid-column: 1; }
+  .prep-depth-line { flex-wrap: wrap; }
   .download-row select, .download-row .picker { width: 100%; }
   .hero { padding: 32px 18px; }
   .feature { min-height: 0; padding: 32px 0; }

@@ -244,10 +244,11 @@ work_page_run <- function (ctx, file, out_dir, page, def, request, state, image,
   frames <- if (full) unlist(recursive = FALSE, lapply(intersect(drawn, names(results)), function (name)
     step_frames(def[['chain']][[name]], results[[name]], titles[[name]], drawing = name %in% names(drawing)) ))
 
-  n       <- list(start = prepared[['n_start']], kept = prepared[['n_kept']], rarefied = prepared[['n_samples']])
+  n       <- list(start = prepared[['n_start']], kept = prepared[['n_kept']], rarefied = prepared[['n_samples']],
+                  features = prepared[['n_features']], unfiltered = prepared[['n_unfiltered']])
   # The prepared table the results came from, for the preparation box.
   sizes   <- list(features = prepared[['n_features']], kept = prepared[['n_samples']],
-                  selected = prepared[['n_kept']], start = prepared[['n_start']])
+                  selected = prepared[['n_kept']], start = prepared[['n_start']], unfiltered = prepared[['n_unfiltered']])
   shown   <- methods_results(c(lapply(drawn, function (name) if (name %in% names(drawing)) drawing[[name]] else results[[name]]),
                                if (!is.null(arrows)) list(arrows)))
   methods <- page_methods(
@@ -400,15 +401,18 @@ work_prep_depths <- function (ctx, file, state, samples) {
 #' the column classes the user set and the columns to ignore
 #' (`rbiom::mutate()`); the samples kept and the controls left out
 #' (`rbiom::subset_samples()`); rarefied (`rbiom::rarefy()`, which runs
-#' `mieco::rarefy()` and keeps its record on the counts) or not; and the
-#' features summed to a rank (`mieco::count_rollup()`), when one is chosen.
+#' `mieco::rarefy()` and keeps its record on the counts) or not; the
+#' features summed to a rank (`mieco::count_rollup()`), when one is chosen;
+#' and the taxa that are found in enough samples kept
+#' (`mieco::filter_features()`), when the preparation filters them: last, so
+#' that what is filtered is what the page analyses.
 #'
 #' @return `list(key, biom, counts, name, calls, n_start, n_kept,
 #'         n_samples, n_features, warnings)`: the prepared rbiom object,
 #'         which is every step's `data` (and its `counts`, without a rank);
 #'         the table summed to the rank (samples in rows), or `NULL`;
 #'         the calls the R code writes (`prepare_samples()`, and `rarefy`,
-#'         `rank`); the number of samples in the file, those the conditions
+#'         `rank`, `filter`); the number of samples in the file, those the conditions
 #'         keep, and those left; the features left; and what the preparation
 #'         says for the user.
 #' @noRd
@@ -458,17 +462,50 @@ prepare_table <- function (ctx, file, state, prep) {
     counts <- if (!is.null(prep[['rank']]))
       count_rollup(biom, prep[['rank']], cpus = as.integer(ctx[['cpus']]))
 
+    # The taxa found in enough samples: of the table at the rank, or of the
+    # rbiom object, whose taxonomy and tree follow its features.
+    n_all  <- if (is.null(counts)) biom$n_otus else ncol(counts)
+    filter <- if (prep_filters(prep)) prep_filter_args(prep)
+    if (!is.null(filter)) {
+      # mieco warns when none is left, which is said below.
+      kept <- suppressWarnings(do.call(filter_features, c(list(if (is.null(counts)) biom else counts), filter, list(value = "names", cpus = as.integer(ctx[['cpus']])))))
+      if (length(kept) < 2)
+        stop_user(sprintf("The filter keeps %s. Choose a looser one in the preparation.", if (length(kept) == 0) "no taxa" else "only one taxon"))
+      if (is.null(counts)) {
+        before <- biom$n_samples
+        biom   <- eval(quote(rbiom::subset_taxa(biom, .otu %in% kept)))
+        empty  <- before - sum(Matrix::colSums(biom$counts) > 0)
+      } else {
+        counts <- do.call(filter_features, c(list(counts), filter, list(cpus = as.integer(ctx[['cpus']]))))
+        empty  <- sum(Matrix_row_sums(counts) <= 0)
+      }
+      # A sample with nothing left has no composition to compare.
+      if (empty > 0)
+        stop_user(sprintf("The filter leaves %i sample%s without any taxa. Choose a looser one in the preparation.", as.integer(empty), if (empty == 1) "" else "s"))
+    }
+
     list(
       key        = key,
       biom       = biom,
       counts     = counts,
-      calls      = c(samples[['calls']], list(rarefy = rare, rank = prep[['rank']])),
+      calls      = c(samples[['calls']], list(rarefy = rare, rank = prep[['rank']], filter = filter)),
       n_start    = n_start,
       n_kept     = n_kept,
       n_samples  = biom$n_samples,
       n_features = if (is.null(counts)) biom$n_otus else ncol(counts),
+      n_unfiltered = if (!is.null(filter)) n_all,
       warnings   = warnings )
   })
+}
+
+
+#' The filter of a preparation as `mieco::filter_features()` takes it: the
+#' arguments that are not its defaults.
+#' @noRd
+prep_filter_args <- function (prep) {
+  f    <- prep[['filter']]
+  most <- if (identical(f[['prevalence']], "all")) Inf else as.numeric(f[['prevalence']])
+  c(if (!identical(as.numeric(f[['detection']] %||% 0), 0)) list(detection = as.numeric(f[['detection']])), list(prevalence = most))
 }
 
 

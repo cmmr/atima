@@ -1033,6 +1033,8 @@ page_schema <- function (id, summary, state) {
     auto_rank   = unbox(page_auto_rank_name(def, summary)),
     rank_fixed  = unbox(identical(def[['rank']], "features")),
     rank_why    = if (!is.null(def[['rank_why']])) unbox(def[['rank_why']]),
+    # Why the page does not use the preparation's filter of the taxa.
+    all_taxa    = if (!is.null(def[['all_taxa']])) unbox(def[['all_taxa']]),
     preparation_short = page_preparation_short(def, state, sizes = prep_sizes(summary, prep_state)),
     preparation_facts = as.list(page_preparation_facts(def, state, sizes = prep_sizes(summary, prep_state))),
     steps       = said_switches(unname(lapply(names(def[['chain']]), function (name) c(
@@ -1075,7 +1077,9 @@ page_rank_auto <- function (state, override = NULL) {
 #' whether the rank is atima's (`rank_auto`), for the words about it.
 #' @noRd
 page_state <- function (def, state, override = NULL) {
-  out <- utils::modifyList(state, list(preparation = page_preparation(def, state, override)), keep.null = TRUE)
+  # Put in whole: a part the page does not use is not left over.
+  out <- state
+  out[['preparation']] <- page_preparation(def, state, override)
   # A page that always uses the features has no rank of atima's choosing.
   attr(out, "rank_auto") <- page_rank_auto(state, override) && !identical(def[['rank']], "features")
   out
@@ -1100,6 +1104,9 @@ page_preparation_text <- function (def, state, override = NULL) {
 
   text <- preparation_text(page_state(def, state, override), rank = !identical(def[['rank']], "features"))
 
+  # A filter of the project's that the page does not use, and why.
+  if (!is.null(def[['all_taxa']]) && prep_filters(state[['preparation']]))
+    text <- paste0(text, ". The project's filter of the taxa is not used here. ", def[['all_taxa']])
   if (!is.null(override)) return (paste0(text, " (for this page only)"))
   if (!is.null(def[['prep']])) return (paste0(text, ". ", def[['prep']][['why']]))
   text
@@ -1149,7 +1156,18 @@ prep_sizes <- function (summary, state) {
     start    = as.numeric(summary[['n_samples']]),
     selected = if (length(sel) == 1) as.numeric(sel),
     kept     = if (length(sel) == 1 && (!isTRUE(kept[['rarefied']]) || isTRUE(kept[['known']]))) as.numeric(sel),
-    features = if (isTRUE(kept[['known']]) && length(by) == 0 && !isTRUE(kept[['rarefied']])) as.numeric(summary[['n_taxa']][[rank]]) )
+    features = if (isTRUE(kept[['known']]) && length(by) == 0 && !isTRUE(kept[['rarefied']]) && !prep_filters(state[['preparation']]))
+      as.numeric(summary[['n_taxa']][[rank]]) )
+}
+
+
+#' What stands in for another step's result in `mieco_resolve()`: distances
+#' where the argument takes them (`mantel_correlogram()`'s `y`), else a value
+#' per sample.
+#' @noRd
+input_stand_in <- function (fn, arg, n) {
+  p <- Find(function (p) identical(p[['name']], arg), mieco_entry(fn)[['params']])
+  if ("dist" %in% c(p[['type']], p[['forms']])) structure(0, Size = 2L, class = "dist") else numeric(n)
 }
 
 
@@ -1185,6 +1203,8 @@ page_preparation <- function (def, state, override = NULL) {
   if (identical(def[['rank']], "features") || (page_rank_auto(state, override) && identical(def[['auto_rank']], "features")))
     prep['rank'] <- list(NULL)
   if (!is.null(def[['prep']][['controls']])) prep[['controls']] <- def[['prep']][['controls']]
+  # A page that needs the rare taxa never filters them (`def$all_taxa`).
+  if (!is.null(def[['all_taxa']])) { prep[['filter']] <- NULL; override[['filter']] <- NULL }
   if (is.null(override)) {
     if (!is.null(def[['prep']][['depth']])) prep[['depth']] <- def[['prep']][['depth']]
     return (prep)
@@ -1222,7 +1242,8 @@ page_preparation <- function (def, state, override = NULL) {
 #'    chosen by, or no sample is left out;
 #'  * the features and their number: when no sample is left out and the
 #'    counts are not rarefied (rarefying and leaving samples out can leave a
-#'    feature with no reads), at the preparation's rank (`n_taxa`).
+#'    feature with no reads) nor the taxa filtered, at the preparation's rank
+#'    (`n_taxa`).
 #'
 #' The project's features at the rank and its number of samples, known or
 #' not, are the attributes `features` and `n_samples`, for the stand-ins of
@@ -1259,7 +1280,8 @@ check_data <- function (summary, state, made = list()) {
   values   <- as.character(state[['data_type']] %||% NA)
   features <- as.character(unlist(summary[['taxa']][[rank]]))
   n_feat   <- summary[['n_taxa']][[rank]]
-  exact    <- isTRUE(kept[['known']]) && length(kept[['by']]) == 0 && !isTRUE(kept[['rarefied']]) && length(n_feat) == 1
+  exact    <- isTRUE(kept[['known']]) && length(kept[['by']]) == 0 && !isTRUE(kept[['rarefied']]) && length(n_feat) == 1 &&
+    !prep_filters(state[['preparation']])
 
   structure(
     c(
@@ -1556,7 +1578,12 @@ page_request_setup <- function (id, request, summary, state) {
   # a bookmark, a tool) is left out, not refused: the result says what ran.
   if (identical(def[['rank']], "features") && !is.null(preparation[['rank']])) {
     preparation[['rank']] <- NULL
-    if (length(preparation[['depth']]) == 0 && length(preparation[['samples']]) == 0) preparation <- NULL
+    if (length(preparation[['depth']]) == 0 && length(preparation[['samples']]) == 0 && length(preparation[['filter']]) == 0) preparation <- NULL
+  }
+  # So is a filter for a page that uses every taxon.
+  if (!is.null(def[['all_taxa']]) && !is.null(preparation[['filter']])) {
+    preparation[['filter']] <- NULL
+    if (length(preparation[['depth']]) == 0 && length(preparation[['samples']]) == 0 && length(preparation[['rank']]) == 0) preparation <- NULL
   }
 
   # The rank is atima's (`auto_rank()`) unless the page or the project chose one.
@@ -1836,12 +1863,13 @@ step_call <- function (step, given, wired, data, ctx, state = list()) {
   # left out: arguments whose default is worked out from another step's
   # result (`step(defaults_from)`), and an input from another step that an
   # R caller is not the only one to give (`volatility()`'s `x`, which may
-  # also name a column), as a value per sample.
+  # also name a column), as a value per sample, or distances
+  # (`input_stand_in()`).
   derive <- derived_pending(step, given)
   inputs <- setdiff(intersect(names(step[['inputs']]), names(formals(getExportedValue("mieco", fn)))), r_only)
   stand  <- c(
     derived_stand_ins(derive, args, data),
-    lapply(stats::setNames(nm = inputs), function (arg) numeric(max(2L, attr(data, "n_samples"), data[['n_samples']], na.rm = TRUE))) )
+    lapply(stats::setNames(nm = inputs), function (arg) input_stand_in(fn, arg, max(2L, attr(data, "n_samples"), data[['n_samples']], na.rm = TRUE))) )
   # And what the worker gives the function itself (`step_supplies()`),
   # less what mieco says is not in force with the other arguments
   # (`hill_extrapolation()`'s `data` without `incidence`): the worker does

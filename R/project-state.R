@@ -23,7 +23,8 @@
 #     "preparation": {
 #       "samples": { "type": ["stool"] },
 #       "rank":    "Genus",
-#       "depth":   { "route": "rarefy", "depth": 5000, "seed": 0 } } }
+#       "depth":   { "route": "rarefy", "depth": 5000, "seed": 0 },
+#       "filter":  { "detection": 0.001, "prevalence": 0.1 } } }
 #
 # Everything here is a function of plain lists, so the main process can
 # check a state against a project's summary without a worker.
@@ -162,7 +163,7 @@ state_effective <- function (stored, detected) {
   out[['roles']] <- roles_not_ignored(out[['roles']], out[['columns']])
 
   if (!is.null(stored[['preparation']]))
-    for (key in c("samples", "depth"))
+    for (key in c("samples", "depth", "filter"))
       if (key %in% names(stored[['preparation']]))
         out[['preparation']][key] <- list(stored[['preparation']][[key]])
 
@@ -334,7 +335,8 @@ state_unboxed <- function (state) {
         samples = if (length(prep[['samples']])) lapply(prep[['samples']], prep_condition_json) else structure(list(), names = character(0)),
         rank    = one(prep[['rank']]) ),
       # Left out, the depth is the default (`check_preparation()`).
-      if (!is.null(prep[['depth']])) list(depth = lapply(prep[['depth']], one)) )) )
+      if (!is.null(prep[['depth']])) list(depth = lapply(prep[['depth']], one)),
+      if (!is.null(prep[['filter']])) list(filter = lapply(prep[['filter']], one)) )) )
 }
 
 
@@ -458,7 +460,7 @@ check_state <- function (state, summary) {
 check_preparation <- function (prep, summary, type, fields = summary_fields(summary), chosen = FALSE) {
 
   if (!is.list(prep)) stop("has a preparation that is not a set of named parts")
-  unknown <- setdiff(names(prep), c("samples", "rank", "depth"))
+  unknown <- setdiff(names(prep), c("samples", "rank", "depth", "filter"))
   if (length(unknown) > 0) stop("has an unknown part of the preparation, '", log_truncate(unknown[[1]], 40L), "'")
 
   shown <- function (x) log_truncate(as.character(x), 60L)
@@ -483,6 +485,9 @@ check_preparation <- function (prep, summary, type, fields = summary_fields(summ
     if (!is_one_of(rank, ranks)) stop("has a rank that this project does not have")
   }
   if (length(rank) > 0) out[['rank']] <- rank else if ("rank" %in% names(prep)) out[['rank']] <- ".otu"
+
+  # The filter of the taxa; left out, every taxon is kept.
+  if (length(prep[['filter']]) > 0) out[['filter']] <- check_prep_filter(prep[['filter']], summary, type)
 
   # Depth. Left out, it is the default: rarefied to the detected depth, for
   # counts.
@@ -509,6 +514,63 @@ check_preparation <- function (prep, summary, type, fields = summary_fields(summ
   }
 
   out
+}
+
+
+#' Check the filter of the taxa: those found in enough samples are kept.
+#'
+#' Both numbers are `mieco::filter_features()`'s: `prevalence`, the samples a
+#' taxon must be found in, a share of them when it is below 1, else how many,
+#' and "all" for every one; `detection`, what counts as found, a share of the
+#' sample's total when it is below 1, else in the table's units, and 0 for
+#' anything above zero. A prevalence of 0 filters nothing, which is how a page
+#' leaves out the project's filter.
+#' @return `list(detection, prevalence)`.
+#' @noRd
+check_prep_filter <- function (filter, summary, type) {
+  if (!is.list(filter) && !is.numeric(filter)) stop("has a filter that is not a set of named parts")
+  filter  <- as.list(filter)
+  unknown <- setdiff(names(filter), c("detection", "prevalence"))
+  if (is.null(names(filter)) || length(unknown) > 0) stop("has a filter with parts other than 'detection' and 'prevalence'")
+  number <- function (x) is.numeric(x) && length(x) == 1 && is.finite(x) && x >= 0
+  whole  <- function (x) abs(x - round(x)) < 1e-9
+  found  <- filter[['detection']]  %||% 0
+  most   <- filter[['prevalence']] %||% 0
+  if (!number(found)) stop("filters the taxa by an abundance that is not a number, zero or more")
+  if (found >= 1 && type == "counts" && !whole(found)) stop("filters the taxa by a number of reads that is not whole")
+  if (!identical(most, "all")) {
+    if (!number(most)) stop("filters the taxa by a number of samples that is not a number, zero or more")
+    if (most >= 1 && !whole(most)) stop("filters the taxa by a number of samples that is not whole")
+    n <- as.numeric(summary[['n_samples']] %||% Inf)
+    if (most > n) stop("filters the taxa to those found in ", most, " samples, but the project has ", n)
+  }
+  list(detection = as.numeric(found), prevalence = if (identical(most, "all")) "all" else as.numeric(most))
+}
+
+
+#' Does a preparation leave out any taxa (`check_prep_filter()`)?
+#' @noRd
+prep_filters <- function (prep) {
+  most <- prep[['filter']][['prevalence']]
+  length(most) == 1 && !identical(as.numeric(if (identical(most, "all")) 1 else most), 0)
+}
+
+
+#' The filter of the taxa in words: "found in at least 10% of the samples",
+#' with the abundance that counts as found when it is more than none.
+#' @noRd
+prep_filter_text <- function (prep, short = FALSE) {
+  share <- function (x) paste0(format(100 * x, digits = 4, scientific = FALSE, trim = TRUE), "%")
+  big   <- function (x) format(x, big.mark = ",", digits = 6, scientific = FALSE, trim = TRUE)
+  most  <- prep[['filter']][['prevalence']]
+  found <- prep[['filter']][['detection']] %||% 0
+  where <- if (identical(most, "all")) "every sample"
+           else if (most < 1) paste("at least", share(most), "of the samples")
+           else sprintf("at least %s sample%s", big(most), if (most == 1) "" else "s")
+  if (short) where <- sub(" of the samples$", " of samples", where)
+  paste0(
+    "in ", where,
+    if (found > 0) paste0(if (short) " at " else ", each at ", if (found < 1) paste0(share(found), if (short) "" else " of the sample") else big(found), " or more") )
 }
 
 
@@ -608,6 +670,11 @@ state_fit <- function (stored, summary) {
       }
     }
 
+    if (!is.null(prep[['filter']]) && !fits(list(data_type = type, preparation = list(filter = prep[['filter']])))) {
+      prep[['filter']] <- NULL
+      notes <- c(notes, "The filter of the taxa no longer fits the project, so every taxon is kept.")
+    }
+
     out[['preparation']] <- prep
   }
 
@@ -660,6 +727,7 @@ preparation_text <- function (state, summary = NULL, rank = TRUE) {
           identical(as.integer(depth[['depth']]), state_default_depth(summary[['detected']], state[['roles']]))) " (negative controls not counted)")
   else
     paste(data_type_short(state[['data_type']]), "as is"))
+  if (prep_filters(prep)) parts <- c(parts, paste("taxa", prep_filter_text(prep, short = TRUE)))
 
   out <- paste(parts, collapse = " \u00b7 ")
   # Without the rank, the line starts with the samples: a capital.
@@ -678,7 +746,8 @@ preparation_text <- function (state, summary = NULL, rank = TRUE) {
 #' number not known is left out. `preparation_text()` says it in full, as
 #' the box's tooltip.
 #' @param prep   The preparation in force for the page (`page_preparation()`).
-#' @param sizes  What is known of the table: `features` and `kept` (its
+#' @param sizes  What is known of the table: `features` (of `unfiltered`,
+#'               with a filter of the taxa) and `kept` (its
 #'               samples, those left after rarefying), and `selected` (the
 #'               samples the preparation selects); any may be `NULL`.
 #' @return The two lines, joined by a newline.
@@ -689,14 +758,17 @@ preparation_short <- function (prep, state, sizes = list(), auto = FALSE) {
   nf    <- sizes[['features']]
   nk    <- sizes[['kept']]
   ns    <- sizes[['selected']]
+  nall  <- sizes[['unfiltered']]
   what  <- rank_plural(prep[['rank']], nf)
   one   <- paste(c(
-    if (!is.null(nf)) paste(big(nf), what) else what,
+    if (!is.null(nf)) paste0(big(nf), if (!is.null(nall)) paste(" of", big(nall)), " ", what) else what,
     if (!is.null(nk)) sprintf("\u00d7 %s Sample%s", big(nk), if (nk == 1) "" else "s") ), collapse = " ")
   two   <- if (identical(depth[['route']], "rarefy"))
       paste0("Rarefied to ", big(depth[['depth']]), if (!is.null(nk) && !is.null(ns)) sprintf(" (%s/%s)", big(nk), big(ns)))
     else if (identical(state[['data_type']], "counts")) "Not rarefied"
     else { type <- data_type_short(state[['data_type']]); paste0(toupper(substr(type, 1, 1)), substring(type, 2)) }
+  # The filter of the taxa: the first line has how many it was given, once known.
+  if (prep_filters(prep) && is.null(nall)) two <- paste0(two, ", filtered")
   # The rank atima chose (`auto_rank()`) says so too.
   rank_auto <- isTRUE(attr(state, "rank_auto"))
   paste0(if (rank_auto) "auto: ", one, "\n", if (auto) "auto: ", two)
@@ -746,6 +818,8 @@ preparation_facts <- function (prep, state, sizes = list(), auto = FALSE, own = 
               if (!is.null(nk) && !is.null(ns)) sprintf(", which left out %s sample%s", exact(ns - nk), if (ns - nk == 1) "" else "s") else "")
     else if (identical(state[['data_type']], "counts")) "Not rarefied: the counts as they are"
     else sprintf("%s, used as they are", paste0(toupper(substr(data_type_short(state[['data_type']]), 1, 1)), substring(data_type_short(state[['data_type']]), 2))),
+    if (prep_filters(prep)) sprintf("Taxa kept: those found %s%s", prep_filter_text(prep),
+      if (!is.null(nf) && !is.null(sizes[['unfiltered']])) sprintf(" (%s of %s)", exact(nf), exact(sizes[['unfiltered']])) else ""),
     if (!is.null(own)) paste0("Chosen for this page: ", own[['why']])
     else if (!is.null(override)) "Chosen by you, for this page only"
     else if (auto) "Depth chosen automatically: the project's default, from the samples' reads"
