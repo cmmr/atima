@@ -979,8 +979,17 @@ dialog.modal.part-settings .modal-body { overflow: hidden; display: flex; flex-d
 .choice.export-choice > input { flex: none; }
 .export-label { font-weight: 550; }
 .export-note { color: var(--text-soft); font-size: 12.5px; }
-/* The Projects need no more height than they have. */
+/* The Projects need no more height than they have. When they have more than
+   the window, the list and the selected project's card scroll, each on its
+   own, under the buttons and the list's tabs, which stay. The body scrolls
+   only in a window too low for that. */
 dialog.modal.large.part-projects { height: fit-content; }
+.part-projects .modal-body { display: flex; flex-direction: column; }
+.part-projects .page { flex: 0 1 auto; min-height: 0; width: 100%; margin: 0; display: flex; flex-direction: column; }
+.part-projects .page-head, .part-projects .upload-help { flex: none; }
+.part-projects .projects { flex: 0 1 auto; min-height: 320px; grid-template-rows: minmax(0, 1fr); }
+.part-projects .projects > * { max-height: 100%; margin-bottom: 0; }
+.part-projects .details { overflow-y: auto; }
 /* The metadata and the taxonomy (js/pages/datatable.js): the buttons, then
    the table, which takes the rest of the modal and never makes it scroll:
    its pages are as long as fits (`serverTable({ fit: true })`), each row one
@@ -1110,6 +1119,11 @@ body.dropping::after {
 
 @media (max-width: 1000px) {
   .projects, .two-col { grid-template-columns: minmax(0, 1fr); }
+  /* One above the other: the list scrolls, and the window to the card below it. */
+  .part-projects .page, .part-projects .projects { flex: none; }
+  .part-projects .projects { grid-template-rows: none; }
+  .part-projects .projects > * { max-height: none; }
+  .part-projects .projects .pane { max-height: 50dvh; }
 }
 
 @media (max-width: 899px) {

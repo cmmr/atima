@@ -914,6 +914,10 @@ test_that("a window over the page closes by its x, Escape and a click beside it,
   expect_match(css, "dialog.modal.large { width: min(1240px, 96vw); height: calc(100dvh - 48px); }", fixed = TRUE)
   expect_match(css, "dialog.modal.large { width: 100vw;", fixed = TRUE)
 
+  # In the Projects, the list and the selected project's card each scroll.
+  expect_match(css, ".part-projects .projects > * { max-height: 100%; margin-bottom: 0; }", fixed = TRUE)
+  expect_match(css, ".part-projects .details { overflow-y: auto; }", fixed = TRUE)
+
   # What the page clicks for the user (a file chooser, a download) goes in
   # the dialog on top, since the page behind it is inert.
   expect_match(read_text(www("js", "dom.js")), "topLayer().append(a);", fixed = TRUE)

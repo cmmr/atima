@@ -149,7 +149,13 @@ export function show(container) {
 
   function drawAll() { drawTree('private'); drawTree('public'); drawDetails(); }
 
-  function select(kind, id) { selected = { kind, id }; drawAll(); }
+  // Another node's card starts at its top, however far the last one was scrolled.
+  function select(kind, id) {
+    const same = selected && selected.id === id;
+    selected = { kind, id };
+    drawAll();
+    if (!same) details.scrollTop = 0;
+  }
 
   //___________________________________________________________________________
   // What can be done with the selected node
