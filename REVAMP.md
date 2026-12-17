@@ -267,11 +267,13 @@ name.
 | **Ecology** | Assembly | `neutral_model()`, `assembly_processes()`, `mpd_ses()`, `mntd_ses()` | a tree for some |
 | | Niche breadth | `niche_breadth()`, `niche_breadth_test()` | |
 | | Nestedness | `nodf()`, `nodf_test()` | |
+| | Thresholds ("Threshold indicator taxa (TITAN)") | `titan()` | a numeric column |
 | | Spatial | `moran_i()`, `dbmem()`, `mantel_correlogram()` | coordinates |
 | | Source tracking | `sourcetracker()` | `source` / `sink` |
 | **Planning** | Power | `alpha_power()`, `permanova_power()`, `composition_power()` | |
 
-36 pages. Left for later, because each needs a second table that a
+37 pages (36 in the first build; Thresholds was added on 2026-12-17).
+Left for later, because each needs a second table that a
 project doesn't have yet: `diablo()`, `cross_assoc()`, `procrustes()`.
 
 ### Dropped

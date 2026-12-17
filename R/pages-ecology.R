@@ -56,6 +56,32 @@ list(
     draw   = c("nested", "test"),
     aspect = 1.1 ),
 
+  # Where along a numeric variable the taxa change, and where many change
+  # together (TITAN, threshold indicator taxa analysis). Its indicator
+  # values compare abundances between samples, and `titan()` has no
+  # transform of its own, so it gets each sample's percentages: the same
+  # result as the counts when they are rarefied, and not a result of the
+  # sequencing depth when they are not. The variable is chosen as the Matrix
+  # correlation page's is. One permutation of the samples serves every split
+  # (`permute = "gradient"`): seconds where the default takes a minute on
+  # one core, and, for as many permutations, closer to what many would give
+  # (mieco's `?titan`, "Permutations"). It starts with 100 bootstrap
+  # resamples, not mieco's 500: the example of 1,006 samples (gems) takes
+  # 20 seconds on four cores rather than two minutes, which is past a
+  # shared server's time limit, and finds nearly the same taxa. A final
+  # analysis should use more.
+  thresholds = page(
+    area   = "ecology",
+    label  = "Thresholds",
+    title  = "Threshold indicator taxa (TITAN)",
+    chain  = list(
+      abund = step("normalize", defaults = list(norm = "percent"), title = "Abundances"),
+      titan = step("titan", counts = "abund", defaults = list(permute = "gradient", n_bootstraps = 100), title = "Change points",
+                   labels = list(gradient = "Variable", min_split = "Min samples per side", index = "Indicator value")) ),
+    result = "titan",
+    wired  = list(gradient = role("covariates", class = "numeric", fallback = TRUE)),
+    aspect = 1.25 ),
+
   # Whether samples closer together are more alike: a Mantel correlogram of
   # the distances between communities against distance classes of the
   # coordinates; optionally Moran's I of alpha diversity, and the spatial

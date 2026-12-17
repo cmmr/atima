@@ -122,7 +122,7 @@ param_label <- function (name, fn = NULL) {
 # Before them comes the step's selector; after them, under "More options",
 # everything else in mieco's order.
 control_main <- c(
-  "y", "groups", "treatment", "time", "control", "subjects", "states", "batch", "conc",
+  "y", "groups", "gradient", "treatment", "time", "control", "subjects", "states", "batch", "conc",
   "given", "taxonomy", "sets", "parts", "numerator", "denominator", "feature_groups", "annotations",
   "method", "metric", "index", "incidence", "detection", "prevalence", "coverage",
   "threshold", "sign", "removal", "effect_size", "sizes", "power",

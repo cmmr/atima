@@ -485,6 +485,18 @@ plot_descriptions <- list(
       "The bars show nestedness (NODF) in many random tables with the same totals; the line marks your table's. A line far",
       "to the right of the bars, with a small p-value, means the table is more nested than chance.") ),
 
+  thresholds = list(
+    `titan/forest` = paste(
+      "Each row is a feature that changes reliably along the gradient[, {gradient}]: the point is the value where it changes most",
+      "sharply, and the line the range that value plausibly lies in (from resampling the samples). One color marks features that",
+      "decrease past their point (z-), the other those that increase (z+). Points that line up suggest a threshold for the whole",
+      "community; no rows at all means that no feature has a change point the data pin down."),
+    `titan/curve` = paste(
+      "How strongly the features change (up) if the samples are split at each value of the gradient[, {gradient}] (across): one line",
+      "sums the features that decrease (z-), the other those that increase (z+). A peak, marked by a dashed line, is where the",
+      "community changes most, and the bar at the top is the range it plausibly lies in (from resampling the samples). A sharp",
+      "peak with a short bar suggests a threshold; a flat or ragged line, or a long bar, a gradual change or none.") ),
+
   spatial = list(
     `corr/correlogram` = paste(
       "The correlation between community differences and distance (up) for samples at each distance apart (across); filled",

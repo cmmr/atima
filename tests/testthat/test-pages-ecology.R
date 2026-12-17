@@ -1,5 +1,5 @@
 # The pages of the area "Ecology": Assembly, Niche breadth, Nestedness,
-# Spatial and Source tracking.
+# Thresholds, Spatial and Source tracking.
 
 test_that("Assembly fits the neutral model, and the phylogenetic null models with a tree", {
 
@@ -59,6 +59,59 @@ test_that("Niche breadth and Nestedness, with their tests against null models", 
   expect_identical(body$plot$type, "heatmap")
   expect_identical(unlist(body$tables[[1]]$columns), c("nodf", "nodf_samples", "nodf_features"))
   expect_match(body$code, "<- nodf_test(genera, n_draws = 99", fixed = TRUE)
+})
+
+
+test_that("Thresholds finds the change points along a numeric column, in each sample's percentages", {
+
+  op     <- local_open_project()
+  schema <- response_json(op$post("/api/page/schema", list(page = "thresholds")))$page
+  titan  <- Filter(function (s) s$name == "titan", schema$steps)[[1]]
+  params <- stats::setNames(titan$params, vapply(titan$params, `[[`, "", "name"))
+
+  # The variable is the project's first numeric column until one is chosen.
+  expect_identical(params$gradient$default, "Age")
+  expect_identical(params$gradient$wired_from$from, "fallback")
+  expect_identical(params$gradient$tier, "main")
+  expect_identical(params$permute$default, "gradient")
+  expect_equal(params$n_bootstraps$default, 100)
+
+  quick <- list(titan = list(gradient = "BMI", n_bootstraps = 50))
+  body  <- expect_page_works(op, "thresholds", list(steps = quick))
+  expect_identical(body$plot, list(step = "titan", type = "forest"))
+  expect_identical(vapply(body$plots, `[[`, "", "step"), "titan")
+  expect_setequal(unlist(body$plots[[1]]$types), c("forest", "curve"))
+  expect_true(all(c("feature", "change_point", "purity", "reliability", "indicator") %in% unlist(body$tables[[1]]$columns)))
+  expect_match(body$methods$text, "threshold indicator taxa analysis (TITAN)", fixed = TRUE)
+  expect_match(body$code, "gradient = \"BMI\"", fixed = TRUE)
+  expect_match(body$code, "normalize(", fixed = TRUE)
+
+  # Without bootstrap resamples, the features are judged by p-value alone.
+  body <- r5_run(op, "thresholds", list(steps = list(titan = list(gradient = "BMI", n_bootstraps = 0)), plot = list(step = "titan", type = "curve")))
+  expect_null(body$needs)
+  expect_match(body$code, "plot_curve(titan", fixed = TRUE)
+})
+
+
+test_that("Thresholds does not depend on how deeply the samples were sequenced", {
+
+  # hmp50 with one sample's counts ten times as many, not rarefied: the
+  # same percentages, so the same table.
+  biom <- withCallingHandlers(rbiom::hmp50$clone(), warning = function (w) invokeRestart("muffleWarning"))
+  deep <- biom$clone()
+  counts <- deep$counts
+  counts[, 1] <- counts[, 1] * 10
+  deep$counts <- counts
+  run <- function (biom) {
+    file <- withr::local_tempfile(fileext = ".biom")
+    rbiom::write_biom(biom, file, format = "json")
+    op <- local_open_project()
+    expect_identical(op$upload(file, "depth.biom")$status, 200L)
+    r5_set_state(op, list(confirmed = TRUE, preparation = list(depth = list(route = "as_is"))))
+    body <- r5_run(op, "thresholds", list(steps = list(titan = list(gradient = "BMI", n_bootstraps = 0))))
+    r5_rows(body$tables[[1]])
+  }
+  expect_equal(run(deep), run(biom))
 })
 
 
