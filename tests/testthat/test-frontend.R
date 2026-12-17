@@ -847,6 +847,9 @@ test_that("Guided Analysis is a section of its own above Explore, and its steppe
   css <- read_text(www("css", "app.css"))
   expect_match(css, ".nav-guided > .nav-link { font-weight: 600; }", fixed = TRUE)
   expect_no_match(css, ".nav-heading > .nav-link", fixed = TRUE)
+  # A step is never wider than the window, and in a narrow one it scrolls.
+  expect_match(css, ".guided { display: grid; grid-template-columns: minmax(0, 1fr);", fixed = TRUE)
+  expect_match(css, "#main[data-page=\"guided\"]:has(.guided) { overflow: auto; }\n  .guided { display: block; height: auto; }", fixed = TRUE)
 
   # One analysis page, embedded: no copy of it in the stepper.
   expect_match(guided, "analysis.show(pageBox, step.page, null, {", fixed = TRUE)

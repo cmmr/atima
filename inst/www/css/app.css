@@ -1354,8 +1354,10 @@ table.data thead td .palette-btn { width: 24px; height: 22px; margin-left: 4px; 
 .guided-levels .hint { flex-basis: 100%; margin: 0; }
 .guided-actions { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; }
 
-/* A step: what it says above, the analysis page below. */
-.guided { display: grid; grid-template-rows: auto minmax(0, 1fr); height: 100%; }
+/* A step: what it says above, the analysis page below. The column is never
+   wider than the window, whatever is on one line in it (the description
+   above the figure). */
+.guided { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); height: 100%; }
 .guided-head { background: var(--card); border-bottom: 1px solid var(--line); padding: 8px 16px 10px; }
 .guided-bar { display: flex; align-items: center; gap: 10px 16px; flex-wrap: wrap; }
 .guided-bar .guided-crumbs { margin-right: auto; }
@@ -1380,6 +1382,11 @@ table.data thead td .palette-btn { width: 24px; height: 22px; margin-left: 4px; 
 @media (max-width: 899px) {
   .guided-say { flex-direction: column; }
   .guided-keep { width: auto; }
+}
+@media (max-width: 759px) {
+  /* The step scrolls as one, as an analysis page does. */
+  #main[data-page="guided"]:has(.guided) { overflow: auto; }
+  .guided { display: block; height: auto; }
 }
 
 .report-workflow, .report-workflows { margin: 0 0 8px; font-size: 13px; color: var(--navy-3); }
