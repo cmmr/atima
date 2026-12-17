@@ -299,9 +299,10 @@ export function show(container) {
     uploadHelp(),
     h('div.projects', panes, details)));
 
-  // Start on the tab that holds the open project.
+  // Start on the user's own projects, also when a public one is open (its card
+  // is shown beside them); on the public ones only for someone with none.
   const openNode = store.get('biom').node_id;
-  if (openNode.startsWith('G') || nodes('private').length === 0) panes.show('public');
+  if (nodes('private').length === 0) panes.show('public');
   selected = { kind: openNode.startsWith('G') ? 'public' : 'private', id: openNode };
   drawAll();
 
