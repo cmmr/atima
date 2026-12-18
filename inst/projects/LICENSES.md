@@ -14,7 +14,7 @@ material. They follow.
 - `Aquatic/Freshwater/saline-lakes.biom`: Copyright (c) 2023 Attila Szabó
 - `Human/Gut/macs-hiv.biom`: Copyright (c) 2023 Huang (Frederick) Lin
 - `Plant/Common_bean/bean-rhizo-16s.biom`, `bean-rhizo-its.biom`: Copyright (c) 2019 ShadeLab
-- `Soil/centralia-fire.biom`: Copyright (c) 2016 ShadeLab
+- `Soil/centralia-fire-soil.biom`: Copyright (c) 2016 ShadeLab
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal

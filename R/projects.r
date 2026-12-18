@@ -374,8 +374,8 @@ create_draft <- function (DB, project_id) {
 # Path segments that mean something else to the router or to httpuv.
 reserved_keys <- c("api", "auth", "www", "tmp", "unsaved", "mcp", "oauth")
 
-# A public key: 4 to 20 lower-case letters, digits and inner hyphens.
-public_key_pattern <- "^[a-z0-9][a-z0-9\\-]{2,18}[a-z0-9]$"
+# A public key: 4 to 24 lower-case letters, digits and inner hyphens.
+public_key_pattern <- "^[a-z0-9][a-z0-9\\-]{2,22}[a-z0-9]$"
 
 # Characters in a new private key. Twelve of 36 symbols is 62 bits: enough
 # that keys cannot be found by guessing over HTTP.
@@ -430,7 +430,7 @@ api_new_key <- function (REQ) {
 check_public_key <- function (DB, public_key, project_id = NULL) {
 
   if (!isTRUE(grepl(public_key_pattern, public_key, perl = TRUE)))
-    stop_user("A public key is 4 to 20 lower-case letters, digits and hyphens, and starts and ends with a letter or digit.")
+    stop_user("A public key is 4 to 24 lower-case letters, digits and hyphens, and starts and ends with a letter or digit.")
 
   if (public_key %in% reserved_keys)
     stop_user("That public key is reserved. Please choose another.")

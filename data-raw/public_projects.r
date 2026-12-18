@@ -6,12 +6,12 @@
 # starts, it adds every file there that is not yet a project as a public
 # project, under the file's name without `.biom` as its public key:
 # inst/projects/hmp50.biom is <atima_base_url>/hmp50 (`db_seed()` in
-# R/db.R). A key is 4 to 20 lower-case letters, digits and inner hyphens.
+# R/db.R). A key is 4 to 24 lower-case letters, digits and inner hyphens.
 # A file in a folder is listed in the public collection of the folder's
 # name, with spaces for underscores (R CMD check counts a space in a file
 # path as not portable); its key is still its file's name:
-# inst/projects/Soil/Panama/panama-soil-16s.biom is listed in "Panama",
-# inside "Soil", and is <atima_base_url>/panama-soil-16s.
+# inst/projects/Human/Body_Sites/moving-pictures.biom is listed in "Body
+# Sites", inside "Human", and is <atima_base_url>/moving-pictures.
 #
 # Each file holds a study's count table, metadata, taxonomy and tree (where
 # the authors published them). Its `id` becomes the project's title and its

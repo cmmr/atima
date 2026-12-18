@@ -683,7 +683,8 @@ test_that("every bundled project file has a valid public key, a title and a desc
   expect_lt(max(file.size(files$file)), 5 * 1024^2)
   expect_true(all(grepl(public_key_pattern, keys, perl = TRUE)))
   expect_false(any(keys %in% reserved_keys))
-  expect_identical(files["panama-soil-its", "folder"], "Soil/Panama")
+  expect_identical(files["panama-soil-its", "folder"], "Soil")
+  expect_identical(files["gems", "folder"], "Human/Gut")
   expect_identical(files["hmp50", "folder"], "")
 
   # A folder's name is a public collection's: 3 to 100 characters each. And

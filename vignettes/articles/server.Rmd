@@ -206,7 +206,7 @@ A new server shows the public project that comes with atima, `hmp50` (see
 [What the first start does](local-install.html#what-the-first-start-does)).
 With `ATIMA_PUBLIC_PROJECTS=true` in `.env`, it also downloads the published
 studies in atima's GitHub repository when it starts, and lists each in its
-public collection ("Human > Gut", "Soil > Panama"). It asks GitHub for the
+public collection ("Human > Gut", "Soil"). It asks GitHub for the
 list at every start and adds the studies it has not had, so studies added
 to atima later arrive with the next restart; one you delete, rename or move
 is not loaded again. A server that cannot reach `raw.githubusercontent.com`

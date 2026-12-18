@@ -441,8 +441,8 @@ db_is_empty <- function (DB) {
 #' The BIOM files that come with atima, to be public projects: every
 #' `<key>.biom` in `inst/projects/` (made by `data-raw/public_projects.r`),
 #' or in a folder there, which becomes a public collection of that name
-#' with spaces for its underscores (`inst/projects/Soil/Panama/
-#' panama-soil-16s.biom` is listed in "Panama", inside "Soil"): R CMD check
+#' with spaces for its underscores (`inst/projects/Human/Body_Sites/
+#' moving-pictures.biom` is listed in "Body Sites", inside "Human"): R CMD check
 #' counts a space in a file path as not portable. The package on CRAN has
 #' hmp50.biom alone (`.Rbuildignore`); a source checkout has them all, and
 #' a server can download the rest (`remote_projects()`). hmp50 comes first,

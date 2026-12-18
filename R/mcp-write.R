@@ -317,7 +317,7 @@ mcp_write_tools <- function (project, samples) {
         public_key = tool_arg(
           spec        = arg_string(min = 4L, max = 20L, pattern = public_key_pattern, optional = TRUE),
           description = paste(
-            "The key to publish under: 4 to 20 lower-case letters, digits and hyphens. Needed the first time a",
+            "The key to publish under: 4 to 24 lower-case letters, digits and hyphens. Needed the first time a",
             "project is published; left out, a public project keeps the key it has." ),
           json        = list(type = "string", minLength = 4L, maxLength = 20L) ),
         confirm    = confirm )),

@@ -60,11 +60,11 @@ fetch <- function (url, md5 = NULL) {
 # Write a project's file. `counts` has features in rows and samples in
 # columns; `metadata` has the sample names as row names. Features with no
 # reads in the samples kept are left out. `folder` is the public collection
-# to list it in: 'Soil' or, nested, 'Soil/Panama', with underscores for
+# to list it in: 'Soil' or, nested, 'Human/Gut', with underscores for
 # spaces.
 save_project <- function (key, counts, metadata, id, comment, taxonomy = NULL, tree = NULL, folder = NULL) {
 
-  stopifnot(grepl('^[a-z0-9][a-z0-9\\-]{2,18}[a-z0-9]$', key), nchar(id) <= 100)
+  stopifnot(grepl('^[a-z0-9][a-z0-9\\-]{2,22}[a-z0-9]$', key), nchar(id) <= 100)
   stopifnot(setequal(colnames(counts), rownames(metadata)))
 
   counts <- counts[rowSums(counts) > 0, , drop = FALSE]

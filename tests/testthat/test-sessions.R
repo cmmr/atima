@@ -202,7 +202,7 @@ test_that("an editor who has signed in can publish and unpublish the open projec
   expect_identical(post(editor, list(is_public = TRUE))$status, 400L)
   expect_identical(post(editor, list(is_public = TRUE, public_key = "hmp50"))$status, 400L)
   expect_identical(post(editor, list(is_public = TRUE, public_key = private_key))$status, 400L)
-  for (key in c("api", "auth", "www", "tmp", "abc", "My-Study", "-study", "study-", "my_study", strrep("a", 21)))
+  for (key in c("api", "auth", "www", "tmp", "abc", "My-Study", "-study", "study-", "my_study", strrep("a", 25)))
     expect_identical(post(editor, list(is_public = TRUE, public_key = key))$status, 400L, info = key)
 
   # A private collection is not a place in the public tree.

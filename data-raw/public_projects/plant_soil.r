@@ -250,8 +250,7 @@ local({
 #______________________________________________________________________________
 # Soil microbes along five glacier forefields in the Arctic and Antarctica
 # (Sugden et al. 2026): bacteria (16S) and microbial eukaryotes (18S), two
-# projects in the public collection Soil > Glacier forefields (folder
-# Soil/Glacier_forefields).
+# projects in the public collection Soil.
 #______________________________________________________________________________
 
 local({
@@ -260,7 +259,7 @@ local({
                'eabc1dcacd7f9567bae4408e2e1101e2')
   pseq <- readRDS(ps_unzip(zip, 'ALL.pseq.rarefied.rds'))
   soil <- readRDS(ps_unzip(zip, 'master_sample_data.rds'))
-  keys <- c('forefield-16s', 'forefield-18s')
+  keys <- c('glacier-forefield-16s', 'glacier-forefield-18s')
 
   # A grouped tibble: as a plain data frame, factors as text.
   soil <- as.list(soil)
@@ -310,7 +309,7 @@ local({
 
     save_project(
       key      = s$key,
-      folder   = 'Soil/Glacier_forefields',
+      folder   = 'Soil',
       counts   = counts,
       metadata = meta[colnames(counts), ],
       taxonomy = taxa,
@@ -389,7 +388,7 @@ local({
     Cells_g          = map$CellCounts_per_g_dry_soil )
 
   save_project(
-    key      = 'centralia-fire',
+    key      = 'centralia-fire-soil',
     folder   = 'Soil',
     counts   = counts,
     metadata = meta,
@@ -461,7 +460,7 @@ local({
   taxa  <- ps_taxa(tax[rownames(counts), ranks], ranks, rownames(counts))
 
   save_project(
-    key      = 'stordalen-mire',
+    key      = 'stordalen-mire-soil',
     folder   = 'Soil',
     counts   = counts,
     metadata = meta,

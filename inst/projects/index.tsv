@@ -37,10 +37,10 @@ Plant/Common_bean/bean-rhizo-16s.biom	2098508	c15fa9d92b9164187bd3e999a8063380
 Plant/Common_bean/bean-rhizo-its.biom	194979	bf3da8a810503dc0406953969354526e
 Plant/Hemlock/hemlock-leaf-16s.biom	126484	3bda615cfc9eeab8029d8926c42589ae
 Plant/Hemlock/hemlock-leaf-its.biom	148637	19ae98b7d0bc6c5e1aa3b3c979fa858c
-Soil/centralia-fire.biom	2026424	507c2d6f8391a955b75f0a4fa220633e
-Soil/Glacier_forefields/forefield-16s.biom	923586	54a9b8ab279e1619b389147efce6fa65
-Soil/Glacier_forefields/forefield-18s.biom	338627	8d173c36cb5eaa4eb3c7385eb9443a5a
-Soil/Panama/panama-soil-16s.biom	285275	b829f286b363ed6b2caa5d57693e6b6f
-Soil/Panama/panama-soil-amf.biom	117402	aa17eb5c30791c35b24dd406ec086755
-Soil/Panama/panama-soil-its.biom	164884	484f393883af1c7de62209e0204cd201
-Soil/stordalen-mire.biom	1214630	94d705b937e17c1f610a2497867b0fcd
+Soil/centralia-fire-soil.biom	2026424	507c2d6f8391a955b75f0a4fa220633e
+Soil/glacier-forefield-16s.biom	923586	b54bf0a5d8c34c3607a31824ac52e112
+Soil/glacier-forefield-18s.biom	338627	41b0ff6dd52b9f4432d843d7de44f461
+Soil/panama-soil-16s.biom	285275	b829f286b363ed6b2caa5d57693e6b6f
+Soil/panama-soil-amf.biom	117402	aa17eb5c30791c35b24dd406ec086755
+Soil/panama-soil-its.biom	164884	484f393883af1c7de62209e0204cd201
+Soil/stordalen-mire-soil.biom	1214630	94d705b937e17c1f610a2497867b0fcd

@@ -112,7 +112,7 @@ downloads the ones this data directory has not had, checks each against the
 list, and loads it as a public project at the address of its key, for
 example <http://127.0.0.1:8080/zoo-elephants>. A study in a folder there is
 listed in the public collection of the folder's name, with spaces for
-underscores (`Soil/Panama` is "Panama" inside "Soil"), made if there is
+underscores (`Human/Body_Sites` is "Body Sites" inside "Human"), made if there is
 none. Each project's description credits the publication, names the
 licence its authors released the data under, and says where the data and
 the raw reads are.

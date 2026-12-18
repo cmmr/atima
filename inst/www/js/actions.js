@@ -282,7 +282,7 @@ export async function publishProject() {
       h('p', 'A public project can be opened and downloaded by anyone who visits this server. It appears in the public list as soon as you publish it.'),
       h('label', { for: keyId }, 'Public address'),
       h('div.control-pair', h('span.unit', `${window.location.origin}/`), key),
-      h('p.hint', '4 to 20 lower-case letters, digits and hyphens.'),
+      h('p.hint', '4 to 24 lower-case letters, digits and hyphens.'),
       h('label', { for: colId }, 'List it under'), collection,
       biom.is_public && !mine ? h('p.warning', icon('triangle-exclamation'),
         ' If nobody has this project among their own projects, unpublishing leaves it with no owner and it will be deleted.') : null ],
@@ -290,8 +290,8 @@ export async function publishProject() {
       { label: 'Cancel', value: null },
       biom.is_public ? { label: 'Unpublish', value: 'unpublish', kind: 'danger' } : null,
       { label: biom.is_public ? 'Update' : 'Publish', value: 'publish', kind: 'primary',
-        validate: () => (/^[a-z0-9][a-z0-9-]{2,18}[a-z0-9]$/.test(key.value.trim()) ? null
-          : 'The address needs 4 to 20 lower-case letters, digits and hyphens, starting and ending with a letter or digit.') },
+        validate: () => (/^[a-z0-9][a-z0-9-]{2,22}[a-z0-9]$/.test(key.value.trim()) ? null
+          : 'The address needs 4 to 24 lower-case letters, digits and hyphens, starting and ending with a letter or digit.') },
     ].filter(Boolean),
   });
   if (!choice) return;

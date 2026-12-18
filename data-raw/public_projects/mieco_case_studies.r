@@ -162,8 +162,7 @@ local({
 
 #______________________________________________________________________________
 # Soil microbes across tropical forest succession (case_soil_succession):
-# three communities, three projects, in the public collection Soil > Panama
-# (folder Soil/Panama).
+# three communities, three projects, in the public collection Soil.
 #______________________________________________________________________________
 
 local({
@@ -191,7 +190,7 @@ local({
 
     save_project(
       key      = s$key,
-      folder   = 'Soil/Panama',
+      folder   = 'Soil',
       counts   = counts,
       metadata = meta,
       id       = sprintf('Soil %s across tropical forest succession in Panama', s$title),
