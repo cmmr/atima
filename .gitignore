@@ -3,6 +3,7 @@
 .RData
 .Ruserdata
 .aignore
+.claude/
 atima.Rproj
 install.sh
 archive
