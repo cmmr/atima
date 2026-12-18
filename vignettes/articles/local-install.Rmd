@@ -100,14 +100,17 @@ at the address of its key, for example <http://127.0.0.1:8080/zoo-elephants>:
 | `zoo-elephants` | Elephant gut microbiomes in North American zoos (Keady et al. 2021) |
 | `saline-lakes` | Salt composition and lake bacterioplankton (Szabó et al. 2025) |
 | `macs-hiv` | Sexual behavior, HIV-1 and the gut microbiome (Lin et al. 2024) |
-| `panama-soil-16s`, `panama-soil-its`, `panama-soil-amf` | Soil bacteria, fungi and AM fungi across tropical forest succession (Saltonstall et al. 2025) |
+| `panama-soil-16s`, `panama-soil-its`, `panama-soil-amf` | Soil bacteria, fungi and AM fungi across tropical forest succession (Saltonstall et al. 2025), in the collection "Panama Soil" |
 
 The studies are those of mieco's case study articles, which repeat each
 paper's analyses step by step; each project's description credits the
 publication and says where the data and the raw reads are.
 
 They are the files in atima's `projects` folder (`inst/projects/` in its
-source). Later starts load only a file the database has not had before, as
+source). A file in a folder there is listed in the public collection of that
+folder's name, with spaces for underscores (`Panama_Soil` is "Panama Soil"),
+made if there is none; its key is still its file's name.
+Later starts load only a file the database has not had before, as
 when a new version of atima brings one, and never one it has had: a public
 project you deleted stays deleted.
 

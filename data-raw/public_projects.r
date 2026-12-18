@@ -5,8 +5,13 @@
 # Writes one HDF5 BIOM file per project to inst/projects/. When atima
 # starts, it adds every file there that is not yet a project as a public
 # project, under the file's name without `.biom` as its public key:
-# inst/projects/hmp50.biom is <atima_base_url>/hmp50 (`load_bundled()` in
+# inst/projects/hmp50.biom is <atima_base_url>/hmp50 (`db_seed()` in
 # R/db.R). A key is 4 to 20 lower-case letters, digits and inner hyphens.
+# A file in a folder is listed in the public collection of the folder's
+# name, with spaces for underscores (R CMD check counts a space in a file
+# path as not portable); its key is still its file's name:
+# inst/projects/Panama_Soil/panama-soil-16s.biom is listed in "Panama Soil"
+# and is <atima_base_url>/panama-soil-16s.
 #
 # Each file holds a study's count table, metadata, taxonomy and tree (where
 # the authors published them). Its `id` becomes the project's title and its
@@ -69,8 +74,9 @@ fetch <- function (url, md5 = NULL) {
 
 # Write a project's file. `counts` has features in rows and samples in
 # columns; `metadata` has the sample names as row names. Features with no
-# reads in the samples kept are left out.
-save_project <- function (key, counts, metadata, id, comment, taxonomy = NULL, tree = NULL) {
+# reads in the samples kept are left out. `folder` is the public collection
+# to list it in.
+save_project <- function (key, counts, metadata, id, comment, taxonomy = NULL, tree = NULL, folder = NULL) {
 
   stopifnot(grepl('^[a-z0-9][a-z0-9\\-]{2,18}[a-z0-9]$', key), nchar(id) <= 100)
   stopifnot(setequal(colnames(counts), rownames(metadata)))
@@ -93,11 +99,13 @@ save_project <- function (key, counts, metadata, id, comment, taxonomy = NULL, t
   # rbiom drops the tips of features that are not in the table.
   if (!is.null(tree)) stopifnot(!is.null(biom$tree))
 
-  write_project(key, biom)
+  write_project(key, biom, folder)
 }
 
-write_project <- function (key, biom) {
-  file <- file.path(out_dir, paste0(key, '.biom'))
+write_project <- function (key, biom, folder = NULL) {
+  dir  <- if (is.null(folder)) out_dir else file.path(out_dir, folder)
+  dir.create(dir, showWarnings = FALSE)
+  file <- file.path(dir, paste0(key, '.biom'))
   write_biom(biom, file, format = 'hdf5', overwrite = TRUE)
   message(sprintf('%-18s %4d samples %6d features%s  %5.0f KB',
     key, biom$n_samples, biom$n_otus, if (is.null(biom$tree)) '' else ' + tree',
@@ -299,7 +307,8 @@ local({
 
 #______________________________________________________________________________
 # Soil microbes across tropical forest succession (case_soil_succession):
-# three communities, three projects.
+# three communities, three projects, in the public collection Panama Soil
+# (folder Panama_Soil).
 #______________________________________________________________________________
 
 local({
@@ -327,6 +336,7 @@ local({
 
     save_project(
       key      = s$key,
+      folder   = 'Panama_Soil',
       counts   = counts,
       metadata = meta,
       id       = sprintf('Soil %s across tropical forest succession in Panama', s$title),

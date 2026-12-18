@@ -282,9 +282,11 @@ select_project <- function (REQ, project_id) {
 #'                    confirmed, so the confirmation screen is shown when
 #'                    the project is first opened.
 #' @param public_key  Make the project public, under this key.
+#' @param public_collection_id  The public collection to list it in, if
+#'                    public; `NULL` for the top of the public tree.
 #' @return a project_id.
 #' @noRd
-add_project <- function (REQ, imported, collection_id = NULL, public_key = NULL) {
+add_project <- function (REQ, imported, collection_id = NULL, public_key = NULL, public_collection_id = NULL) {
 
   DB        <- REQ[['DB']]
   user_id   <- REQ[['SESSION']][['user_id']]
@@ -303,6 +305,7 @@ add_project <- function (REQ, imported, collection_id = NULL, public_key = NULL)
       depth = list(route = "rarefy", depth = imported[['depth']], seed = 0L) ))),
     access_key    = new_access_key(DB),
     public_key    = public_key,
+    public_collection_id = if (!is.null(public_key)) public_collection_id,
     # The description comes from the uploaded file, by way of pandoc.
     description   = sanitize_html(details[['description']]),
     n_samples     = details[['n_samples']],

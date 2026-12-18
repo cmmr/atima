@@ -605,7 +605,7 @@ run <- function(
   # The public projects that come with atima (inst/projects/), each the
   # first time this database sees it.
   bundled <- bundled_projects()
-  pending <- setdiff(names(bundled), db_query(db, "SELECT public_key FROM bundled_projects", "RSeed1"))
+  pending <- setdiff(rownames(bundled), db_query(db, "SELECT public_key FROM bundled_projects", "RSeed1"))
   if (length(pending) > 0) {
     message(' - Loading public projects: ', paste(pending, collapse = ', '))
     db_seed(db, config, pool, bundled)

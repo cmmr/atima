@@ -667,13 +667,23 @@ test_that("a new database is seeded with public example projects", {
 test_that("every bundled project file has a valid public key, a title and a description", {
 
   files <- bundled_projects()
-  expect_identical(names(files)[[1]], "hmp50")
-  expect_true(all(c("hmp50", "gems", "zoo-elephants", "saline-lakes", "macs-hiv") %in% names(files)))
-  expect_true(all(grepl(public_key_pattern, names(files), perl = TRUE)))
-  expect_false(any(names(files) %in% reserved_keys))
+  keys  <- rownames(files)
+  expect_identical(keys[[1]], "hmp50")
+  expect_true(all(c("hmp50", "gems", "zoo-elephants", "saline-lakes", "macs-hiv", "panama-soil-16s") %in% keys))
+  expect_true(all(grepl(public_key_pattern, keys, perl = TRUE)))
+  expect_false(any(keys %in% reserved_keys))
+  expect_identical(files["panama-soil-its", "folder"], "Panama_Soil")
+  expect_identical(files["hmp50", "folder"], "")
 
-  for (key in names(files)) {
-    biom <- withCallingHandlers(rbiom::read_biom(files[[key]]), warning = function (w) invokeRestart("muffleWarning"))
+  # A folder's name is a public collection's: 3 to 100 characters each. And
+  # a portable file name for R CMD check: no spaces.
+  for (name in unlist(strsplit(setdiff(files$folder, ""), "/", fixed = TRUE))) {
+    expect_true(nchar(trimws(name)) >= 3 && nchar(name) <= 100, label = name)
+    expect_match(name, "^[-A-Za-z0-9._]+$", label = name)
+  }
+
+  for (key in keys) {
+    biom <- withCallingHandlers(rbiom::read_biom(files[key, "file"]), warning = function (w) invokeRestart("muffleWarning"))
     expect_true(nchar(biom$id) >= 3 && nchar(biom$id) <= 100, label = key)
     expect_true(nzchar(biom$comment), label = key)
     expect_null(hdf5_problem(biom), label = key)
@@ -719,6 +729,54 @@ test_that("a bundled project is loaded once, under its file's name", {
   file.copy(file.path(dir, "demo-one.biom"), file.path(dir, "Bad_Key.biom"))
   db_update(DB, "projects", db_query(DB, "SELECT project_id FROM projects WHERE public_key = 'demo-two'", "T4"), "T5", public_key = "taken")
   expect_identical(db_seed(DB, REQ$CONFIG, files = bundled_projects(dir)), character(0))
+
+  # The top-level files are at the top of the public tree.
+  expect_true(all(is.na(db_query(DB, "SELECT public_collection_id FROM projects", "T6"))))
+  expect_null(db_query(DB, "SELECT collection_id FROM collections", "T7"))
+})
+
+
+test_that("a folder of bundled projects is a public collection, made once", {
+
+  skip_if_not(pandoc::pandoc_available(), "pandoc is not installed")
+
+  REQ <- local_test_req()
+  DB  <- REQ$DB
+  dir <- withr::local_tempdir()
+
+  biom <- rbiom::hmp50[1:6]$clone()
+  dir.create(file.path(dir, "Demo_Studies", "Inner_Folder"), recursive = TRUE)
+  rbiom::write_biom(biom, file.path(dir, "demo-top.biom"), format = "hdf5")
+  rbiom::write_biom(biom, file.path(dir, "Demo_Studies", "demo-in.biom"), format = "hdf5")
+  rbiom::write_biom(biom, file.path(dir, "Demo_Studies", "Inner_Folder", "demo-deep.biom"), format = "hdf5")
+
+  files <- bundled_projects(dir)
+  expect_identical(files[c("demo-deep", "demo-in", "demo-top"), "folder"], c("Demo_Studies/Inner_Folder", "Demo_Studies", ""))
+  expect_setequal(db_seed(DB, REQ$CONFIG, files = files), c("demo-deep", "demo-in", "demo-top"))
+
+  # Collections that belong to nobody: the public tree. Underscores are
+  # spaces.
+  coll <- db_query(DB, "SELECT * FROM collections ORDER BY collection_id", "T1", simplify = FALSE)
+  expect_identical(coll$jstree_text, c("Demo Studies", "Inner Folder"))
+  expect_true(all(is.na(coll$user_id)))
+  expect_identical(coll$parent_collection_id, c(NA, coll$collection_id[[1]]))
+
+  where <- function (key) db_query(DB, "SELECT public_collection_id FROM projects WHERE public_key = ?", "T2", list(key))
+  expect_identical(where("demo-in"),   coll$collection_id[[1]])
+  expect_identical(where("demo-deep"), coll$collection_id[[2]])
+  expect_true(is.na(where("demo-top")))
+
+  # The key is the file's name alone. A new file in the folder joins the
+  # same collection; none is made twice.
+  rbiom::write_biom(biom, file.path(dir, "Demo_Studies", "demo-later.biom"), format = "hdf5")
+  expect_identical(db_seed(DB, REQ$CONFIG, files = bundled_projects(dir)), "demo-later")
+  expect_identical(where("demo-later"), coll$collection_id[[1]])
+  expect_identical(db_query(DB, "SELECT COUNT(*) FROM collections", "T3"), 2L)
+
+  # The public tree shows them.
+  tree <- tree_data(as.environment(list(DB = DB, SESSION = list(user_id = NULL))))$public
+  ids  <- vapply(tree, function (n) as.character(n$id), character(1))
+  expect_true(all(c(paste0("C", coll$collection_id)) %in% ids))
 })
 
 

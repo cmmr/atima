@@ -4,7 +4,7 @@
 # each test after the first gets a copy of the stored files and cached
 # summaries it made, under the same names, and rows of its own. Only for a
 # seed in the test process (no pool): a pool's workers import for real.
-demo_projects <- function () bundled_projects()[c("hmp50", "gems")]
+demo_projects <- function () bundled_projects()[c("hmp50", "gems"), ]
 
 seed_store    <- new.env()
 seed_real     <- get("work_bundled", asNamespace("atima"))

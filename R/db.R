@@ -440,31 +440,51 @@ db_is_empty <- function (DB) {
 #______________________________________________________________________________
 #' The BIOM files that come with atima, to be public projects: every
 #' `<key>.biom` in `inst/projects/` (made by `data-raw/public_projects.r`),
-#' named by its key. hmp50 comes first, the rest in order of key: a visitor
-#' with no project of their own opens the oldest public project.
+#' or in a folder there, which becomes a public collection of that name
+#' with spaces for its underscores (`inst/projects/Panama_Soil/
+#' panama-soil-16s.biom` is listed in "Panama Soil"): R CMD check counts a
+#' space in a file path as not portable. hmp50 comes first,
+#' the rest in order of key: a visitor with no project of their own opens
+#' the oldest public project.
 #'
 #' @param dir  The directory to look in.
-#' @return A named character vector of paths.
+#' @return A data frame with a row per file, its key as the row name:
+#'         `file`, its path, and `folder`, the folder it is in under `dir`,
+#'         with `/` between nested folders, or `""`.
 #' @noRd
 bundled_projects <- function (dir = system.file("projects", package = "atima")) {
-  files <- list.files(dir, pattern = "\\.biom$", full.names = TRUE)
-  keys  <- sub("\\.biom$", "", basename(files))
-  ord   <- order(keys != "hmp50", keys)
-  stats::setNames(files[ord], keys[ord])
+
+  rel    <- list.files(dir, pattern = "\\.biom$", recursive = TRUE)
+  keys   <- sub("\\.biom$", "", basename(rel))
+  folder <- ifelse(dirname(rel) == ".", "", dirname(rel))
+  ord    <- order(keys != "hmp50", keys)
+
+  data.frame(
+    row.names        = make.unique(keys[ord]),
+    file             = file.path(dir, rel[ord]),
+    folder           = folder[ord],
+    stringsAsFactors = FALSE )
 }
 
 
 #______________________________________________________________________________
 #' Add the bundled projects that this database has not had yet as public
 #' projects, each under its file's name as its public key: `hmp50.biom` is
-#' `<base_url>/hmp50`. Runs at every start, so a file added to atima
-#' becomes a project on the next start, locally and on a server alike.
+#' `<base_url>/hmp50`, and so is `Some_Folder/hmp50.biom`. Runs at every
+#' start, so a file added to atima becomes a project on the next start,
+#' locally and on a server alike.
+#'
+#' A file in a folder is listed in the public collection of that name,
+#' with spaces for underscores, which is made if the public tree has none (a folder in a folder, a
+#' collection in a collection). The collection is found by its name, so
+#' one an administrator renamed is made again for the next new file of
+#' that folder; the projects already in it stay where they are.
 #'
 #' A key is loaded once. The table `bundled_projects` remembers it, so a
-#' project that an administrator deleted, or gave another public key, does
-#' not come back. A file whose key is not a valid public key, or is already
-#' some other project's, is skipped (and logged), and so is one that
-#' cannot be read; neither stops the server.
+#' project that an administrator deleted, gave another public key or moved
+#' does not come back. A file whose key is not a valid public key, or is
+#' already some other project's, is skipped (and logged), and so is one
+#' that cannot be read; neither stops the server.
 #'
 #' The file's `id` becomes the project's title and its `comment`, read as
 #' Markdown, the description.
@@ -486,7 +506,7 @@ db_seed <- function (DB, config, pool = NULL, files = bundled_projects()) {
   had   <- db_query(DB, "SELECT public_key FROM bundled_projects", "DSeed1")
   added <- character(0)
 
-  for (key in setdiff(names(files), had)) {
+  for (key in setdiff(rownames(files), had)) {
 
     if (!grepl(public_key_pattern, key, perl = TRUE) || key %in% reserved_keys) {
       log_event("warning", "db_seed_skipped", key = key, reason = "not a valid public key")
@@ -499,20 +519,54 @@ db_seed <- function (DB, config, pool = NULL, files = bundled_projects()) {
     }
 
     imported <- tryCatch(
-      expr  = pool_call(pool, "work_bundled", list(ctx = worker_ctx(config), file = files[[key]])),
+      expr  = pool_call(pool, "work_bundled", list(ctx = worker_ctx(config), file = files[key, 'file'])),
       error = function (e) {
         log_event("error", "db_seed_failed", key = key, message = conditionMessage(e))
         NULL })
     if (is.null(imported)) next
 
     db_transaction(DB, {
-      add_project(REQ = REQ, imported = imported, public_key = key)
+      add_project(
+        REQ                  = REQ,
+        imported             = imported,
+        public_key           = key,
+        public_collection_id = public_folder(DB, files[key, 'folder']) )
       db_query(DB, "INSERT INTO bundled_projects (public_key) VALUES (?)", "DSeed2", list(key))
     })
 
-    log_event("info", "db_seed", key = key)
+    log_event("info", "db_seed", key = key, folder = if (nzchar(files[key, 'folder'])) files[key, 'folder'])
     added <- c(added, key)
   }
 
   invisible(added)
+}
+
+
+#______________________________________________________________________________
+#' The public collection for a folder of bundled projects, made if the
+#' public tree has none of that name in that place.
+#'
+#' @param folder  Folder names separated by `/`, outermost first; `""` for
+#'                the top of the public tree. An underscore in a name is a
+#'                space in the collection's.
+#' @return A collection_id, or `NULL` for the top of the tree.
+#' @noRd
+public_folder <- function (DB, folder) {
+
+  parent <- NULL
+
+  for (name in trimws(gsub("_", " ", strsplit(folder, "/", fixed = TRUE)[[1]], fixed = TRUE))) {
+
+    if (!nzchar(name)) next
+
+    sql <- paste(
+      "SELECT collection_id FROM collections WHERE user_id IS NULL AND jstree_text = ?",
+      "AND parent_collection_id", if (is.null(parent)) "IS NULL" else "= ?",
+      "ORDER BY collection_id LIMIT 1" )
+    id <- db_query(DB, sql, "PFold1", c(list(name), if (!is.null(parent)) list(parent)))
+
+    parent <- id %||% create_collection(DB, user_id = NULL, parent_collection_id = parent, jstree_text = name)
+  }
+
+  parent
 }
