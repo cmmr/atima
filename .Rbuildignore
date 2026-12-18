@@ -14,3 +14,4 @@
 ^pkgdown$
 ^docs$
 ^paper$
+^data-raw$

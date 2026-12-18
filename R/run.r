@@ -602,9 +602,13 @@ run <- function(
     init       = dev_worker_init() )
   on.exit(pool_stop(pool), add = TRUE, after = FALSE)
 
-  if (db_is_empty(db)) {
-    message(' - Loading example projects')
-    db_seed(db, config, pool)
+  # The public projects that come with atima (inst/projects/), each the
+  # first time this database sees it.
+  bundled <- bundled_projects()
+  pending <- setdiff(names(bundled), db_query(db, "SELECT public_key FROM bundled_projects", "RSeed1"))
+  if (length(pending) > 0) {
+    message(' - Loading public projects: ', paste(pending, collapse = ', '))
+    db_seed(db, config, pool, bundled)
   }
 
   auth_state <- auth_new(config[['auth']], auth_cfg[['mail']], auth_cfg[['admins']])

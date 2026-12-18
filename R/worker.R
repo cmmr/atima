@@ -526,17 +526,18 @@ import_biom <- function (ctx, biom, orig, title = NULL, depth = NULL) {
 }
 
 
-#' Import one of rbiom's example datasets (first-run seeding).
+#' Import one of the BIOM files that come with atima (`db_seed()`). A copy
+#' is read, so that the installed file is never touched.
 #' @noRd
-work_seed <- function (ctx, dataset) {
+work_bundled <- function (ctx, file) {
 
-  stopifnot(is_one_of(dataset, c("hmp50", "gems")))
+  stopifnot(is_scalar_character(file), endsWith(file, ".biom"), file.exists(file))
 
-  infile <- tempfile(fileext = ".json")
+  infile <- tempfile(fileext = ".biom")
   on.exit(unlink(infile), add = TRUE)
-  write_biom(biom = base::getExportedValue('rbiom', dataset), file = infile)
+  stopifnot(file.copy(file, infile))
 
-  work_import(ctx, infile)
+  work_import(ctx, infile, filename = basename(file))
 }
 
 

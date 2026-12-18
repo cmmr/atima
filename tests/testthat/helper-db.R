@@ -1,18 +1,22 @@
-# The demo projects, seeded into a test's database (`db_seed()`): their
-# import (`work_seed()`, about 3 s for the two) is made once per test run,
-# and each test after the first gets a copy of the stored files and cached
+# The demo projects, seeded into a test's database (`db_seed()`): only
+# hmp50 and gems of the bundled projects (`demo_projects`). Their import
+# (`work_bundled()`, about 3 s for the two) is made once per test run, and
+# each test after the first gets a copy of the stored files and cached
 # summaries it made, under the same names, and rows of its own. Only for a
 # seed in the test process (no pool): a pool's workers import for real.
-seed_store    <- new.env()
-seed_real     <- get("work_seed", asNamespace("atima"))
+demo_projects <- function () bundled_projects()[c("hmp50", "gems")]
 
-cached_work_seed <- function (ctx, dataset) {
-  root <- dirname(ctx[['files_dir']])
-  hit  <- seed_store[[dataset]]
+seed_store    <- new.env()
+seed_real     <- get("work_bundled", asNamespace("atima"))
+
+cached_work_bundled <- function (ctx, file) {
+  root    <- dirname(ctx[['files_dir']])
+  dataset <- basename(file)
+  hit     <- seed_store[[dataset]]
   if (is.null(hit)) {
     list_made <- function () list.files(root, recursive = TRUE, all.files = TRUE)
     before <- list_made()
-    res    <- seed_real(ctx, dataset)
+    res    <- seed_real(ctx, file)
     made   <- grep("^(files|cache)/", setdiff(list_made(), before), value = TRUE)
     keep   <- file.path(tempfile(paste0("atima_seed_", dataset, "_")))
     for (f in made) { dir.create(dirname(file.path(keep, f)), recursive = TRUE, showWarnings = FALSE); file.copy(file.path(root, f), file.path(keep, f)) }
@@ -23,10 +27,10 @@ cached_work_seed <- function (ctx, dataset) {
   hit$res
 }
 
-# `db_seed()` with the import made once per run (above).
+# `db_seed()` of the demo projects, with the import made once per run (above).
 test_seed <- function (DB, config) {
-  testthat::local_mocked_bindings(work_seed = cached_work_seed, .package = "atima")
-  db_seed(DB, config)
+  testthat::local_mocked_bindings(work_bundled = cached_work_bundled, .package = "atima")
+  db_seed(DB, config, files = demo_projects())
 }
 
 

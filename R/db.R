@@ -438,31 +438,81 @@ db_is_empty <- function (DB) {
 
 
 #______________________________________________________________________________
-#' Fill a new database with rbiom's example datasets as public projects.
+#' The BIOM files that come with atima, to be public projects: every
+#' `<key>.biom` in `inst/projects/` (made by `data-raw/public_projects.r`),
+#' named by its key. hmp50 comes first, the rest in order of key: a visitor
+#' with no project of their own opens the oldest public project.
+#'
+#' @param dir  The directory to look in.
+#' @return A named character vector of paths.
+#' @noRd
+bundled_projects <- function (dir = system.file("projects", package = "atima")) {
+  files <- list.files(dir, pattern = "\\.biom$", full.names = TRUE)
+  keys  <- sub("\\.biom$", "", basename(files))
+  ord   <- order(keys != "hmp50", keys)
+  stats::setNames(files[ord], keys[ord])
+}
+
+
+#______________________________________________________________________________
+#' Add the bundled projects that this database has not had yet as public
+#' projects, each under its file's name as its public key: `hmp50.biom` is
+#' `<base_url>/hmp50`. Runs at every start, so a file added to atima
+#' becomes a project on the next start, locally and on a server alike.
+#'
+#' A key is loaded once. The table `bundled_projects` remembers it, so a
+#' project that an administrator deleted, or gave another public key, does
+#' not come back. A file whose key is not a valid public key, or is already
+#' some other project's, is skipped (and logged), and so is one that
+#' cannot be read; neither stops the server.
+#'
+#' The file's `id` becomes the project's title and its `comment`, read as
+#' Markdown, the description.
 #'
 #' @param DB      The connection.
 #' @param config  The server configuration.
-#' @param pool    The worker pool that imports the datasets, or `NULL` to
+#' @param pool    The worker pool that imports the files, or `NULL` to
 #'                import them in this process.
+#' @param files   From `bundled_projects()`.
+#' @return The keys that were added, invisibly.
 #' @noRd
-db_seed <- function (DB, config, pool = NULL) {
+db_seed <- function (DB, config, pool = NULL, files = bundled_projects()) {
 
   REQ <- as.environment(list(
     DB      = DB,
     CONFIG  = config,
     SESSION = list(user_id = NULL, full_name = "atima") ))
 
-  for (dataset in c('hmp50', 'gems')) {
+  had   <- db_query(DB, "SELECT public_key FROM bundled_projects", "DSeed1")
+  added <- character(0)
 
-    imported <- pool_call(pool, "work_seed", list(ctx = worker_ctx(config), dataset = dataset))
+  for (key in setdiff(names(files), had)) {
 
-    db_transaction(DB, add_project(
-      REQ        = REQ,
-      imported   = imported,
-      public_key = dataset ))
+    if (!grepl(public_key_pattern, key, perl = TRUE) || key %in% reserved_keys) {
+      log_event("warning", "db_seed_skipped", key = key, reason = "not a valid public key")
+      next
+    }
 
-    log_event("info", "db_seed", dataset = dataset)
+    if (key_in_use(DB, key)) {
+      log_event("warning", "db_seed_skipped", key = key, reason = "key in use")
+      next
+    }
+
+    imported <- tryCatch(
+      expr  = pool_call(pool, "work_bundled", list(ctx = worker_ctx(config), file = files[[key]])),
+      error = function (e) {
+        log_event("error", "db_seed_failed", key = key, message = conditionMessage(e))
+        NULL })
+    if (is.null(imported)) next
+
+    db_transaction(DB, {
+      add_project(REQ = REQ, imported = imported, public_key = key)
+      db_query(DB, "INSERT INTO bundled_projects (public_key) VALUES (?)", "DSeed2", list(key))
+    })
+
+    log_event("info", "db_seed", key = key)
+    added <- c(added, key)
   }
 
-  invisible(NULL)
+  invisible(added)
 }

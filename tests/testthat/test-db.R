@@ -43,7 +43,7 @@ test_that("a new database gets the latest schema and no placeholder rows", {
   expect_setequal(
     DBI::dbListTables(DB),
     c("account_tokens", "app_changes", "app_grants", "app_tokens", "app_uploads",
-      "auth_tokens", "biom_files", "collections", "drafts", "errors", "guest_starts", "last_access",
+      "auth_tokens", "biom_files", "bundled_projects", "collections", "drafts", "errors", "guest_starts", "last_access",
       "attempts", "mcp_sessions", "legacy_imports", "legacy_seen", "page_visits", "permissions", "projects", "report_items", "sessions", "star_choices", "stars", "user_prefs", "users", "workflow_runs",
       "usage_arrivals", "usage_daily", "usage_daily_actions", "usage_daily_arrivals", "usage_events",
       "usage_hours", "usage_people", "usage_person_days", "usage_requests", "usage_visitors") )
@@ -647,7 +647,7 @@ test_that("a new database is seeded with public example projects", {
   REQ <- local_test_req()
   DB  <- REQ$DB
 
-  db_seed(DB, REQ$CONFIG)
+  db_seed(DB, REQ$CONFIG, files = demo_projects())
 
   projects <- db_query(DB, "SELECT access_key, public_key, n_samples FROM projects ORDER BY project_id", "T1")
   expect_identical(projects$public_key, c("hmp50", "gems"))
@@ -661,6 +661,79 @@ test_that("a new database is seeded with public example projects", {
 
   files <- db_query(DB, "SELECT file FROM biom_files", "T4")
   expect_true(all(file.exists(file.path(REQ$CONFIG$data_dir, "files", files))))
+})
+
+
+test_that("every bundled project file has a valid public key, a title and a description", {
+
+  files <- bundled_projects()
+  expect_identical(names(files)[[1]], "hmp50")
+  expect_true(all(c("hmp50", "gems", "zoo-elephants", "saline-lakes", "macs-hiv") %in% names(files)))
+  expect_true(all(grepl(public_key_pattern, names(files), perl = TRUE)))
+  expect_false(any(names(files) %in% reserved_keys))
+
+  for (key in names(files)) {
+    biom <- withCallingHandlers(rbiom::read_biom(files[[key]]), warning = function (w) invokeRestart("muffleWarning"))
+    expect_true(nchar(biom$id) >= 3 && nchar(biom$id) <= 100, label = key)
+    expect_true(nzchar(biom$comment), label = key)
+    expect_null(hdf5_problem(biom), label = key)
+  }
+})
+
+
+test_that("a bundled project is loaded once, under its file's name", {
+
+  skip_if_not(pandoc::pandoc_available(), "pandoc is not installed")
+
+  REQ <- local_test_req()
+  DB  <- REQ$DB
+  dir <- withr::local_tempdir()
+
+  # Two files, and one that cannot be read.
+  biom <- rbiom::hmp50[1:6]$clone()
+  biom$comment <- "**Bold** and a [link](https://example.org)."
+  rbiom::write_biom(biom, file.path(dir, "demo-one.biom"), format = "hdf5")
+  biom$id <- "The second demo"
+  rbiom::write_biom(biom, file.path(dir, "demo-two.biom"), format = "hdf5")
+  writeLines("not a BIOM file", file.path(dir, "broken.biom"))
+
+  expect_identical(db_seed(DB, REQ$CONFIG, files = bundled_projects(dir)), c("demo-one", "demo-two"))
+
+  projects <- db_query(DB, "SELECT title, description, public_key FROM projects ORDER BY public_key", "T1")
+  expect_identical(projects$public_key, c("demo-one", "demo-two"))
+  expect_identical(projects$title, c(rbiom::hmp50$id, "The second demo"))
+  expect_identical(projects$description[[1]], paste0(
+    '<p><strong>Bold</strong> and a <a href="https://example.org" rel="noopener noreferrer nofollow">link</a>.</p>' ))
+  expect_false(key_project(DB, "demo-one")$private)
+
+  # Started again: nothing new. Once deleted and erased, a project stays
+  # gone; the file that failed is tried again.
+  expect_identical(db_seed(DB, REQ$CONFIG, files = bundled_projects(dir)), character(0))
+  DBI::dbExecute(DB, "DELETE FROM projects WHERE public_key = 'demo-one'")
+  expect_identical(db_seed(DB, REQ$CONFIG, files = bundled_projects(dir)), character(0))
+  expect_setequal(db_query(DB, "SELECT public_key FROM bundled_projects", "T3"), c("demo-one", "demo-two"))
+
+  # A key some project already has is left alone, and so is one that cannot
+  # be a public key.
+  file.copy(file.path(dir, "demo-one.biom"), file.path(dir, "taken.biom"))
+  file.copy(file.path(dir, "demo-one.biom"), file.path(dir, "Bad_Key.biom"))
+  db_update(DB, "projects", db_query(DB, "SELECT project_id FROM projects WHERE public_key = 'demo-two'", "T4"), "T5", public_key = "taken")
+  expect_identical(db_seed(DB, REQ$CONFIG, files = bundled_projects(dir)), character(0))
+})
+
+
+test_that("a database seeded before bundled_projects existed keeps hmp50 and gems gone if they were deleted", {
+
+  data_dir <- withr::local_tempdir()
+  DB <- DBI::dbConnect(RSQLite::SQLite(), file.path(data_dir, "sqlite.db"))
+  withr::defer(DBI::dbDisconnect(DB))
+
+  migrations <- db_migrations()
+  db_migrate(DB, data_dir, migrations[migrations$version < 21L, ])
+  add_test_project(DB, is_public = TRUE)
+  db_migrate(DB, data_dir, migrations)
+
+  expect_setequal(db_query(DB, "SELECT public_key FROM bundled_projects", "T1"), c("hmp50", "gems"))
 })
 
 

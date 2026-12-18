@@ -289,7 +289,7 @@ test_that("real routes give the same answers through workers as in-process", {
   skip_if_not(pandoc::pandoc_available(), "pandoc is not installed")
 
   REQ <- local_test_req()
-  db_seed(REQ$DB, REQ$CONFIG, pool)
+  db_seed(REQ$DB, REQ$CONFIG, pool, demo_projects())
   app <- test_app(REQ, pool)
 
   # Seeding went through a worker and filled the content-addressed store.

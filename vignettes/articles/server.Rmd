@@ -88,7 +88,7 @@ When the command returns, check that the three containers are up and that
 docker compose ps
 ```
 
-Then open <http://localhost>. The two example projects are there, and you
+Then open <http://localhost>. The public projects that come with atima are there, and you
 can upload a file. To try an account, choose "Sign in", then "Create an
 account". Nothing is sent: the message with the link is in the server's
 log, which is only so on a `localhost` address.
@@ -201,7 +201,8 @@ To make someone an administrator, put their email address in
 `docker compose up -d`, and have them sign in again. From then on
 `ATIMA_ADMINS` decides who is an administrator, at every sign-in.
 
-A new server shows two example projects from rbiom. Anyone who is signed in
+A new server shows the public projects that come with atima (see [What the
+first start does](local-install.html#what-the-first-start-does)). Anyone who is signed in
 and can edit a project can publish it, under a short name of their
 choosing, and public projects are not reviewed before they appear; the
 "Privacy and terms" page says so. To add example datasets of your own,

@@ -71,7 +71,7 @@ Initializing Atima Server...
  - Temp Directory: <a temporary directory>
  - Sign-in: none (single local user)
  - CPU cores: 8 (1 for this process). Starting 7 worker processes
- - Loading example projects
+ - Loading public projects: hmp50, gems, macs-hiv, panama-soil-16s, ...
 Server listening on 127.0.0.1 port 8080. Open http://127.0.0.1:8080
 AI apps can connect to http://127.0.0.1:8080/mcp
 ```
@@ -90,7 +90,26 @@ Rscript -e "atima::run()"
 ### What the first start does
 
 The first time it starts, atima creates its data directory, creates an empty
-database in it, and loads two example projects, `hmp50` and `gems`. Later starts find the database and skip this.
+database in it, and loads the public projects that come with atima. Each is
+at the address of its key, for example <http://127.0.0.1:8080/zoo-elephants>:
+
+| Key | Project |
+|:----|:--------|
+| `hmp50` | Human Microbiome Project, 50 samples from five body sites (rbiom's example) |
+| `gems` | Global Enteric Multicenter Study, 1006 children (rbiom's example) |
+| `zoo-elephants` | Elephant gut microbiomes in North American zoos (Keady et al. 2021) |
+| `saline-lakes` | Salt composition and lake bacterioplankton (Szabó et al. 2025) |
+| `macs-hiv` | Sexual behavior, HIV-1 and the gut microbiome (Lin et al. 2024) |
+| `panama-soil-16s`, `panama-soil-its`, `panama-soil-amf` | Soil bacteria, fungi and AM fungi across tropical forest succession (Saltonstall et al. 2025) |
+
+The studies are those of mieco's case study articles, which repeat each
+paper's analyses step by step; each project's description credits the
+publication and says where the data and the raw reads are.
+
+They are the files in atima's `projects` folder (`inst/projects/` in its
+source). Later starts load only a file the database has not had before, as
+when a new version of atima brings one, and never one it has had: a public
+project you deleted stays deleted.
 
 ### Stopping
 
@@ -131,7 +150,7 @@ atima::run(data_dir = "D:/microbiome/atima-data")
 
 Use the same `data_dir` every time, or set it once as described in the next
 section. Starting with a different directory gives you a new, empty atima
-with only the example projects; the other directory is not changed.
+with only the public projects that come with atima; the other directory is not changed.
 
 Figures, exports and uploads in progress go to a separate temporary
 directory, `temp_dir`. By default it is a new directory inside R's
@@ -321,7 +340,7 @@ pak::pak("cmmr/mieco")
 ```
 
 **An error that mentions Pandoc**, such as `Requested Pandoc binary is not
-available`, while the example projects are loaded or when you upload a
+available`, while the public projects are loaded or when you upload a
 file. R cannot find Pandoc. See "Installing" above.
 
 **`auth = "none" has no accounts, so it only runs on this computer`.** You
