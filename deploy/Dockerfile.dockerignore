@@ -9,3 +9,8 @@
 !man
 !deploy/entrypoint.sh
 !deploy/backup.R
+
+# Of the public projects, only the one the package on CRAN has. A server
+# downloads the others if it is set to (ATIMA_PUBLIC_PROJECTS).
+inst/projects/**
+!inst/projects/hmp50.biom

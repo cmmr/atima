@@ -88,7 +88,7 @@ When the command returns, check that the three containers are up and that
 docker compose ps
 ```
 
-Then open <http://localhost>. The public projects that come with atima are there, and you
+Then open <http://localhost>. The public project that comes with atima is there, and you
 can upload a file. To try an account, choose "Sign in", then "Create an
 account". Nothing is sent: the message with the link is in the server's
 log, which is only so on a `localhost` address.
@@ -174,6 +174,7 @@ from `.env`:
 | `ATIMA_SESSION_HOURS`, `ATIMA_GUEST_DAYS`, `ATIMA_SIGNIN_DAYS` | 24, 30, 30 | How long an idle tab, a guest and a sign-in last. An AI app's session lasts as long as a guest. |
 | `ATIMA_GUESTS_PER_HOUR` | 100 | The most guests (people who have not signed in, in browsers and AI apps together) that one address may start in an hour. Raise it if many people share one address, such as a lecture room or a hosted AI app's servers. |
 | `ATIMA_TRASH_DAYS` | 30 | How long a deleted project can still be restored. |
+| `ATIMA_PUBLIC_PROJECTS` | false | Download the published studies in [atima's GitHub repository](https://github.com/cmmr/atima/tree/main/inst/projects) as public projects, at each start: those this server has not had. See [Administrators and the public projects](#administrators-and-the-public-projects). |
 | `ATIMA_MCP_WRITES` | true | May AI apps change data, for people who let them? `false` offers reading and analysing only. See [AI apps](#ai-apps). |
 | `ATIMA_APP_DAYS` | 30 | An AI app stays connected until it has not been used for this many days. |
 | `ATIMA_APP_CHANGES_PER_HOUR` | 60 | The most changes one connected AI app may make in an hour. |
@@ -201,8 +202,15 @@ To make someone an administrator, put their email address in
 `docker compose up -d`, and have them sign in again. From then on
 `ATIMA_ADMINS` decides who is an administrator, at every sign-in.
 
-A new server shows the public projects that come with atima (see [What the
-first start does](local-install.html#what-the-first-start-does)). Anyone who is signed in
+A new server shows the public project that comes with atima, `hmp50` (see
+[What the first start does](local-install.html#what-the-first-start-does)).
+With `ATIMA_PUBLIC_PROJECTS=true` in `.env`, it also downloads the published
+studies in atima's GitHub repository when it starts, and lists each in its
+public collection ("Human > Gut", "Soil > Panama"). It asks GitHub for the
+list at every start and adds the studies it has not had, so studies added
+to atima later arrive with the next restart; one you delete, rename or move
+is not loaded again. A server that cannot reach `raw.githubusercontent.com`
+logs that and starts without them. Anyone who is signed in
 and can edit a project can publish it, under a short name of their
 choosing, and public projects are not reviewed before they appear; the
 "Privacy and terms" page says so. To add example datasets of your own,

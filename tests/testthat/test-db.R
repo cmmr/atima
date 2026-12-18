@@ -669,10 +669,21 @@ test_that("every bundled project file has a valid public key, a title and a desc
   files <- bundled_projects()
   keys  <- rownames(files)
   expect_identical(keys[[1]], "hmp50")
-  expect_true(all(c("hmp50", "gems", "zoo-elephants", "saline-lakes", "macs-hiv", "panama-soil-16s") %in% keys))
+  expect_false(anyDuplicated(keys) > 0)
+
+  # A source checkout has them all, each in the list a server downloads
+  # them by (inst/projects/index.tsv); the package on CRAN has hmp50 alone.
+  index_file <- system.file("projects", "index.tsv", package = "atima")
+  skip_if(length(keys) == 1L && !nzchar(index_file), "only hmp50 is in the built package")
+  expect_true(all(c("gems", "zoo-elephants", "saline-lakes", "macs-hiv", "panama-soil-16s") %in% keys))
+  index <- read.delim(index_file, colClasses = "character")
+  root  <- system.file("projects", package = "atima")
+  expect_setequal(index$path, list.files(root, pattern = "\\.biom$", recursive = TRUE))
+  expect_identical(unname(tools::md5sum(file.path(root, index$path))), index$md5)
+  expect_lt(max(file.size(files$file)), 5 * 1024^2)
   expect_true(all(grepl(public_key_pattern, keys, perl = TRUE)))
   expect_false(any(keys %in% reserved_keys))
-  expect_identical(files["panama-soil-its", "folder"], "Panama_Soil")
+  expect_identical(files["panama-soil-its", "folder"], "Soil/Panama")
   expect_identical(files["hmp50", "folder"], "")
 
   # A folder's name is a public collection's: 3 to 100 characters each. And
@@ -777,6 +788,50 @@ test_that("a folder of bundled projects is a public collection, made once", {
   tree <- tree_data(as.environment(list(DB = DB, SESSION = list(user_id = NULL))))$public
   ids  <- vapply(tree, function (n) as.character(n$id), character(1))
   expect_true(all(c(paste0("C", coll$collection_id)) %in% ids))
+})
+
+
+test_that("the public projects of a repository are downloaded once, and checked", {
+
+  skip_if_not(pandoc::pandoc_available(), "pandoc is not installed")
+
+  REQ  <- local_test_req()
+  DB   <- REQ$DB
+  repo <- withr::local_tempdir()
+  url  <- paste0("file:///", sub("^/", "", normalizePath(repo, winslash = "/")))
+
+  biom <- rbiom::hmp50[1:6]$clone()
+  dir.create(file.path(repo, "Demo_Studies", "Inner"), recursive = TRUE)
+  rel <- c("demo-top.biom", "Demo_Studies/demo-in.biom", "Demo_Studies/Inner/demo-deep.biom", "demo-had.biom", "demo-bad.biom")
+  for (path in rel) rbiom::write_biom(biom, file.path(repo, path), format = "hdf5")
+
+  index <- data.frame(path = rel, bytes = file.size(file.path(repo, rel)), md5 = unname(tools::md5sum(file.path(repo, rel))))
+  index$md5[[5]] <- strrep("0", 32)                        # not the file that is there
+  index <- rbind(index,
+    data.frame(path = "demo-gone.biom",        bytes = 1, md5 = strrep("a", 32)),    # not there at all
+    data.frame(path = "../demo-out.biom",      bytes = 1, md5 = index$md5[[1]]),     # outside the directory
+    data.frame(path = "Demo_Studies/Bad Key.biom", bytes = 1, md5 = index$md5[[1]]) )
+  write.table(index, file.path(repo, "index.tsv"), sep = "\t", quote = FALSE, row.names = FALSE)
+
+  dir <- file.path(withr::local_tempdir(), "downloads")
+  expect_message(files <- remote_projects("demo-had", dir, url), "Could not download 2 of 5")
+
+  expect_setequal(rownames(files), c("demo-top", "demo-in", "demo-deep"))
+  expect_identical(files[c("demo-deep", "demo-in", "demo-top"), "folder"], c("Demo_Studies/Inner", "Demo_Studies", ""))
+  expect_identical(sort(list.files(dir, recursive = TRUE)), sort(rel[1:3]))
+
+  expect_setequal(db_seed(DB, REQ$CONFIG, files = files), c("demo-top", "demo-in", "demo-deep"))
+  expect_identical(db_query(DB, "SELECT jstree_text FROM collections ORDER BY collection_id", "T1"), c("Demo Studies", "Inner"))
+
+  # The next start downloads only what it has not had.
+  had  <- db_query(DB, "SELECT public_key FROM bundled_projects", "T2")
+  dir2 <- file.path(withr::local_tempdir(), "downloads")
+  expect_message(files <- remote_projects(c(had, "demo-had"), dir2, url), "Could not download 2 of 2")
+  expect_identical(nrow(files), 0L)
+
+  # No list: no projects, and no error.
+  expect_message(files <- remote_projects(character(0), dir2, paste0(url, "/nowhere")), "Could not read the list")
+  expect_identical(nrow(files), 0L)
 })
 
 

@@ -80,10 +80,12 @@ atima::run()
 
 This starts the server on <http://127.0.0.1:8080>, opens it in a browser when
 R is interactive, and blocks the R session until it is interrupted. On first
-start it creates the data directory and loads the public projects that
-come with atima: rbiom's two examples (`hmp50` and `gems`) and the studies
-of mieco's case study articles. Each is at its key, as in
-<http://127.0.0.1:8080/zoo-elephants>.
+start it creates the data directory and loads the public project that
+comes with atima, the Human Microbiome Project example `hmp50`, at
+<http://127.0.0.1:8080/hmp50>. `atima::run(public_projects = TRUE)` also
+downloads a collection of published amplicon and shotgun studies from
+[atima's GitHub repository](https://github.com/cmmr/atima/tree/main/inst/projects),
+each at its key, as in <http://127.0.0.1:8080/zoo-elephants>.
 
 A project starts from an upload, in six steps: the counts, the other
 files, a name, what the values are (atima detects whole-number counts,

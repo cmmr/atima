@@ -121,6 +121,15 @@
 #' @param max_upload_mb  Largest upload to accept, in megabytes.
 #' @param trash_days  A deleted project is kept for this many days, during
 #'                    which its editors can restore it, and is then erased.
+#' @param public_projects  Download more public projects when the server
+#'                    starts? atima comes with one, the Human Microbiome
+#'                    Project example `hmp50`. `TRUE` also reads the list
+#'                    of published studies in atima's GitHub repository
+#'                    (<https://github.com/cmmr/atima/tree/main/inst/projects>)
+#'                    and adds, each in its public collection, those this
+#'                    server has not had. A study an administrator deleted
+#'                    stays deleted. A server that cannot reach GitHub
+#'                    says so and starts without them.
 #' @param mcp_writes  May AI apps change data: upload, edit, copy, share,
 #'                    publish and delete projects? `FALSE` offers them only
 #'                    the tools that read and compute. See the section on
@@ -375,6 +384,7 @@ run <- function(
     guest_days    = 30,
     guests_per_hour = 100,
     trash_days    = 30,
+    public_projects = FALSE,
     mcp_writes    = TRUE,
     app_days      = 30,
     app_changes_per_hour = 60,
@@ -440,6 +450,7 @@ run <- function(
   trash_days    <- find_arg('trash_days',    'int')
   app_days      <- find_arg('app_days',      'int')
   mcp_writes    <- find_arg('mcp_writes',    'bool')
+  public_projects <- find_arg('public_projects', 'bool')
   app_changes_per_hour <- find_arg('app_changes_per_hour', 'int')
   usage         <- find_arg('usage',         'bool')
   usage_months  <- find_arg('usage_months',  'int')
@@ -485,6 +496,7 @@ run <- function(
 
   if (is.na(mcp_writes)) stop('mcp_writes must be TRUE or FALSE.')
   if (is.na(usage))      stop('usage must be TRUE or FALSE.')
+  if (is.na(public_projects)) stop('public_projects must be TRUE or FALSE.')
 
   if (!is.null(client_ip_header) && !grepl("^[A-Za-z0-9-]+$", client_ip_header))
     stop('client_ip_header must be the name of a request header, such as "X-Real-IP".', call. = FALSE)
@@ -609,6 +621,19 @@ run <- function(
   if (length(pending) > 0) {
     message(' - Loading public projects: ', paste(pending, collapse = ', '))
     db_seed(db, config, pool, bundled)
+  }
+
+  # And, where the server is set to, the ones in atima's GitHub repository.
+  if (public_projects) {
+    message(' - Looking for more public projects at ', projects_url)
+    downloads <- tempfile('atima_projects_')
+    on.exit(unlink(downloads, recursive = TRUE), add = TRUE)
+    more <- remote_projects(db_query(db, "SELECT public_key FROM bundled_projects", "RSeed2"), downloads)
+    if (nrow(more) > 0) {
+      message(' - Loading public projects: ', paste(rownames(more), collapse = ', '))
+      db_seed(db, config, pool, more)
+    }
+    unlink(downloads, recursive = TRUE)
   }
 
   auth_state <- auth_new(config[['auth']], auth_cfg[['mail']], auth_cfg[['admins']])

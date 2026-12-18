@@ -71,7 +71,7 @@ Initializing Atima Server...
  - Temp Directory: <a temporary directory>
  - Sign-in: none (single local user)
  - CPU cores: 8 (1 for this process). Starting 7 worker processes
- - Loading public projects: hmp50, gems, macs-hiv, panama-soil-16s, ...
+ - Loading public projects: hmp50
 Server listening on 127.0.0.1 port 8080. Open http://127.0.0.1:8080
 AI apps can connect to http://127.0.0.1:8080/mcp
 ```
@@ -90,26 +90,36 @@ Rscript -e "atima::run()"
 ### What the first start does
 
 The first time it starts, atima creates its data directory, creates an empty
-database in it, and loads the public projects that come with atima. Each is
-at the address of its key, for example <http://127.0.0.1:8080/zoo-elephants>:
+database in it, and loads the public project that comes with atima: `hmp50`,
+50 samples from five body sites of the Human Microbiome Project, at
+<http://127.0.0.1:8080/hmp50>.
 
-| Key | Project |
-|:----|:--------|
-| `hmp50` | Human Microbiome Project, 50 samples from five body sites (rbiom's example) |
-| `gems` | Global Enteric Multicenter Study, 1006 children (rbiom's example) |
-| `zoo-elephants` | Elephant gut microbiomes in North American zoos (Keady et al. 2021) |
-| `saline-lakes` | Salt composition and lake bacterioplankton (Szabó et al. 2025) |
-| `macs-hiv` | Sexual behavior, HIV-1 and the gut microbiome (Lin et al. 2024) |
-| `panama-soil-16s`, `panama-soil-its`, `panama-soil-amf` | Soil bacteria, fungi and AM fungi across tropical forest succession (Saltonstall et al. 2025), in the collection "Panama Soil" |
+### More public projects
 
-The studies are those of mieco's case study articles, which repeat each
-paper's analyses step by step; each project's description credits the
-publication and says where the data and the raw reads are.
+atima's GitHub repository holds a collection of published studies as ready
+projects: amplicon and shotgun studies of people, animals, plants, soil,
+water and engineered systems, each with its counts, metadata and taxonomy,
+and its phylogenetic tree where the authors published one. They are not in
+the package, to keep it small. To have them, start atima with
 
-They are the files in atima's `projects` folder (`inst/projects/` in its
-source). A file in a folder there is listed in the public collection of that
-folder's name, with spaces for underscores (`Panama_Soil` is "Panama Soil"),
-made if there is none; its key is still its file's name.
+```r
+atima::run(public_projects = TRUE)
+```
+
+It then reads the list of them
+([`inst/projects/index.tsv`](https://github.com/cmmr/atima/tree/main/inst/projects)),
+downloads the ones this data directory has not had, checks each against the
+list, and loads it as a public project at the address of its key, for
+example <http://127.0.0.1:8080/zoo-elephants>. A study in a folder there is
+listed in the public collection of the folder's name, with spaces for
+underscores (`Soil/Panama` is "Panama" inside "Soil"), made if there is
+none. Each project's description credits the publication, names the
+licence its authors released the data under, and says where the data and
+the raw reads are.
+
+Every later start with `public_projects = TRUE` looks again and adds what is
+new. A project you deleted stays deleted. Without an internet connection
+atima says that it could not read the list, and starts.
 Later starts load only a file the database has not had before, as
 when a new version of atima brings one, and never one it has had: a public
 project you deleted stays deleted.
@@ -153,7 +163,7 @@ atima::run(data_dir = "D:/microbiome/atima-data")
 
 Use the same `data_dir` every time, or set it once as described in the next
 section. Starting with a different directory gives you a new, empty atima
-with only the public projects that come with atima; the other directory is not changed.
+with only the public project that comes with atima; the other directory is not changed.
 
 Figures, exports and uploads in progress go to a separate temporary
 directory, `temp_dir`. By default it is a new directory inside R's

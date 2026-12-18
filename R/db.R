@@ -441,9 +441,11 @@ db_is_empty <- function (DB) {
 #' The BIOM files that come with atima, to be public projects: every
 #' `<key>.biom` in `inst/projects/` (made by `data-raw/public_projects.r`),
 #' or in a folder there, which becomes a public collection of that name
-#' with spaces for its underscores (`inst/projects/Panama_Soil/
-#' panama-soil-16s.biom` is listed in "Panama Soil"): R CMD check counts a
-#' space in a file path as not portable. hmp50 comes first,
+#' with spaces for its underscores (`inst/projects/Soil/Panama/
+#' panama-soil-16s.biom` is listed in "Panama", inside "Soil"): R CMD check
+#' counts a space in a file path as not portable. The package on CRAN has
+#' hmp50.biom alone (`.Rbuildignore`); a source checkout has them all, and
+#' a server can download the rest (`remote_projects()`). hmp50 comes first,
 #' the rest in order of key: a visitor with no project of their own opens
 #' the oldest public project.
 #'
@@ -464,6 +466,87 @@ bundled_projects <- function (dir = system.file("projects", package = "atima")) 
     file             = file.path(dir, rel[ord]),
     folder           = folder[ord],
     stringsAsFactors = FALSE )
+}
+
+
+#______________________________________________________________________________
+#' Where the public projects that are not in the package are: the
+#' directory `inst/projects/` of atima's GitHub repository, with its list
+#' of them, `index.tsv` (`write_index()` in `data-raw/public_projects/`).
+#' @noRd
+projects_url <- "https://raw.githubusercontent.com/cmmr/atima/main/inst/projects"
+
+
+#______________________________________________________________________________
+#' Download the public projects in atima's GitHub repository that this
+#' database has not had (`run(public_projects = TRUE)`).
+#'
+#' `index.tsv` there lists each file's path, size in bytes and MD5. A file
+#' is kept only if what arrives has that MD5. Nothing here stops the
+#' server: a list or a file that cannot be had, or is not what the list
+#' says, is logged and left for the next start.
+#'
+#' @param had  The public keys in the table `bundled_projects`.
+#' @param dir  A directory to download into, made if need be. The files
+#'             keep their folders, which name their public collections.
+#' @param url  Where `index.tsv` and the files are.
+#' @return As `bundled_projects()`, of the files downloaded.
+#' @noRd
+remote_projects <- function (had, dir, url = projects_url) {
+
+  dir.create(dir, showWarnings = FALSE, recursive = TRUE)
+
+  download <- function (from, to) {
+    old <- options(timeout = max(300, getOption("timeout")))
+    on.exit(options(old))
+    tryCatch(
+      expr    = suppressWarnings(utils::download.file(from, to, mode = "wb", quiet = TRUE)) == 0,
+      error   = function (e) FALSE )
+  }
+
+  index_file <- tempfile(fileext = ".tsv")
+  on.exit(unlink(index_file), add = TRUE)
+
+  index <- if (download(paste0(url, "/index.tsv"), index_file))
+    tryCatch(
+      expr  = utils::read.delim(index_file, colClasses = "character", quote = "", comment.char = ""),
+      error = function (e) NULL )
+
+  if (!is.data.frame(index) || !all(c("path", "md5") %in% names(index))) {
+    log_event("warning", "remote_projects_failed", url = url, reason = "no list of projects")
+    message("   Could not read the list of public projects; starting without them.")
+    return (bundled_projects(dir))
+  }
+
+  # A path is folders of letters, digits, `-`, `.` and `_`, then a key:
+  # nothing that could leave `dir`.
+  parts <- strsplit(index$path, "/", fixed = TRUE)
+  ok    <- grepl("^([-A-Za-z0-9._]+/)*[a-z0-9-]+\\.biom$", index$path) &
+           !vapply(parts, function (p) any(grepl("^\\.+$", p)), logical(1)) &
+           grepl("^[0-9a-f]{32}$", index$md5)
+  index <- index[ok & !duplicated(basename(index$path)), , drop = FALSE]
+  index <- index[!sub("\\.biom$", "", basename(index$path)) %in% had, , drop = FALSE]
+
+  failed <- character(0)
+
+  for (i in seq_len(nrow(index))) {
+
+    path <- index$path[[i]]
+    file <- file.path(dir, path)
+    dir.create(dirname(file), showWarnings = FALSE, recursive = TRUE)
+
+    if (!download(paste0(url, "/", path), file) || !identical(unname(tools::md5sum(file)), index$md5[[i]])) {
+      unlink(file)
+      failed <- c(failed, path)
+    }
+  }
+
+  if (length(failed) > 0) {
+    log_event("warning", "remote_projects_failed", url = url, reason = "download", files = paste(failed, collapse = ", "))
+    message("   Could not download ", length(failed), " of ", nrow(index), " public projects; the next start tries again.")
+  }
+
+  bundled_projects(dir)
 }
 
 

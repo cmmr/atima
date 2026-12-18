@@ -4,9 +4,27 @@
 # each test after the first gets a copy of the stored files and cached
 # summaries it made, under the same names, and rows of its own. Only for a
 # seed in the test process (no pool): a pool's workers import for real.
-demo_projects <- function () bundled_projects()[c("hmp50", "gems"), ]
-
 seed_store    <- new.env()
+
+# The package as built for CRAN has hmp50.biom alone (`.Rbuildignore`); there
+# gems is written from rbiom's copy of it.
+demo_projects <- function () {
+  files <- bundled_projects()
+  if (!"gems" %in% rownames(files)) {
+    if (is.null(seed_store$gems_file)) {
+      dir <- tempfile("atima_demo_")
+      dir.create(dir)
+      rbiom::write_biom(rbiom::gems, file.path(dir, "gems.biom"), format = "hdf5")
+      seed_store$gems_file <- file.path(dir, "gems.biom")
+    }
+    files <- rbind(files, data.frame(row.names = "gems", file = seed_store$gems_file, folder = "", stringsAsFactors = FALSE))
+  }
+  # At the top of the public tree, whichever collection gems is listed in.
+  files <- files[c("hmp50", "gems"), ]
+  files$folder <- ""
+  files
+}
+
 seed_real     <- get("work_bundled", asNamespace("atima"))
 
 cached_work_bundled <- function (ctx, file) {

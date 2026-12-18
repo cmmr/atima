@@ -33,6 +33,7 @@ run(
   guest_days = 30,
   guests_per_hour = 100,
   trash_days = 30,
+  public_projects = FALSE,
   mcp_writes = TRUE,
   app_days = 30,
   app_changes_per_hour = 60,
@@ -171,6 +172,16 @@ may share one address.}
 
 \item{trash_days}{A deleted project is kept for this many days, during
 which its editors can restore it, and is then erased.}
+
+\item{public_projects}{Download more public projects when the server
+starts? atima comes with one, the Human Microbiome
+Project example \code{hmp50}. \code{TRUE} also reads the list
+of published studies in atima's GitHub repository
+(\url{https://github.com/cmmr/atima/tree/main/inst/projects})
+and adds, each in its public collection, those this
+server has not had. A study an administrator deleted
+stays deleted. A server that cannot reach GitHub
+says so and starts without them.}
 
 \item{mcp_writes}{May AI apps change data: upload, edit, copy, share,
 publish and delete projects? \code{FALSE} offers them only
