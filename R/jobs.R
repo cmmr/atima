@@ -511,14 +511,16 @@ job_done <- function (pool, j) {
     worker_released(pool, j)
 
   } else if (mirai::is_mirai_error(data)) {
-    # An R error in the worker that was not meant for the user.
+    # An R error in the worker that was not meant for the user. mirai lists
+    # the stack innermost first; it is kept in the order of `sys.calls()`,
+    # innermost last, as the error report expects of a stack.
     job_settle(pool, j, error = structure(
       class = c("atima_worker_error", "error", "condition"),
       list(
         message = paste0("Worker error in ", j$fn, "()."),
         call    = NULL,
         detail  = paste(as.character(data), collapse = " "),
-        stack   = data$stack.trace )))
+        stack   = rev(data$stack.trace) )))
     worker_released(pool, j)
 
   } else if (code == 5L) {

@@ -37,15 +37,45 @@ worker_run <- function (fn, args, marker = NULL) {
     on.exit(unlink(marker), add = TRUE)
   }
 
-  outcome <- tryCatch(
-    expr = list(value = do.call(get(fn, envir = asNamespace("atima"), mode = "function"), args)),
-    atima_http_error = function (e) list(error = list(
-      status  = e[['status']],
-      message = conditionMessage(e),
-      detail  = e[['detail']],
-      code    = e[['code']] )))
+  outcome <- withCallingHandlers(
+    expr = tryCatch(
+      expr = list(value = do.call(get(fn, envir = asNamespace("atima"), mode = "function"), args)),
+      atima_http_error = function (e) list(error = list(
+        status  = e[['status']],
+        message = conditionMessage(e),
+        detail  = e[['detail']],
+        code    = e[['code']] ))),
+    error = worker_error_worded )
 
   c(outcome, list(tempdir = worker_litter()))
+}
+
+
+#' A calling handler for an error that leaves a job. mirai words the error
+#' the main process gets (`job_done()`) from the condition's `message`
+#' alone, but rlang words a message only when asked: the errors of vctrs and
+#' tibble keep theirs in methods and leave `message` empty, so the record of
+#' the error would say where it happened and not what it was. Such an error
+#' is signalled again, as a simple error with all its words.
+#' @noRd
+worker_error_worded <- function (e) {
+
+  text <- tryCatch(cnd_words(e), error = function (e2) NULL)
+
+  if (!is_scalar_character(text) || is.na(text) || identical(text, .subset2(e, "message")))
+    return (invisible(NULL))
+
+  stop(simpleError(text, call = conditionCall(e)))
+}
+
+
+#' A condition's whole message, in whole lines and without color, whatever
+#' the server's locale; as `import_try()` asks for one.
+#' @noRd
+cnd_words <- function (e) {
+  old <- options(cli.width = 1000L, cli.unicode = TRUE, cli.num_colors = 1L)
+  on.exit(options(old), add = TRUE)
+  conditionMessage(e)
 }
 
 
@@ -125,12 +155,16 @@ levels_attr <- "atima-levels"
 
 #' Write the order of the levels of `biom`'s factor fields into the HDF5
 #' file at `path`. Nothing is written into a file that is not HDF5.
+#'
+#' A field with no name (rbiom before it named them, for a column with
+#' values under a blank header cell) has no place in the JSON object, and
+#' the metadata table will not select it by name, so it is left out.
 #' @noRd
 write_levels <- function (path, biom) {
 
-  md <- biom$metadata
-  md <- md[, setdiff(colnames(md), ".sample"), drop = FALSE]
-  lv <- lapply(Filter(is.factor, as.list(md)), levels)
+  md <- as.list(biom$metadata)
+  md <- md[!(names(md) %in% c("", ".sample")) & !is.na(names(md))]
+  lv <- lapply(Filter(is.factor, md), levels)
   if (length(lv) == 0 || !is_hdf5_file(path)) return (invisible(FALSE))
 
   h5_write(I(enc2utf8(as.character(toJSON(lv)))), path, name = "/", attr = levels_attr)
@@ -157,7 +191,7 @@ read_levels <- function (biom, path) {
   if (!is.list(kept) || is.null(names(kept))) return (biom)
 
   md <- biom$metadata
-  for (field in intersect(names(kept), setdiff(colnames(md), ".sample"))) {
+  for (field in intersect(names(kept), setdiff(colnames(md), c("", ".sample")))) {
     values <- md[[field]]
     if (!(is.factor(values) || is.character(values))) next
     order  <- unique(as.character(unlist(kept[[field]])))

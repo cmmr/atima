@@ -434,6 +434,36 @@ test_that("new metadata must name the project's samples; samples it leaves out a
 })
 
 
+test_that("new metadata with values under a blank header cell keeps them, named, and says so", {
+
+  im   <- local_import()
+  biom <- upload_biom()
+  file <- withr::local_tempfile(fileext = ".biom")
+  rbiom::write_biom(biom, file, format = "json")
+  project <- im$import(file, "gut.biom")
+
+  # As a spreadsheet saves it: the header ends with a comma, and two
+  # samples have a word in that last column.
+  flags <- c("", "contam", "", "", "", "", "", "blank")
+  csv   <- im$written(c("Sample,Patient,", paste0(biom$samples, ",", seq_along(flags), ",", flags)))
+
+  out <- im$replace(project, "metadata", csv, "basic metadata.csv")
+  expect_identical(
+    lapply(out$data$fields, function (f) f[c("name", "class")]),
+    list(
+      list(name = unbox(".sample"), class = unbox("categorical")),
+      list(name = unbox("Patient"), class = unbox("numeric")),
+      list(name = unbox("Unnamed"), class = unbox("categorical")) ))
+
+  expect_length(out$notes, 1)
+  expect_says(out$notes, "unnamed metadata column", "basic metadata\\.csv", "\"Unnamed\"")
+  expect_no_server_path(out$notes, im)
+
+  stored <- read_stored_biom(im$stored(out$file))
+  expect_identical(as.character(stored$metadata$Unnamed), replace(flags, flags == "", NA))
+})
+
+
 test_that("new taxonomy drops the OTUs it leaves out, and says so", {
 
   im   <- local_import()

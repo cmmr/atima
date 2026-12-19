@@ -141,6 +141,19 @@ test_that("errors come back: the user's as a status, the rest as a worker error"
   expect_no_match(conditionMessage(err), "something internal")
   expect_match(err$detail, "something internal")
 
+  # An error that rlang words only when asked, as vctrs' and tibble's are,
+  # comes back with all its words; and its stack innermost last, as from
+  # sys.calls().
+  err <- error_of(submit(quote(local({
+    pick  <- function (md) md[, names(md), drop = FALSE]
+    outer <- function () { md <- tibble::tibble(a = 1, b = 2); names(md)[[2]] <- ""; pick(md) }
+    outer() }))))
+  expect_s3_class(err, "atima_worker_error")
+  expect_match(err$detail, "^Error in md\\[, names\\(md\\), drop = FALSE\\]: \\S")
+  expect_match(err$detail, "can't contain the empty string", fixed = TRUE)
+  calls <- call_names(err$stack, n = 100L)
+  expect_lt(match("outer", calls), match("pick", calls))
+
   expect_true(pool_idle())
 })
 

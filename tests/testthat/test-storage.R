@@ -191,4 +191,15 @@ test_that("projects are stored as HDF5, which keeps the order of levels, and JSO
   expect_match(hdf5_problem(biom), "'Weight/Height' has a '/'")
   expect_null(hdf5_problem(rbiom::hmp50))
   expect_identical(rawToChar(magic(store_biom(ctx, biom, list()), 3)), "BZh")
+
+  # A field with no name, as rbiom kept a column with values under a blank
+  # header cell before it named them: its order is left out, and nothing
+  # stops the project being stored.
+  md <- rbiom::hmp50$metadata
+  md <- tibble::as_tibble(c(as.list(md), list(md$Sex)), .name_repair = "minimal")
+  expect_identical(names(md)[[ncol(md)]], "")
+  h5 <- withr::local_tempfile(fileext = ".h5")
+  rbiom::write_biom(rbiom::hmp50, h5, format = "hdf5")
+  expect_true(write_levels(h5, list(metadata = md)))
+  expect_setequal(names(jsonlite::fromJSON(h5lite::h5_read(h5, "/", attr = levels_attr))), c("Body Site", "Sex"))
 })
