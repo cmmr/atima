@@ -171,6 +171,9 @@ work_page_run <- function (ctx, file, out_dir, page, def, request, state, image,
   draws    <- step %in% names(drawing)
   warnings <- c(warnings, plot[['note']])
   if (!draws) {
+    s    <- request[['steps']][[step]]
+    need <- plot_need_classes(plot, results[[step]], step_shown(def[['chain']][[step]], s[['fn']], s[['own']]))
+    if (!is.null(need)) stop(needs_condition(list(need_entry(def, step, need))))
     plot     <- result_plot(plot, results[[step]], request[['steps']][[step]][['fn']])
     warnings <- c(warnings, attr(plot, "note"))
   }
@@ -432,6 +435,28 @@ result_plot <- function (plot, result, fn) {
 }
 
 
+#' A classifier's curve asked for by name, of a model that predicts a
+#' number: no other figure in its place (`result_plot()`), but what to change
+#' (the owner's rule for controls that cannot make the figure asked for).
+#' A random forest of a number (`type` "regression") and a lasso of a number
+#' (`family` "gaussian") have no ROC or precision-recall curves.
+#'
+#' @param shown  The step's controls, so that the outcome is named when it is
+#'               one of them.
+#' @return `list(param, message)` for `need_entry()`, or `NULL`.
+#' @noRd
+plot_need_classes <- function (plot, result, shown = character(0)) {
+  curves <- c(roc = "ROC curves", pr = "Precision-recall curves")
+  type   <- plot[['type']]
+  own    <- as.character(unlist(attr(result, ".mieco")[['plots']]))
+  if (!isTRUE(plot[['chosen']]) || !is_one_of(type, names(curves)) || type %in% own) return (NULL)
+  if (!identical(attr(result, "type"), "regression") && !identical(attr(result, "family"), "gaussian")) return (NULL)
+  list(
+    param   = if ("y" %in% shown) "y",
+    message = sprintf("%s are drawn for an outcome of groups, and this model predicts a number. Choose a column of groups, or another figure", curves[[type]]) )
+}
+
+
 #' The choices of plot arguments that are in the result (mieco's
 #' `choices_in`: simper's pairs, a model's covariates, the metrics of
 #' `alpha_test()`), for the browser's controls of its plots, by argument.
@@ -554,12 +579,16 @@ step_tables <- function (name, step, x, title, drawing = FALSE) {
 
 
 #' The whole tables of a step's result, for a download: `list(title, df)`
-#' for each table `step_tables()` shows.
+#' for each table `step_tables()` shows. A part named that this result does
+#' not have is left out (the curves of a random forest of a number, the
+#' comparisons of distance decay without groups): which parts a result has
+#' can depend on its arguments, as its plots do.
 #' @noRd
 step_frames <- function (step, x, title, drawing = FALSE) {
   parts <- step[['table']]
   if (isFALSE(parts)) return (list())
   if (is.null(parts)) return (list(list(title = title, df = result_frame(x))))
+  if (inherits(x, "mieco")) parts <- intersect(parts, mieco::result_parts(x))
   lapply(parts, function (part) list(df = result_frame(x, part),
     title = if (drawing && length(parts) == 1) title else paste0(title, ": ", gsub("_", " ", part, fixed = TRUE)) ))
 }

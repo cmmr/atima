@@ -429,3 +429,37 @@ test_that("Save writes what its copy changed and keeps what another tab saved me
   expect_setequal(DBI::dbGetQuery(DB, "SELECT page FROM report_items WHERE project_id = ?", params = list(new_id))$page, c("ordination", "alpha"))
   expect_identical(kept()$page, "ordination")
 })
+
+
+test_that("the Report keeps the dysbiosis score, distance decay and precision-recall curves as any other result", {
+
+  op   <- local_r5_project(roles = list(latitude = "Latitude", longitude = "Longitude", subject = "Subject", group = list("Sex")))
+  reqs <- list(
+    dysbiosis       = list(steps = list(score = list(groups = "Body Site", control = "Stool"))),
+    spatial         = list(steps = list(corr = list(permutations = 99), decay = list(permutations = 99)), plot = list(step = "decay")),
+    `random-forest` = list(steps = list(rf = list(n_trees = 100)), plot = list(step = "rf", type = "pr")) )
+  for (page in names(reqs)) {
+    r <- J(op$post("/api/page/run", list(page = page, request = reqs[[page]])))
+    J(op$post("/api/report/keep", list(page = page, request = reqs[[page]], visit_id = r$visit_id)))
+  }
+
+  v <- J(op$post("/api/report/view", list()))
+  expect_identical(vapply(v$items, `[[`, "", "page"), names(reqs))
+  for (it in v$items) expect_true(file.exists(file.path(op$temp, basename(it$image_url))), info = it$page)
+  refs <- unlist(v$methods$references)
+  expect_true(any(grepl("^Lloyd-Price", refs)))
+  expect_true(any(grepl("^Nekola", refs)))
+  expect_identical(anyDuplicated(refs), 0L)
+  expect_match(v$methods$text, "dysbiosis score", fixed = TRUE)
+  expect_match(v$methods$text, "distance decay", fixed = TRUE)
+
+  # One script makes them all again.
+  for (call in c("dysbiosis_score(", "distance_decay(", "random_forest(", "plot_pr(rf)"))
+    expect_match(v$code, call, fixed = TRUE)
+  z   <- J(op$post("/api/report/download", list(format = "zip")))
+  dir <- withr::local_tempdir()
+  zip::unzip(file.path(op$temp, basename(z$download_url)), exdir = dir)
+  env <- r5_eval_code(op, paste(readLines(file.path(dir, "report.R")), collapse = "\n"))
+  expect_true(all(c("score", "decay", "rf") %in% ls(env)))
+  expect_true(any(grepl("^tables/03-random-forest-.*pr", zip::zip_list(file.path(op$temp, basename(z$download_url)))$filename)))
+})

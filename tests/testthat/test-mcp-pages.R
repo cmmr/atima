@@ -257,6 +257,53 @@ test_that("run_page returns the figure, bounded tables, the Methods and the R co
 })
 
 
+test_that("the dysbiosis score, distance decay and precision-recall curves are tools' pages like the others", {
+
+  mcp <- local_mcp()
+
+  ids <- unlist(lapply(mcp$call("list_pages")$structuredContent$areas, function (a) vapply(a$pages, function (p) p$id, "")))
+  expect_true("dysbiosis" %in% ids)
+
+  # The control group is asked for, as in the browser, then the page runs.
+  score  <- function (...) list(steps = list(score = list(groups = "Body Site", ...)))
+  needs  <- mcp$call("run_page", list(project = "hmp50", page = "dysbiosis", request = score()))$structuredContent$needs
+  expect_identical(needs[[1]][c("step", "param")], list(step = "score", param = "control"))
+  result <- mcp$call("run_page", list(project = "hmp50", page = "dysbiosis", request = score(control = "Stool")))
+  expect_false(result$isError)
+  expect_identical(result$content[[1]]$type, "image")
+  data <- result$structuredContent
+  expect_identical(data$plot, list(step = "score", type = "box"))
+  expect_identical(unlist(data$tables[[1]]$columns), c("sample", "group", "control", "dysbiosis_score", "dysbiotic"))
+  expect_match(data$code, "score    <- dysbiosis_score(dist,", fixed = TRUE)
+  expect_true(any(grepl("^Lloyd-Price", unlist(data$methods$references))))
+
+  # A random forest's precision-recall curve.
+  rf <- mcp$call("run_page", list(project = "hmp50", page = "random-forest", request = list(
+    steps = list(rf = list(y = "Sex", n_trees = 50)), plot = list(step = "rf", type = "pr"))))$structuredContent
+  expect_identical(rf$plot, list(step = "rf", type = "pr"))
+  expect_true("auprc" %in% unlist(rf$tables[[2]]$columns))
+
+  # Distance decay, on a copy whose two numeric columns stand for coordinates.
+  key   <- own_copy(mcp)
+  state <- mcp$call("describe_project", list(project = key))$structuredContent$state
+  state$roles$latitude  <- "Age"
+  state$roles$longitude <- "BMI"
+  expect_false(mcp$call("set_project_state", list(project = key, state = state))$isError)
+  page  <- mcp$call("describe_page", list(project = key, page = "spatial"))$structuredContent$page
+  decay <- Filter(function (s) s$name == "decay", page$steps)[[1]]
+  fit   <- Filter(function (p) p$name == "fit", decay$params)[[1]]
+  expect_identical(fit$when, list(list(param = "model", not = "linear")))
+  req <- function (...) list(steps = list(decay = list(permutations = 99, ...)), plot = list(step = "decay"))
+  out <- mcp$call("run_page", list(project = key, page = "spatial", request = req()))$structuredContent
+  expect_identical(out$plot, list(step = "decay", type = "scatter"))
+  expect_true(any(vapply(out$tables, function (t) grepl("^Distance decay", t$title), logical(1))))
+  expect_match(out$code, "space = c(\"BMI\", \"Age\")", fixed = TRUE)
+  # What mieco's rules forbid is answered with what to change.
+  needs <- mcp$call("run_page", list(project = key, page = "spatial", request = req(model = "linear", fit = "glm")))$structuredContent$needs
+  expect_identical(needs[[1]][c("step", "param")], list(step = "decay", param = "fit"))
+})
+
+
 test_that("a page run is noted in the caller's working copy, which Save writes into the project", {
 
   mcp <- local_mcp()

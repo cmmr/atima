@@ -296,7 +296,7 @@ export function prune(schema, st, biom) {
 export function plotLabel(type, kind = null) {
   const words = {
     null: 'Null distribution', rank: kind === 'ord' ? 'Loadings' : 'Ranks', scatter: 'Scatter', ma: 'MA',
-    prc: 'Response curves', roc: 'ROC', cv: 'Cross-validation' };
+    prc: 'Response curves', roc: 'ROC', pr: 'Precision-recall', cv: 'Cross-validation' };
   return words[type] || String(type).charAt(0).toUpperCase() + String(type).slice(1).replace(/_/g, ' ');
 }
 

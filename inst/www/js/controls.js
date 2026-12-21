@@ -47,7 +47,8 @@ export function controlRow({ id, label, help = null, reset = null }) {
 //_____________________________________________________________________________
 // Editors, by type. Each is called as `editor(p, env, value, emit, id)`,
 // where `value` is what the user set (or UNSET) and `env` has the open
-// project (`biom`) and the features the page's rank has (`features`). It
+// project (`biom`), the features the page's rank has (`features`) and the
+// value of another control of the same list (`sibling(name)`). It
 // returns an element, or `{inline, below}`, or null for a control the
 // browser cannot set.
 
@@ -205,6 +206,34 @@ const editors = {
     return dropdown(opts, shown, v => emit(S.same(v, def) ? UNSET : v), id);
   },
 
+  // Values of the column another control of the step names (`of`, such as
+  // the control group among the groups): one, or several where mieco takes
+  // several. Until that column is chosen there is nothing to choose from.
+  // A value the column does not have (the column was changed since) is
+  // still shown, and the server says what to change.
+  levels(p, env, value, emit, id) {
+    const def    = S.defaultOf(p);
+    const column = env.sibling ? env.sibling(p.of) : null;
+    const col    = typeof column === 'string' ? S.columns(env.biom).find(c => c.name === column) : null;
+    const levels = col ? col.levels.map(String) : [];
+    const shown  = value === UNSET ? def : value;
+    if (p.max_n === 1) {
+      const first = def === null && p.required
+        ? { value: null, label: col ? 'Choose a value…' : 'Choose a column first', title: col ? `Choose one of the values of ${column}.` : `Choose a column under the control '${p.of}' first.` }
+        : { value: def, label: describe(p, def), title: p.null ? noDot(p.null) : null };
+      const opts = [first].concat(levels.filter(l => !S.same(l, def)).map(l => ({ value: l, label: l })));
+      if (typeof shown === 'string' && !opts.some(o => S.same(o.value, shown)))
+        opts.push({ value: shown, label: shown, title: `${column || p.of} has no value ${shown}` });
+      return dropdown(opts, shown, v => emit(S.same(v, def) ? UNSET : v), id);
+    }
+    const el = picker({
+      id, multiple: true, placeholder: col ? 'None' : 'Choose a column first',
+      options: levels.map(l => ({ value: l, label: l })),
+      value: Array.isArray(shown) ? shown : [],
+      onchange: v => emit(v.length ? v : UNSET) });
+    return { inline: el, below: el.chips };
+  },
+
   // Several metadata columns. A default (from the roles) is shown; clearing
   // it sends none.
   columns(p, env, value, emit, id) {
@@ -345,9 +374,12 @@ export function selector(p, { value, set }) {
  */
 export function controlList(items, values, set, env, skip = null) {
   const on = [], off = [];
+  // The value of another control of the same list (a column whose values a
+  // `levels` control offers).
+  const sibling = name => { const it = items.find(i => i.p.name === name); return it ? S.valueOf(it.p, values) : null; };
   for (const { p, active, why } of items) {
     if (p.name === skip) continue;
-    const el = control(p, { value: values[p.name], set: v => set(p.name, v), active, why, env });
+    const el = control(p, { value: values[p.name], set: v => set(p.name, v), active, why, env: { ...env, sibling } });
     if (el) (active ? on : off).push(el);
   }
   return h('div.controls', on,

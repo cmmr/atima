@@ -254,20 +254,22 @@ with the reason.
 | **Longitudinal** | Volatility | `volatility()`, `first_differences()`, `first_distances()` | `subject`, `time` |
 | | Feature volatility | `feature_volatility()` | `subject`, `time` |
 | | Response curves | `principal_response_curves()` | `time`, `group` |
+| | Dysbiosis score | `dysbiosis_score()` (+ `alpha_test()`) | |
 | **Associations** | Network | `feature_assoc()` (9 methods) + `assoc_network()` | |
 | | Pairs | `assoc_pairs()` | |
 | | Network properties | robustness, vulnerability, cohesion, compare, diff | |
-| **Prediction** | Random forest | `random_forest()` | `group` or a numeric column |
+| **Prediction** | Random forest | `random_forest()` (ROC and precision-recall curves) | `group` or a numeric column |
 | | Log-ratio signature | `coda_lasso()`, `coda_lasso_pairwise()` | |
 | **Ecology** | Assembly | `neutral_model()`, `assembly_processes()`, `mpd_ses()`, `mntd_ses()` | a tree for some |
 | | Niche breadth | `niche_breadth()`, `niche_breadth_test()` | |
 | | Nestedness | `nodf()`, `nodf_test()` | |
-| | Spatial | `moran_i()`, `dbmem()`, `mantel_correlogram()` | coordinates |
+| | Spatial | `moran_i()`, `dbmem()`, `mantel_correlogram()`, `distance_decay()` | coordinates |
 | | Source tracking | `sourcetracker()` | `source` / `sink` |
 | **Planning** | Power | `alpha_power()`, `permanova_power()`, `composition_power()` | |
 
-36 pages. Left for later, because each needs a second table that a
-project doesn't have yet: `diablo()`, `cross_assoc()`, `procrustes()`.
+36 pages, and 37 with the Dysbiosis score (2026-12-21). Left for later,
+because each needs a second table that a project doesn't have yet:
+`diablo()`, `cross_assoc()`, `procrustes()`.
 
 ### Dropped
 
@@ -1260,3 +1262,79 @@ most of the gaps atima had worked around (the list sent to mieco, items
   2026 guest cannot be ended on request, only by expiry; an `end_guest`
   tool would be easy. (5) Open questions (4) and (5) of the previous
   section are settled above.
+
+### Dysbiosis score, distance decay, precision-recall curves (2026-12-21)
+
+Built against mieco `a3aec76`, which adds `dysbiosis_score()`,
+`distance_decay()` and precision-recall curves (`plot_pr()`).
+
+- **Dysbiosis score** (`dysbiosis`, area Longitudinal; 37 pages now):
+  distances (`beta_div()`, Bray-Curtis), then `dysbiosis_score()`, then,
+  switched off until wanted, `alpha_test()` of the scores (kinds
+  `dysbiosis_score` and `alpha`, so every alpha test takes them). Wired:
+  `groups` and `subjects` from the roles, and `random` from the subject
+  role, so a model test has the subjects as a random intercept. The
+  `control` role (blanks) is a different thing, so the control group is
+  not wired: it is required, has no default, and until it is chosen the
+  page asks for it ("Choose a value under 'Control group' ..."). The page
+  needs no role: it is for case-control studies, over time or not. The
+  scores do not feed the Alpha diversity page itself: its first step is
+  `alpha_div()` of the counts, and offering a distance-based score there
+  would need a step that is either a metric of the counts or a function of
+  distances; the test on the Dysbiosis page is the same `alpha_test()`
+  with the same controls. Its `groups` come from the group role like the
+  score's, but do not follow a change of the score's `groups` on the page.
+- **Controls of type `levels`** (one or several values of the column
+  another control names, mieco's `of`) had no editor in the browser, so
+  `principal_response_curves()`' `control` was never shown either. Now
+  `controls.js` has one: the values of the column the sibling control
+  holds (`env.sibling()` in `controlList()`), "Choose a column first"
+  until there is one, and a stale value kept and shown so the server's
+  need can name it. A missing `levels` control's need reads "Choose a
+  value (values) under ...".
+- **Distance decay** (`distance_decay()`, an optional step of Spatial,
+  `decay`, on the Spatial page's distances). `space` is wired to the
+  coordinates' roles like the correlogram's `y`, and may be one numeric
+  column instead (time, depth). mieco puts `when` on `fit` (not the linear
+  model), `log_space` and `similarity` (the linear model only), `compare`,
+  `n_draws` and `p_adjust` (with groups); the browser honours them as for
+  every page and sends only active controls. mieco's rules that forbid a
+  value (`fit = 'glm'` with the linear model, `log_space` with the power
+  model) are `mieco_check()` input errors, so a request that sends them
+  (an app, an old address) is answered with a need on that control; zero
+  similarities under a least-squares power or exponential model are found
+  when it runs and come back as a need in mieco's words ("Use fit =
+  "glm" ..."). Tables: `fits`, `comparisons` (with groups) and `pairs`
+  (one row per pair; the browser gets the first 1,000, downloads all). A
+  page run is always a job on a worker (`cpus` from the pool), so the GLM's
+  33 s at 1,000 samples does not hold the server; on a shared server the
+  60 s limit applies as to any page.
+- **Parts that depend on the result.** `step(table = )` may name parts a
+  result has only for some arguments: `step_frames()` leaves out those
+  `result_parts()` does not list (a forest of a number has no curves,
+  distance decay without groups no comparisons).
+- **Precision-recall curves.** Random forest and Log-ratio signature
+  offer mieco's `pr` plot wherever the result has it (groups;
+  cross-validated binomial lasso), labelled "Precision-recall" in
+  `schema.js`. Random forest's tables are now importance, performance (with
+  `auprc`, or `auprc_macro` and `auprc_micro`), `roc` and `pr` (ROC was not
+  tabled before; tabling only one of the two curves seemed odd). A ROC or
+  precision-recall curve asked for by name of a model that predicts a
+  number is answered with a need on the outcome (`plot_need_classes()`),
+  not drawn as another figure: the owner's rule that controls which cannot
+  make the figure say what to change. `elastic_net()` has no page.
+- **Guided.** `predict-outcome` gains a last step (number 6, for an
+  outcome of groups): the forest's precision-recall curve. It is appended,
+  not put after the ROC step, so that saved progress and kept results keep
+  their step numbers (R7's rule); moving it up means bumping the id.
+- **Tests.** `test-pages-longitudinal.R`, `test-pages-ecology.R`
+  (including the browser's conditions on decay's controls, through V8),
+  `test-pages-prediction.R`, `test-workflows.R`, `test-mcp-pages.R` (the
+  three through `run_page` and `describe_page`), `test-report.R` (kept,
+  one Methods, one script that runs). `expect_page_works()` compares
+  tables through the route's own JSON (so `Inf`, the first threshold of a
+  curve, survives). With mieco `a3aec76`, `nodf_test()` records
+  `n_swaps`, so its test matches the call's start.
+- **For mieco.** A test of dysbiosis scores is titled "Kruskal-Wallis
+  Test of dysbiosis_score" and its Methods sentence says "Alpha diversity
+  was tested" (as with core abundance).

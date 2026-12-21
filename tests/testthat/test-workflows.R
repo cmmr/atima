@@ -287,9 +287,10 @@ test_that("a step's preset carries the answers: columns, model formulas and bran
   expect_identical(vapply(s1, `[[`, "", "page"), c("random-forest", "random-forest", "coda-lasso"))
   expect_identical(s1[[1]]$request$plot$type, "scatter")
   s2 <- workflow_post(gems, "/api/workflow/start", list(workflow = "predict-outcome", answers = list(outcome = "country", signature = "yes")))$steps
-  expect_identical(vapply(s2, `[[`, "", "page"), c("stacked-bars", "random-forest", "random-forest"))
+  expect_identical(vapply(s2, `[[`, "", "page"), c("stacked-bars", "random-forest", "random-forest", "random-forest"))
+  expect_identical(s2[[4]]$request$plot$type, "pr")
   s3 <- workflow_post(gems, "/api/workflow/start", list(workflow = "predict-outcome", answers = list(outcome = "diarrhea", signature = "yes")))$steps
-  expect_identical(vapply(s3, `[[`, "", "page"), c("stacked-bars", "random-forest", "random-forest", "coda-lasso"))
+  expect_identical(vapply(s3, `[[`, "", "page"), c("stacked-bars", "random-forest", "random-forest", "coda-lasso", "random-forest"))
   expect_identical(s3[[4]]$request$steps$lasso$y, "diarrhea")
 })
 
@@ -459,10 +460,14 @@ test_that("environmental gradient runs end to end on gems", {
 test_that("what predicts an outcome runs end to end on gems", {
   op   <- local_gems_project()
   done <- workflow_run_through(op, "predict-outcome", list(outcome = "diarrhea", signature = "yes"))
-  expect_identical(vapply(done$steps, `[[`, "", "page"), c("stacked-bars", "random-forest", "random-forest", "coda-lasso"))
+  expect_identical(vapply(done$steps, `[[`, "", "page"), c("stacked-bars", "random-forest", "random-forest", "coda-lasso", "random-forest"))
   for (s in done$steps) {
     expect_identical(s$status, "ready", info = s$title)
     expect_match(s$ran$image_url, "\\.png$", info = s$title)
   }
   expect_identical(done$steps[[2]]$ran$plot$type, "roc")
+  # Then, last, how many of the samples it flags are right.
+  expect_identical(done$steps[[5]]$ran$plot$type, "pr")
+  expect_identical(done$steps[[5]]$number, 6L)
+  expect_true("auprc" %in% unlist(done$steps[[5]]$ran$tables[[2]]$columns))
 })

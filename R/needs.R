@@ -143,15 +143,19 @@ need_entry <- function (def, name, need) {
 
   if (is.null(msg)) {
     why   <- need[['why']]
-    type  <- NULL
-    for (f in need[['fns']]) if (is.null(type) && !is.na(f))
-      type <- Filter(function (p) identical(p[['name']], param), mieco_entry(f)[['params']])[1][[1]][['type']]
-    multi <- identical(type, "columns") || identical(type, "features")
+    desc  <- NULL
+    for (f in need[['fns']]) if (is.null(desc) && !is.na(f))
+      desc <- Filter(function (p) identical(p[['name']], param), mieco_entry(f)[['params']])[1][[1]]
+    type  <- desc[['type']]
+    if (identical(type, "levels") && !identical(as.numeric(desc[['max_n']]), 1)) type <- "values"
+    multi <- isTRUE(type %in% c("columns", "features", "values"))
     what  <- switch(type %||% "",
       samples  = "Choose a column under '%s' in the %s box",
       columns  = "Choose one or more columns under '%s' in the %s box",
       features = "Choose features under '%s' in the %s box",
       choice   = "Choose one under '%s' in the %s box",
+      levels   = "Choose a value under '%s' in the %s box",
+      values   = "Choose values under '%s' in the %s box",
       "Fill in '%s' in the %s box" )
     msg <- sprintf(what, label, box)
     msg <- paste0(msg, if (!is.null(why)) sprintf(": %s needs %s.", why, if (multi) "them" else "it") else ".")

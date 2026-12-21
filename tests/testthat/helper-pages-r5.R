@@ -160,7 +160,7 @@ expect_page_works <- function (op, page, request = list(), plots = TRUE) {
     parts <- def$chain[[t$step]]$table
     part  <- if (is.character(parts)) parts[[which(vapply(parts, function (p) endsWith(t$title, gsub("_", " ", p)), logical(1)))[[1]]]]
     mine  <- result_table(t$step, env[[t$step]], part = part, title = t$title)
-    mine  <- jsonlite::fromJSON(jsonlite::toJSON(mine, auto_unbox = TRUE, null = "null", na = "null", digits = NA), simplifyVector = FALSE)
+    mine  <- jsonlite::fromJSON(jsonlite::toJSON(mine, null = "null", digits = NA), simplifyVector = FALSE)   # as the route sends it (`Inf` too)
     expect_identical(mine$n_rows, t$n_rows, label = paste(page, t$title))
     expect_identical(unlist(mine$columns), unlist(t$columns))
     expect_equal(r5_rows(mine), r5_rows(t), tolerance = 1e-5, label = paste(page, t$title))

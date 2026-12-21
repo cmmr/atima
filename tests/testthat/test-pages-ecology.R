@@ -57,7 +57,7 @@ test_that("Niche breadth and Nestedness, with their tests against null models", 
   body <- expect_page_works(op, "nestedness", list(steps = list(test = list(n_draws = 99))))
   expect_identical(body$plot$type, "heatmap")
   expect_identical(unlist(body$tables[[1]]$columns), c("nodf", "nodf_samples", "nodf_features"))
-  expect_match(body$code, "test     <- nodf_test(counts, n_draws = 99)", fixed = TRUE)
+  expect_match(body$code, "test     <- nodf_test(counts, n_draws = 99", fixed = TRUE)
 })
 
 
@@ -90,6 +90,73 @@ test_that("Spatial reads the coordinates from the roles", {
   r5_set_state(op, list(confirmed = TRUE, roles = list(latitude = "Latitude")))
   schema <- response_json(op$post("/api/page/schema", list(page = "spatial")))$page
   expect_match(schema$unmet, "longitude")
+})
+
+
+test_that("Spatial fits the distance decay of similarity, as mieco's rules allow", {
+
+  op <- local_r5_project(roles = list(latitude = "Latitude", longitude = "Longitude"))
+
+  schema <- response_json(op$post("/api/page/schema", list(page = "spatial")))$page
+  expect_identical(vapply(schema$steps, `[[`, "", "name"), c("dist", "corr", "decay", "alpha", "moran", "mem"))
+  decay  <- Filter(function (s) s$name == "decay", schema$steps)[[1]]
+  expect_true(decay$optional)
+  expect_false(decay$on)
+  params <- stats::setNames(decay$params, vapply(decay$params, `[[`, "", "name"))
+  expect_false(any(c("dm", "data", "cpus") %in% names(params)))
+  # The coordinates from the roles, which may be one column (a time, a depth) instead.
+  expect_identical(params$space[c("type", "class")], list(type = "columns", class = "numeric"))
+  expect_identical(unlist(params$space$default), c("Longitude", "Latitude"))
+  expect_true(params$space$wired)
+  # mieco's conditions, which the browser reads: how to fit only a model
+  # that is not linear; log distances and dissimilarities only for the
+  # linear one; the comparison of slopes only with groups.
+  expect_identical(params$fit$when, list(list(param = "model", not = "linear")))
+  expect_identical(params$log_space$when, list(list(param = "model", is = "linear")))
+  expect_identical(params$similarity$when, list(list(param = "model", is = "linear")))
+  expect_identical(params$compare$when, list(list(param = "groups", not_null = TRUE)))
+  expect_identical(params$n_draws$when, list(list(param = "groups", not_null = TRUE), list(param = "compare", is = TRUE)))
+  expect_identical(vapply(Filter(function (p) p$step == "decay", schema$plots), `[[`, "", "type"), "scatter")
+
+  # The slope by least squares, tested by permutation.
+  req  <- list(steps = list(corr = list(permutations = 99), decay = list(permutations = 99)), plot = list(step = "decay"))
+  body <- expect_page_works(op, "spatial", req)
+  expect_identical(body$plot, list(step = "decay", type = "scatter"))
+  expect_identical(vapply(body$plots, `[[`, "", "step"), c("corr", "decay"))
+  titles <- vapply(body$tables, `[[`, "", "title")
+  expect_identical(titles[-1], paste0("Distance decay of Bray-Curtis Dissimilarity: ", c("fits", "pairs")))   # no groups, no comparisons
+  expect_true(all(c("slope", "p_value", "halving_distance") %in% unlist(body$tables[[2]]$columns)))
+  expect_identical(body$tables[[3]]$n_rows, 1176L)                   # 49 samples, every pair
+  expect_match(body$code, "decay    <- distance_decay(dist,", fixed = TRUE)
+  expect_match(body$code, "space = c(\"Longitude\", \"Latitude\")", fixed = TRUE)
+  expect_match(body$code, "plot_scatter(decay)", fixed = TRUE)
+  expect_true(any(grepl("^Nekola", body$methods$references)))
+
+  # The groups' slopes compared; an exponential model fitted as a GLM.
+  body <- expect_page_works(op, "spatial", plots = FALSE, list(
+    steps = list(corr = list(permutations = 99),
+                 decay = list(groups = "Sex", model = "exponential", fit = "glm", permutations = 19, n_draws = 50)),
+    plot  = list(step = "decay") ))
+  expect_identical(vapply(body$tables, `[[`, "", "title")[3], "Distance decay of Bray-Curtis Dissimilarity: comparisons")
+  expect_identical(body$tables[[2]]$n_rows, 2L)
+  expect_match(body$code, "fit = \"glm\"", fixed = TRUE)
+
+  # Decay over time: one column.
+  body <- r5_run(op, "spatial", list(steps = list(decay = list(space = list("Day"), permutations = 99)), plot = list(step = "decay")))
+  expect_match(body$code, "space = \"Day\"", fixed = TRUE)
+
+  # Settings mieco's rules do not allow are not run: the page says what to
+  # change. A request that fits the linear model as a GLM (the browser does
+  # not send `fit` for the linear model)...
+  needs <- r5_run(op, "spatial", list(steps = list(decay = list(model = "linear", fit = "glm")), plot = list(step = "decay")))$needs
+  expect_identical(needs[[1]][c("step", "param", "label", "box")], list(step = "decay", param = "fit", label = "Fit", box = "Distance decay"))
+  # ... log distances for the power model ...
+  needs <- r5_run(op, "spatial", list(steps = list(decay = list(model = "power", log_space = TRUE)), plot = list(step = "decay")))$needs
+  expect_identical(needs[[1]]$param, "log_space")
+  # ... and, found when it runs, the logarithm of zero similarities.
+  needs <- r5_run(op, "spatial", list(steps = list(decay = list(model = "power", permutations = 9)), plot = list(step = "decay")))$needs
+  expect_identical(needs[[1]]$step, "decay")
+  expect_match(needs[[1]]$message, "similarity 0.*glm")
 })
 
 
@@ -144,5 +211,17 @@ test_that("the browser shows the steps a page uses, and the optional steps to tu
   expect_identical(js$get("used({})"), c("dist", "corr"))
   expect_identical(js$get("used({ moran: true })"), c("dist", "corr", "alpha", "moran"))
   expect_identical(js$get("used({ mem: true })"), c("dist", "corr", "mem"))
+  expect_identical(js$get("used({ decay: true })"), c("dist", "corr", "decay"))
+
+  # The controls of distance decay that have an effect follow the model.
+  js$eval("const decay = schema.steps.find(s => s.name === 'decay');")
+  js$eval("const active = v => stepControls(decay, v).filter(c => c.active).map(c => c.p.name);")
+  expect_false("fit" %in% js$get("active({})"))
+  expect_true(all(c("log_space", "similarity") %in% js$get("active({})")))
+  expect_true("fit" %in% js$get("active({ model: 'power' })"))
+  expect_false(any(c("log_space", "similarity", "compare", "n_draws") %in% js$get("active({ model: 'power' })")))
+  expect_true(all(c("compare", "n_draws", "p_adjust") %in% js$get("active({ groups: 'Sex' })")))
+  expect_false("n_draws" %in% js$get("active({ groups: 'Sex', compare: false })"))
+  expect_identical(js$get("Object.keys(stepArgs(decay, { model: 'linear', fit: 'glm' }))"), "model")
   expect_identical(js$get("plotLabel('prc')"), "Response curves")
 })

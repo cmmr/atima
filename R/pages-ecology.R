@@ -58,10 +58,14 @@ list(
 
   # Whether samples closer together are more alike: a Mantel correlogram of
   # the distances between communities against distance classes of the
-  # coordinates; optionally Moran's I of alpha diversity, and the spatial
-  # eigenvectors (dbMEM) of the sampling design. The coordinates are used
-  # as they are (Euclidean distances, as mieco does); longitudes and
-  # latitudes over a large area would need projecting first.
+  # coordinates; optionally the distance-decay relationship (how fast
+  # similarity falls with distance, its slope tested by permutation, and
+  # the slopes of groups compared), Moran's I of alpha diversity, and the
+  # spatial eigenvectors (dbMEM) of the sampling design. The coordinates
+  # are used as they are (Euclidean distances, as mieco does); longitudes
+  # and latitudes over a large area would need projecting first. Distance
+  # decay may also be over one numeric column (time, depth) in place of the
+  # coordinates.
   spatial = page(
     area   = "ecology",
     label  = "Spatial",
@@ -69,13 +73,15 @@ list(
     chain  = list(
       dist  = step("beta_div", defaults = list(metric = "bray"), hide = c("pairs", "clust"), title = "Distances"),
       corr  = step("mantel_correlogram", dm = "dist", title = "Mantel correlogram"),
+      decay = step("distance_decay", dm = "dist", optional = TRUE, title = "Distance decay",
+                   table = c("fits", "comparisons", "pairs")),
       alpha = step("alpha_div", defaults = list(metric = "shannon"), title = "Alpha diversity"),
       moran = step("moran_i", x = "alpha", hide = "x", fixed = list(space = coords), optional = TRUE,
                    title = "Moran's I of alpha diversity"),
       mem   = step("dbmem", fixed = list(space = coords), optional = TRUE, title = "Spatial eigenvectors") ),
     result = "corr",
-    draw   = c("corr", "moran", "mem"),
-    wired  = list(y = coords),
+    draw   = c("corr", "decay", "moran", "mem"),
+    wired  = list(y = coords, space = coords),
     plot_defaults = list(mem = list(coords = coords)),
     aspect = 1.4 ),
 
