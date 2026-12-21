@@ -1933,8 +1933,6 @@ step_call <- function (step, given, wired, data, ctx, state = list()) {
 }
 
 
-#' One step's part of `check_page_request()`.
-#'
 #' `mieco::mieco_resolve()` of a call of a step's function; or, where
 #' mieco refuses an argument of the method that a wrapper passes on in its
 #' `...`, of the method's own function, without the wrapper's selector.
@@ -1975,6 +1973,8 @@ resolve_call <- function (fn, own, args, data, ...) {
 }
 
 
+#' One step's part of `check_page_request()`.
+#'
 #' Every problem `mieco::mieco_resolve()` finds is what the controls still
 #' need (`R/needs.R`), not an error: an argument the page shows that has no
 #' value, a setting mieco refuses, a need of the data (two groups for a
