@@ -262,22 +262,24 @@ name.
 | **Longitudinal** | Volatility | `volatility()`, `first_differences()`, `first_distances()` | `subject`, `time` |
 | | Feature volatility | `feature_volatility()` | `subject`, `time` |
 | | Response curves | `principal_response_curves()` | `time`, `group` |
+| | Dysbiosis score | `dysbiosis_score()` (+ `alpha_test()`) | |
 | **Associations** | Network | `feature_assoc()` (9 methods) + `assoc_network()` | |
 | | Pairs | `assoc_pairs()` | |
 | | Network properties | robustness, vulnerability, cohesion, compare, diff | |
-| **Prediction** | Random forest | `random_forest()` | `group` or a numeric column |
+| **Prediction** | Random forest | `random_forest()` (ROC and precision-recall curves) | `group` or a numeric column |
 | | Log-ratio signature | `coda_lasso()`, `coda_lasso_pairwise()` | |
 | **Ecology** | Assembly | `neutral_model()`, `assembly_processes()`, `mpd_ses()`, `mntd_ses()` | a tree for some |
 | | Niche breadth | `niche_breadth()`, `niche_breadth_test()` | |
 | | Nestedness | `nodf()`, `nodf_test()` | |
 | | Thresholds ("Threshold indicator taxa (TITAN)") | `titan()` | a numeric column |
-| | Spatial | `geo_dist()`, `moran_i()`, `dbmem()`, `mantel_correlogram()` | coordinates |
+| | Spatial | `geo_dist()`, `moran_i()`, `dbmem()`, `mantel_correlogram()`, `distance_decay()` | coordinates |
 | | Source tracking | `sourcetracker()` | `source` / `sink` |
 | **Planning** | Power | `alpha_power()`, `permanova_power()`, `composition_power()` | |
 
-37 pages (36 in the first build; Thresholds was added on 2026-12-17).
-Left for later, because each needs a second table that a
-project doesn't have yet: `diablo()`, `cross_assoc()`, `procrustes()`.
+38 pages (36 in the first build; Thresholds was added on 2026-12-17, the
+Dysbiosis score on 2026-12-21). Left for later, because each needs a
+second table that a project doesn't have yet: `diablo()`, `cross_assoc()`,
+`procrustes()`.
 
 ### Dropped
 
@@ -2206,3 +2208,55 @@ most of the gaps atima had worked around (the list sent to mieco, items
   page ticks the test's "Pairwise" too (`pairsFor()`), so that the request
   says what ran; a request without the pairs (an AI app's) gets mieco's
   need, which says to run them.
+
+- **2026-12-21, the dysbiosis score, distance decay and precision-recall
+  curves (mieco `dysbiosis_score()`, `distance_decay()`, `plot_pr()`).**
+  Written first against an older `main` (`2638d02`) and brought onto this
+  one; where `main` had meanwhile done the same, its way was kept: the
+  editor of mieco's `levels` controls (`controls.js`, `S.levelsOf()`) is
+  the one that was already here, so the earlier copy of it is gone.
+  (1) **Dysbiosis score** (`dysbiosis`, area Longitudinal; 38 pages now):
+  distances (`beta_div()`, Bray-Curtis), then `dysbiosis_score()`, then,
+  switched off until wanted, `alpha_test()` of the scores (kinds
+  `dysbiosis_score` and `alpha`, so every alpha test takes them). Wired:
+  `groups` and `subjects` from the roles, and `random` from the subject
+  role, so a model test has the subjects as a random intercept. The
+  `control` role (blanks) is another thing, so the control group is not
+  wired: it is required, has no default, and until it is chosen the page
+  says where the figure would be "Choose a value under 'Control group' in
+  the Dysbiosis score box." (a missing `levels` control's need, one value
+  or several, `need_entry()`). The page needs no role: it is for
+  case-control studies, over time or not. The scores do not feed the Alpha
+  diversity page; the test here is the same `alpha_test()` with the same
+  controls, its `groups` from the group role.
+  (2) **Distance decay**, an optional step of Spatial (`decay`), on the
+  page's distances between communities and between places: the
+  great-circle distances of `geo_dist()` that the correlogram, Moran's I
+  and dbMEM use (`space = geo`, hidden), so the slope is per kilometre. An
+  earlier version took the coordinates as plane coordinates, or one
+  numeric column (a time, a depth); the second is left for a page of its
+  own, if wanted, since Spatial is about places. mieco puts `when` on `fit`
+  (not the linear model), `log_space` and `similarity` (the linear model
+  only), `compare`, `n_draws` and `p_adjust` (with groups); the browser
+  sends only the controls in force. mieco's rules that forbid a value
+  (`fit = "glm"` with the linear model, `log_space` with the power model)
+  are `mieco_check()` input errors, so a request that sends them (an app,
+  an old address) is answered with a need on that control; zero
+  similarities under a least-squares power or exponential model are found
+  when it runs and come back as a need in mieco's words ("Use fit =
+  "glm" ..."). Tables: `fits`, `comparisons` (with groups) and `pairs`.
+  (3) **Parts that depend on the result.** `step(table = )` may name parts
+  a result has only for some arguments: `step_frames()` leaves out those
+  `result_parts()` does not list (a forest of a number has no curves,
+  distance decay without groups no comparisons).
+  (4) **Precision-recall curves.** Random forest and Log-ratio signature
+  offer mieco's `pr` plot wherever the result has it (groups;
+  cross-validated binomial lasso), labelled "Precision-recall"
+  (`plotLabel()`). Random forest's tables are importance, performance
+  (with `auprc`, or `auprc_macro` and `auprc_micro`), `roc` and `pr`. A ROC
+  or precision-recall curve asked for by name of a model that predicts a
+  number is answered with a need on the outcome (`plot_need_classes()`),
+  not drawn as another figure (the rule that a page whose controls cannot
+  make the figure says what to change). `predict-outcome` gains a last
+  step (number 6, for an outcome of groups): the forest's precision-recall
+  curve, appended so that saved progress keeps its step numbers.

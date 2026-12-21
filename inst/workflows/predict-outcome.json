@@ -3,7 +3,7 @@
   "order": 5,
   "title": "Predict an outcome from the microbiome",
   "question": "Can the microbiome tell samples apart by an outcome, and which taxa carry the signal?",
-  "description": "For an outcome measured on every sample, such as case or control, a disease status, or a number like body mass index. It trains a random forest to predict the outcome from the genera, measures how well it does on samples it was not trained on, ranks the genera it relies on, and, if you want, finds a short signature of genus ratios that predicts the outcome. You end up with the accuracy of the prediction, the important genera and the signature, each with its Methods paragraph and R code.",
+  "description": "For an outcome measured on every sample, such as case or control, a disease status, or a number like body mass index. It trains a random forest to predict the outcome from the genera, measures how well it does on samples it was not trained on, ranks the genera it relies on, and, if you want, finds a short signature of genus ratios that predicts the outcome. For an outcome of groups it also checks how many of the samples the forest flags are right, which matters when one group is rare. You end up with the accuracy of the prediction, the important genera and the signature, each with its Methods paragraph and R code.",
   "requires": {
     "columns": [
       { "class": "any", "says": "a column with the outcome to predict" }
@@ -71,6 +71,17 @@
         "steps": { "lasso": { "y": { "answer": "outcome" }, "n_folds": 5 } },
         "plot": { "step": "lasso", "type": "signature" },
         "preparation": { "rank": [ "Order", "Class", "Family", "Genus" ] }
+      }
+    },
+    {
+      "page": "random-forest",
+      "title": "Of the samples it flags, how many are right?",
+      "when": { "answers": { "outcome": "categorical" } },
+      "say": "The precision-recall curve shows what the ROC curve can hide when one outcome is much rarer than the others: of the samples the forest assigns to an outcome, how many truly have it (precision), against how many of the samples with that outcome it finds (recall). The dashed line is the share of samples with that outcome, which is what guessing gives. The area under the curve (average precision, AUPRC) is in the legend and in the Table tab; well above the dashed line says the forest finds the rarer outcome too, not only the common one.",
+      "preset": {
+        "steps": { "rf": { "y": { "answer": "outcome" } } },
+        "plot": { "step": "rf", "type": "pr" },
+        "preparation": { "rank": [ "Genus", "Family", "Order" ] }
       }
     }
   ]

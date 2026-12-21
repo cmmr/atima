@@ -367,6 +367,29 @@ plot_descriptions <- list(
       "The ticks on the right are features: multiply a feature's weight by a treatment's value to see how that feature",
       "changed relative to the control. Lines that drift away from 0 over time show a growing effect of treatment.") ),
 
+  dysbiosis = list(
+    `score/box` = paste(
+      "Each box shows the dysbiosis scores of the samples in one group[ of {groups}], the controls[ ({control})] first: a",
+      "sample's score is how far its community is, at the median, from those of the controls[ ({metric})]. The dashed line",
+      "is the cut-off, the 90th percentile of the controls' own scores: samples above it are called dysbiotic, and the",
+      "subtitle counts them. A group whose box sits above the line has communities unlike any of the controls'."),
+    `test/box` = paste(
+      "Each box shows the dysbiosis scores of the samples in one group[ of {groups}]: the line in the box is the median,",
+      "the box holds the middle half of the samples, and the whiskers reach the rest but for outliers, drawn as points.",
+      "A bracket joins two groups that were compared, labelled with their p-value[ from the {test}]; a p-value of 0.05 or",
+      "less is usually read as a real difference."),
+    `test/forest` = paste(
+      "Each row is a pair of groups[ of {groups}], with a point at how much their dysbiosis scores differ and a bar over the",
+      "range that difference plausibly lies in (its confidence interval). A bar that does not cross zero, drawn filled,",
+      "marks a pair that differs at p = 0.05 or less."),
+    `test/scatter` = paste(
+      "Each point is a sample, placed by its dysbiosis score (up) and its value[ of {groups}] (across). The subtitle gives",
+      "the correlation and its p-value: near 0 means no trend, near 1 or -1 a strong one."),
+    `test/curve` = paste(
+      "Each point is a sample, placed by its dysbiosis score (up) and its value[ of {groups}] (across). The line is the",
+      "trend fitted through the samples, which may bend where they call for it, with a band for the range it plausibly lies",
+      "in. If a level line would fit inside the band, there may be no trend at all.") ),
+
   network = list(
     `net/network` = paste(
       "Each node is a feature, and each line an association between two of them[ by {method}]: red for positive, blue for",
@@ -408,6 +431,12 @@ plot_descriptions <- list(
       "How well the forest tells the classes apart: each curve trades true positives (up) against false positives (across) as",
       "the threshold changes. A curve hugging the top left corner is a good classifier; the diagonal is guessing. The AUC in",
       "the legend sums it up: 1 is perfect, 0.5 is chance."),
+    `rf/pr` = paste(
+      "Of the samples the forest assigns to a class, how many truly belong to it (precision, up), against how many of that",
+      "class's samples it finds (recall, across), as the threshold changes. The dashed line is the class's share of the",
+      "samples, which is what guessing gives. A curve that stays high to the right finds the class without many false",
+      "alarms; this matters most for a rare class, where a ROC curve can look good while most of the samples flagged are",
+      "wrong. The area under the curve (average precision) is in the legend."),
     `rf/heatmap` = paste(
       "The confusion matrix: each row is a true class and each column a predicted one, the share of the row's samples in",
       "each cell. A good classifier has a dark diagonal; dark cells off it show the classes it confuses."),
@@ -429,6 +458,11 @@ plot_descriptions <- list(
     `lasso/cv` = paste(
       "The cross-validated error (up) for each penalty (across), with error bars; the marked penalty was chosen. A clear",
       "dip shows a penalty that balances fit and simplicity."),
+    `lasso/pr` = paste(
+      "Of the samples the signature calls the second outcome, how many truly have it (precision, up), against",
+      "how many of the samples with that outcome it finds (recall, across), from predictions made without each sample in",
+      "training. The dashed line is that outcome's share of the samples, which is what guessing gives; the higher the curve",
+      "stays above it, the better. The area under the curve (average precision) is in the legend."),
     `pairwise/signature` = paste(
       "Left, the features in the signature built from pairs of features: positive weights (red) form the top of a log ratio",
       "and negative weights (blue) its bottom. Right, the signature's score for each sample by outcome: scores that separate",
@@ -438,7 +472,12 @@ plot_descriptions <- list(
       "appear early and stay large are the most robust parts of the signature."),
     `pairwise/cv` = paste(
       "The cross-validated error (up) for each penalty (across), with error bars; the marked penalty was chosen. A clear",
-      "dip shows a penalty that balances fit and simplicity.") ),
+      "dip shows a penalty that balances fit and simplicity."),
+    `pairwise/pr` = paste(
+      "Of the samples the signature built from pairs of features calls the second outcome, how many truly have it",
+      "(precision, up), against how many of the samples with that outcome it finds (recall, across), from predictions made",
+      "without each sample in training. The dashed line is that outcome's share of the samples, which is what guessing",
+      "gives; the higher the curve stays above it, the better. The area under the curve (average precision) is in the legend.") ),
 
   assembly = list(
     `neutral/neutral` = paste(
@@ -500,6 +539,12 @@ plot_descriptions <- list(
       "peak with a short bar suggests a threshold; a flat or ragged line, or a long bar, a gradual change or none.") ),
 
   spatial = list(
+    `decay/scatter` = paste(
+      "Each point is a pair of samples: how alike their communities are (up) against how far apart they were taken, in",
+      "kilometres (across)[, one color and line per group of {groups}]. The line is the fitted decay[ ({model} model)]: the",
+      "steeper it falls, the faster communities change with distance, and the subtitle gives its slope and p-value. A flat",
+      "line means distance does not matter; many pairs at the same distance (samples from one place) can make a slope look",
+      "stronger than it is."),
     `corr/correlogram` = paste(
       "The correlation between community differences and distance (up) for samples at each distance apart, in kilometres (across); filled",
       "squares are significant. Positive values at short distances mean nearby samples are alike; the distance where it falls",

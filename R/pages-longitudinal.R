@@ -3,7 +3,9 @@
 #
 # Each needs to know which column holds the subject a sample came from and
 # its time point (the roles `subject` and `time`), or, for the response
-# curves, the time point and the treatment (`group`).
+# curves, the time point and the treatment (`group`). The dysbiosis score
+# needs neither: it compares every sample with the control group of a
+# case-control study, over time or not.
 #______________________________________________________________________________
 
 
@@ -57,5 +59,24 @@ list(
       prc = step("principal_response_curves", title = "Principal response curves", table = c("coefficients", "test")) ),
     result = "prc",
     wired  = list(treatment = role("group"), time = role("time")),
-    aspect = 1.4 ) )
+    aspect = 1.4 ),
+
+  # How far each sample's community is from those of the control group
+  # (Lloyd-Price et al.'s dysbiosis score: the median distance to the
+  # controls, leaving out the controls of the sample's own subject), and
+  # which samples are further than most controls are (dysbiotic). The
+  # scores are a value per sample, as alpha diversity is, so they can be
+  # tested between groups, or over time with the subjects as a random
+  # effect, by the tests of alpha diversity.
+  dysbiosis = page(
+    area   = "longitudinal",
+    label  = "Dysbiosis score",
+    chain  = list(
+      dist  = step("beta_div", defaults = list(metric = "bray"), hide = c("pairs", "clust"), title = "Distances"),
+      score = step("dysbiosis_score", dm = "dist", title = "Dysbiosis score", labels = list(control = "Control group")),
+      test  = step("alpha_test", x = "score", optional = TRUE, title = "Test", defaults = list(test = "alpha_kruskal")) ),
+    result = "score",
+    draw   = c("score", "test"),
+    wired  = list(groups = role("group"), subjects = role("subject"), random = role("subject")),
+    aspect = 1.25 ) )
 }

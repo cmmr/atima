@@ -209,6 +209,9 @@ work_page_run <- function (ctx, file, out_dir, page, def, request, state, image,
   warnings <- c(warnings, plot[['note']])
   idle <- list()
   if (!draws) {
+    s    <- request[['steps']][[step]]
+    need <- plot_need(plot, results[[step]], step_shown(def[['chain']][[step]], s[['fn']], s[['own']]))
+    if (!is.null(need)) stop(needs_condition(list(need_entry(def, step, need))))
     plot     <- result_plot(plot, results[[step]], request[['steps']][[step]][['fn']])
     warnings <- c(warnings, attr(plot, "note"))
     idle     <- rejudge_plot(plot, known, results[[step]])
@@ -765,6 +768,35 @@ result_plot <- function (plot, result, fn) {
 }
 
 
+#' A plot asked for by name that its result cannot have, where another
+#' figure in its place (`result_plot()`) would hide what to change: what to
+#' change, as a need (the owner's rule for controls that cannot make the
+#' figure asked for).
+#'
+#'  * A ROC or precision-recall curve of a model that predicts a number: a
+#'    random forest of a number (`type` "regression") or a lasso of a number
+#'    (`family` "gaussian") has none.
+#'
+#' @param shown  The step's controls, so that the control to change is named
+#'               when it is one of them.
+#' @return `list(param, message)` for `need_entry()`, or `NULL`.
+#' @noRd
+plot_need <- function (plot, result, shown = character(0)) {
+  type <- plot[['type']]
+  own  <- as.character(unlist(attr(result, ".mieco")[['plots']]))
+  if (!isTRUE(plot[['chosen']]) || !is_scalar_character(type) || type %in% own) return (NULL)
+
+  curves <- c(roc = "ROC curves", pr = "Precision-recall curves")
+  if (type %in% names(curves) &&
+      (identical(attr(result, "type"), "regression") || identical(attr(result, "family"), "gaussian")))
+    return (list(
+      param   = if ("y" %in% shown) "y",
+      message = sprintf("%s are drawn for an outcome of groups, and this model predicts a number. Choose a column of groups, or another figure", curves[[type]]) ))
+
+  NULL
+}
+
+
 #' The plots a result has, in the order of its tabs, its default first:
 #' mieco's order, but LEfSe's cladogram (a result tested on every clade,
 #' `lefse(taxonomy = )`) before its bars, as LEfSe draws it first.
@@ -976,12 +1008,16 @@ step_tables <- function (name, step, x, title, drawing = FALSE) {
 
 
 #' The whole tables of a step's result, for a download: `list(title, df)`
-#' for each table `step_tables()` shows.
+#' for each table `step_tables()` shows. A part named that this result does
+#' not have is left out (the curves of a random forest of a number, the
+#' comparisons of distance decay without groups): which parts a result has
+#' can depend on its arguments, as its plots do.
 #' @noRd
 step_frames <- function (step, x, title, drawing = FALSE) {
   parts <- step[['table']]
   if (isFALSE(parts)) return (list())
   if (is.null(parts)) return (list(list(title = title, df = result_frame(x))))
+  if (inherits(x, "mieco")) parts <- intersect(parts, mieco::result_parts(x))
   lapply(parts, function (part) list(df = result_frame(x, part),
     title = if (drawing && length(parts) == 1) title else paste0(title, ": ", gsub("_", " ", part, fixed = TRUE)) ))
 }

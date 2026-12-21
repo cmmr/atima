@@ -84,8 +84,10 @@ list(
 
   # Whether samples closer together are more alike: a Mantel correlogram of
   # the distances between communities against classes of the distances
-  # between their places; optionally Moran's I of alpha diversity, and the
-  # spatial eigenvectors (dbMEM) of the sampling design. The places are
+  # between their places; optionally the distance-decay relationship (how
+  # fast similarity falls with distance, its slope tested by permutation,
+  # and the slopes of groups compared), Moran's I of alpha diversity, and
+  # the spatial eigenvectors (dbMEM) of the sampling design. The places are
   # longitudes and latitudes, so the distances between them follow the
   # Earth's surface (`geo_dist()`), in kilometres.
   spatial = page(
@@ -96,12 +98,14 @@ list(
       dist  = step("beta_div", defaults = list(metric = "bray"), hide = c("pairs", "clust"), title = "Distances"),
       geo   = step("geo_dist", fixed = list(space = coords), hide = c("space", "radius", "units"), title = "Distances between places"),
       corr  = step("mantel_correlogram", dm = "dist", y = "geo", hide = "y", title = "Mantel correlogram"),
+      decay = step("distance_decay", dm = "dist", space = "geo", hide = "space", optional = TRUE, title = "Distance decay",
+                   table = c("fits", "comparisons", "pairs")),
       alpha = step("alpha_div", defaults = list(metric = "shannon"), title = "Alpha diversity"),
       moran = step("moran_i", x = "alpha", space = "geo", hide = c("x", "space"), optional = TRUE,
                    title = "Moran's I of alpha diversity"),
       mem   = step("dbmem", space = "geo", hide = "space", optional = TRUE, title = "Spatial eigenvectors") ),
     result = "corr",
-    draw   = c("corr", "moran", "mem"),
+    draw   = c("corr", "decay", "moran", "mem"),
     plot_defaults = list(mem = list(coords = coords)),
     aspect = 1.4 ),
 

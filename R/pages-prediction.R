@@ -10,13 +10,14 @@
 pages_prediction <- function () list(
 
   # A random forest, with cross-validated predictions: the features'
-  # importance, and how well it predicts (ROC curves and a confusion matrix
-  # for groups, predicted against observed values for a number).
+  # importance, and how well it predicts (ROC and precision-recall curves
+  # and a confusion matrix for groups, predicted against observed values
+  # for a number). The curves' tables are those of a forest of groups.
   `random-forest` = page(
     area   = "prediction",
     label  = "Random forest",
     chain  = list(
-      rf = step("random_forest", title = "Random forest", table = c("importance", "performance"), labels = list(y = "Outcome")) ),
+      rf = step("random_forest", title = "Random forest", table = c("importance", "performance", "roc", "pr"), labels = list(y = "Outcome")) ),
     result = "rf",
     wired  = list(y = role("group")),
     aspect = 1.25 ),
