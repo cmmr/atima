@@ -12,21 +12,40 @@ coords <- role(c("longitude", "latitude"))
 list(
 
   # What shapes the communities: Sloan's neutral model (which features are
-  # more or less frequent than chance dispersal predicts), and, with a
-  # tree, the phylogenetic null models (beta NTI and RC Bray, which
-  # attribute each pair of samples to a process; NRI and NTI of each
-  # sample).
+  # more or less frequent than chance dispersal predicts); how stochastic
+  # each group's assembly is against null tables (NST and MST, Ning et
+  # al.), with the groups compared by bootstrap; and, with a tree, the
+  # phylogenetic null models (beta NTI and RC Bray, which attribute each
+  # pair of samples to a process; NRI and NTI of each sample), after the
+  # check they rest on, the phylogenetic signal in the taxa's niche
+  # preferences (Stegen et al.: closely related taxa prefer similar
+  # environments, along the project's numeric columns). Both of the new
+  # steps can take minutes on large tables (`slow`): NST with the number of
+  # samples, the signal with the square of the number of taxa.
   assembly = page(
     area   = "ecology",
     label  = "Assembly",
     needs  = page_needs(data_type = "counts"),
     chain  = list(
       neutral   = step("neutral_model", title = "Neutral model"),
+      nst       = step("stochasticity_ratio", optional = TRUE, title = "Stochasticity ratio (NST)",
+                       table = c("groups", "pairs", "bootstrap", "comparisons"),
+                       slow = paste(
+                         "This can take minutes on a large table: about a minute for 200 samples and ten for 1,000, with",
+                         "1,000 null tables. Fewer null tables (Draws), or no comparison of the groups, make it quicker.")),
+      signal    = step("phylo_signal", optional = TRUE, needs = page_needs(tree = TRUE), title = "Phylogenetic signal",
+                       hide = c("taxa_dm", "breaks"), labels = list(formula = "Variables", n_classes = "Distance classes"),
+                       columns = list(formula = list(class = "numeric", none = "Every numeric column")),
+                       table = c("classes", "optima"),
+                       slow = paste(
+                         "Its time grows with the square of the number of taxa: about a second for 500 taxa and 15 for 2,000.",
+                         "On a large table, keep only the taxa found in a share of the samples (the Preparation's filter of the",
+                         "taxa), as papers do.")),
       processes = step("assembly_processes", optional = TRUE, needs = page_needs(tree = TRUE), title = "Assembly processes"),
       mpd       = step("mpd_ses", optional = TRUE, needs = page_needs(tree = TRUE), title = "Net relatedness (NRI)"),
       mntd      = step("mntd_ses", optional = TRUE, needs = page_needs(tree = TRUE), title = "Nearest taxon (NTI)") ),
     result = "neutral",
-    draw   = c("neutral", "processes", "mpd", "mntd"),
+    draw   = c("neutral", "nst", "signal", "processes", "mpd", "mntd"),
     wired  = list(groups = role("group")),
     aspect = 1.25 ),
 

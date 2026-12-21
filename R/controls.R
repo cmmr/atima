@@ -182,6 +182,9 @@ present_params <- function (params, sel = NULL, method = FALSE) {
     if (is.list(p[['choices']]))
       p[['choices']] <- lapply(p[['choices']], function (ch)
         if (is.list(ch) && !is.null(ch[['id']])) c(ch, list(short = choice_short(ch[['id']], ch[['name']]))) else ch)
+    # The words a number also takes, by their names (`choice_word_labels`).
+    words <- if (isTRUE(p[['type']] %in% c("number", "integer"))) intersect(as.character(unlist(p[['choices']])), names(choice_word_labels))
+    if (length(words) > 0) p[['word_labels']] <- as.list(choice_word_labels[words])
     params[[name]] <- p
   }
   params
@@ -301,6 +304,11 @@ choice_short_names <- c(
   goods_coverage = "Good's coverage", dominance = "Simpson dominance", pielou = "Pielou",
   # Zero replacements
   mult = "Multiplicative", czm = "CZM", gbm = "GBM", sq = "SQ", bl = "Bayes-Laplace" )
+
+
+# What a word that a number control also takes is called beside its box:
+# `assoc_network()`'s threshold "rmt", the cutoff random matrix theory finds.
+choice_word_labels <- c(rmt = "RMT")
 
 
 #' A choice's short name: from `choice_short_names`, else from its name, of

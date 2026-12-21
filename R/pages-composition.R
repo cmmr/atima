@@ -31,7 +31,13 @@ pages_composition <- function () list(
 
   # The features present in most samples, overall or in each group; and,
   # optionally, how much of each sample the core of all samples makes up
-  # (`core_abundance()`, so without its groups), tested between the groups.
+  # (`core_abundance()`, so without its groups), tested between the groups;
+  # and, optionally, Shade & Stopnisek's abundance-occupancy core: the
+  # features ranked by occupancy (within the groups, with groups), and the
+  # core the top ones up to the last that adds enough to the mean
+  # Bray-Curtis dissimilarity between samples. mieco's figure can draw a
+  # neutral model's fit over it (`plot_occurrence(neutral = )`), but a
+  # page's plot takes no other step's result, so it is drawn without.
   core = page(
     area   = "composition",
     label  = "Core features",
@@ -39,9 +45,10 @@ pages_composition <- function () list(
       core      = step("core_features"),
       abundance = step("core_abundance", title = "Core abundance", fixed = list(groups = NULL), omit = "data"),
       test      = step("alpha_test", x = "abundance", title = "Core abundance between groups", optional = TRUE,
-                       defaults = list(test = "alpha_kruskal")) ),
+                       defaults = list(test = "alpha_kruskal")),
+      occupancy = step("core_occupancy", optional = TRUE, title = "Abundance-occupancy core", table = c("features", "curve")) ),
     result = "core",
-    draw   = c("core", "test"),
+    draw   = c("core", "test", "occupancy"),
     wired  = list(groups = role("group")),
     aspect = 1.4 ),
 

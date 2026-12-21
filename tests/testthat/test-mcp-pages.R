@@ -360,6 +360,50 @@ test_that("hierarchical partitioning and percentile normalization are tools' pag
 })
 
 
+test_that("stochasticity ratios, phylogenetic signal, the abundance-occupancy core and network null models are tools' pages like the others", {
+
+  mcp <- local_mcp()
+
+  # Assembly: the steps are described with their word on time, and run.
+  page   <- mcp$call("describe_page", list(project = "hmp50", page = "assembly"))$structuredContent$page
+  steps  <- stats::setNames(page$steps, vapply(page$steps, `[[`, "", "name"))
+  expect_match(steps$nst$slow, "minutes", fixed = TRUE)
+  expect_identical(Filter(function (p) p$name == "formula", steps$signal$params)[[1]]$type, "columns")
+  out <- mcp$call("run_page", list(project = "hmp50", page = "assembly", request = list(
+    steps = list(nst = list(groups = "Body Site", n_draws = 50, n_bootstraps = 49), signal = list(formula = list("Age"), permutations = 19)),
+    plot = list(step = "nst", type = "box"))))
+  expect_false(out$isError)
+  expect_identical(out$content[[1]]$type, "image")
+  data <- out$structuredContent
+  expect_identical(data$plot, list(step = "nst", type = "box"))
+  expect_true(any(vapply(data$tables, function (t) grepl("comparisons$", t$title), logical(1))))
+  expect_true(any(vapply(data$tables, function (t) grepl("optima$", t$title), logical(1))))
+  expect_match(data$code, "<- stochasticity_ratio(", fixed = TRUE)
+  expect_match(data$code, "<- phylo_signal(biom,", fixed = TRUE)
+  # No comparison, no box plot: what to change, as in the browser.
+  needs <- mcp$call("run_page", list(project = "hmp50", page = "assembly", request = list(
+    steps = list(nst = list(n_draws = 50, compare = FALSE)), plot = list(step = "nst", type = "box"))))$structuredContent$needs
+  expect_identical(needs[[1]][c("step", "param")], list(step = "nst", param = "compare"))
+
+  # Core features: the abundance-occupancy core.
+  out <- mcp$call("run_page", list(project = "hmp50", page = "core", request = list(
+    steps = list(occupancy = list(groups = "Body Site")), plot = list(step = "occupancy", type = "curve"))))$structuredContent
+  expect_identical(out$plot, list(step = "occupancy", type = "curve"))
+  expect_match(out$code, "<- core_occupancy(", fixed = TRUE)
+
+  # Network: the RMT threshold and its scan; Network properties: random networks.
+  out <- mcp$call("run_page", list(project = "hmp50", page = "network", request = list(
+    steps = list(net = list(threshold = "rmt"), rmt = list()), plot = list(step = "rmt", type = "histogram"))))$structuredContent
+  expect_identical(out$plot, list(step = "rmt", type = "histogram"))
+  expect_match(out$code, "threshold = \"rmt\"", fixed = TRUE)
+  out <- mcp$call("run_page", list(project = "hmp50", page = "network-properties", request = list(
+    steps = list(robust = list(n_draws = 10), random = list(n_random = 10)), plot = list(step = "random"))))$structuredContent
+  expect_identical(out$plot, list(step = "random", type = "null"))
+  expect_true(any(vapply(out$tables, function (t) grepl("small-world coefficient \\(sigma\\)$", t$title), logical(1))))
+  expect_match(out$code, "<- assoc_network_random(net, n_random = 10)", fixed = TRUE)
+})
+
+
 test_that("a page run is noted in the caller's working copy, which Save writes into the project", {
 
   mcp <- local_mcp()

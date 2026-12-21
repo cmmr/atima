@@ -106,6 +106,16 @@ page_areas <- list(
 #'                  table's title ends with (`c(kept = "features kept")`,
 #'                  a matrix of `percentile_norm()`'s). A result without the
 #'                  attribute (another method's) has no such table.
+#' @param columns   Model arguments offered as a choice of metadata columns
+#'                  rather than a formula, by argument name: the class of
+#'                  column they take, and what choosing none does
+#'                  (`list(formula = list(class = "numeric", none = "Every
+#'                  numeric column"))`, `phylo_signal()`'s variables, which
+#'                  mieco takes as column names too).
+#' @param slow      A sentence for a step that can take minutes on a large
+#'                  table: how its time grows, and what makes it quicker.
+#'                  Its box shows it while the step is on, and so does the
+#'                  figure's box while the result is calculated.
 #' @param unavailable  A function of a method's registry row that says why
 #'                  the step's function cannot run that method, or `NULL`
 #'                  if it can: such a method is shown, disabled, with the
@@ -132,12 +142,14 @@ page_areas <- list(
 #' @noRd
 step <- function (fn, ..., optional = FALSE, defaults = list(), fixed = list(), hide = character(0), on = FALSE,
                   title = NULL, needs = page_needs(), only = NULL, labels = list(), omit = character(0),
-                  table = NULL, attrs = NULL, unavailable = NULL, defaults_from = NULL) {
+                  table = NULL, attrs = NULL, columns = list(), slow = NULL, unavailable = NULL, defaults_from = NULL) {
   stopifnot(is.character(fn), length(fn) >= 1)
   stopifnot(all(fn %in% getNamespaceExports("mieco")))
   stopifnot(is.null(title) || is_scalar_character(title), is.null(only) || is.character(only))
   stopifnot(is.list(labels), is.character(omit), is.null(table) || isFALSE(table) || (is.character(table) && length(table) >= 1))
   stopifnot(is.null(attrs) || (is.character(attrs) && !is.null(names(attrs)) && all(nzchar(names(attrs)))))
+  stopifnot(is.list(columns), all(vapply(columns, function (x) is_scalar_character(x[['class']]) && is_scalar_character(x[['none']]), logical(1))))
+  stopifnot(is.null(slow) || is_scalar_character(slow))
   stopifnot(is.null(unavailable) || is.function(unavailable), is.null(defaults_from) || inherits(defaults_from, "page_from_result"))
   if (length(fn) > 1) {
     sels <- lapply(fn, selector_of)
@@ -160,6 +172,8 @@ step <- function (fn, ..., optional = FALSE, defaults = list(), fixed = list(), 
     omit     = omit,
     table    = table,
     attrs    = attrs,
+    columns  = columns,
+    slow     = slow,
     unavailable   = unavailable,
     defaults_from = defaults_from ))
 }

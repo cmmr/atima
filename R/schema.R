@@ -719,6 +719,7 @@ step_schema <- function (name, step, ctx, wired, call = NULL) {
     params   = unname(params),
     methods  = methods )
   out[['title']] <- step[['title']]
+  out[['slow']]  <- step[['slow']]
   out
 }
 
@@ -774,7 +775,27 @@ vary_settings <- function (params, choice) {
 step_params <- function (step, fn, exclude = character(0)) {
   params <- offered_params(mieco_entry(fn)[['params']], c(step[['hide']], names(step[['fixed']]), exclude), fn)
   params <- relabel_params(params, step[['labels']])
+  params <- column_params(params, step[['columns']])
   derived_params(step, params)
+}
+
+
+#' Model arguments a step offers as a choice of metadata columns
+#' (`step(columns = )`): mieco takes their names as the model's variables
+#' (`phylo_signal(formula = c("pH", "Depth"))`). The control is one of
+#' columns of the class given, and says what choosing none does (`none`).
+#' @noRd
+column_params <- function (params, columns) {
+  for (arg in intersect(names(params), names(columns))) {
+    p <- params[[arg]]
+    stopifnot(identical(p[['type']], "model"))
+    p[['type']]  <- "columns"
+    p[['class']] <- columns[[arg]][['class']]
+    p[['none']]  <- columns[[arg]][['none']]
+    p[['model']] <- NULL
+    params[[arg]] <- p
+  }
+  params
 }
 
 
@@ -1513,8 +1534,12 @@ check_page_request <- function (id, request, summary, state) {
       chosen      = chosen ),
     # A rank of atima's choosing gives way to the features themselves where
     # a step needs the tree's tips (UniFrac, Faith's PD, ...): a table summed
-    # to a rank has no tree.
-    if (isTRUE(attr(x[['prep_state']], "rank_auto")) && request_needs_tree(c(out[needed], list(plot))))
+    # to a rank has no tree. So does a step the page says needs the tree
+    # (`step(needs = page_needs(tree = TRUE))`), where mieco's description
+    # does not say so, since another argument could stand for it
+    # (`phylo_signal()`'s `taxa_dm`, which no page offers).
+    if (isTRUE(attr(x[['prep_state']], "rank_auto")) &&
+        (request_needs_tree(c(out[needed], list(plot))) || any(vapply(needed, function (name) isTRUE(def[['chain']][[name]][['needs']][['tree']]), logical(1)))))
       list(tree_rank = TRUE) )
 }
 
@@ -1761,6 +1786,15 @@ step_call <- function (step, given, wired, data, ctx, state = list()) {
   given  <- renamed_args(given, unique(unlist(lapply(step[['fn']], function (f) names(formals(getExportedValue("mieco", f)))))))
   # A switch is not mieco's to judge: atima passes it (`check_step()`).
   given  <- given[setdiff(names(given), switch_names())]
+  # A model offered as a choice of columns (`step(columns)`) is a model of
+  # their terms (mieco's parts of a model, which `mieco_resolve()` takes
+  # where the names alone are refused, although the function takes them).
+  # A formula's text (an app's) is left as it is.
+  for (arg in intersect(names(given), names(step[['columns']]))) {
+    v <- given[[arg]]
+    if ((is.list(v) && is.null(names(v))) || (is.character(v) && !any(grepl("~", v, fixed = TRUE))))
+      given[arg] <- list(if (length(v) > 0) list(terms = as.character(unlist(v))))
+  }
   hidden <- intersect(names(given), c(page_hidden, step[['hide']], names(step[['fixed']])))
   if (length(hidden) > 0) stop("`", hidden[[1]], "` is not an argument this page offers")
 

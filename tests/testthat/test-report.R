@@ -506,3 +506,46 @@ test_that("the Report keeps hierarchical partitioning and percentile normalizati
   expect_true(any(grepl("^tables/01-what-explains-it-.*commonalities", files)))
   expect_true(any(grepl("^tables/02-batch-effects-.*kept-in-each-batch", files)))
 })
+
+
+test_that("the Report keeps stochasticity ratios, phylogenetic signal, the abundance-occupancy core and network null models as any other result", {
+
+  op   <- local_r5_project(roles = list(group = list("Body Site")))
+  reqs <- list(
+    assembly = list(steps = list(nst = list(n_draws = 50, n_bootstraps = 49), signal = list(formula = list("Age", "BMI"), permutations = 19)),
+                    plot = list(step = "nst", type = "box")),
+    core     = list(steps = list(occupancy = list()), plot = list(step = "occupancy")),
+    network  = list(steps = list(net = list(threshold = "rmt"), rmt = list()), plot = list(step = "rmt")),
+    `network-properties` = list(steps = list(robust = list(n_draws = 10), random = list(n_random = 10)), plot = list(step = "random")) )
+  for (page in names(reqs)) {
+    r <- J(op$post("/api/page/run", list(page = page, request = reqs[[page]])))
+    expect_null(r$needs, info = page)
+    J(op$post("/api/report/keep", list(page = page, request = reqs[[page]], visit_id = r$visit_id)))
+  }
+
+  v <- J(op$post("/api/report/view", list()))
+  expect_identical(vapply(v$items, `[[`, "", "page"), names(reqs))
+  for (it in v$items) expect_true(file.exists(file.path(op$temp, basename(it$image_url))), info = it$page)
+  refs <- unlist(v$methods$references)
+  for (who in c("^Ning", "^Stegen", "^Shade", "^Deng", "^Maslov")) expect_true(any(grepl(who, refs)), info = who)
+  expect_identical(anyDuplicated(refs), 0L)
+  expect_match(v$methods$text, "stochasticity ratios", fixed = TRUE)
+  expect_match(v$methods$text, "random matrix theory", fixed = TRUE)
+
+  # One script makes them all again, and the zip has every table.
+  for (call in c("stochasticity_ratio(", "phylo_signal(", "core_occupancy(", "assoc_rmt(", "assoc_network_random(",
+                 "plot_box(nst)", "plot_occurrence(occupancy)", "plot_curve(rmt)", "plot_null(random)"))
+    expect_match(v$code, call, fixed = TRUE)
+  z   <- J(op$post("/api/report/download", list(format = "zip")))
+  dir <- withr::local_tempdir()
+  zip::unzip(file.path(op$temp, basename(z$download_url)), exdir = dir)
+  env <- r5_eval_code(op, paste(readLines(file.path(dir, "report.R")), collapse = "\n"))
+  expect_true(all(c("nst", "signal", "occupancy", "rmt", "random") %in% ls(env)))
+  files <- zip::zip_list(file.path(op$temp, basename(z$download_url)))$filename
+  expect_true(any(grepl("^tables/01-assembly-.*comparisons", files)))
+  expect_true(any(grepl("^tables/01-assembly-.*optima", files)))
+  expect_true(any(grepl("^tables/02-core-features-.*curve", files)))
+  # Robustness, the random networks and sigma (whose long title the file's
+  # name cuts short).
+  expect_identical(sum(grepl("^tables/04-network-properties-", files)), 3L)
+})
