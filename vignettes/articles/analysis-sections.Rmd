@@ -17,7 +17,9 @@ sequenced and where to rarefy (Rarefaction), how many zeros the table
 has (Zeros), which taxa look like contamination (Contaminants, which
 needs negative controls or DNA concentrations), and whether samples
 differ by batch, and the table with the batch effect removed (Batch
-effects, which needs the Batch role).
+effects, which needs the Batch role; for case-control studies pooled
+from several batches, percentile normalization against each batch's
+controls).
 
 **Composition**: what the samples are made of. The most abundant taxa per
 sample or group (Stacked bars, Heat map), taxa found in most samples
@@ -33,7 +35,9 @@ taxa a sample or group would reach (Richness estimates).
 of the samples (Ordination, with arrows for the taxa that change along
 its axes, or contours of a numeric column such as age or pH), the distances themselves (Distances), tests
 of whether groups differ (Group tests, with PERMANOVA), which metadata
-explain the differences (What explains it), how much of a difference
+explain the differences (What explains it, with how much each set of
+them explains alone and together: a Venn diagram, or each set's share by
+hierarchical partitioning), how much of a difference
 comes from taxa replacing each other and how much from one community
 being a subset of another (Turnover), which taxa drive a
 difference (What drives it) and whether two distance matrices agree
@@ -46,9 +50,11 @@ ratios of taxa, which do not depend on the total (Log ratios).
 
 **Longitudinal**: samples followed over time. How much each subject's
 community changes (Volatility), which taxa change most (Feature
-volatility), and how groups diverge over time (Response curves). The
-volatility pages need the Subject and Time roles; Response curves need
-Time and Sample groups.
+volatility), how groups diverge over time (Response curves), and how far
+each sample's community is from those of a control group (Dysbiosis
+score). The volatility pages need the Subject and Time roles; Response
+curves need Time and Sample groups; the Dysbiosis score needs neither,
+only a column of groups, one of which is the controls.
 
 **Associations**: which taxa occur together. A network of the taxa
 (Network), the pairs of taxa whose association passes a threshold (Pairs) and
@@ -56,7 +62,7 @@ the properties of a network, such as how connected it is (Network
 properties).
 
 **Prediction**: can the community predict a group or a value? Random
-forests (Random forest), and a small set of log ratios of taxa that
+forests (Random forest, with ROC and precision-recall curves), and a small set of log ratios of taxa that
 predicts it (Log-ratio signature).
 
 **Ecology**: the processes that shape communities. Whether communities
@@ -65,7 +71,7 @@ taxon is spread (Niche breadth), whether poorer communities are subsets
 of richer ones (Nestedness), where along a measured variable, such as
 pH or age, taxa appear or disappear (Thresholds, with TITAN, which needs
 a numeric column), patterns over space (Spatial, which needs latitude
-and longitude) and where the taxa of some samples came from (Source
+and longitude, with how fast communities grow apart with distance) and where the taxa of some samples came from (Source
 tracking, which needs source samples).
 
 **Planning**: how many samples a study needs (Power), from the effect
