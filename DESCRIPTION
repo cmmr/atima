@@ -71,6 +71,7 @@ Suggests:
     pkgload,
     RMariaDB,
     testthat (>= 3.0.0),
+    tibble,
     V8,
     withr
 Config/roxygen2/version: 8.1.2
