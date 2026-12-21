@@ -719,6 +719,7 @@ step_schema <- function (name, step, ctx, wired, call = NULL) {
     params   = unname(params),
     methods  = methods )
   out[['title']] <- step[['title']]
+  out[['slow']]  <- step[['slow']]
   out
 }
 
@@ -774,7 +775,27 @@ vary_settings <- function (params, choice) {
 step_params <- function (step, fn, exclude = character(0)) {
   params <- offered_params(mieco_entry(fn)[['params']], c(step[['hide']], names(step[['fixed']]), exclude), fn)
   params <- relabel_params(params, step[['labels']])
+  params <- column_params(params, step[['columns']])
   derived_params(step, params)
+}
+
+
+#' Model arguments a step offers as a choice of metadata columns
+#' (`step(columns = )`): mieco takes their names as the model's variables
+#' (`phylo_signal(formula = c("pH", "Depth"))`). The control is one of
+#' columns of the class given, and says what choosing none does (`none`).
+#' @noRd
+column_params <- function (params, columns) {
+  for (arg in intersect(names(params), names(columns))) {
+    p <- params[[arg]]
+    stopifnot(identical(p[['type']], "model"))
+    p[['type']]  <- "columns"
+    p[['class']] <- columns[[arg]][['class']]
+    p[['none']]  <- columns[[arg]][['none']]
+    p[['model']] <- NULL
+    params[[arg]] <- p
+  }
+  params
 }
 
 
@@ -1513,8 +1534,12 @@ check_page_request <- function (id, request, summary, state) {
       chosen      = chosen ),
     # A rank of atima's choosing gives way to the features themselves where
     # a step needs the tree's tips (UniFrac, Faith's PD, ...): a table summed
-    # to a rank has no tree.
-    if (isTRUE(attr(x[['prep_state']], "rank_auto")) && request_needs_tree(c(out[needed], list(plot))))
+    # to a rank has no tree. So does a step the page says needs the tree
+    # (`step(needs = page_needs(tree = TRUE))`), where mieco's description
+    # does not say so, since another argument could stand for it
+    # (`phylo_signal()`'s `taxa_dm`, which no page offers).
+    if (isTRUE(attr(x[['prep_state']], "rank_auto")) &&
+        (request_needs_tree(c(out[needed], list(plot))) || any(vapply(needed, function (name) isTRUE(def[['chain']][[name]][['needs']][['tree']]), logical(1)))))
       list(tree_rank = TRUE) )
 }
 
@@ -1761,6 +1786,15 @@ step_call <- function (step, given, wired, data, ctx, state = list()) {
   given  <- renamed_args(given, unique(unlist(lapply(step[['fn']], function (f) names(formals(getExportedValue("mieco", f)))))))
   # A switch is not mieco's to judge: atima passes it (`check_step()`).
   given  <- given[setdiff(names(given), switch_names())]
+  # A model offered as a choice of columns (`step(columns)`) is a model of
+  # their terms (mieco's parts of a model, which `mieco_resolve()` takes
+  # where the names alone are refused, although the function takes them).
+  # A formula's text (an app's) is left as it is.
+  for (arg in intersect(names(given), names(step[['columns']]))) {
+    v <- given[[arg]]
+    if ((is.list(v) && is.null(names(v))) || (is.character(v) && !any(grepl("~", v, fixed = TRUE))))
+      given[arg] <- list(if (length(v) > 0) list(terms = as.character(unlist(v))))
+  }
   hidden <- intersect(names(given), c(page_hidden, step[['hide']], names(step[['fixed']])))
   if (length(hidden) > 0) stop("`", hidden[[1]], "` is not an argument this page offers")
 
@@ -1880,10 +1914,10 @@ step_call <- function (step, given, wired, data, ctx, state = list()) {
   withhold <- character(0)
   judge    <- function (args) {
     args <- c(args[setdiff(names(args), names(stand))], stand)
-    r    <- resolve_call(fn, own, args, data, supplies = supplies, labels = labels)
+    r    <- mieco_resolve(fn, args, data, supplies = supplies, labels = labels)
     idle <- intersect(supplies, names(Filter(function (p) isTRUE(p[['r_only']]) && isFALSE(p[['active']]), r[['params']])))
     withhold <<- idle
-    if (length(idle) > 0) r <- resolve_call(fn, own, args, data, supplies = setdiff(supplies, idle), labels = labels)
+    if (length(idle) > 0) r <- mieco_resolve(fn, args, data, supplies = setdiff(supplies, idle), labels = labels)
     r
   }
 
@@ -1930,46 +1964,6 @@ step_call <- function (step, given, wired, data, ctx, state = list()) {
     withhold = withhold,
     wired_here = wired_here,
     unavailable = if (!is.null(method) && is.function(step[['unavailable']])) step[['unavailable']](method[['choice']]) )
-}
-
-
-#' `mieco::mieco_resolve()` of a call of a step's function; or, where
-#' mieco refuses an argument of the method that a wrapper passes on in its
-#' `...`, of the method's own function, without the wrapper's selector.
-#' mieco keeps some names for its wrappers' own arguments (`groups`, among
-#' others), so `mieco_resolve()` (mieco a487410) refuses
-#' `batch_correct(method = "percentile_norm", groups = )`, which
-#' `batch_correct()` itself passes on to `percentile_norm()`; the method's
-#' own function judges the method's own arguments, and the wrapper's
-#' judgement stands for the wrapper's. Once mieco takes such an argument,
-#' the wrapper's call is judged as it is.
-#' @param own  The function of the method chosen (`step_call()`'s `own`),
-#'             or `NULL`.
-#' @noRd
-resolve_call <- function (fn, own, args, data, ...) {
-  r <- mieco_resolve(fn, args, data, ...)
-  if (!is_scalar_character(own) || is.na(own) || identical(own, fn) || length(r[['problems']]) == 0) return (r)
-  takes   <- vapply(mieco_entry(fn)[['params']], `[[`, "", "name")
-  mine    <- setdiff(intersect(names(args), vapply(mieco_entry(own)[['params']], `[[`, "", "name")), takes)
-  refused <- Filter(function (p) isTRUE(p[['arg']] %in% mine) && identical(p[['type']], "invalid"), r[['problems']])
-  if (length(refused) == 0) return (r)
-  m <- mieco_resolve(own, args[setdiff(names(args), selector_of(fn))], data, ...)
-  # The call is still the wrapper's: the method judges its own arguments,
-  # the wrapper its own (its selector; `formula`, not in force for this
-  # method; `batch`, which the wrapper takes as NULL for this method where
-  # the method's description has it required).
-  about <- function (p, args) isTRUE(p[['arg']] %in% args)
-  m[['problems']] <- c(Filter(function (p) !about(p, takes), m[['problems']]),
-                       Filter(function (p) about(p, takes), r[['problems']]))
-  # mieco gives the arguments it judged only when it found no problem: those
-  # given, as the method's judgement has them where it has them.
-  sel  <- selector_of(fn)
-  mine <- m[['args']] %||% args[setdiff(names(args), sel)]
-  m[['ok']]       <- length(m[['problems']]) == 0
-  m[['args']]     <- if (m[['ok']]) c(args[sel], args[setdiff(intersect(names(args), takes), sel)], mine[setdiff(names(mine), takes)])
-  m[['params']]   <- c(r[['params']][intersect(names(r[['params']]), takes)], m[['params']][setdiff(names(m[['params']]), takes)])
-  m[['choices']]  <- c(r[['choices']][intersect(names(r[['choices']]), takes)], m[['choices']][setdiff(names(m[['choices']]), takes)])
-  m
 }
 
 

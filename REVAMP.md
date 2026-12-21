@@ -243,7 +243,7 @@ name.
 | | Batch effects | `batch_correct()` (5 methods, `percentile_norm()` among them) | `batch` |
 | **Composition** | Stacked bars | `plot_composition()` | |
 | | Heat map | `plot_abundance()` | |
-| | Core features | `core_features()`, `core_abundance()` | |
+| | Core features | `core_features()`, `core_abundance()`, `core_occupancy()` | |
 | | Shared features | `shared_features()` (Venn, UpSet) | `group` |
 | | Community types | `enterotype()`, `dmm()`, `valencia()` | |
 | | Ternary | `plot_ternary()` | a group of 3 levels |
@@ -263,12 +263,12 @@ name.
 | | Feature volatility | `feature_volatility()` | `subject`, `time` |
 | | Response curves | `principal_response_curves()` | `time`, `group` |
 | | Dysbiosis score | `dysbiosis_score()` (+ `alpha_test()`) | |
-| **Associations** | Network | `feature_assoc()` (9 methods) + `assoc_network()` | |
+| **Associations** | Network | `feature_assoc()` (9 methods) + `assoc_network()` (a threshold, or RMT's), `assoc_rmt()` | |
 | | Pairs | `assoc_pairs()` | |
-| | Network properties | robustness, vulnerability, cohesion, compare, diff | |
+| | Network properties | robustness, vulnerability, cohesion, random networks (`assoc_network_random()`), compare, diff | |
 | **Prediction** | Random forest | `random_forest()` (ROC and precision-recall curves) | `group` or a numeric column |
 | | Log-ratio signature | `coda_lasso()`, `coda_lasso_pairwise()` | |
-| **Ecology** | Assembly | `neutral_model()`, `assembly_processes()`, `mpd_ses()`, `mntd_ses()` | a tree for some |
+| **Ecology** | Assembly | `neutral_model()`, `stochasticity_ratio()`, `phylo_signal()`, `assembly_processes()`, `mpd_ses()`, `mntd_ses()` | a tree for some |
 | | Niche breadth | `niche_breadth()`, `niche_breadth_test()` | |
 | | Nestedness | `nodf()`, `nodf_test()` | |
 | | Thresholds ("Threshold indicator taxa (TITAN)") | `titan()` | a numeric column |
@@ -2308,3 +2308,102 @@ most of the gaps atima had worked around (the list sent to mieco, items
   it is. And `percentile_norm()`'s description has `batch` required, while
   it takes `NULL` (one batch), as `batch_correct()`'s says.
 
+
+- **2026-12-21, stochasticity ratios, phylogenetic signal, the
+  abundance-occupancy core and network null models (mieco
+  `stochasticity_ratio()`, `phylo_signal()`, `core_occupancy()`,
+  `assoc_rmt()`, `assoc_network(threshold = "rmt")`,
+  `assoc_network_random()`; mieco `0379ef2`).**
+  (1) **What mieco now does itself.** `mieco_resolve()` takes a wrapper's
+  method's own arguments (`batch_correct(method = "percentile_norm",
+  groups =, control =)`, mieco `1c2cc16`), and `percentile_norm()`'s
+  `batch` may be `NULL` in its description (`b3a8c16`): `resolve_call()` is
+  gone, and `step_call()` and `rejudge_step()` judge the wrapper's call as
+  it is. A batch left empty is `percentile_norm()`'s default, so the R code
+  no longer writes `batch = NULL`. mieco titles the tests of dysbiosis
+  scores and core abundance by what they test ("Kruskal-Wallis Test of
+  Dysbiosis Score") and says so in the Methods (`1159ebe`); atima had no
+  wording of its own to drop. `distance_decay()`'s error for similarities
+  of 0 under a least-squares fit is an input error about `fit` now
+  (`271e431`), so the need is at Fit, as for any setting; and on
+  `geo_dist()` distances its axis says "Distance (km)" itself (`9654837`),
+  which atima never relabelled.
+  (2) **Stochasticity ratio** (`nst`), an optional step of Assembly after
+  the neutral model: each group's NST, MST and ST (Ning et al. 2019) from
+  the groups of the roles (or one group of all samples), with mieco's
+  settings and `when`s (the bootstrap and its p-value adjustment only with
+  Compare). Its bars first (`index`), the bootstrap values as boxes; its
+  four parts (`groups`, `pairs`, `bootstrap`, `comparisons`) as tables,
+  those the result has. A box plot without Compare has no values to draw:
+  the page says "The box plot shows each group's bootstrap values, which
+  are made only when the groups are compared. Turn on Compare, or choose
+  the bar chart" where the figure would be (`plot_need()`, a need on
+  `compare`).
+  (3) **Phylogenetic signal** (`signal`), an optional step of Assembly
+  before the assembly processes (beta NTI and RC Bray), the check they rest
+  on; it needs the tree. Its variables are a choice of the project's
+  numeric columns ("Variables"; none chosen is every numeric column), its
+  other settings mieco's (`taxa_dm` and `breaks` hidden). The correlogram,
+  and the classes and the taxa's optima as tables. A step the page says
+  needs the tree (`step(needs = page_needs(tree = TRUE))`) now takes the
+  features as uploaded where atima chose a rank (`tree_rank`), as a step
+  whose function mieco says needs a tree does: mieco's description of
+  `phylo_signal()` does not say so, since `taxa_dm` could stand for the
+  tree.
+  (4) **A model as a choice of columns** (`step(columns = list(formula =
+  list(class = "numeric", none = "Every numeric column")))`): the control
+  is the columns control of that class, whose placeholder says what none
+  chosen does (`p.none`); the names are sent to mieco as the parts of a
+  model (`list(terms = )`), which `mieco_resolve()` takes, as it refuses
+  the names alone; mieco writes the formula (`formula = "~ Age + BMI"`) in
+  the R code. A formula's text from an app is passed as it is.
+  (5) **Slow steps say so** (`step(slow = )`): a sentence on how the
+  step's time grows and what makes it quicker, shown under the step's title
+  while it is on and, while the result is calculated, under "Calculating"
+  in the figure's box (`progress()`'s hint; a queued result keeps its word
+  on the queue). Every page run is already a job of the pool, so a long run
+  holds up no one else; a shared server's time limit still applies.
+  Stochasticity ratio: "about a minute for 200 samples and ten for 1,000,
+  with 1,000 null tables. Fewer null tables (Draws), or no comparison of
+  the groups, make it quicker." Phylogenetic signal: its time grows with
+  the square of the number of taxa, so on a large table keep the taxa
+  found in a share of the samples (the Preparation's filter of the taxa).
+  (6) **Abundance-occupancy core** (`occupancy`), an optional step of Core
+  features: `core_occupancy()` with the groups of the roles (ranked by
+  occupancy within the groups) or none, `max_rank`, `rule`, `increase`;
+  the occupancy plot first, the curve, and `features` and `curve` as
+  tables. mieco's occupancy plot can also draw a neutral model's fit and
+  colour the core by it (`plot_occurrence(neutral = )`), but a page's plot
+  takes no other step's result as an argument (only a role's columns,
+  `plot_defaults`), so the figure is drawn without it.
+  (7) **RMT threshold.** On Network, the network's Threshold takes a
+  number or "rmt" (shown "RMT", beside the number box: the number
+  control's words, `numberOrWord()` in `controls.js`, named by the
+  server's `word_labels`); and an optional step "RMT threshold"
+  (`assoc_rmt()` of the page's associations; its cutoffs scanned are
+  mieco's, `unfold` and `alpha` offered): the tests' p-values at each
+  cutoff (curve), the spacings at the cutoff chosen (histogram), the scan
+  as one table. When no cutoff passes, `assoc_network()`'s input error
+  about `threshold` is the need, at Threshold, where the figure would be;
+  a scan that tested no cutoff at all (too few features linked) has
+  nothing to draw, and the page says to use more features (a finer rank, a
+  looser filter of the taxa).
+  (8) **Random networks**, an optional step of Network properties:
+  `assoc_network_random()` (`model`, `n_random`, `n_swaps`, `connected`,
+  `seed`), its histograms of the random values (`plot_null()`, whose
+  subtitle has sigma), its table of the properties, and the small-world
+  coefficient as a table of its own (`step(attrs = c(sigma = ...))`: an
+  attribute of one value is a table of one cell, `step_attr_frames()`).
+  (9) Descriptions of the nine new figures; tests through the routes, the
+  MCP tools, the Report and the browser's scripts; the article on the
+  analysis sections.
+  (10) **For mieco** (`0379ef2`). `mieco_resolve()` refuses
+  `phylo_signal(formula = c("Age", "BMI"))` ("must be a formula, or its
+  parts") although the function and its help take column names; atima
+  sends parts. `phylo_signal()`'s description (as `beta_nti()`'s) has no
+  `needs$tree`, where `mpd_ses()`'s, with the same `taxa_dm` alternative,
+  has. Its error for a column that is not numeric ("Not numeric: 'Sex'")
+  is an input error with no `arg`, so a form cannot put it at `formula`.
+  `plot_correlogram()` of its result is titled "Mantel correlogram", not
+  the result's title (an `auto_title`). And the RMT scan's plots, where no
+  cutoff was tested, say "There is nothing to plot" without what to change.

@@ -15,6 +15,81 @@ test_that("Assembly fits the neutral model, and the phylogenetic null models wit
 })
 
 
+test_that("Assembly: how stochastic each group's assembly is, and the phylogenetic signal the null models rest on", {
+
+  op <- local_open_project()
+  r5_set_state(op, list(confirmed = TRUE, roles = list(group = list("Body Site"))))
+
+  schema  <- page_schema_of(op, "assembly")
+  expect_identical(vapply(schema$steps, `[[`, "", "name"), c("neutral", "nst", "signal", "processes", "mpd", "mntd"))
+  step_of <- function (name) Filter(function (s) s$name == name, schema$steps)[[1]]
+  named   <- function (step) stats::setNames(step$params, vapply(step$params, `[[`, "", "name"))
+
+  # The stochasticity ratios: the groups from the roles, mieco's settings
+  # and conditions, and a word on its time.
+  nst <- step_of("nst")
+  expect_true(nst$optional)
+  expect_false(nst$on)
+  expect_match(nst$slow, "minutes on a large table", fixed = TRUE)
+  params <- named(nst)
+  expect_setequal(names(params), c("groups", "metric", "null_model", "abundance_weighted", "n_draws", "compare", "n_bootstraps", "p_adjust", "seed"))
+  expect_identical(params$groups$default, "Body Site")
+  expect_identical(params$n_bootstraps$when, list(list(param = "compare", is = TRUE)))
+  expect_identical(vapply(Filter(function (p) p$step == "nst", schema$plots), `[[`, "", "type"), c("bar", "box"))
+
+  # The phylogenetic signal: the variables are numeric columns, none being
+  # every one; the tree is the project's.
+  signal <- step_of("signal")
+  expect_match(signal$slow, "square of the number of taxa", fixed = TRUE)
+  params <- named(signal)
+  expect_identical(params$formula[c("type", "class", "label", "none")],
+                   list(type = "columns", class = "numeric", label = "Variables", none = "Every numeric column"))
+  expect_false(any(c("taxa_dm", "breaks", "tree", "data", "cpus") %in% names(params)))
+  expect_true(all(c("scale", "n_classes", "method", "permutations", "p_adjust", "progressive", "seed") %in% names(params)))
+
+  # Each group's ratios, compared by bootstrap: bars first, the bootstrap
+  # values as boxes, and every part of the result as a table.
+  req  <- list(steps = list(nst = list(n_draws = 50, n_bootstraps = 49)), plot = list(step = "nst"))
+  body <- expect_page_works(op, "assembly", req)
+  expect_identical(body$plot, list(step = "nst", type = "bar"))
+  titles <- vapply(Filter(function (t) t$step == "nst", body$tables), `[[`, "", "title")
+  expect_identical(titles, paste0("Stochasticity Ratios: ", c("groups", "pairs", "bootstrap", "comparisons")))
+  expect_match(body$code, "<- stochasticity_ratio(genera,", fixed = TRUE)
+  expect_match(body$code, "groups = \"Body Site\"", fixed = TRUE)
+  expect_match(body$methods$text, "stochasticity ratios", fixed = TRUE)
+  expect_true(any(grepl("^Ning", body$methods$references)))
+  body <- r5_run(op, "assembly", utils::modifyList(req, list(plot = list(step = "nst", type = "box", args = list(index = "mst")))))
+  expect_identical(body$plot, list(step = "nst", type = "box"))
+  expect_match(body$code, "plot_box(nst, index = \"mst\")", fixed = TRUE)
+
+  # Without the comparison there are no bootstrap values to draw as boxes:
+  # the page says what to change where the figure would be.
+  needs <- r5_run(op, "assembly", list(steps = list(nst = list(n_draws = 50, compare = FALSE)), plot = list(step = "nst", type = "box")))$needs
+  expect_length(needs, 1L)
+  expect_identical(needs[[1]][c("step", "param", "label", "box")], list(step = "nst", param = "compare", label = "Compare", box = "Stochasticity ratio (NST)"))
+  expect_match(needs[[1]]$message, "Turn on Compare, or choose the bar chart", fixed = TRUE)
+  body <- r5_run(op, "assembly", list(steps = list(nst = list(n_draws = 50, compare = FALSE)), plot = list(step = "nst")))
+  expect_identical(unlist(body$plots[[2]]$types), "bar")
+  expect_identical(vapply(Filter(function (t) t$step == "nst", body$tables), `[[`, "", "title"), paste0("Stochasticity Ratios: ", c("groups", "pairs")))
+
+  # The signal along the columns chosen, on the features themselves (the
+  # tree's tips), whatever rank atima chose for the page.
+  req  <- list(steps = list(signal = list(formula = list("Age", "BMI"), permutations = 99)), plot = list(step = "signal"))
+  body <- expect_page_works(op, "assembly", req, plots = FALSE)
+  expect_identical(body$plot, list(step = "signal", type = "correlogram"))
+  expect_match(body$code, "<- phylo_signal(biom,", fixed = TRUE)
+  expect_match(body$code, "formula = \"~ Age + BMI\"", fixed = TRUE)
+  expect_no_match(body$code, "count_rollup", fixed = TRUE)
+  optima <- Filter(function (t) t$step == "signal" && endsWith(t$title, "optima"), body$tables)[[1]]
+  expect_identical(unlist(optima$columns), c("feature", "Age", "BMI"))
+  expect_true(any(grepl("^Stegen", body$methods$references)))
+  # None chosen: every numeric column.
+  body <- r5_run(op, "assembly", list(steps = list(signal = list(permutations = 9)), plot = list(step = "signal")))
+  expect_null(body$needs)
+  expect_match(body$code, "<- phylo_signal(biom, permutations = 9, data = biom)", fixed = TRUE)
+})
+
+
 test_that("steps a project cannot run are shown, disabled, with the reason", {
 
   biom <- withCallingHandlers(rbiom::hmp50, warning = function (w) {
@@ -203,10 +278,16 @@ test_that("Spatial fits the distance decay of similarity, as mieco's rules allow
   # ... log distances for the power model ...
   needs <- r5_run(op, "spatial", list(steps = list(decay = list(model = "power", log_space = TRUE)), plot = list(step = "decay")))$needs
   expect_identical(needs[[1]]$param, "log_space")
-  # ... and, found when it runs, the logarithm of zero similarities.
+  # ... and, found when it runs, the logarithm of zero similarities, at
+  # the control to change (mieco's input error about `fit`).
   needs <- r5_run(op, "spatial", list(steps = list(decay = list(model = "power", permutations = 9)), plot = list(step = "decay")))$needs
-  expect_identical(needs[[1]]$step, "decay")
+  expect_identical(needs[[1]][c("step", "param", "label", "box")], list(step = "decay", param = "fit", label = "Fit", box = "Distance decay"))
   expect_match(needs[[1]]$message, "similarity 0.*glm")
+
+  # The distances between places are in kilometres, which mieco's own axis
+  # says (`geo_dist()` records its units).
+  env <- r5_eval_code(op, body$code)
+  expect_identical(attr(env$decay, "units"), "km")
 })
 
 

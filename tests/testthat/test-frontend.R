@@ -674,6 +674,15 @@ test_that("a result that waits is told its place in the queue, and a slow one ke
 
   expect_identical(js$get("P({ state: 'running' }, 600)")[c("heading", "hint")], list(heading = "Calculating: Ordination", hint = ""))
 
+  # A step that can take minutes (`step(slow)`) says so while it runs, not
+  # while the result waits in the queue.
+  slow <- "This can take minutes on a large table."
+  expect_identical(js$get(sprintf("progress('Assembly', { state: 'running' }, 3, '%s')", slow))[c("heading", "hint")],
+                   list(heading = "Calculating: Assembly", hint = slow))
+  expect_identical(js$get(sprintf("progress('Assembly', null, 0, '%s').hint", slow)), slow)
+  expect_identical(js$get(sprintf("progress('Assembly', { state: 'queued', place: 2, waiting: 3 }, 1, '%s').hint", slow)),
+                   "The server is working on other results first.")
+
   # A quiet clock counts up from the request; a queued result shows it with
   # its place, a running one after the cores it uses, once the server says.
   expect_identical(js$get("P({ state: 'queued', place: 2, waiting: 2 }, 65.4).detail"), "1:05")
@@ -1925,4 +1934,21 @@ test_that("the home page presents one feature at a time, and needs no animation 
   }
   # Page Down (7/8 of the window) never skips one.
   expect_true(all(diff(vapply((1:6) * 0.875, shown, 0L)) %in% 0:1))
+})
+
+
+test_that("a number that may also be a word has the words beside its box, and a slow step says so in its box and while it runs", {
+
+  # `assoc_network()`'s threshold: a number, or "rmt" (named by the server's
+  # `word_labels`), the box shown only while a number is chosen.
+  controls <- read_text(www("js", "controls.js"))
+  expect_match(controls, "if (p.max_n === 1 && wordsOf(p).length) return numberOrWord(p, value, emit, id, env);", fixed = TRUE)
+  expect_match(controls, "const labels = p.word_labels || {};", fixed = TRUE)
+  expect_match(controls, "if (isWord) return select;", fixed = TRUE)
+  # Columns of which none means something other than none (`step(columns)`).
+  expect_match(controls, "placeholder: p.none || 'None'", fixed = TRUE)
+
+  analysis <- read_text(www("js", "pages", "analysis.js"))
+  expect_match(analysis, "on && step.slow ? h('p.hint.step-slow', icon('clock'), ' ', step.slow) : null", fixed = TRUE)
+  expect_match(analysis, "R.progress(schema.title || schema.label, status, (Date.now() - since) / 1000, slowNote())", fixed = TRUE)
 })

@@ -358,8 +358,8 @@ rejudge_step <- function (def, name, s, call_args, from, known, supplies = chara
   r_only <- c(vapply(Filter(function (p) isTRUE(p[['r_only']]), params), `[[`, "", "name"), switch_names())
   args   <- c(s[['args']], call_args[intersect(names(call_args), s[['derive']])])
   args   <- args[setdiff(names(args), c(r_only, from))]
-  r      <- resolve_call(s[['fn']], s[['own']], args, known, supplies = setdiff(supplies, c(names(args), s[['derive']])),
-                         labels = mieco_labels(c(s[['fn']], s[['own']]), def[['chain']][[name]][['labels']]))
+  r      <- mieco_resolve(s[['fn']], args, known, supplies = setdiff(supplies, c(names(args), s[['derive']])),
+                          labels = mieco_labels(c(s[['fn']], s[['own']]), def[['chain']][[name]][['labels']]))
   probs  <- Filter(function (p) !isTRUE(p[['arg']] %in% c(from, r_only)), r[['problems']])
   if (length(probs) == 0) return (invisible())
   shown <- step_shown(def[['chain']][[name]], s[['fn']], s[['own']])
@@ -779,14 +779,28 @@ result_plot <- function (plot, result, fn) {
 #'  * A Venn diagram of a hierarchical partitioning of more than four sets
 #'    (`varpart_hierarchical()`, whose single set of several columns is a
 #'    set for each column).
+#'  * Either plot of a scan of RMT cutoffs at which no cutoff left enough
+#'    features to test (`assoc_rmt()` of a few features): there is nothing
+#'    to draw, and more features (a finer rank, a looser filter) would give
+#'    something.
+#'  * A box plot of stochasticity ratios made without comparing the groups
+#'    (`stochasticity_ratio(compare = FALSE)`): its boxes are the bootstrap
+#'    values, which only the comparison makes.
 #'
 #' @param shown  The step's controls, so that the control to change is named
 #'               when it is one of them.
 #' @return `list(param, message)` for `need_entry()`, or `NULL`.
 #' @noRd
 plot_need <- function (plot, result, shown = character(0)) {
-  type <- plot[['type']]
-  own  <- as.character(unlist(attr(result, ".mieco")[['plots']]))
+  type  <- plot[['type']]
+  own   <- as.character(unlist(attr(result, ".mieco")[['plots']]))
+  kinds <- as.character(unlist(attr(result, ".mieco")[['kind']]))
+
+  if ("assoc_rmt" %in% kinds && is.data.frame(result) && all(is.na(result[['p_poisson']])))
+    return (list(param = NULL, message = paste(
+      "No cutoff of the associations left enough features linked to test (11), so the scan has nothing to draw.",
+      "Use more features: a finer rank, or a looser filter of the taxa, in the Preparation") ))
+
   if (!isTRUE(plot[['chosen']]) || !is_scalar_character(type) || type %in% own) return (NULL)
 
   curves <- c(roc = "ROC curves", pr = "Precision-recall curves")
@@ -796,11 +810,15 @@ plot_need <- function (plot, result, shown = character(0)) {
       param   = if ("y" %in% shown) "y",
       message = sprintf("%s are drawn for an outcome of groups, and this model predicts a number. Choose a column of groups, or another figure", curves[[type]]) ))
 
-  kinds <- as.character(unlist(attr(result, ".mieco")[['kind']]))
   if (identical(type, "venn") && "varpart_hierarchical" %in% kinds && is.data.frame(result) && nrow(result) > 4)
     return (list(
       param   = if ("sets" %in% shown) "sets",
       message = sprintf("A Venn diagram is drawn for two to four sets, and these are %d (a set of several columns alone is a set for each). Choose at most four sets, or the bar chart", nrow(result)) ))
+
+  if (identical(type, "box") && "stochasticity_ratio" %in% kinds && is.null(attr(result, "bootstrap_values")))
+    return (list(
+      param   = if ("compare" %in% shown) "compare",
+      message = "The box plot shows each group's bootstrap values, which are made only when the groups are compared. Turn on Compare, or choose the bar chart" ))
 
   NULL
 }
@@ -1048,8 +1066,10 @@ step_part_frames <- function (step, x, title, drawing = FALSE) {
 
 #' The tables of a step's result's attributes (`step(attrs)`), those it
 #' has: a matrix with a row for each of its row names (a feature of
-#' `percentile_norm()`'s `kept`, with a column for each batch), or a data
-#' frame as it is.
+#' `percentile_norm()`'s `kept`, with a column for each batch), a data
+#' frame as it is, or one value as a table of one cell, its column named
+#' by the attribute (the small-world coefficient `sigma` of
+#' `assoc_network_random()`).
 #' @noRd
 step_attr_frames <- function (step, x, title) {
   out <- list()
@@ -1062,6 +1082,7 @@ step_attr_frames <- function (step, x, title) {
       rownames(d) <- NULL
       d
     } else if (is.data.frame(a)) a
+    else if (is.atomic(a) && length(a) == 1) stats::setNames(data.frame(as.vector(a)), name)
     if (is.null(df)) next
     out[[length(out) + 1]] <- list(title = paste0(title, ": ", step[['attrs']][[name]]), df = df)
   }

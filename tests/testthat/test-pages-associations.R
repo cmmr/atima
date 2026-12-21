@@ -99,3 +99,90 @@ test_that("Network properties: robustness, and optionally vulnerability and cohe
   expect_match(body$code, "<- assoc_cohesion(genera,", fixed = TRUE)
   expect_match(body$code, "x = assoc", fixed = TRUE)
 })
+
+
+test_that("Network: the threshold random matrix theory finds, and the scan it comes from as a step of its own", {
+
+  op <- local_open_project()
+  r5_set_state(op, list(confirmed = TRUE, preparation = list(rank = "Genus", depth = list(route = "rarefy", depth = 1000))))
+
+  # The threshold takes a number, or "rmt", by its name beside the box.
+  schema    <- page_schema_of(op, "network")
+  expect_identical(vapply(schema$steps, `[[`, "", "name"), c("assoc", "net", "rmt"))
+  net       <- Filter(function (s) s$name == "net", schema$steps)[[1]]
+  threshold <- Filter(function (p) p$name == "threshold", net$params)[[1]]
+  expect_identical(threshold$type, "number")
+  expect_true("rmt" %in% unlist(threshold$choices))
+  expect_identical(threshold$word_labels, list(rmt = "RMT"))
+  rmt    <- Filter(function (s) s$name == "rmt", schema$steps)[[1]]
+  expect_true(rmt$optional)
+  expect_identical(vapply(rmt$params, `[[`, "", "name"), c("unfold", "alpha"))       # the cutoffs scanned are mieco's
+
+  # The network at the cutoff it finds, and the scan: the tests' p-values
+  # at each cutoff, and the spacings at the one chosen.
+  req  <- list(steps = list(net = list(threshold = "rmt"), rmt = list()), plot = list(step = "rmt"))
+  body <- expect_page_works(op, "network", req)
+  expect_identical(body$plot, list(step = "rmt", type = "curve"))
+  expect_identical(vapply(body$plots, `[[`, "", "step"), c("net", "rmt"))
+  expect_identical(unlist(body$plots[[2]]$types), c("curve", "histogram"))
+  expect_true(all(c("threshold", "p_poisson", "p_goe") %in% unlist(body$tables[[2]]$columns)))
+  expect_identical(body$tables[[2]]$n_rows, 70L)
+  expect_match(body$code, "<- assoc_network(assoc, threshold = \"rmt\")", fixed = TRUE)
+  expect_match(body$code, "<- assoc_rmt(assoc)", fixed = TRUE)
+  expect_match(body$methods$text, "random matrix theory", fixed = TRUE)
+  expect_true(any(grepl("^Deng", body$methods$references)))
+
+  # Where no cutoff passes (the few phyla, whose proportionalities never
+  # leave the GOE), the network's step says so at its threshold, where the
+  # figure would be...
+  r5_set_state(op, list(confirmed = TRUE, preparation = list(rank = "Phylum", depth = list(route = "rarefy", depth = 1000))))
+  rho   <- function (...) list(steps = list(assoc = list(method = "rho_p"), ...))
+  needs <- r5_run(op, "network", rho(net = list(threshold = "rmt")))$needs
+  expect_length(needs, 1L)
+  expect_identical(needs[[1]][c("step", "param", "label", "box")], list(step = "net", param = "threshold", label = "Threshold", box = "Network"))
+  expect_match(needs[[1]]$message, "found no cutoff", fixed = TRUE)
+  # ... and the scan itself still draws, with mieco's word on why.
+  body <- r5_run(op, "network", utils::modifyList(rho(rmt = list()), list(plot = list(step = "rmt", type = "histogram"))))
+  expect_null(body$needs)
+  expect_identical(body$plot, list(step = "rmt", type = "histogram"))
+  expect_true(any(grepl("no cutoff", unlist(body$warnings), ignore.case = TRUE)))
+  # A scan that tested no cutoff at all (SparCC links too few phyla) has
+  # nothing to draw: what to change instead.
+  needs <- r5_run(op, "network", list(steps = list(rmt = list()), plot = list(step = "rmt")))$needs
+  expect_length(needs, 1L)
+  expect_identical(needs[[1]][c("step", "box")], list(step = "rmt", box = "RMT threshold"))
+  expect_match(needs[[1]]$message, "Use more features: a finer rank", fixed = TRUE)
+})
+
+
+test_that("Network properties: the network against random networks, with the small-world coefficient as a table", {
+
+  op <- local_open_project()
+  r5_set_state(op, list(confirmed = TRUE, preparation = list(rank = "Genus", depth = list(route = "rarefy", depth = 1000))))
+
+  step   <- Filter(function (s) s$name == "random", page_schema_of(op, "network-properties")$steps)[[1]]
+  params <- stats::setNames(step$params, vapply(step$params, `[[`, "", "name"))
+  expect_identical(names(params), c("n_random", "model", "n_swaps", "connected", "seed"))
+  expect_identical(params$connected$when, list(list(param = "model", is = "rewire")))
+
+  req  <- list(steps = list(robust = list(n_draws = 20), random = list(n_random = 20)), plot = list(step = "random"))
+  body <- expect_page_works(op, "network-properties", req)
+  expect_identical(body$plot, list(step = "random", type = "null"))
+  random <- Filter(function (t) t$step == "random", body$tables)
+  expect_length(random, 2L)
+  expect_identical(unlist(random[[1]]$columns), c("property", "observed", "random_mean", "random_sd", "z", "p_value"))
+  expect_true(endsWith(random[[2]]$title, ": small-world coefficient (sigma)"))
+  expect_identical(unlist(random[[2]]$columns), "sigma")
+  env <- r5_eval_code(op, body$code)
+  expect_equal(r5_rows(random[[2]])$sigma, attr(env$random, "sigma"), tolerance = 1e-5)
+  expect_match(body$code, "<- assoc_network_random(net, n_random = 20)", fixed = TRUE)
+  expect_true(any(grepl("^Maslov", body$methods$references)))
+
+  # Erdos-Renyi networks: the rewiring's own settings have no effect, and
+  # its plot shows the properties asked for.
+  body <- r5_run(op, "network-properties", list(steps = list(robust = list(n_draws = 20), random = list(n_random = 20, model = "gnm")),
+    plot = list(step = "random", type = "null", args = list(which = list("modularity", "transitivity")))))
+  expect_null(body$needs)
+  expect_match(body$code, "model = \"gnm\"", fixed = TRUE)
+  expect_match(body$code, "plot_null(random, which = c(\"modularity\", \"transitivity\"))", fixed = TRUE)
+})

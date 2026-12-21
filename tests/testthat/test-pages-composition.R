@@ -284,3 +284,37 @@ test_that("Stacked bars by phylum, and Core features with the core's abundance t
     words = "total relative abundance of the core features",
     calls = c("<- core_abundance(genera)", "alpha_kruskal(abundance, groups = \"Body Site\", data = biom)"))
 })
+
+
+test_that("Core features: the abundance-occupancy core, ranked within the groups, drawn as mieco draws it", {
+
+  op <- local_open_project()
+  set_roles(op, list(group = "Body Site"))
+
+  step   <- Filter(function (s) s$name == "occupancy", page_schema_of(op, "core")$steps)[[1]]
+  params <- stats::setNames(step$params, vapply(step$params, `[[`, "", "name"))
+  expect_true(step$optional)
+  expect_identical(names(params), c("groups", "max_rank", "rule", "increase"))
+  expect_identical(params$groups$default, "Body Site")
+
+  # The features ranked by their occupancy within the groups, the core the
+  # top ones up to the last 2% increase of the dissimilarity: the figure of
+  # occupancy against abundance, and the curve a tab away.
+  body <- page_run(op, "core", list(steps = list(occupancy = list()), plot = list(step = "occupancy")))
+  expect_identical(body$plot, list(step = "occupancy", type = "occurrence"))
+  expect_identical(vapply(body$plots, `[[`, "", "step"), c("core", "occupancy"))
+  expect_identical(unlist(body$plots[[2]]$types), c("occurrence", "curve"))
+  expect_page_result(op, "core", body, c("core", "occupancy", "occupancy"), refs = 3,
+    words = c("Core features were prioritized by their occupancy within and across groups"),
+    calls = c("<- core_occupancy(genera, groups = \"Body Site\", data = biom)", "plot_occurrence(occupancy)"))
+  titles <- vapply(body$tables, `[[`, "", "title")
+  expect_identical(titles[2:3], paste0("Abundance-Occupancy Core: ", c("features", "curve")))
+  expect_true(all(c("feature", "occupancy", "index", "rank", "core") %in% unlist(body$tables[[2]]$columns)))
+
+  # Without groups, by occupancy alone; the elbow of the curve, drawn.
+  body <- page_run(op, "core", list(steps = list(occupancy = list(groups = NA, rule = "elbow")), plot = list(step = "occupancy", type = "curve")))
+  expect_identical(body$plot, list(step = "occupancy", type = "curve"))
+  expect_match(body$code, "<- core_occupancy(genera, rule = \"elbow\", data = biom)", fixed = TRUE)
+  expect_match(body$code, "plot_curve(occupancy)", fixed = TRUE)
+  expect_false("index" %in% unlist(body$tables[[2]]$columns))
+})

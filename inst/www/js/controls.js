@@ -153,6 +153,26 @@ function numberBox(p, value, emit, id, integer, env = null) {
   return el;
 }
 
+/** The words a number control also takes (mieco's `choices` of a number), other than "auto". */
+const wordsOf = p => (p.choices || []).filter(c => typeof c === 'string' && c !== 'auto');
+
+/**
+ * A number, or one of the words it may also be: a list of "Value" and the
+ * words (named by `p.word_labels`, the server's), and the number box while
+ * "Value" is chosen. Choosing a word sends it; "Value" with the box empty
+ * is the default.
+ */
+function numberOrWord(p, value, emit, id, env = null) {
+  const words  = wordsOf(p);
+  const isWord = typeof value === 'string' && words.includes(value);
+  const labels = p.word_labels || {};
+  const opts   = [{ value: '', label: 'Value', title: 'A number' }]
+    .concat(words.map(w => ({ value: w, label: labels[w] || w, title: p.note ? noDot(p.note) : null })));
+  const select = dropdown(opts, isWord ? value : '', v => emit(v === '' ? UNSET : v), isWord ? id : newId('ctl'));
+  if (isWord) return select;
+  return h('span.number-or-word', numberBox(p, typeof value === 'number' ? value : UNSET, emit, id, false, env), select);
+}
+
 /**
  * A text box for several numbers, "1, 2". A default of several numbers is
  * shown as the text, so that an empty box means none (sent as null).
@@ -219,9 +239,12 @@ const editors = {
   },
 
   // One number, or several where mieco takes several (no `max_n` of 1).
+  // A number that may also be a word (`assoc_network()`'s threshold, which
+  // takes "rmt") has the words beside the box.
   number(p, env, value, emit, id) {
     const listed = fromResult(p, env, value, emit, id);
     if (listed) return listed;
+    if (p.max_n === 1 && wordsOf(p).length) return numberOrWord(p, value, emit, id, env);
     if (p.max_n === 1) return numberBox(p, value, emit, id, false, env);
     return numbersBox(p, value, emit, id, false, env);
   },
@@ -290,8 +313,10 @@ const editors = {
         onchange: v => emit(v.length ? v : UNSET) });
       return { inline: el, below: el.chips };
     }
+    // What none chosen does, where it is not "None" (`step(columns)`: every
+    // numeric column).
     const el = picker({
-      id, multiple: true, placeholder: 'None',
+      id, multiple: true, placeholder: p.none || 'None',
       options: cols.map(c => ({ value: c.name, label: c.name, note: c.cls })),
       value: Array.isArray(value) ? value : (value === null ? [] : def),
       onchange: v => emit(S.same(v, def) ? UNSET : (v.length ? v : (def.length ? null : UNSET))) });

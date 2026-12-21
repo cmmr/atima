@@ -180,7 +180,17 @@ plot_descriptions <- list(
     `test/box`     = describe_alpha_test[['box']],
     `test/forest`  = describe_alpha_test[['forest']],
     `test/scatter` = describe_alpha_test[['scatter']],
-    `test/curve`   = describe_alpha_test[['curve']] ),
+    `test/curve`   = describe_alpha_test[['curve']],
+    `occupancy/occurrence` = paste(
+      "Each point is a feature: the share of samples it occurs in (up) against its mean relative abundance (across). The",
+      "core, in color, is the features ranked first by occupancy[ (within the groups of {groups})] up to the last that",
+      "adds enough to the dissimilarity between samples[ ({rule})]. Core features are usually both widespread and abundant,",
+      "top right; a widespread but rare feature can be core too."),
+    `occupancy/curve` = paste(
+      "How much of the Bray-Curtis dissimilarity between samples (up) the top-ranked features explain, as they are added",
+      "one at a time in rank order (across). The dashed line marks the last feature that raised it by the increase asked",
+      "for, the dotted one the curve's elbow; the core is the features up to the line[ of {rule}]. A steep start and a long",
+      "flat tail mean a few features make most of the differences between samples.") ),
 
   shared = list(
     `shared/venn` = paste(
@@ -404,7 +414,17 @@ plot_descriptions <- list(
     `net/scatter` = paste(
       "Each feature is placed by how it connects within its own cluster (up) and across clusters (across); the dashed lines",
       "divide four roles. Module hubs (top left) are central to their cluster, connectors (bottom right) link clusters, and",
-      "most features are peripherals (bottom left), with few links.") ),
+      "most features are peripherals (bottom left), with few links."),
+    `rmt/curve` = paste(
+      "How the network's eigenvalues behave at each cutoff of the associations (across): up, -log10 of the p-value of a test",
+      "of their spacings against two limits of random matrix theory, GOE for noise and Poisson for structure; above the dashed",
+      "line, that limit is rejected. The red line marks the cutoff chosen, the first after the spacings leave GOE at which",
+      "they fit Poisson: below it the network holds mostly noise, above it the structure of the data."),
+    `rmt/histogram` = paste(
+      "The spacings between neighbouring eigenvalues of the network at the cutoff chosen (or, where none was found, the one",
+      "closest to Poisson), as a histogram, with the two limits of random matrix theory: the GOE curve, which rises from 0",
+      "(noise), and the Poisson curve, which falls from its top (structure, many small spacings). Bars that follow the Poisson",
+      "curve mean the network at this cutoff is more than noise.") ),
 
   pairs = list(
     `pairs/dotchart` = paste(
@@ -426,7 +446,12 @@ plot_descriptions <- list(
     `cohesion/scatter` = paste(
       "Each point is a sample, placed by its positive cohesion (across: how strongly its features rise and fall together) and",
       "its negative cohesion (up: how strongly they move in opposite ways). Samples with strong negative cohesion are",
-      "thought to hold more stable communities.") ),
+      "thought to hold more stable communities."),
+    `random/null` = paste(
+      "One panel per property of the network: the bars are its values in random networks with as many features and",
+      "edges[ ({model})], and the red line is the network's own, with its z-score and p-value above. A line far to the right of",
+      "the bars is a property random networks do not have: high modularity and clustering mean clusters of features that",
+      "go together. The small-world coefficient (sigma, the subtitle) above 1 means clustered yet short paths.") ),
 
   `random-forest` = list(
     `rf/bar` = paste(
@@ -494,6 +519,20 @@ plot_descriptions <- list(
     `neutral/binomial` = paste(
       "As the neutral model's plot, with the curve of pure random sampling dashed. Where the two curves part, dispersal",
       "limits how features spread; features close to the dashed curve are as widespread as random sampling alone gives."),
+    `nst/bar` = paste(
+      "One bar per group of samples[ of {groups}]: how stochastic the assembly of its communities is[ ({index})], from 0",
+      "(deterministic: communities far more or less alike than communities drawn at random are) to 1 (stochastic: as alike",
+      "as chance makes them). The dashed line at 0.5 is the usual boundary between more deterministic and more",
+      "stochastic assembly."),
+    `nst/box` = paste(
+      "Each box shows the stochasticity ratio[ ({index})] of one group of samples[ of {groups}] over bootstrap resamples of",
+      "its samples: the line is the median and the box the middle half. A bracket joins two groups whose ratios differ,",
+      "labelled with the p-value; above the dashed line at 0.5, assembly is more stochastic than deterministic."),
+    `signal/correlogram` = paste(
+      "Whether closely related taxa prefer similar conditions: each point is the Mantel correlation between the taxa's",
+      "differences in niche (their abundance-weighted means of each variable[ of {formula}]) and their phylogenetic distance,",
+      "for pairs of taxa in one class of distance (across); filled points are significant. Positive values at short",
+      "distances are phylogenetic signal, which beta NTI and the assembly processes rest on; without it they are hard to read."),
     `processes/bar` = paste(
       "The share of pairs of samples whose difference is best explained by each ecological process: selection (homogeneous",
       "or variable), dispersal (homogenizing or limited), or drift. The tallest bars are the processes that shape these",

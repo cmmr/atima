@@ -694,6 +694,8 @@ export function show(container, id, settings = null, embed = null) {
         } }), 'Run') : null;
       return h('div.step', { class: on ? '' : 'off', dataset: { step: step.name } },
         h('div.step-head', h('h3', stepTitle(step)), toggle),
+        // A step that can take minutes says so, and what makes it quicker.
+        on && step.slow ? h('p.hint.step-slow', icon('clock'), ' ', step.slow) : null,
         on ? controlList(S.stepControls(step, values, told), values, (name, v) => setValue(step.name, name, v), { ...env, value: S.stepValue(step, values), autoValue: p => autoValueOf(step.name, p) }, {
           skip: step.selector, ...folded(step.name),
           lead: sel ? selector(sel, { value: values[sel.name], set: v => setValue(step.name, sel.name, v), env: { autoValue: p => autoValueOf(step.name, p) } }) : null }) : null);
@@ -962,9 +964,15 @@ export function show(container, id, settings = null, embed = null) {
     refreshStatus();
   }
 
+  /** What the slow steps in use say of their time (`step(slow)`), or null. */
+  function slowNote() {
+    const said = schema.steps.filter(s => s.slow && S.isOn(s, st.on) && S.isUsed(schema, s, st.on)).map(s => s.slow);
+    return said.length ? said.join(' ') : null;
+  }
+
   function refreshStatus() {
     if (!busy || gone) { clearInterval(ticker); ticker = null; return; }
-    const said = R.progress(schema.title || schema.label, status, (Date.now() - since) / 1000);
+    const said = R.progress(schema.title || schema.label, status, (Date.now() - since) / 1000, slowNote());
     heading.textContent = said.heading;
     hint.textContent = said.hint;
     hint.hidden = !said.hint;

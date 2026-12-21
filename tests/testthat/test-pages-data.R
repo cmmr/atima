@@ -202,9 +202,11 @@ test_that("Batch effects: percentile normalization of cases against the controls
   expect_identical(kept$n_rows, nrow(attr(env$correction, "kept")))
 
   # Without batches, the samples are one (`batch = NULL`, which the
-  # browser's "None" sends).
+  # browser's "None" sends, and which is percentile_norm()'s default, so
+  # the R code does not write it).
   body <- page_run(op, "batch", pn(control = "Stool", batch = NA, min_controls = 3))
   expect_null(body$needs)
-  expect_match(body$code, "batch = NULL", fixed = TRUE)
+  expect_match(body$code, "percentile_norm(genera,", fixed = TRUE)
+  expect_no_match(body$code, "batch =", fixed = TRUE)
   expect_identical(length(body$tables[[2]]$columns), 2L)
 })
