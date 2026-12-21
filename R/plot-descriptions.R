@@ -276,7 +276,13 @@ plot_descriptions <- list(
     `parts/venn` = paste(
       "Each circle is a set of variables, and each region the share of the variation between samples that it explains:",
       "alone, or shared with the other sets where circles overlap. Residuals, below, is what none of them explains. Shared",
-      "fractions can be slightly negative, and the areas are not drawn to scale.") ),
+      "fractions can be slightly negative, and the areas are not drawn to scale."),
+    `parts/bar` = paste(
+      "One bar per set of variables (or per variable, when one set of several columns was given): its individual importance,",
+      "the share of the variation between samples it explains alone plus an equal part of each share it explains together",
+      "with other sets. The importances add up to what all the sets explain together, so they can be compared as",
+      "percentages; the longest bar is the set that matters most. A set whose bar is near 0 adds little once the others are",
+      "known.") ),
 
   turnover = list(
     `part/scatter` = paste(

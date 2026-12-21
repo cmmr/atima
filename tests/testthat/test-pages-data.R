@@ -149,3 +149,62 @@ test_that("Batch effects runs, by default and with another method", {
   expect_identical(body$plot$type, "means")
   expect_true(any(grepl("no shrinkage plot", unlist(body$warnings))))
 })
+
+
+test_that("Batch effects: percentile normalization of cases against the controls of their batch", {
+
+  op <- local_open_project()
+  page_check_state(op, roles = list(batch = "Sex", group = list("Body Site")), preparation = list(rank = "Genus"))
+
+  # Its controls: the sample groups from the roles, the control group asked
+  # for among their values; no model of the samples.
+  step <- Filter(function (s) s$name == "correction", page_schema_of(op, "batch")$steps)[[1]]
+  expect_true("percentile_norm" %in% vapply(Filter(function (p) p$name == "method", step$params)[[1]]$choices, `[[`, "", "id"))
+  formula <- Filter(function (p) p$name == "formula", step$params)[[1]]
+  expect_identical(formula$when, list(list(param = "method", not = "percentile_norm")))
+  own <- stats::setNames(step$methods$percentile_norm, vapply(step$methods$percentile_norm, `[[`, "", "name"))
+  expect_true(all(c("groups", "control", "min_prevalence", "min_controls", "seed") %in% names(own)))
+  expect_identical(own$groups$default, "Body Site")
+  expect_true(own$groups$wired)
+  expect_identical(own$control[c("type", "of", "max_n", "required", "label")],
+                   list(type = "levels", of = "groups", max_n = 1L, required = TRUE, label = "Control group"))
+  expect_null(own$control$default)
+
+  # Until the control group is chosen, the page says so where the figure
+  # would be.
+  pn    <- function (...) list(steps = list(correction = list(method = "percentile_norm", ...)))
+  needs <- page_run(op, "batch", pn())$needs
+  expect_length(needs, 1L)
+  expect_identical(needs[[1]][c("step", "param")], list(step = "correction", param = "control"))
+  expect_match(needs[[1]]$message, "^Choose a value under 'Control group'")
+
+  # Each batch has five stool samples or fewer, under mieco's ten: in
+  # mieco's words, which say what to change.
+  needs <- page_run(op, "batch", pn(control = "Stool"))$needs
+  expect_length(needs, 1L)
+  expect_identical(needs[[1]]$param, "batch")
+  expect_match(needs[[1]]$message, "lower `min_controls`", fixed = TRUE)
+
+  # Percentiles of each batch's controls: the figure of means, the table,
+  # and which features each batch kept.
+  body <- page_check(op, "batch", pn(control = "Stool", min_controls = 3),
+    text = "Percentile Normalization",
+    code = c("percentile_norm(genera,", "batch = \"Sex\"", "groups = \"Body Site\"", "control = \"Stool\"", "min_controls = 3", "plot_means(correction"))
+  expect_identical(body$plot$type, "means")
+  expect_identical(unlist(body$plots[[1]]$types), "means")
+  expect_no_match(body$code, "formula", fixed = TRUE)
+  titles <- vapply(body$tables, `[[`, "", "title")
+  expect_length(titles, 2L)
+  expect_match(titles[[2]], ": features kept in each batch$")
+  kept <- body$tables[[2]]
+  expect_identical(unlist(kept$columns), c("feature", "Female", "Male"))
+  env  <- page_check_eval(op, body$code)
+  expect_identical(kept$n_rows, nrow(attr(env$correction, "kept")))
+
+  # Without batches, the samples are one (`batch = NULL`, which the
+  # browser's "None" sends).
+  body <- page_run(op, "batch", pn(control = "Stool", batch = NA, min_controls = 3))
+  expect_null(body$needs)
+  expect_match(body$code, "batch = NULL", fixed = TRUE)
+  expect_identical(length(body$tables[[2]]$columns), 2L)
+})

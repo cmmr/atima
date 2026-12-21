@@ -72,7 +72,8 @@ r5_stored_file <- function (op) {
 
 # Run a page's R code on the stored file, in a new environment.
 r5_eval_code <- function (op, code) {
-  code <- sub("rbiom::read_biom\\(\"[^\"]+\"\\)", sprintf("rbiom::read_biom(%s)", deparse(r5_stored_file(op))), code)
+  # Every read of the file: a Report's items each read it.
+  code <- gsub("rbiom::read_biom\\(\"[^\"]+\"\\)", sprintf("rbiom::read_biom(%s)", deparse(r5_stored_file(op))), code)
   env  <- new.env(parent = globalenv())   # helpers live in package:atima, below what library() attaches
   grDevices::pdf(NULL)
   on.exit(grDevices::dev.off(), add = TRUE)

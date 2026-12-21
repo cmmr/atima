@@ -1880,10 +1880,10 @@ step_call <- function (step, given, wired, data, ctx, state = list()) {
   withhold <- character(0)
   judge    <- function (args) {
     args <- c(args[setdiff(names(args), names(stand))], stand)
-    r    <- mieco_resolve(fn, args, data, supplies = supplies, labels = labels)
+    r    <- resolve_call(fn, own, args, data, supplies = supplies, labels = labels)
     idle <- intersect(supplies, names(Filter(function (p) isTRUE(p[['r_only']]) && isFALSE(p[['active']]), r[['params']])))
     withhold <<- idle
-    if (length(idle) > 0) r <- mieco_resolve(fn, args, data, supplies = setdiff(supplies, idle), labels = labels)
+    if (length(idle) > 0) r <- resolve_call(fn, own, args, data, supplies = setdiff(supplies, idle), labels = labels)
     r
   }
 
@@ -1935,6 +1935,46 @@ step_call <- function (step, given, wired, data, ctx, state = list()) {
 
 #' One step's part of `check_page_request()`.
 #'
+#' `mieco::mieco_resolve()` of a call of a step's function; or, where
+#' mieco refuses an argument of the method that a wrapper passes on in its
+#' `...`, of the method's own function, without the wrapper's selector.
+#' mieco keeps some names for its wrappers' own arguments (`groups`, among
+#' others), so `mieco_resolve()` (mieco a487410) refuses
+#' `batch_correct(method = "percentile_norm", groups = )`, which
+#' `batch_correct()` itself passes on to `percentile_norm()`; the method's
+#' own function judges the method's own arguments, and the wrapper's
+#' judgement stands for the wrapper's. Once mieco takes such an argument,
+#' the wrapper's call is judged as it is.
+#' @param own  The function of the method chosen (`step_call()`'s `own`),
+#'             or `NULL`.
+#' @noRd
+resolve_call <- function (fn, own, args, data, ...) {
+  r <- mieco_resolve(fn, args, data, ...)
+  if (!is_scalar_character(own) || is.na(own) || identical(own, fn) || length(r[['problems']]) == 0) return (r)
+  takes   <- vapply(mieco_entry(fn)[['params']], `[[`, "", "name")
+  mine    <- setdiff(intersect(names(args), vapply(mieco_entry(own)[['params']], `[[`, "", "name")), takes)
+  refused <- Filter(function (p) isTRUE(p[['arg']] %in% mine) && identical(p[['type']], "invalid"), r[['problems']])
+  if (length(refused) == 0) return (r)
+  m <- mieco_resolve(own, args[setdiff(names(args), selector_of(fn))], data, ...)
+  # The call is still the wrapper's: the method judges its own arguments,
+  # the wrapper its own (its selector; `formula`, not in force for this
+  # method; `batch`, which the wrapper takes as NULL for this method where
+  # the method's description has it required).
+  about <- function (p, args) isTRUE(p[['arg']] %in% args)
+  m[['problems']] <- c(Filter(function (p) !about(p, takes), m[['problems']]),
+                       Filter(function (p) about(p, takes), r[['problems']]))
+  # mieco gives the arguments it judged only when it found no problem: those
+  # given, as the method's judgement has them where it has them.
+  sel  <- selector_of(fn)
+  mine <- m[['args']] %||% args[setdiff(names(args), sel)]
+  m[['ok']]       <- length(m[['problems']]) == 0
+  m[['args']]     <- if (m[['ok']]) c(args[sel], args[setdiff(intersect(names(args), takes), sel)], mine[setdiff(names(mine), takes)])
+  m[['params']]   <- c(r[['params']][intersect(names(r[['params']]), takes)], m[['params']][setdiff(names(m[['params']]), takes)])
+  m[['choices']]  <- c(r[['choices']][intersect(names(r[['choices']]), takes)], m[['choices']][setdiff(names(m[['choices']]), takes)])
+  m
+}
+
+
 #' Every problem `mieco::mieco_resolve()` finds is what the controls still
 #' need (`R/needs.R`), not an error: an argument the page shows that has no
 #' value, a setting mieco refuses, a need of the data (two groups for a

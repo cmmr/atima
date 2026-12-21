@@ -101,6 +101,11 @@ page_areas <- list(
 #'                  (`result_parts()`, such as `"importance"` of a random
 #'                  forest), or for a drawing step the elements of the list
 #'                  its plot function returns; or `FALSE` for none.
+#' @param attrs     Attributes of the step's result shown as tables of their
+#'                  own, after its parts, by attribute name: the words the
+#'                  table's title ends with (`c(kept = "features kept")`,
+#'                  a matrix of `percentile_norm()`'s). A result without the
+#'                  attribute (another method's) has no such table.
 #' @param unavailable  A function of a method's registry row that says why
 #'                  the step's function cannot run that method, or `NULL`
 #'                  if it can: such a method is shown, disabled, with the
@@ -127,11 +132,12 @@ page_areas <- list(
 #' @noRd
 step <- function (fn, ..., optional = FALSE, defaults = list(), fixed = list(), hide = character(0), on = FALSE,
                   title = NULL, needs = page_needs(), only = NULL, labels = list(), omit = character(0),
-                  table = NULL, unavailable = NULL, defaults_from = NULL) {
+                  table = NULL, attrs = NULL, unavailable = NULL, defaults_from = NULL) {
   stopifnot(is.character(fn), length(fn) >= 1)
   stopifnot(all(fn %in% getNamespaceExports("mieco")))
   stopifnot(is.null(title) || is_scalar_character(title), is.null(only) || is.character(only))
   stopifnot(is.list(labels), is.character(omit), is.null(table) || isFALSE(table) || (is.character(table) && length(table) >= 1))
+  stopifnot(is.null(attrs) || (is.character(attrs) && !is.null(names(attrs)) && all(nzchar(names(attrs)))))
   stopifnot(is.null(unavailable) || is.function(unavailable), is.null(defaults_from) || inherits(defaults_from, "page_from_result"))
   if (length(fn) > 1) {
     sels <- lapply(fn, selector_of)
@@ -153,6 +159,7 @@ step <- function (fn, ..., optional = FALSE, defaults = list(), fixed = list(), 
     labels   = labels,
     omit     = omit,
     table    = table,
+    attrs    = attrs,
     unavailable   = unavailable,
     defaults_from = defaults_from ))
 }

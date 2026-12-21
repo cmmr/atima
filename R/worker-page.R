@@ -358,8 +358,8 @@ rejudge_step <- function (def, name, s, call_args, from, known, supplies = chara
   r_only <- c(vapply(Filter(function (p) isTRUE(p[['r_only']]), params), `[[`, "", "name"), switch_names())
   args   <- c(s[['args']], call_args[intersect(names(call_args), s[['derive']])])
   args   <- args[setdiff(names(args), c(r_only, from))]
-  r      <- mieco_resolve(s[['fn']], args, known, supplies = setdiff(supplies, c(names(args), s[['derive']])),
-                          labels = mieco_labels(c(s[['fn']], s[['own']]), def[['chain']][[name]][['labels']]))
+  r      <- resolve_call(s[['fn']], s[['own']], args, known, supplies = setdiff(supplies, c(names(args), s[['derive']])),
+                         labels = mieco_labels(c(s[['fn']], s[['own']]), def[['chain']][[name]][['labels']]))
   probs  <- Filter(function (p) !isTRUE(p[['arg']] %in% c(from, r_only)), r[['problems']])
   if (length(probs) == 0) return (invisible())
   shown <- step_shown(def[['chain']][[name]], s[['fn']], s[['own']])
@@ -776,6 +776,9 @@ result_plot <- function (plot, result, fn) {
 #'  * A ROC or precision-recall curve of a model that predicts a number: a
 #'    random forest of a number (`type` "regression") or a lasso of a number
 #'    (`family` "gaussian") has none.
+#'  * A Venn diagram of a hierarchical partitioning of more than four sets
+#'    (`varpart_hierarchical()`, whose single set of several columns is a
+#'    set for each column).
 #'
 #' @param shown  The step's controls, so that the control to change is named
 #'               when it is one of them.
@@ -792,6 +795,12 @@ plot_need <- function (plot, result, shown = character(0)) {
     return (list(
       param   = if ("y" %in% shown) "y",
       message = sprintf("%s are drawn for an outcome of groups, and this model predicts a number. Choose a column of groups, or another figure", curves[[type]]) ))
+
+  kinds <- as.character(unlist(attr(result, ".mieco")[['kind']]))
+  if (identical(type, "venn") && "varpart_hierarchical" %in% kinds && is.data.frame(result) && nrow(result) > 4)
+    return (list(
+      param   = if ("sets" %in% shown) "sets",
+      message = sprintf("A Venn diagram is drawn for two to four sets, and these are %d (a set of several columns alone is a set for each). Choose at most four sets, or the bar chart", nrow(result)) ))
 
   NULL
 }
@@ -1014,12 +1023,49 @@ step_tables <- function (name, step, x, title, drawing = FALSE) {
 #' can depend on its arguments, as its plots do.
 #' @noRd
 step_frames <- function (step, x, title, drawing = FALSE) {
+  c(step_part_frames(step, x, title, drawing), step_attr_frames(step, x, title))
+}
+
+
+#' The tables of a step's result itself, or of its parts: see
+#' `step_frames()`.
+#' @noRd
+step_part_frames <- function (step, x, title, drawing = FALSE) {
   parts <- step[['table']]
   if (isFALSE(parts)) return (list())
   if (is.null(parts)) return (list(list(title = title, df = result_frame(x))))
-  if (inherits(x, "mieco")) parts <- intersect(parts, mieco::result_parts(x))
+  if (inherits(x, "mieco")) {
+    # A result of no parts (`varpart()`'s, where the step's other function
+    # has them) is one table.
+    has <- mieco::result_parts(x)
+    if (length(has) == 0) return (list(list(title = title, df = result_frame(x))))
+    parts <- intersect(parts, has)
+  }
   lapply(parts, function (part) list(df = result_frame(x, part),
     title = if (drawing && length(parts) == 1) title else paste0(title, ": ", gsub("_", " ", part, fixed = TRUE)) ))
+}
+
+
+#' The tables of a step's result's attributes (`step(attrs)`), those it
+#' has: a matrix with a row for each of its row names (a feature of
+#' `percentile_norm()`'s `kept`, with a column for each batch), or a data
+#' frame as it is.
+#' @noRd
+step_attr_frames <- function (step, x, title) {
+  out <- list()
+  for (name in names(step[['attrs']])) {
+    a <- attr(x, name, exact = TRUE)
+    if (is.null(a)) next
+    df <- if (is.matrix(a)) {
+      d <- as.data.frame(a, stringsAsFactors = FALSE, optional = TRUE)
+      if (!is.null(rownames(a))) d <- cbind(data.frame(feature = rownames(a), stringsAsFactors = FALSE), d)
+      rownames(d) <- NULL
+      d
+    } else if (is.data.frame(a)) a
+    if (is.null(df)) next
+    out[[length(out) + 1]] <- list(title = paste0(title, ": ", step[['attrs']][[name]]), df = df)
+  }
+  out
 }
 
 

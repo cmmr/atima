@@ -312,7 +312,7 @@ lower_first_inv <- function (x) paste0(toupper(substr(x, 1, 1)), substring(x, 2)
 methods_call <- function (fn, args) {
   value <- function (v) {
     if (is.null(v)) return ("NULL")
-    if (is.list(v)) {   # a list of values (`varpart()`'s `sets`), with their names
+    if (is.list(v)) {   # a list of values (the `sets` of `varpart()` and `varpart_hierarchical()`), with their names
       n <- names(v) %||% rep("", length(v))
       return (paste0("list(", paste0(ifelse(nzchar(n), paste0("'", n, "' = "), ""), vapply(v, value, ""), collapse = ", "), ")"))
     }

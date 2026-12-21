@@ -471,3 +471,38 @@ test_that("the Report keeps the dysbiosis score, distance decay and precision-re
   expect_true(all(c("score", "decay", "rf") %in% ls(env)))
   expect_true(any(grepl("^tables/03-random-forest-.*pr", zip::zip_list(file.path(op$temp, basename(z$download_url)))$filename)))
 })
+
+
+test_that("the Report keeps hierarchical partitioning and percentile normalization as any other result", {
+
+  op   <- local_r5_project(roles = list(batch = "Sex", group = list("Body Site")))
+  reqs <- list(
+    explains = list(steps = list(select = FALSE, parts = list(method = "varpart_hierarchical",
+                    sets = list(site = list("Body Site"), host = list("Sex", "Age")))), plot = list(step = "parts", type = "bar")),
+    batch    = list(steps = list(correction = list(method = "percentile_norm", control = "Stool", min_controls = 3))) )
+  for (page in names(reqs)) {
+    r <- J(op$post("/api/page/run", list(page = page, request = reqs[[page]])))
+    J(op$post("/api/report/keep", list(page = page, request = reqs[[page]], visit_id = r$visit_id)))
+  }
+
+  v <- J(op$post("/api/report/view", list()))
+  expect_identical(vapply(v$items, `[[`, "", "page"), names(reqs))
+  refs <- unlist(v$methods$references)
+  expect_true(any(grepl("^Lai", refs)))
+  expect_true(any(grepl("^Gibbons", refs)))
+  expect_identical(anyDuplicated(refs), 0L)
+  expect_match(v$methods$text, "partitioned hierarchically", fixed = TRUE)
+  expect_match(v$methods$text, "Percentile Normalization", fixed = TRUE)
+
+  # One script makes them all again, and the zip has every table.
+  for (call in c("varpart_hierarchical(", "percentile_norm(", "plot_bar(parts)", "plot_means(correction)"))
+    expect_match(v$code, call, fixed = TRUE)
+  z   <- J(op$post("/api/report/download", list(format = "zip")))
+  dir <- withr::local_tempdir()
+  zip::unzip(file.path(op$temp, basename(z$download_url)), exdir = dir)
+  env <- r5_eval_code(op, paste(readLines(file.path(dir, "report.R")), collapse = "\n"))
+  expect_true(all(c("parts", "correction") %in% ls(env)))
+  files <- zip::zip_list(file.path(op$temp, basename(z$download_url)))$filename
+  expect_true(any(grepl("^tables/01-what-explains-it-.*commonalities", files)))
+  expect_true(any(grepl("^tables/02-batch-effects-.*kept-in-each-batch", files)))
+})

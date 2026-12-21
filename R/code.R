@@ -95,11 +95,6 @@ page_code <- function (file, calls, history, steps, plot, made = list()) {
     own     <- history_tail(hist, if (is.null(base)) list() else starts[[base]])
     others  <- inputs[setdiff(names(inputs), base)]
     extra   <- vapply(names(others), function (arg) paste(arg, "=", var(others[[arg]])), character(1))
-    # An argument atima gave that mieco keeps no value of, since it is not
-    # small (`varpart()`'s `sets`, a list): it is written as atima gave it.
-    given   <- s[['args']] %||% list()
-    unkept  <- if (length(own) > 0) intersect(setdiff(as.character(unlist(own[[length(own)]][['omitted']])), c("counts", "data", "tree", names(inputs))), names(given))
-    extra   <- c(extra, vapply(unkept, function (arg) paste(arg, "=", r_literal(given[[arg]])), character(1)))
     # The metadata, where the worker gave it to the function that ran: an
     # rbiom object with a history of its own is no input mieco records for
     # a function that takes no counts (`dbmem()`), but the start of its

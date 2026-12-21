@@ -69,8 +69,14 @@ list(
   # forward selection of the variables that explain the distances best
   # (db-RDA); and the subset of numeric variables whose distances
   # correlate best with them (BIO-ENV); and how the variation splits among
-  # two to four sets of variables (`varpart()`, its sets named by their
-  # columns, `sets`).
+  # sets of variables, its sets named by their columns (`sets`): into the
+  # fractions of a Venn diagram among two to four sets (`varpart()`), or
+  # into each set's individual importance, its own fraction and an equal
+  # share of those it shares, among any number of sets, or of the columns
+  # of one set, each on its own (`varpart_hierarchical()`). Both partition
+  # the page's distances (db-RDA), so the controls only a table of counts
+  # takes (a transform, CCA's chi-square and its permutations) are not
+  # offered.
   explains = page(
     area   = "beta",
     label  = "What explains it",
@@ -86,8 +92,9 @@ list(
                     labels = list(formula = "Candidates")),
       subset = step("bioenv", dm = "dist", title = "Best subset (BIO-ENV)", optional = TRUE,
                     labels = list(formula = "Variables searched")),
-      parts  = step("varpart", x = "dist", title = "Variation partitioning", optional = TRUE,
-                    hide = c("norm", "pseudocount")) ),
+      parts  = step(c("varpart", "varpart_hierarchical"), x = "dist", title = "Variation partitioning", optional = TRUE,
+                    hide = c("norm", "pseudocount", "chisquare", "permutations"),
+                    table = c("sets", "commonalities", "unions")) ),
     result = "fit",
     draw   = c("fit", "select", "subset", "parts"),
     aspect = 1.25 ),

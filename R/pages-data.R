@@ -60,12 +60,19 @@ pages_data <- function () list(
     aspect = 1.4 ),
 
   # Batch effects removed from the prepared table, and how much each
-  # feature's values moved.
+  # feature's values moved. Percentile normalization (`percentile_norm`)
+  # takes the cases and controls of a case-control study too: the sample
+  # groups from the roles, and the control group, which is asked for (the
+  # control role is the negative controls, another thing). It keeps a
+  # feature in a batch only where enough of the batch's samples have it,
+  # which its own table says, a row for each feature and a column for each
+  # batch (`kept`).
   batch = page(
     area   = "data",
     label  = "Batch effects",
     needs  = page_needs(roles = "batch"),
-    chain  = list(correction = step("batch_correct", defaults = list(method = "conqur"))),
+    chain  = list(correction = step("batch_correct", defaults = list(method = "conqur"),
+                                    labels = list(control = "Control group"), attrs = c(kept = "features kept in each batch"))),
     result = "correction",
-    wired  = list(batch = role("batch")),
+    wired  = list(batch = role("batch"), groups = role("group")),
     aspect = 1.4 ) )

@@ -240,7 +240,7 @@ name.
 | **Data check** | Rarefaction ("Reads and rarefaction") | `rarefaction_curve()` | counts |
 | | Zeros | `zero_pattern()` | |
 | | Contaminants | `decontam()`, `decontam_not()` | `control` or `concentration` |
-| | Batch effects | `batch_correct()` (5 methods) | `batch` |
+| | Batch effects | `batch_correct()` (5 methods, `percentile_norm()` among them) | `batch` |
 | **Composition** | Stacked bars | `plot_composition()` | |
 | | Heat map | `plot_abundance()` | |
 | | Core features | `core_features()`, `core_abundance()` | |
@@ -252,7 +252,7 @@ name.
 | **Beta diversity** | Ordination | `beta_div()` (60 metrics) + `dist_ord()` (11) or `count_ord()` (11) | |
 | | Distances | `beta_div()` + `plot_heatmap()` | |
 | | Group tests | `dist_test()`: PERMANOVA, PERMDISP, ANOSIM, MRPP, MiRKAT | `group` |
-| | What explains it | `envfit()`, `varpart()`, `forward_select()`, `bioenv()` | numeric or categorical columns |
+| | What explains it | `envfit()`, `varpart()`, `varpart_hierarchical()`, `forward_select()`, `bioenv()` | numeric or categorical columns |
 | | Turnover ("Turnover and nestedness") | `beta_partition()` | |
 | | What drives it ("What drives the difference") | `simper()` | `group` |
 | | Matrix correlation | `mantel()`, `mantel_partial()`, `mantel_regression()` | |
@@ -2260,3 +2260,51 @@ most of the gaps atima had worked around (the list sent to mieco, items
   make the figure says what to change). `predict-outcome` gains a last
   step (number 6, for an outcome of groups): the forest's precision-recall
   curve, appended so that saved progress keeps its step numbers.
+
+- **2026-12-21, hierarchical partitioning and percentile normalization
+  (mieco `varpart_hierarchical()`, `percentile_norm()`; mieco
+  `a487410`).** (1) **What explains it**'s variation partitioning is a step
+  of two functions, chosen by atima's selector "Method" (as Log ratios'
+  `log_ratio()` and `balance()`): `varpart()`, the Venn diagram's fractions
+  among two to four sets, or `varpart_hierarchical()`, each set's
+  individual importance (its own fraction and an equal share of those it
+  shares; Lai et al. 2022, rdacca.hp) among up to twenty, or among the
+  columns of one set, each on its own (mieco's note on `sets`, shown under
+  the sets). Same input, the page's distances (db-RDA), so neither offers
+  the controls that only a table of counts takes: the transform (`norm`,
+  `pseudocount`), CCA (`chisquare`) and CCA's `permutations`; offering them
+  would need the step to take the counts instead of the distances, which a
+  step cannot switch. Offered: `adjusted`, `test_permutations` (the test of
+  each importance), `seed`. Plots: `bar` (its first) and `venn`; tables:
+  `sets`, `commonalities`, `unions` (`varpart()`'s result, which has no
+  parts, is one table: `step_frames()`). A Venn diagram asked for with more
+  than four sets is not drawn as the bars: the page says, where the figure
+  would be, "A Venn diagram is drawn for two to four sets, and these are
+  5 ... Choose at most four sets, or the bar chart" (`plot_need()`, the
+  need on `sets`). The sets' control shows a row for each set chosen and
+  one more (at least two, at most mieco's `max_n`), not twenty empty rows.
+  mieco now records `sets` in the history of both, so the R code writes
+  them from it, and atima's own copy of the sets (an argument mieco kept no
+  value of, in `page_code()`) is gone.
+  (2) **Batch effects** offers `batch_correct(method = "percentile_norm")`
+  with its own controls: the sample groups (wired to the group role), the
+  control group (mieco's `levels` of the groups, one, required, "Control
+  group"; not the control role, which is the negative controls),
+  `min_prevalence`, `min_controls` and `seed`; mieco's `when` hides the
+  model (`formula`) for it. The batch may be left empty ("None": the
+  samples are one batch). Its figure is `plot_means()`, and its tables the
+  percentiles and, as a table of its own, the features each batch kept
+  (`step(attrs = c(kept = ...))`, a row for each feature and a column for
+  each batch: `step_attr_frames()`), in the Table tab, the downloads and
+  the Report's zip. A batch with too few controls is mieco's need, which
+  says to lower `min_controls`.
+  (3) **For mieco** (a487410). `mieco_resolve()` keeps some names for its
+  wrappers' own arguments (`WRAPPER_OWN`: `groups`, among others), so it
+  refuses `batch_correct(method = "percentile_norm", groups = )` ("has no
+  argument `groups`"), which `batch_correct()` itself passes on. atima
+  judges such a call by the method's own function for the method's own
+  arguments, the wrapper's judgement standing for the wrapper's
+  (`resolve_call()`); once mieco takes it, the wrapper's call is judged as
+  it is. And `percentile_norm()`'s description has `batch` required, while
+  it takes `NULL` (one batch), as `batch_correct()`'s says.
+

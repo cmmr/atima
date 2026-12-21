@@ -340,7 +340,12 @@ const editors = {
   column_sets(p, env, value, emit, id) {
     const cols = S.columns(env.biom, p.class || 'any');
     const sets = value && typeof value === 'object' && !Array.isArray(value) ? Object.values(value).map(s => [].concat(s)) : [];
-    while (sets.length < (p.max_n || 4)) sets.push([]);
+    // Room for one more set than are chosen, and at least two, up to as
+    // many as mieco takes: four for varpart(), twenty for
+    // varpart_hierarchical(), whose rows would not fit.
+    const max  = p.max_n || 4;
+    const room = () => Math.min(max, Math.max(2, sets.filter(x => x.length).length + 1));
+    while (sets.length < room()) sets.push([]);
     const send = () => {
       const out = {};
       for (const s of sets.filter(x => x.length)) {
@@ -350,14 +355,29 @@ const editors = {
       }
       emit(Object.keys(out).length ? out : UNSET);
     };
-    const rows = sets.map((s, i) => {
+    const box  = h('div.column-sets');
+    // What mieco says of the sets (one set of several columns, each on its own).
+    const note = p.note ? h('p.hint.column-sets-note', p.note) : null;
+    const add  = el => (note ? box.insertBefore(el, note) : box.appendChild(el));
+    const hint = h('span.hint');
+    const said = () => { hint.textContent = `${sets.filter(x => x.length).length} chosen`; };
+    const row  = i => {
       const el = picker({
         id: i === 0 ? id : newId('set'), multiple: true, placeholder: `Set ${i + 1}: none`, label: `Set ${i + 1}`,
         options: cols.map(c => ({ value: c.name, label: c.name, note: c.cls })),
-        value: s, onchange: v => { sets[i] = v; send(); } });
+        value: sets[i], onchange: v => {
+          sets[i] = v;
+          // A row for the next set, once the last is chosen.
+          while (sets.length < room()) { sets.push([]); add(row(sets.length - 1)); }
+          said();
+          send();
+        } });
       return h('div.column-set', h('span.column-set-label', `Set ${i + 1}`), el, el.chips);
-    });
-    return { inline: h('span.hint', `${sets.filter(s => s.length).length} chosen`), below: h('div.column-sets', rows) };
+    };
+    if (note) box.appendChild(note);
+    sets.forEach((_, i) => add(row(i)));
+    said();
+    return { inline: hint, below: box };
   },
 
   // A model of the samples, as a formula over the columns.

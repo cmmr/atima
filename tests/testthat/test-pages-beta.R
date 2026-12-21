@@ -73,8 +73,13 @@ test_that("What explains it: variables fitted onto an ordination, forward select
 
   schema <- page_schema_of(op, "explains")
   expect_page_schema(schema, c("dist", "ord", "fit", "select", "subset", "parts"))
-  sets <- Filter(function (p) p$name == "sets", Filter(function (s) s$name == "parts", schema$steps)[[1]]$params)[[1]]
-  expect_identical(sets$type, "column_sets")
+  # Variation partitioning by varpart() or varpart_hierarchical(): each
+  # takes its own sets, two to four or up to twenty.
+  parts <- Filter(function (s) s$name == "parts", schema$steps)[[1]]
+  expect_identical(parts$selector, "method")
+  sets <- lapply(parts$methods, function (m) Filter(function (p) p$name == "sets", m)[[1]])
+  expect_identical(vapply(sets, `[[`, "", "type"), c(varpart = "column_sets", varpart_hierarchical = "column_sets"))
+  expect_equal(vapply(sets, `[[`, 1, "max_n"), c(varpart = 4, varpart_hierarchical = 20))
 
   # Defaults: the metadata fitted onto a PCoA of Bray-Curtis, and forward
   # selection by db-RDA. Only the metadata are fitted, not every feature.
@@ -97,7 +102,7 @@ test_that("What explains it: variables fitted onto an ordination, forward select
     words = c("Non-metric|NMDS", "BIOENV|BIO-ENV"), calls = c("nmds(dist", "bioenv(dist, method = \"pearson\", data = biom)"))
 
   # Variation partitioning among sets of columns, named by them; the R code
-  # gives the sets, which mieco's record of the call leaves out.
+  # gives the sets as mieco records them.
   body <- page_run(op, "explains", list(
     steps = list(select = FALSE, parts = list(sets = list(`Body Site` = "Body Site", `Sex + Age` = list("Sex", "Age")))),
     plot  = list(step = "parts", type = "venn") ))
@@ -105,6 +110,63 @@ test_that("What explains it: variables fitted onto an ordination, forward select
   expect_page_result(op, "explains", body, c("fit", "parts"),
     words = "Variation was partitioned among sets of explanatory variables",
     calls = c("<- varpart(dist,", "sets = list(`Body Site` = \"Body Site\", `Sex + Age` = c(\"Sex\", \"Age\"))", "data = biom", "plot_venn(parts)"))
+})
+
+
+test_that("What explains it: each set's individual importance, by hierarchical partitioning", {
+
+  op  <- local_r5_project()   # hmp50, with a made-up day (a fifth column)
+  hp  <- function (sets, ...) list(steps = list(select = FALSE, parts = list(method = "varpart_hierarchical", sets = sets, ...)))
+
+  # Only the controls the page's distances can take: no transform, no CCA.
+  schema <- page_schema_of(op, "explains")
+  parts  <- Filter(function (s) s$name == "parts", schema$steps)[[1]]
+  method <- Filter(function (p) p$name == "method", parts$params)[[1]]
+  expect_identical(vapply(method$choices, `[[`, "", "id"), c("varpart", "varpart_hierarchical"))
+  own <- vapply(parts$methods$varpart_hierarchical, `[[`, "", "name")
+  expect_true(all(c("sets", "adjusted", "test_permutations", "seed") %in% c(own, vapply(parts$params, `[[`, "", "name"))))
+  expect_false(any(c("norm", "pseudocount", "chisquare", "permutations") %in% c(own, vapply(parts$params, `[[`, "", "name"))))
+  expect_identical(Filter(function (p) p$name == "sets", parts$methods$varpart_hierarchical)[[1]]$note, "A single set is split into one set per column.")
+  types <- vapply(Filter(function (p) p$step == "parts", schema$plots), `[[`, "", "type")
+  expect_setequal(types, c("venn", "bar"))
+
+  # Three sets, tested by permutation: the bars, and three tables.
+  sets <- list(`Body Site` = "Body Site", `Sex + Age` = list("Sex", "Age"), BMI = "BMI")
+  body <- page_run(op, "explains", c(hp(sets, test_permutations = 99), list(plot = list(step = "parts", type = "bar"))))
+  expect_identical(body$plot, list(step = "parts", type = "bar"))
+  titles <- vapply(Filter(function (t) t$step == "parts", body$tables), `[[`, "", "title")
+  expect_identical(sub(".*: ", "", titles), c("sets", "commonalities", "unions"))
+  sets_table <- Filter(function (t) t$step == "parts", body$tables)[[1]]
+  expect_true(all(c("set", "unique", "individual", "individual_percent", "p_value") %in% unlist(sets_table$columns)))
+  expect_identical(sets_table$n_rows, 3L)
+  expect_identical(Filter(function (t) t$step == "parts", body$tables)[[2]]$n_rows, 7L)   # every combination of three sets
+  expect_page_result(op, "explains", body, c("fit", "parts", "parts", "parts"),
+    words = "partitioned hierarchically",
+    calls = c("<- varpart_hierarchical(dist,", "sets = list(`Body Site` = \"Body Site\", `Sex + Age` = c(\"Sex\", \"Age\"), BMI = \"BMI\")",
+              "test_permutations = 99", "plot_bar(parts)"))
+  expect_true(any(grepl("^Lai", body$methods$references)))
+
+  # Its Venn diagram, for two to four sets.
+  body <- page_run(op, "explains", c(hp(sets), list(plot = list(step = "parts", type = "venn"))))
+  expect_identical(body$plot, list(step = "parts", type = "venn"))
+  expect_match(body$code, "plot_venn(parts)", fixed = TRUE)
+
+  # One set of several columns: each column on its own. Five of them are too
+  # many for a Venn diagram, which the page says where it would be.
+  one  <- list(all = list("Body Site", "Sex", "Age", "BMI", "Day"))
+  body <- page_run(op, "explains", c(hp(one), list(plot = list(step = "parts", type = "bar"))))
+  expect_identical(Filter(function (t) t$step == "parts", body$tables)[[1]]$n_rows, 5L)
+  needs <- page_run(op, "explains", c(hp(one), list(plot = list(step = "parts", type = "venn"))))$needs
+  expect_length(needs, 1L)
+  expect_identical(needs[[1]][c("step", "param")], list(step = "parts", param = "sets"))
+  expect_match(needs[[1]]$message, "^A Venn diagram is drawn for two to four sets, and these are 5")
+  expect_match(needs[[1]]$message, "Choose at most four sets, or the bar chart")
+
+  # varpart() itself, with the same sets, still draws its Venn diagram and
+  # has one table.
+  body <- page_run(op, "explains", list(steps = list(select = FALSE, parts = list(sets = sets[1:2])), plot = list(step = "parts", type = "venn")))
+  expect_identical(vapply(Filter(function (t) t$step == "parts", body$tables), `[[`, "", "title"), "Variation Partitioning")
+  expect_match(body$code, "<- varpart(dist,", fixed = TRUE)
 })
 
 

@@ -317,6 +317,49 @@ test_that("the dysbiosis score, distance decay and precision-recall curves are t
 })
 
 
+test_that("hierarchical partitioning and percentile normalization are tools' pages like the others", {
+
+  mcp <- local_mcp()
+
+  # Hierarchical partitioning, chosen on What explains it, with its own
+  # sets; a Venn diagram of more than four sets says what to change.
+  page  <- mcp$call("describe_page", list(project = "hmp50", page = "explains"))$structuredContent$page
+  parts <- Filter(function (s) s$name == "parts", page$steps)[[1]]
+  expect_true("varpart_hierarchical" %in% vapply(Filter(function (p) p$name == "method", parts$params)[[1]]$choices, `[[`, "", "id"))
+  req <- function (sets, type = "bar") list(steps = list(select = FALSE, parts = list(method = "varpart_hierarchical", sets = sets)),
+                                            plot = list(step = "parts", type = type))
+  out <- mcp$call("run_page", list(project = "hmp50", page = "explains", request = req(list(site = list("Body Site"), host = list("Sex", "Age")))))$structuredContent
+  expect_identical(out$plot, list(step = "parts", type = "bar"))
+  expect_true(any(vapply(out$tables, function (t) grepl("sets$", t$title), logical(1))))
+  expect_match(out$code, "<- varpart_hierarchical(dist,", fixed = TRUE)
+  expect_true(any(grepl("^Lai", unlist(out$methods$references))))
+  needs <- mcp$call("run_page", list(project = "hmp50", page = "explains",
+    request = req(list(all = list("Body Site", "Sex", "Age", "BMI")), "venn")))$structuredContent
+  expect_null(needs$needs)                                        # four columns, four sets: a Venn diagram
+  expect_identical(needs$plot$type, "venn")
+
+  # Percentile normalization, on a copy with batches and groups.
+  key   <- own_copy(mcp)
+  state <- mcp$call("describe_project", list(project = key))$structuredContent$state
+  state$roles$batch <- "Sex"
+  state$roles$group <- list("Body Site")
+  expect_false(mcp$call("set_project_state", list(project = key, state = state))$isError)
+  page <- mcp$call("describe_page", list(project = key, page = "batch"))$structuredContent$page
+  own  <- Filter(function (p) p$name == "control", page$steps[[1]]$methods$percentile_norm)[[1]]
+  expect_identical(own$type, "levels")
+  pn    <- function (...) list(steps = list(correction = list(method = "percentile_norm", ...)))
+  needs <- mcp$call("run_page", list(project = key, page = "batch", request = pn()))$structuredContent$needs
+  expect_identical(needs[[1]][c("step", "param")], list(step = "correction", param = "control"))
+  out <- mcp$call("run_page", list(project = key, page = "batch", request = pn(control = "Stool", min_controls = 3)))
+  expect_false(out$isError)
+  out <- out$structuredContent
+  expect_identical(out$plot, list(step = "correction", type = "means"))
+  expect_match(out$code, "<- percentile_norm(", fixed = TRUE)
+  expect_true(any(vapply(out$tables, function (t) grepl("features kept in each batch$", t$title), logical(1))))
+  expect_true(any(grepl("^Gibbons", unlist(out$methods$references))))
+})
+
+
 test_that("a page run is noted in the caller's working copy, which Save writes into the project", {
 
   mcp <- local_mcp()

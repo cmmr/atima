@@ -100,7 +100,10 @@ expect_page_result <- function (op, page, body, steps, words = character(0), cal
   def <- page_def(page)
   for (t in body$tables) {
     expect_true(exists(t$step, envir = env, inherits = FALSE), label = paste(label, "code makes", t$step))
-    mine <- result_table(t$step, get(t$step, envir = env), title = t$title, part = def$chain[[t$step]]$table)
+    # The part of a step of several tables is the one its title ends with.
+    parts <- def$chain[[t$step]]$table
+    part  <- if (length(parts) == 1) parts else Find(function (p) endsWith(t$title, paste0(": ", gsub("_", " ", p))), parts)
+    mine <- result_table(t$step, get(t$step, envir = env), title = t$title, part = part)
     expect_identical(unlist(mine$columns), unlist(t$columns), label = paste(label, t$step, "columns"))
     expect_equal(table_rows(mine$rows), t$rows, tolerance = 1e-5, label = paste(label, t$step, "rows"))
   }
@@ -130,7 +133,8 @@ expect_page_schema <- function (schema, steps) {
   for (step in schema$steps) {
     fn_args <- unique(unlist(lapply(step$fns, function (fn) names(formals(getExportedValue("mieco", fn))))))
     for (p in step$params) {
-      expect_true(p$name %in% fn_args, info = paste(step$name, p$name))
+      # atima's own choice among a step's functions (`fn_selector`) too.
+      expect_true(p$name %in% c(fn_args, if (length(step$fns) > 1 && identical(step$selector, "method")) "method"), info = paste(step$name, p$name))
       expect_false(isTRUE(p$r_only), info = paste(step$name, p$name))
       expect_true(is.character(p$label) && nzchar(p$label), info = paste(step$name, p$name))
     }
