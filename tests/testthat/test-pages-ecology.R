@@ -203,10 +203,16 @@ test_that("Spatial fits the distance decay of similarity, as mieco's rules allow
   # ... log distances for the power model ...
   needs <- r5_run(op, "spatial", list(steps = list(decay = list(model = "power", log_space = TRUE)), plot = list(step = "decay")))$needs
   expect_identical(needs[[1]]$param, "log_space")
-  # ... and, found when it runs, the logarithm of zero similarities.
+  # ... and, found when it runs, the logarithm of zero similarities, at
+  # the control to change (mieco's input error about `fit`).
   needs <- r5_run(op, "spatial", list(steps = list(decay = list(model = "power", permutations = 9)), plot = list(step = "decay")))$needs
-  expect_identical(needs[[1]]$step, "decay")
+  expect_identical(needs[[1]][c("step", "param", "label", "box")], list(step = "decay", param = "fit", label = "Fit", box = "Distance decay"))
   expect_match(needs[[1]]$message, "similarity 0.*glm")
+
+  # The distances between places are in kilometres, which mieco's own axis
+  # says (`geo_dist()` records its units).
+  env <- r5_eval_code(op, body$code)
+  expect_identical(attr(env$decay, "units"), "km")
 })
 
 

@@ -358,8 +358,8 @@ rejudge_step <- function (def, name, s, call_args, from, known, supplies = chara
   r_only <- c(vapply(Filter(function (p) isTRUE(p[['r_only']]), params), `[[`, "", "name"), switch_names())
   args   <- c(s[['args']], call_args[intersect(names(call_args), s[['derive']])])
   args   <- args[setdiff(names(args), c(r_only, from))]
-  r      <- resolve_call(s[['fn']], s[['own']], args, known, supplies = setdiff(supplies, c(names(args), s[['derive']])),
-                         labels = mieco_labels(c(s[['fn']], s[['own']]), def[['chain']][[name]][['labels']]))
+  r      <- mieco_resolve(s[['fn']], args, known, supplies = setdiff(supplies, c(names(args), s[['derive']])),
+                          labels = mieco_labels(c(s[['fn']], s[['own']]), def[['chain']][[name]][['labels']]))
   probs  <- Filter(function (p) !isTRUE(p[['arg']] %in% c(from, r_only)), r[['problems']])
   if (length(probs) == 0) return (invisible())
   shown <- step_shown(def[['chain']][[name]], s[['fn']], s[['own']])
