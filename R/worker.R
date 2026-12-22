@@ -22,32 +22,30 @@
 #'
 #' @param fn      The name of a function in this package.
 #' @param args    Its arguments.
-#' @param marker  A file to hold this process's id and temporary directory
-#'                for as long as the job runs. It lets the main process see
-#'                when an interrupted job has really stopped, and which
-#'                process to end, and what to tidy up, if it has not.
+#' @param marker  A file to hold this process's id for as long as the job
+#'                runs. It lets the main process see when an interrupted
+#'                job has really stopped, and which process to end if it
+#'                has not.
 #' @param stop    A file the pool leaves for a job it has stopped
 #'                (`job_stop_file()`). A job that finds it when it starts
 #'                was stopped as it was handed over, and does no work.
-#' @return `list(value = <result>, tempdir)`, or
-#'         `list(error = list(status, message, detail, code), tempdir)` for an
-#'         error meant for the user. Any other error is left to propagate.
+#' @return `list(value = <result>)`, or
+#'         `list(error = list(status, message, detail, code))` for an error
+#'         meant for the user. Any other error is left to propagate.
 #' @noRd
 worker_run <- function (fn, args, marker = NULL, stop = NULL) {
 
   if (!is.null(marker)) {
-    writeLines(c(Sys.getpid(), worker_litter()), marker)
+    writeLines(as.character(Sys.getpid()), marker)
     on.exit(unlink(marker), add = TRUE)
   }
 
   # Looked for once the marker is written: the pool sees the marker of a job
   # stopped from now on, and a job stopped before it finds the file.
   if (!is.null(stop) && file.exists(stop))
-    return (list(
-      error   = list(status = 409L, message = "This request was cancelled."),
-      tempdir = worker_litter() ))
+    return (list(error = list(status = 409L, message = "This request was cancelled.")))
 
-  outcome <- withCallingHandlers(
+  withCallingHandlers(
     expr = tryCatch(
       expr = list(value = do.call(get(fn, envir = asNamespace("atima"), mode = "function"), args)),
       atima_http_error = function (e) list(error = list(
@@ -56,8 +54,6 @@ worker_run <- function (fn, args, marker = NULL, stop = NULL) {
         detail  = e[['detail']],
         code    = e[['code']] ))),
     error = worker_error_worded )
-
-  c(outcome, list(tempdir = worker_litter()))
 }
 
 
@@ -86,20 +82,6 @@ cnd_words <- function (e) {
   old <- options(cli.width = 1000L, cli.unicode = TRUE, cli.num_colors = 1L)
   on.exit(options(old), add = TRUE)
   conditionMessage(e)
-}
-
-
-#______________________________________________________________________________
-#' What this process leaves on disk if it is ended instead of quitting: its
-#' temporary directory and, on Windows, the small file `Rscript<pid in
-#' hex><random>` that Rscript writes next to it when it starts.
-#' @noRd
-worker_litter <- function () {
-  script <- list.files(
-    path       = dirname(tempdir()),
-    pattern    = sprintf("^Rscript%x[0-9a-f]*$", Sys.getpid()),
-    full.names = TRUE )
-  c(tempdir(), script[!dir.exists(script)])
 }
 
 
