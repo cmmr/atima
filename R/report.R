@@ -73,7 +73,10 @@ visit_settings <- function (page, request, state) {
   steps <- lapply(request[['steps']][request[['needed']]], function (s) list(fn = s[['fn']], args = s[['args']]))
   prep  <- page_preparation(def, state, request[['preparation']])
 
-  settings <- list(page = page, steps = steps, preparation = prep)
+  # The second project by its number alone: who may see this project may
+  # not be able to see that one (`R/second-project.R`).
+  second   <- request[['second']][['project']]
+  settings <- c(list(page = page, steps = steps, preparation = prep), if (!is.null(second)) list(second = second))
 
   summary <- vapply(names(steps), FUN.VALUE = "", function (name) {
     s <- steps[[name]]
@@ -83,7 +86,7 @@ visit_settings <- function (page, request, state) {
   list(
     key      = hash_key("visit", settings),
     settings = settings_json(settings),
-    summary  = log_truncate(paste(summary, collapse = "; "), 1000L) )
+    summary  = log_truncate(paste(c(if (!is.null(second)) "With the table of a second project", summary), collapse = "; "), 1000L) )
 }
 
 
@@ -169,11 +172,15 @@ log_visit <- function (REQ, page, visit, request, outcome, message = "", workflo
 #' Should a failed page run be in the visit log? A run the user's settings
 #' or the server failed (400, 500, a time-out), not one that was replaced,
 #' cancelled or turned away because the server was busy.
+#' @param second  Did it borrow a second project's table? What went wrong is
+#'                then not kept, since the words could name what is in it,
+#'                and others who see this project can read the log.
 #' @noRd
-visit_failure <- function (e) {
+visit_failure <- function (e, second = FALSE) {
   status <- if (inherits(e, "atima_http_error")) as.integer(e[['status']]) else 500L
   if (!status %in% c(400L, 500L, 504L)) return (NULL)
   if (status == 500L) return ("An internal error.")
+  if (second) return ("The two projects' tables could not be analysed together with these settings.")
   sub("^Argument '[a-z_]+' ", "The request ", plain_message(e))
 }
 

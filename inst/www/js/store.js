@@ -13,7 +13,7 @@
 //               areas and their pages, and the versions
 //   sessionKey  this tab's session key
 //   pages       each analysis page's settings, by page id, as `pages/analysis.js`
-//               keeps them: {values, on, plot, plotValues, preparation}
+//               keeps them: {values, on, plot, plotValues, preparation, second}
 //   route       the page on screen: {page, arg}
 //   stars       the pages and plots the user starred (`stars.js`):
 //               {pages: [page id], plots: ["page|step/type"]}

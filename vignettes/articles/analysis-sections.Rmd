@@ -42,7 +42,11 @@ hierarchical partitioning), how much of a difference
 comes from taxa replacing each other and how much from one community
 being a subset of another (Turnover), which taxa drive a
 difference (What drives it) and whether two distance matrices agree
-(Matrix correlation).
+(Matrix correlation). With [a second
+project](projects.html#using-two-projects-together) of the same samples:
+one map made from both tables, with the features of each that shape it
+(Joint ordination, by Joint-RPCA), and whether the two tables place the
+samples alike (Procrustes, with its permutation test).
 
 **Diff. abundance**: which taxa differ between groups. The tests (Test;
 corncob also tests whether a taxon is more variable in one group),
@@ -64,7 +68,9 @@ the MENA pipeline chooses it), the pairs of taxa whose association passes a thre
 the properties of a network, such as how connected it is, and how it
 compares with random networks of as many taxa and links (Network
 properties). And which taxa go with the samples' measured variables, the
-numeric columns of the metadata (Taxa and variables): the correlation of
+numeric columns of the metadata (Taxa and variables), or with the table of
+[a second project](projects.html#using-two-projects-together) of the same
+samples, such as metabolites: the correlation of
 every taxon with every variable, blocks of taxa and variables associated
 as a whole (HAllA), and how alike the two tables are overall (co-inertia
 analysis).

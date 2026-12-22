@@ -103,7 +103,9 @@ page_schema_json <- function (x) {
 #' @param workflow,workflow_step  The guided workflow and step the run is
 #'                 part of, if any, for the visit log (R7).
 #' @return `list(image_url, image, plot, plots, tables, methods, code,
-#'         warnings, prep_warnings, preparation, filename, visit_id, kept)`, or
+#'         warnings, prep_warnings, preparation, second, filename, visit_id,
+#'         kept)` (`second`, of the second project the page borrowed the
+#'         table of, `second_json()`), or
 #'         `list(needs, preparation)` when the controls are not yet enough
 #'         (`needs_response()`). `visit_id` is the run's entry in the
 #'         visit log; `kept`, the Report item made from the same settings,
@@ -116,9 +118,7 @@ api_page_run <- function (REQ, page, request = list(), image = check_image(list(
   # Controls that are not yet enough to run the page: what to set, with no
   # job, no entry in the visit log and no run in the usage record
   # (`R/needs.R`).
-  if (run[['checked']] && !is.null(request[['needs']]))
-    return (needs_response(REQ, request[['needs']], page_preparation_text(page_def(page), run[['state']], request[['preparation']]),
-                           page_preparation_short(page_def(page), run[['state']], request[['preparation']])))
+  if (!is.null(run[['needs']])) return (run[['needs']])
 
   sent  <- attr(request, "sent") %||% list()
   visit <- if (run[['checked']]) visit_settings(page, request, run[['state']]) else visit_settings_raw(page, request)
@@ -128,13 +128,14 @@ api_page_run <- function (REQ, page, request = list(), image = check_image(list(
     args   = run[['args']],
     cpus   = Inf,
     failed = function (e) {
-      why <- visit_failure(e)
+      why <- visit_failure(e, second = !is.null(run[['second']]))
       if (!is.null(why)) log_visit(REQ, page, visit, sent, "failed", why, workflow, workflow_step)
-      stop(e)
+      second_failed(REQ, run[['second']], e)
     },
     finish = function (result) {
 
       if (!is.null(result[['data']])) memo_set(REQ, result[['data']])
+      if (!second_kept(REQ, list(run[['second']]))) return (second_gone(REQ, result))
       if (!is.null(result[['needs']])) return (needs_response(REQ, result[['needs']], result[['preparation']], result[['preparation_short']]))
 
       visit_id <- log_visit(REQ, page, result[['visit']] %||% visit, sent, "ran", workflow = workflow, workflow_step = workflow_step)
@@ -158,6 +159,7 @@ api_page_run <- function (REQ, page, request = list(), image = check_image(list(
         preparation = unbox(result[['preparation']]),
         preparation_short = unbox(result[['preparation_short']]),
         preparation_facts = as.character(result[['preparation_facts']]),
+        second      = result[['second']],
         filename    = unbox(safe_filename(page_def(page)[['label']], page)),
         visit_id    = if (!is.null(visit_id)) unbox(visit_id),
         kept        = if (!is.null(kept <- kept_item(REQ, page, (result[['visit']] %||% visit)[['key']]))) unbox(kept) )
@@ -167,8 +169,12 @@ api_page_run <- function (REQ, page, request = list(), image = check_image(list(
 
 #' What a worker needs to run a page for the open project
 #' (`work_page()`): the request checked here when the project's summary
-#' is in memory, else as it came, for the worker to check.
-#' @return `list(args, checked, state)`.
+#' is in memory, else as it came, for the worker to check; and the second
+#' project it borrows the table of, opened for the caller now
+#' (`second_open()`), whatever was run or cached before.
+#' @return `list(args, checked, state, second, needs)`; `needs`, the answer
+#'         (`needs_response()`) when the controls are not yet enough or the
+#'         second project cannot be had, and then there is no job to start.
 #' @noRd
 page_job_args <- function (REQ, page, request, image) {
 
@@ -181,9 +187,18 @@ page_job_args <- function (REQ, page, request, image) {
   state <- if (checked) state_effective(stored, summary[['detected']]) else stored
   names <- vapply(summary[['fields']], function (f) as.character(f[['name']]), character(1))
 
+  opened <- second_open(REQ, page, attr(request, "sent"))
+  needs  <- c(Filter(Negate(is.null), list(opened[['need']])), if (checked) request[['needs']])
+  if (length(needs) > 0)
+    return (list(checked = checked, state = state, needs = needs_response(
+      REQ, needs,
+      page_preparation_text(page_def(page), state_or_default(state, checked), if (checked) request[['preparation']]),
+      page_preparation_short(page_def(page), state_or_default(state, checked), if (checked) request[['preparation']]) )))
+
   list(
     checked = checked,
     state   = state,
+    second  = opened[['second']],
     args    = list(
       ctx       = worker_ctx(REQ[['CONFIG']]),
       file      = biom_path(REQ, REQ[['SESSION']][['bf_id']]),
@@ -193,6 +208,7 @@ page_job_args <- function (REQ, page, request, image) {
       state     = state,
       image     = image,
       checked   = checked,
+      second    = opened[['second']],
       code_file = paste0(
         REQ[['CONFIG']][['base_url']], "/", REQ[['SESSION']][['draft_key']],
         "/full.", if (any(grepl("/", names, fixed = TRUE))) "json" else "hdf5" ) ) )
@@ -208,6 +224,22 @@ needs_response <- function (REQ, needs, preparation, short = NULL) {
   out <- list(needs = needs_json(needs), preparation = unbox(preparation))
   if (!is.null(short)) out[['preparation_short']] <- unbox(short)
   out
+}
+
+
+#' The state to say a preparation from when the project's summary is not
+#' in memory: what was stored over plain defaults.
+#' @noRd
+state_or_default <- function (state, checked) {
+  if (checked) state else state_effective(state, list(data_type = state[['data_type']] %||% "counts"))
+}
+
+
+#' The answer when the caller could no longer open the second project once
+#' the result was made: nothing of the result, and what to do.
+#' @noRd
+second_gone <- function (REQ, result) {
+  needs_response(REQ, list(second_need(second_words[['gone']])), as.character(result[['preparation']] %||% ""))
 }
 
 

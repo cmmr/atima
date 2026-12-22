@@ -749,7 +749,9 @@ preparation_text <- function (state, summary = NULL, rank = TRUE) {
 #' @param sizes  What is known of the table: `features` (of `unfiltered`,
 #'               with a filter of the taxa) and `kept` (its
 #'               samples, those left after rarefying), and `selected` (the
-#'               samples the preparation selects); any may be `NULL`.
+#'               samples the preparation selects); any may be `NULL`. With a
+#'               second project's table, which leaves out more samples after
+#'               it, `rarefied` is how many rarefying left.
 #' @return The two lines, joined by a newline.
 #' @noRd
 preparation_short <- function (prep, state, sizes = list(), auto = FALSE) {
@@ -758,13 +760,14 @@ preparation_short <- function (prep, state, sizes = list(), auto = FALSE) {
   nf    <- sizes[['features']]
   nk    <- sizes[['kept']]
   ns    <- sizes[['selected']]
+  nr    <- sizes[['rarefied']] %||% nk
   nall  <- sizes[['unfiltered']]
   what  <- rank_plural(prep[['rank']], nf)
   one   <- paste(c(
     if (!is.null(nf)) paste0(big(nf), if (!is.null(nall)) paste(" of", big(nall)), " ", what) else what,
     if (!is.null(nk)) sprintf("\u00d7 %s Sample%s", big(nk), if (nk == 1) "" else "s") ), collapse = " ")
   two   <- if (identical(depth[['route']], "rarefy"))
-      paste0("Rarefied to ", big(depth[['depth']]), if (!is.null(nk) && !is.null(ns)) sprintf(" (%s/%s)", big(nk), big(ns)))
+      paste0("Rarefied to ", big(depth[['depth']]), if (!is.null(nr) && !is.null(ns)) sprintf(" (%s/%s)", big(nr), big(ns)))
     else if (identical(state[['data_type']], "counts")) "Not rarefied"
     else { type <- data_type_short(state[['data_type']]); paste0(toupper(substr(type, 1, 1)), substring(type, 2)) }
   # The filter of the taxa: the first line has how many it was given, once known.
@@ -803,19 +806,20 @@ preparation_facts <- function (prep, state, sizes = list(), auto = FALSE, own = 
   exact <- function (n) format(as.numeric(n), big.mark = ",", scientific = FALSE, trim = TRUE)
   depth <- prep[['depth']]
   nf <- sizes[['features']]; nk <- sizes[['kept']]; ns <- sizes[['selected']]; n0 <- sizes[['start']]
+  nr <- sizes[['rarefied']] %||% nk
   rank <- if (is.null(prep[['rank']])) "features as uploaded (OTUs)" else prep[['rank']]
   out  <- c(
     # A page with no rank to choose says how many features, not the rank.
     if (rank_shown) sprintf("Rank: %s%s", rank, if (!is.null(nf)) sprintf(", %s features", exact(nf)) else "")
     else if (!is.null(nf)) sprintf("Features: %s", exact(nf)),
-    if (!is.null(nk)) sprintf("Samples used: %s", exact(nk)),
+    if (!is.null(nk)) sprintf("Samples used: %s%s", exact(nk), if (!is.null(sizes[['rarefied']])) ", those the second project has too" else ""),
     if (length(prep[['samples']]) > 0) sprintf("Samples kept where %s",
       paste(vapply(names(prep[['samples']]), function (col) prep_condition_fact(col, prep[['samples']][[col]]), ""), collapse = "; ")),
     if (!is.null(ns)) sprintf("Samples selected by the metadata: %s", if (!is.null(n0) && n0 == ns) sprintf("all %s", exact(ns))
       else paste0(exact(ns), if (!is.null(n0)) sprintf(" of %s (%s left out)", exact(n0), exact(n0 - ns)))),
     if (identical(depth[['route']], "rarefy"))
       sprintf("Rarefied to %s reads%s", exact(depth[['depth']]),
-              if (!is.null(nk) && !is.null(ns)) sprintf(", which left out %s sample%s", exact(ns - nk), if (ns - nk == 1) "" else "s") else "")
+              if (!is.null(nr) && !is.null(ns)) sprintf(", which left out %s sample%s", exact(ns - nr), if (ns - nr == 1) "" else "s") else "")
     else if (identical(state[['data_type']], "counts")) "Not rarefied: the counts as they are"
     else sprintf("%s, used as they are", paste0(toupper(substr(data_type_short(state[['data_type']]), 1, 1)), substring(data_type_short(state[['data_type']]), 2))),
     if (prep_filters(prep)) sprintf("Taxa kept: those found %s%s", prep_filter_text(prep),

@@ -533,6 +533,9 @@ tree_node <- function (row, public = FALSE, editor = FALSE) {
         # In the public tree a project goes by its public key. Its private
         # key is only for those who have it in their own tree.
         access_key   = unbox(row[[ifelse(public, 'public_key', 'access_key')]]),
+        # Its number, which a page names a second project by. It opens
+        # nothing: the server looks up who may (`R/second-project.R`).
+        project_id   = unbox(row[['project_id']]),
         created_utc  = unbox(row[['created_utc']]),
         has_tree     = unbox(row[['has_tree']]),
         n_samples    = unbox(row[['n_samples']]),

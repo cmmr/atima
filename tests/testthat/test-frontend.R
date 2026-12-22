@@ -654,7 +654,7 @@ test_that("an address that someone cut short or wrote by hand does no harm", {
   for (x in c("null", "undefined", "'text'", "[1, 2]"))
     expect_identical(
       js$get(sprintf("JSON.stringify(cleanState(%s))", x)),
-      '{"values":{},"on":{},"plot":null,"plotValues":{},"preparation":null,"size":null}', info = x )
+      '{"values":{},"on":{},"plot":null,"plotValues":{},"preparation":null,"second":null,"size":null}', info = x )
 })
 
 

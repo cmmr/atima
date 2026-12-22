@@ -255,6 +255,36 @@ plot_descriptions <- list(
     `test/null` = describe_dist_null,
     `test/bar`  = describe_permdisp ),
 
+  `joint-ordination` = list(
+    `joint/scatter` = paste(
+      "A map of the samples made from two tables at once, this project's and the second project's[, colored by {groups}]:",
+      "samples close together are alike in what both tables say. Each axis is a direction along which the samples differ, with",
+      "the share of the variation it shows. Triangles are the test samples, held out to check the model and placed afterwards:",
+      "they are on a scale of their own, so compare them with each other and by their side of each axis, not by their distance",
+      "from the others."),
+    `joint/rank` = paste(
+      "The features of both tables, sorted by their loading on one axis: how strongly, and in which direction, each one pulls",
+      "the samples along it. Features of the two tables at the same end rise together in the samples there; those near the",
+      "middle matter little to the axis."),
+    `joint/curve` = paste(
+      "How well the model predicts the test samples, which it has not seen, after each iteration: the error, averaged over the",
+      "two tables, with bars of one standard deviation. Lower is better. A line that levels off means more iterations add",
+      "nothing; one that rises means the model fits noise. Compare the error between numbers of axes to choose how many.") ),
+
+  procrustes = list(
+    `fit/scatter` = paste(
+      "Each arrow is a sample[, colored by {groups}]: from where the second project's table places it, turned and scaled to fit",
+      "as well as it can, to where this project's table does. Short arrows mean the two tables agree on the sample, long ones that",
+      "they do not. The subtitle's sum of squares is what is left of the difference: smaller is a better fit."),
+    `test/scatter` = paste(
+      "The fit that was tested, with both ordinations scaled to the same size: each arrow is a sample[, colored by {groups}],",
+      "from where the second project's table places it to where this project's does. The shorter the arrows, the better the two",
+      "tables agree."),
+    `test/null` = paste(
+      "The bars show how well the two ordinations agree (the correlation r) when the samples of one are shuffled at random many",
+      "times; the line marks your data. The p-value is the share of shuffles that reach the line: a line far to the right of the",
+      "bars means the two tables place the samples alike more than chance would.") ),
+
   distances = list(
     `dist/heatmap` = paste(
       "Each cell is the dissimilarity[ ({metric})] between the samples of its row and its column: the darker, the more",
@@ -455,17 +485,17 @@ plot_descriptions <- list(
 
   variables = list(
     `cross/heatmap` = paste(
-      "Each row is a feature and each column one of the samples' variables[ ({cross.y})]; the color is their correlation[",
+      "Each row is a feature and each column a variable of the same samples[ ({cross.y})]; the color is their correlation[",
       "({cross.method})] over the samples, from strongly negative to strongly positive, and stars mark small p-values, adjusted for",
       "all the pairs tested. Rows and columns with similar correlations are side by side. A colored cell without a star may",
       "be chance."),
     `blocks/heatmap` = paste(
-      "The correlations[ ({blocks.method})] of the features (rows) with the samples' variables (columns), both in the order of",
+      "The correlations[ ({blocks.method})] of the features (rows) with the variables (columns), both in the order of",
       "their clusters. Each outlined and numbered rectangle is a block: a cluster of features associated as a whole with a",
       "cluster of variables, 1 being the strongest; a dot marks a pair that is significant by itself. No blocks means no",
       "association stood out."),
     `coin/scatter` = paste(
-      "Each arrow is a sample: it starts where the features place it and ends where the samples' variables[ ({coin.y})] do, on",
+      "Each arrow is a sample: it starts where the features place it and ends where the variables[ ({coin.y})] do, on",
       "the axes along which the two tables vary together most. Short arrows mean both tables tell the same story of the",
       "sample. RV, in the subtitle, is how alike the tables are overall (0 to 1), with its p-value from permutations."),
     `coin/null` = paste(

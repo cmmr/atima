@@ -289,18 +289,58 @@ export function isUsed(schema, step, on) {
 }
 
 /**
+ * Is a second project's table borrowed (`schema.second`,
+ * `R/second-project.R`): one is chosen, or the page cannot do without?
+ */
+export function borrows(schema, st) {
+  return !!(schema.second && (schema.second.required || (st.second && st.second.project)));
+}
+
+/** A step as it is with a second project's table: without the controls that table takes the place of. */
+export function withSecond(step, borrowed) {
+  if (!borrowed || !step.second) return step;
+  const own = params => params.filter(p => !step.second.includes(p.name));
+  return { ...step, params: own(step.params),
+    methods: step.methods ? Object.fromEntries(Object.entries(step.methods).map(([id, ps]) => [id, own(ps)])) : step.methods };
+}
+
+/**
+ * The projects a page may borrow the table of: every one in the tree (the
+ * user's own and shared ones, then the public ones), each once, but the
+ * open one.
+ * @param {object} tree  `{private, public}`, lists of nodes (`store.js`).
+ * @param {string} open  The open project's node.
+ * @return {Array<{project, title, mine, samples}>}
+ */
+export function otherProjects(tree, open) {
+  const nodes = kind => ((tree && tree[kind]) || []).filter(n => n.info && n.info.project_id);
+  const all   = [...nodes('private').map(n => ({ n, mine: true })), ...nodes('public').map(n => ({ n, mine: false }))];
+  const now   = all.find(x => x.n.id === open);
+  const seen  = new Set(now ? [now.n.info.project_id] : []);
+  const out   = [];
+  for (const { n, mine } of all) {
+    if (seen.has(n.info.project_id)) continue;
+    seen.add(n.info.project_id);
+    out.push({ project: n.info.project_id, title: n.text, mine, samples: n.info.n_samples });
+  }
+  const by = (a, b) => (b.mine - a.mine) || String(a.title).localeCompare(String(b.title), undefined, { numeric: true });
+  return out.sort(by);
+}
+
+/**
  * The request for `/api/page/run`.
  * @param {object} schema  The page schema.
  * @param {object} st      The page's settings: `values` (by step, then
  *   by control), `on` (by optional step), `plot` ({step, type}),
  *   `plotValues` (by "step/type", then by control) and `preparation`
- *   (a preparation for this page only, or null).
+ *   (a preparation for this page only, or null), and `second`, the second
+ *   project whose table the page borrows (`{project}`, or null).
  * @param {object|null} answer  What mieco said of the settings
  *   (`/api/page/resolve`, with `fresh`); null for the controls' `when`.
  */
 export function request(schema, st, answer = null) {
-  const steps = {};
-  for (const step of schema.steps)
+  const steps = {}, borrowed = borrows(schema, st);
+  for (const step of schema.steps.map(s => withSecond(s, borrowed)))
     steps[step.name] = isOn(step, st.on) ? stepArgs(step, (st.values || {})[step.name], saidFor(answer, step.name)) : false;
 
   const out = { steps };
@@ -317,6 +357,7 @@ export function request(schema, st, answer = null) {
   }
 
   if (st.preparation) out.preparation = st.preparation;
+  if (schema.second && st.second && st.second.project) out.second = { project: st.second.project };
   return out;
 }
 
@@ -450,7 +491,7 @@ export function prune(schema, st, biom) {
   }
 
   const plot = st.plot && plotFor(schema, st.plot.step, st.plot.type) ? st.plot : null;
-  return { ...st, values, plotValues, plot };
+  return { ...st, values, plotValues, plot, second: schema.second && st.second && st.second.project ? st.second : null };
 }
 
 /**

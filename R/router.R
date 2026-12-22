@@ -369,6 +369,9 @@ arg_page_request <- function (page_arg = "page", ...) {
   arg_spec("page_request", context = TRUE, ..., check = function (x, REQ = NULL, args = list()) {
     page <- args[[page_arg]]
     if (!is_one_of(page, built_pages())) stop("cannot be checked without a valid '", page_arg, "'")
+    # A second project is named by its number from here on: what is stored
+    # of a request has no project's key (`R/second-project.R`).
+    x       <- second_by_number(REQ, x)
     summary <- known_summary(REQ)
     if (is.null(summary)) return (structure(list(raw = x), sent = x))
     state <- state_effective(state_parse(REQ[['SESSION']][['state']]), summary[['detected']])
@@ -390,10 +393,14 @@ arg_page_resolve <- function (page_arg = "page", ...) {
     if (!is_one_of(page, built_pages())) stop("cannot be checked without a valid '", page_arg, "'")
     # Without the summary in memory (just after a restart), mieco says
     # nothing yet, and the browser goes by the controls' own conditions.
+    x       <- second_by_number(REQ, x)
     summary <- known_summary(REQ)
     if (is.null(summary)) return (list(steps = list(), plot = NULL, needs = list()))
     state <- state_effective(state_parse(REQ[['SESSION']][['state']]), summary[['detected']])
-    page_resolve(page, x, summary, state)
+    out   <- page_resolve(page, x, summary, state)
+    # Whether the caller can open the second project is no question of mieco's.
+    out[['needs']] <- c(Filter(Negate(is.null), list(second_open(REQ, page, x)[['need']])), out[['needs']])
+    out
   })
 }
 

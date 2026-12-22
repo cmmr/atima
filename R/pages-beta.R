@@ -147,5 +147,54 @@ list(
     result = "test",
     draw   = c("test", "regression"),
     wired  = list(groups = role("covariates", class = "numeric", fallback = TRUE)),
+    aspect = 1.25 ),
+
+  # One ordination of this project's table and a second project's, of the
+  # same samples (taxa and metabolites): Joint-RPCA, with samples that both
+  # tables place together and the features of both as its loadings. The
+  # test samples, held out for the cross-validated error, are chosen by
+  # mieco, or named by a column of "train" and "test".
+  `joint-ordination` = page(
+    area   = "beta",
+    label  = "Joint ordination",
+    title  = "Joint ordination of two projects",
+    chain  = list(
+      joint = step("rpca_joint", title = "Joint ordination", second = list(counts = "pair"),
+                   labels = list(test_samples = "Train/test column", n_test_samples = "Test samples", max_iters = "Iterations",
+                                 min_feature_frequency = "Min feature freq."),
+                   tips   = list(
+                     test_samples          = "A column of this project's metadata that says \"test\" for the samples to hold out and \"train\" for the others. Without one, they are chosen.",
+                     n_test_samples        = "How many samples to hold out, to measure how well the model predicts samples it has not seen. They are chosen spread along the first axis.",
+                     n_axes                = "How many axes the joint model has.",
+                     max_iters             = "How many times the model is refined.",
+                     norm                  = "The robust centered log ratio of each table, or none for tables that are transformed already.",
+                     min_sample_count      = "Leave out samples whose total is not above this, in either table.",
+                     min_feature_count     = "Leave out features whose total is not above this, in each table.",
+                     min_feature_frequency = "Leave out features found in no more than this percentage of the samples, in each table.",
+                     distances             = "Also make a table of the distances between the samples in the ordination."),
+                   table = c("scores", "axes", "loadings", "cv_error"), attrs = c(dm = "distances")) ),
+    result = "joint",
+    wired  = list(groups = role("group")),
+    aspect = 1.25 ),
+
+  # Whether two tables of the same samples tell the same story: the
+  # distances between the samples in each, each ordinated (a PCoA), the
+  # second project's turned, moved and scaled onto this one's to fit it as
+  # well as it can (Procrustes), and a permutation test of the fit
+  # (PROTEST).
+  procrustes = page(
+    area   = "beta",
+    label  = "Procrustes",
+    title  = "Procrustes comparison of two projects",
+    chain  = list(
+      dist  = step("beta_div", defaults = list(metric = "bray"), hide = c("pairs", "clust"), title = "Distances: this project"),
+      dist2 = step("beta_div", defaults = list(metric = "bray"), hide = c("pairs", "clust"), title = "Distances: second project",
+                   second = list(counts = "table")),
+      fit   = step("procrustes", ord = "dist2", target = "dist", title = "Procrustes", labels = list(n_axes = "PCoA axes")),
+      test  = step("procrustes_test", ord = "dist2", target = "dist", title = "Test (PROTEST)", optional = TRUE, on = TRUE,
+                   labels = list(n_axes = "PCoA axes")) ),
+    result = "fit",
+    draw   = c("fit", "test"),
+    wired  = list(groups = role("group")),
     aspect = 1.25 ) )
 }
