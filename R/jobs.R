@@ -137,7 +137,7 @@ job_value <- function (outcome) {
 worker_load_expr <- quote({
   .libPaths(libs)
   if (is.function(init)) init()
-  (get("worker_litter", envir = asNamespace("atima"), mode = "function"))()
+  is.environment(asNamespace("atima"))
 })
 
 worker_job_expr <- quote({
@@ -206,12 +206,13 @@ pool_start <- function (
   pool$stopped    <- FALSE
   pool$marker_dir <- tempfile("atima_jobs_")
   pool$stop_dir   <- tempfile("atima_stops_")
-  pool$tempdirs   <- character(0)
+  pool$worker_dir <- tempfile("atima_workers_")   # the workers' temporary files
 
   dir.create(pool$marker_dir)
   dir.create(pool$stop_dir)
+  dir.create(pool$worker_dir)
 
-  mirai::daemons(pool$workers, dispatcher = TRUE, .compute = profile)
+  with_worker_dir(pool, mirai::daemons(pool$workers, dispatcher = TRUE, .compute = profile))
 
   # Load atima (and with it mieco and rbiom) in every worker now, so that the first request does
   # not pay for it, and so that a broken installation stops the server here.
@@ -225,10 +226,6 @@ pool_start <- function (
     pool_stop(pool)
     stop("The worker processes could not load atima: ", as.character(failed[[1]]), call. = FALSE)
   }
-
-  # Each worker's temporary directory, to remove when the pool stops: a
-  # worker that is ended rather than asked to quit cannot do it itself.
-  pool$tempdirs <- unique(unlist(loaded))
 
   log_event("info", "pool_start", workers = pool$workers, cores = pool$cores, time_limit = time_limit)
 
@@ -253,14 +250,20 @@ pool_stop <- function (pool) {
 
   pool$queue <- character(0)
 
-  pool$tempdirs <- union(pool$tempdirs, pool_litter(pool))
-
   try(silent = TRUE, mirai::daemons(0, .compute = pool$profile))
-  unlink(c(pool$marker_dir, pool$stop_dir), recursive = TRUE)
-
-  # Give the workers a moment to exit, then remove what they left behind.
+  # Give the workers a moment to exit, and end one whose job does not hear
+  # it. Then remove what they left behind; Windows deletes no file that a
+  # process still has open, so try until the last of them is gone.
   Sys.sleep(0.5)
-  unlink(pool$tempdirs, recursive = TRUE)
+  for (marker in list.files(pool$marker_dir, full.names = TRUE)) worker_kill(marker)
+
+  deadline <- Sys.time() + 5
+  repeat {
+    unlink(pool$worker_dir, recursive = TRUE)
+    if (!dir.exists(pool$worker_dir) || Sys.time() > deadline) break
+    Sys.sleep(0.1)
+  }
+  unlink(c(pool$marker_dir, pool$stop_dir), recursive = TRUE)
 
   log_event("info", "pool_stop")
 
@@ -269,32 +272,22 @@ pool_stop <- function (pool) {
 
 
 #______________________________________________________________________________
-#' Ask every worker what it would leave on disk if it were ended
-#' (`worker_litter()`), for the pool to remove once the workers are gone.
+#' Start worker processes whose temporary files go into the pool's own
+#' directory (`pool$worker_dir`).
 #'
-#' The workers started with the pool said so then, and a worker says so
-#' again with each job's result. But a worker started in place of a lost
-#' one (`worker_replace()`) that has run no job since has not: on Windows
-#' its `Rscript...` file would be left in the temporary directory. A worker
-#' that does not answer within `seconds`, because it is still stopping a
-#' job, is not waited for.
+#' A worker that is ended rather than asked to quit cannot remove its
+#' temporary directory, nor, on Windows, the `Rscript...` file R makes of the
+#' expression it was started with. R puts both where `TMPDIR` says when it
+#' starts, so the pool knows where every worker's are, a replacement's that
+#' has not answered yet too, without asking it.
 #'
-#' @return Paths.
+#' @param code  Starts the processes, which inherit the variable.
 #' @noRd
-pool_litter <- function (pool, seconds = 2) {
-
-  # Evaluated without atima, which a new worker has not loaded yet.
-  expr <- body(worker_litter)
-
-  tryCatch(
-    error = function (e) character(0),
-    expr  = {
-      calls    <- mirai::everywhere(.expr = expr, .compute = pool$profile)
-      deadline <- Sys.time() + seconds
-      while (any(mirai::unresolved(calls)) && Sys.time() < deadline) Sys.sleep(0.05)
-      answers  <- lapply(calls, function (m) m$data)
-      answers  <- Filter(function (x) is.character(x) && !mirai::is_error_value(x), answers)
-      unique(unlist(answers)) })
+with_worker_dir <- function (pool, code) {
+  old <- Sys.getenv("TMPDIR", unset = NA)
+  on.exit(if (is.na(old)) Sys.unsetenv("TMPDIR") else Sys.setenv(TMPDIR = old))
+  Sys.setenv(TMPDIR = pool$worker_dir)
+  force(code)
 }
 
 
@@ -564,8 +557,14 @@ job_done <- function (pool, j) {
   data <- j$mirai$data
   code <- if (mirai::is_error_value(data) && !mirai::is_mirai_error(data)) as.integer(data) else 0L
 
-  if (code == 0L && !mirai::is_error_value(data)) {
-    pool$tempdirs <- union(pool$tempdirs, data[['tempdir']])
+  if (code == 0L && !mirai::is_error_value(data) && !is.null(j$reason)) {
+    # Told to stop, but mirai did not hear of it: the worker answered, that
+    # it did no work (`worker_run()`) or with a result just finished. The
+    # job ends as stopped all the same.
+    job_settle(pool, j, error = j$reason)
+    worker_released(pool, j)
+
+  } else if (code == 0L && !mirai::is_error_value(data)) {
     # How long the job waited for a worker and how long it ran, in
     # milliseconds, for whoever answers the request to pass on.
     data[['timing']] <- c(
@@ -652,7 +651,10 @@ worker_released <- function (pool, j) {
 #' longer counts it as executing. (The marker alone is not enough: a job
 #' interrupted in the instant before it writes its marker has none.) If the
 #' marker outlives the grace period, end that worker process and start
-#' another.
+#' another; but only once it was ended. A marker that names no process is
+#' being written or was just removed, by a worker that was slow to start the
+#' job and finds its stop file: it lives, and one more beside it would be a
+#' worker too many.
 #' @noRd
 worker_await <- function (pool, j) {
 
@@ -675,11 +677,9 @@ worker_await <- function (pool, j) {
       later::later(function () interruptible(check()), 0.1)
 
     } else if (file.exists(j$marker)) {
-      pid <- suppressWarnings(as.integer(readLines(j$marker, n = 1L, warn = FALSE)))
+      pid <- worker_kill(j$marker)
+      if (is.na(pid)) return (later::later(function () interruptible(check()), 0.1))
       log_event("warn", "worker_killed", fn = j$fn, pid = pid)
-      # SIGKILL is not defined on Windows, where any signal ends the process.
-      signal <- if (is.na(tools::SIGKILL)) tools::SIGTERM else tools::SIGKILL
-      if (length(pid) == 1 && !is.na(pid)) tools::pskill(pid, signal)
       pool$waiting <- pool$waiting - 1L
       worker_gone(pool, j)
 
@@ -689,6 +689,20 @@ worker_await <- function (pool, j) {
   }
 
   check()
+}
+
+
+#' End the worker process that a job's marker file names.
+#' @return Its process id, or `NA` if the file (gone or not yet written)
+#'         names none, and so none was ended.
+#' @noRd
+worker_kill <- function (marker) {
+  pid <- tryCatch(suppressWarnings(as.integer(readLines(marker, n = 1L, warn = FALSE))[1]), error = function (e) NA_integer_)
+  if (is.na(pid)) return (NA_integer_)
+  # SIGKILL is not defined on Windows, where any signal ends the process.
+  signal <- if (is.na(tools::SIGKILL)) tools::SIGTERM else tools::SIGKILL
+  tools::pskill(pid, signal)
+  pid
 }
 
 
@@ -715,15 +729,12 @@ pool_overcommitted <- function (pool) {
 
 
 #______________________________________________________________________________
-#' The worker that was running a job has died or been ended. Note its
-#' temporary directory for removal, start another worker, free the slot.
+#' The worker that was running a job has died or been ended. Start another
+#' worker, free the slot.
 #' @noRd
 worker_gone <- function (pool, j) {
 
-  if (file.exists(j$marker)) {
-    pool$tempdirs <- union(pool$tempdirs, readLines(j$marker, warn = FALSE)[-1])
-    unlink(j$marker)
-  }
+  unlink(j$marker)
 
   worker_replace(pool)
   worker_released(pool, j)
@@ -736,7 +747,7 @@ worker_gone <- function (pool, j) {
 worker_replace <- function (pool) {
   if (isTRUE(pool$stopped)) return (invisible(NULL))
   tryCatch(
-    expr  = mirai::launch_local(1L, .compute = pool$profile),
+    expr  = with_worker_dir(pool, mirai::launch_local(1L, .compute = pool$profile)),
     error = function (e) log_event("error", "worker_replace_failed", message = conditionMessage(e)) )
   invisible(NULL)
 }

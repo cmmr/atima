@@ -290,14 +290,8 @@ test_that("a job stopped as it is handed to a worker does no work there", {
   # mirai may report such a job as cancelled while its worker goes on to
   # start it, or not hear of the cancellation at all. The stop file the pool
   # leaves tells the worker not to run it, so the worker is free at once, as
-  # the pool believes, and the job ends as cancelled either way: with a 409
-  # from the pool, or with one from the worker. Many tries: the moment is
-  # short.
-  stopped_with <- function (promise) {
-    result <- await(promise)
-    if (!is.null(result$error)) return (result$error$status)
-    tryCatch(job_value(result$value), atima_http_error = function (e) e$status)
-  }
+  # the pool believes, and the job's promise is rejected as cancelled either
+  # way. Many tries: the moment is short.
   ran    <- withr::local_tempdir()
   before <- list.files(pool$stop_dir)
   for (i in 1:20) {
@@ -305,7 +299,7 @@ test_that("a job stopped as it is handed to a worker does no work there", {
       Sys.sleep(1)
       writeLines("ran", .(file.path(ran, paste0(i, "-", k)))) })))
     expect_identical(pool_cancel_session(pool, 9L), 2L)
-    for (j in jobs) expect_identical(stopped_with(j), 409L)
+    for (j in jobs) expect_identical(error_of(j)$status, 409L)
     expect_true(pool_idle())
   }
   Sys.sleep(1.5)
@@ -462,6 +456,22 @@ test_that("a job that ignores the interrupt has its worker ended and replaced", 
   events <- vapply(readLines(log_file), function (line) jsonlite::fromJSON(line)$event, "")
   expect_true("worker_killed" %in% events)
 
+  # A marker that is empty (being written) or gone names no process: none is
+  # ended, and so none is replaced.
+  expect_identical(worker_kill(withr::local_tempfile(lines = character(0))), NA_integer_)
+  expect_identical(worker_kill(withr::local_tempfile()), NA_integer_)
+  at_marker <- withr::local_tempfile(lines = character(0))
+  slow <- list2env(list(id = "slow", fn = "eval", marker = at_marker, cpus = 1L))
+  pool$busy <- 1L
+  local({
+    local_mocked_bindings(worker_gone = function (...) stop("a worker was replaced that was not ended"))
+    worker_await(pool, slow)
+    expect_false(wait_until(function () pool$busy == 0L, seconds = 1.5))   # past the grace period
+    unlink(at_marker)
+    expect_true(pool_idle())
+  })
+  expect_identical(connections(), 2L)
+
   # The same for a job that ignores its time limit.
   err <- error_of(submit(deaf_30, time_limit = pool$time_limit))
   expect_identical(err$status, 504L)
@@ -482,7 +492,9 @@ test_that("a worker that crashes is replaced, and its job fails cleanly", {
   log_file <- withr::local_tempfile()
   withr::local_options(atima.log = log_file)
 
+  worker_dirs <- function () list.files(pool$worker_dir, pattern = "^Rtmp")
   before <- worker_pids()
+  dirs   <- worker_dirs()
 
   err <- error_of(submit(quote(quit(save = "no"))))
   expect_s3_class(err, "atima_worker_error")
@@ -498,12 +510,9 @@ test_that("a worker that crashes is replaced, and its job fails cleanly", {
   expect_length(after, 2L)
   expect_identical(length(setdiff(after, before)), 1L)
 
-  # The new worker has run no job, so the pool has not heard what it would
-  # leave behind; stopping the pool asks every worker (pool_litter()).
-  dirs    <- mirai::collect_mirai(mirai::everywhere(list(Sys.getpid(), tempdir()), .compute = pool$profile))
-  new_dir <- Filter(function (x) is.list(x) && identical(x[[1]], setdiff(after, before)), dirs)[[1]][[2]]
-  expect_false(new_dir %in% pool$tempdirs)
-  expect_true(new_dir %in% pool_litter(pool))
+  # The new worker keeps its temporary files where the pool looks for them
+  # when it stops, without having been asked: it has run no job yet.
+  expect_length(setdiff(worker_dirs(), dirs), 1L)
 
   # Both workers, the new one included, do real work. (The new one has to
   # load the package first, which can take longer than this pool's limit.)
@@ -548,8 +557,31 @@ test_that("pool_call waits for a job, and stopping the pool ends everything", {
   expect_identical(error_of(pool_submit(other, "eval", list(expr = 1)))$status, 503L)
   expect_false(dir.exists(other$marker_dir))
   expect_false(dir.exists(other$stop_dir))
-  expect_false(any(dir.exists(other$tempdirs)))
+  expect_false(dir.exists(other$worker_dir))
   expect_identical(pool_stop(other), NULL)
+})
+
+
+test_that("a stopped pool leaves nothing behind, whatever became of its workers", {
+
+  # What R and Rscript write for each worker is in the pool's directory, not
+  # in the shared temporary one, and this process's own is as it was.
+  tmpdir <- Sys.getenv("TMPDIR", unset = NA)
+  other  <- local_test_pool(workers = 2L)
+  expect_identical(Sys.getenv("TMPDIR", unset = NA), tmpdir)
+  expect_gte(length(list.files(other$worker_dir, pattern = "^Rtmp")), 2L)
+
+  # One worker lost, its replacement perhaps still starting; the other in a
+  # job that ignores interrupts, which stopping ends rather than orphans.
+  deaf <- quiet(pool_submit(other, "eval", list(expr = deaf_30)))
+  expect_true(wait_until(function () length(list.files(other$marker_dir)) == 1L))
+  pid  <- as.integer(readLines(list.files(other$marker_dir, full.names = TRUE)))
+  expect_s3_class(error_of(quiet(pool_submit(other, "eval", list(expr = quote(quit(save = "no")))))), "atima_worker_error")
+
+  pool_stop(other)
+  expect_identical(error_of(deaf)$status, 503L)
+  expect_true(wait_until(function () !pid %in% ps::ps_pids()))
+  expect_false(dir.exists(other$worker_dir))
 })
 
 
