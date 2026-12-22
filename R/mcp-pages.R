@@ -99,7 +99,10 @@ mcp_page_tools <- function (project) {
       "lists the steps), each the values of that step's controls by name, including the method (for example",
       "{\"dist\": {\"metric\": \"bray\"}, \"ord\": {\"method\": \"pcoa\"}}), or true/false to switch an optional",
       "step on or off; `plot` ({step, type, args}) to choose one of the result's plots and its controls; and",
-      "`preparation` ({samples, rank, depth, filter}) to use another preparation for this page only. Anything left out",
+      "`preparation` ({samples, rank, depth, filter}) to use another preparation for this page only; and, on a page whose",
+      "description has `second`, `second` ({\"project\": \"<key>\"}), the key of a second project, as list_projects gives it,",
+      "whose table is analysed together with this one's: you must be able to open it yourself, its samples must have the same",
+      "names, and it is used as it is saved, with its own preparation. Anything left out",
       "takes the page's default, which comes from the project's roles where it can: {} runs the page as it opens.",
       "A step of a guided workflow",
       "gives its request ready made (describe_workflow, start_workflow)." ),
@@ -108,7 +111,12 @@ mcp_page_tools <- function (project) {
       properties = list(
         steps       = list(type = "object"),
         plot        = list(type = "object"),
-        preparation = list(type = "object") ),
+        preparation = list(type = "object"),
+        second      = list(
+          type       = "object",
+          properties = list(project = list(type = "string", description = "The second project's key, as list_projects gives it.")),
+          required   = list("project"),
+          additionalProperties = FALSE ) ),
       additionalProperties = FALSE ))
 
   image <- tool_arg(
@@ -182,7 +190,8 @@ mcp_page_tools <- function (project) {
         "Give one analysis page's settings for a project, exactly as the browser gets them: its steps, each with",
         "its controls (type, choices, default, and which choices the project's data rule out with the page's",
         "default settings, with the reason), the notes on when to use each method (`tier`: recommended or not; `use_when`), the plots the result can",
-        "draw, the preparation the page uses and why, and, if the project cannot use the page at all, why",
+        "draw, the preparation the page uses and why, for a page that can relate two projects' tables, `second`: which",
+        "steps take the table of a second project and whether one is required; and, if the project cannot use the page at all, why",
         "(`unmet`). Defaults already come from the project's roles. Read it before run_page: the controls' names",
         "and values are what run_page's `request` takes." ),
       permission  = "viewer",
@@ -521,6 +530,18 @@ tool_describe_page <- function (REQ, project, page) {
 }
 
 
+#' What a run says of the second project whose table it borrowed
+#' (`second_json()`), for a tool, which names a project by its key.
+#' @noRd
+second_for_tool <- function (REQ, second) {
+  if (is.null(second)) return (NULL)
+  sql <- "SELECT COALESCE(public_key, access_key) FROM projects WHERE project_id = ?"
+  second[['project']] <- db_query(REQ[['DB']], sql, "TSeco1", list(as.integer(second[['project']])))
+  second[['facts']]   <- as.list(second[['facts']])
+  second
+}
+
+
 #______________________________________________________________________________
 #' Run a page for a project: `/api/page/run`.
 #' @noRd
@@ -551,6 +572,7 @@ tool_run_page <- function (REQ, project, page, request, image = NULL, workflow =
           page        = page,
           label       = page_def(page)[['label']],
           preparation = out[['preparation']],
+          second      = second_for_tool(REQ, out[['second']]),
           plot        = out[['plot']],
           plots       = out[['plots']],
           image_url   = out[['image_url']],

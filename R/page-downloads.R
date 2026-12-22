@@ -45,9 +45,7 @@ safe_filename <- function (title, fallback = "atima") {
 api_page_download <- function (REQ, page, request, image = check_image(list()), what, table = NULL) {
 
   run <- page_job_args(REQ, page, request, image)
-  if (run[['checked']] && !is.null(request[['needs']]))
-    return (needs_response(REQ, request[['needs']], page_preparation_text(page_def(page), run[['state']], request[['preparation']]),
-                           page_preparation_short(page_def(page), run[['state']], request[['preparation']])))
+  if (!is.null(run[['needs']])) return (run[['needs']])
 
   sql     <- "SELECT title FROM projects WHERE project_id = ?"
   project <- db_query(REQ[['DB']], sql, "PDown1", list(REQ[['SESSION']][['project_id']])) %||% ""
@@ -58,6 +56,7 @@ api_page_download <- function (REQ, page, request, image = check_image(list()), 
     cpus = Inf,
     finish = function (result) {
       if (!is.null(result[['data']])) memo_set(REQ, result[['data']])
+      if (!second_kept(REQ, list(run[['second']]))) return (second_gone(REQ, result))
       if (!is.null(result[['needs']])) return (needs_response(REQ, result[['needs']], result[['preparation']], result[['preparation_short']]))
       list(
         download_url = unbox(paste0(REQ[['SESSION']][['client_temp']], "/", result[['file']])),
@@ -87,9 +86,9 @@ software_versions <- function () {
 #'         name to save it as; or what `work_page()` returns for needs.
 #' @noRd
 work_page_download <- function (ctx, file, out_dir, page, request, state, image, checked = TRUE,
-                                code_file = "full.hdf5", what, table = NULL, project = "", versions = list()) {
+                                code_file = "full.hdf5", second = NULL, what, table = NULL, project = "", versions = list()) {
 
-  res <- work_page(ctx, file, out_dir, page, request, state, image, checked, code_file, full = TRUE)
+  res <- work_page(ctx, file, out_dir, page, request, state, image, checked, code_file, full = TRUE, second = second)
   if (!is.null(res[['needs']])) return (res)
 
   def  <- page_def(page)
@@ -136,7 +135,7 @@ work_page_download <- function (ctx, file, out_dir, page, request, state, image,
   if (what == "zip") {
     for (fmt in zip_formats) {
       fig <- if (fmt == image[['format']]) res
-             else work_page(ctx, file, out_dir, page, request, state, utils::modifyList(image, list(format = fmt)), checked, code_file)
+             else work_page(ctx, file, out_dir, page, request, state, utils::modifyList(image, list(format = fmt)), checked, code_file, second = second)
       file.copy(file.path(out_dir, fig[['file']]), file.path(dir, paste0(base, ".", fmt)))
     }
     write_text(methods_plain(res[['methods']]), file.path(dir, "methods.txt"))
@@ -199,6 +198,8 @@ page_readme <- function (def, project, res, image, versions, frames, base) {
     "",
     "Settings",
     sprintf("  Preparation: %s", res[['preparation']]),
+    if (!is.null(res[['second']])) sprintf("  Second project: '%s'", as.character(res[['second']][['title']])),
+    if (!is.null(res[['second']])) paste0("    ", res[['second']][['facts']]),
     steps,
     sprintf("  Figure: the %s plot of %s, %.2f x %.2f inches (the PNG at %i dots per inch), text scale %s",
             plot[['type']], plot[['step']], image[['width']] / 96, image[['height']] / 96,
@@ -211,7 +212,8 @@ page_readme <- function (def, project, res, image, versions, frames, base) {
     "  methods.txt: the Methods paragraph and its references",
     sprintf("  %s.R: an R script that makes the tables again from the project's data file", base),
     "",
-    "The R script reads the project's data from ATIMA. Run it in R with mieco",
+    if (is.null(res[['second']])) "The R script reads the project's data from ATIMA. Run it in R with mieco"
+    else "The R script reads both projects' data from ATIMA. Run it in R with mieco",
     "and rbiom installed; it reproduces the tables above." )
 
   paste(lines, collapse = "\n")

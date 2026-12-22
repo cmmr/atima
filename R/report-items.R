@@ -24,7 +24,8 @@ api_report_keep <- function (REQ, page, request, image = check_image(list()), vi
   session <- REQ[['SESSION']]
   owner   <- working_copy(session)
 
-  if (!is.null(request[['needs']]))
+  opened <- second_open(REQ, page, attr(request, "sent"))
+  if (!is.null(request[['needs']]) || !is.null(opened[['need']]))
     stop_user("This result cannot be kept until its settings are complete.")
 
   summary <- known_summary(REQ)
@@ -60,7 +61,7 @@ api_report_keep <- function (REQ, page, request, image = check_image(list()), vi
     image = settings_json(image[c("width", "height", "ratio")]), state = session[['state']] %||% "{}",
     user_id = user_id, who = as.character(session[['full_name']] %||% ""),
     workflow = workflow, workflow_step = workflow_step,
-    made_from = if (!is.null(summary)) kept_fingerprint(DB, session[['bf_id']], session[['state']], summary[['detected']]) )))
+    made_from = if (!is.null(summary)) kept_fingerprint(DB, session[['bf_id']], session[['state']], summary[['detected']], opened[['second']][['print']]) )))
 
   list(item_id = unbox(as.integer(id)), n_items = unbox(n + 1L))
 }
@@ -76,9 +77,12 @@ api_report_keep <- function (REQ, page, request, image = check_image(list()), vi
 #' @param bf_id     The stored file (`biom_files`).
 #' @param state     The kept state, as stored (JSON).
 #' @param detected  What was detected in that file (`detect_project()`).
+#' @param second    For a result that borrows a second project's table: what
+#'                  that was made from (`second_print()`), its file and its
+#'                  saved state.
 #' @noRd
-kept_fingerprint <- function (DB, bf_id, state, detected) {
-  kept_hash(file_hash(DB, bf_id), state, detected)
+kept_fingerprint <- function (DB, bf_id, state, detected, second = NULL) {
+  kept_hash(file_hash(DB, bf_id), state, detected, second)
 }
 
 #' @noRd
@@ -88,20 +92,23 @@ file_hash <- function (DB, bf_id) {
 
 #' The fingerprint itself, from the file's hash; the worker makes it too.
 #' @noRd
-kept_hash <- function (hash, state, detected) {
-  hash_key("kept", list(hash, state_effective(state_parse(state %||% "{}"), detected)))
+kept_hash <- function (hash, state, detected, second = NULL) {
+  hash_key("kept", c(list(hash, state_effective(state_parse(state %||% "{}"), detected)), if (!is.null(second)) list(second)))
 }
 
 #' The note on a kept result made again from data that changed since it was
 #' kept, or `""`: none for an item with no fingerprint (kept before
 #' fingerprints were), or with the one it has now.
 #' @param kept  When it was kept (POSIXct, or text as SQLite writes it).
+#' @param second  As for `kept_fingerprint()`. A second project is always
+#'              used as it is saved now, its settings too.
 #' @noRd
-kept_changed_note <- function (made_from, hash, state, detected, kept) {
+kept_changed_note <- function (made_from, hash, state, detected, kept, second = NULL) {
   if (length(made_from) != 1 || is.na(made_from) || !nzchar(made_from)) return ("")
-  if (identical(made_from, kept_hash(hash, state, detected))) return ("")
+  if (identical(made_from, kept_hash(hash, state, detected, second))) return ("")
   sprintf(
-    "Made again from the project's current data, which has changed since this result was kept on %s.",
+    if (is.null(second)) "Made again from the project's current data, which has changed since this result was kept on %s."
+    else "Made again from the two projects' current data; one of them, or the second project's settings, changed since this result was kept on %s.",
     format(as.POSIXct(kept, tz = "UTC"), "%Y-%m-%d", tz = "UTC") )
 }
 
@@ -118,8 +125,20 @@ report_changed_notes <- function (REQ, rows) {
   if (nrow(rows) == 0 || is.null(detected) || is.null(rows[['made_from']])) return (out)
 
   hash <- file_hash(REQ[['DB']], REQ[['SESSION']][['bf_id']])
-  vapply(seq_len(nrow(rows)), FUN.VALUE = "", function (i)
-    kept_changed_note(rows[['made_from']][[i]], hash, rows[['state']][[i]], detected, rows[['kept_utc']][[i]]) )
+  vapply(seq_len(nrow(rows)), FUN.VALUE = "", function (i) {
+    # One whose second project the reader cannot open is not made for them
+    # at all: whether that project changed is not theirs to know.
+    opened <- second_open(REQ, rows[['page']][[i]], report_request(rows[['request']][[i]]))
+    if (!is.null(opened[['need']])) return (sprintf("This result cannot be made for you: %s.", second_words[['report']]))
+    kept_changed_note(rows[['made_from']][[i]], hash, rows[['state']][[i]], detected, rows[['kept_utc']][[i]], opened[['second']][['print']])
+  })
+}
+
+
+#' A kept request, as it was sent.
+#' @noRd
+report_request <- function (json) {
+  tryCatch(jsonlite::fromJSON(json, simplifyVector = FALSE), error = function (e) list())
 }
 
 
@@ -294,7 +313,12 @@ report_job <- function (REQ, what, tried, finish) {
 
   items <- lapply(seq_len(nrow(rows)), function (i) {
     r <- rows[i, ]
+    # A second project is opened for whoever asks for the Report, now: one
+    # they cannot open leaves its result out, saying so, whoever kept it.
+    opened <- if (r$page %in% built_pages()) second_open(REQ, r$page, report_request(r$request))
     list(
+      second = opened[['second']],
+      unavailable = if (!is.null(opened[['need']])) second_words[['report']],
       # What the worker needs to say whether the data changed since.
       made_from = r$made_from, kept_utc = format(r$kept_utc, "%Y-%m-%d %H:%M:%S", tz = "UTC"),
       item_id = r$item_id, page = r$page, label = page_label(r$page), caption = r$caption, note = r$note,
@@ -337,5 +361,8 @@ report_job <- function (REQ, what, tried, finish) {
         REQ[['CONFIG']][['base_url']], "/", session[['draft_key']],
         "/full.", if (any(grepl("/", names, fixed = TRUE))) "json" else "hdf5" ) ),
     cpus   = Inf,
-    finish = finish )
+    finish = function (result) {
+      if (!second_kept(REQ, lapply(items, `[[`, "second"))) stop_forbidden(second_words[['ended']])
+      finish(result)
+    })
 }

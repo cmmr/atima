@@ -4,9 +4,10 @@
 # Each starts from the associations between features (`feature_assoc()`,
 # whose method is the step's selector), and goes on to the network they
 # make, the pairs that pass a threshold, or the network's properties;
-# but for "Taxa and variables", which relates the features to the
-# samples' numeric variables (the project's metadata columns, which are
-# the second table a project has).
+# but for "Taxa and variables", which relates the features to a second
+# table of the same samples: their numeric variables (the project's
+# metadata columns), or the table of a second project (`step(second)`,
+# `R/second-project.R`).
 #
 # Not here: comparing the networks of two groups of samples
 # (`assoc_network_compare()`, `assoc_network_diff()`), which needs a network
@@ -92,6 +93,10 @@ list(
   # differential abundance adjust for. Blocks and co-inertia take the
   # variables of the correlations until they are given their own.
   #
+  # In place of the columns, the page may borrow the table of a second
+  # project of the same samples (metabolites, fungi beside bacteria), which
+  # all three steps then take as it is: one project for the page.
+  #
   # Every pair's correlation (`cross_assoc()`); blocks of features and of
   # variables that are associated as a whole (HAllA,
   # `halla()`), which finds structure that pairs alone, each corrected for
@@ -109,15 +114,15 @@ list(
     chain  = list(
       cross = step("cross_assoc", title = "Correlations",
                    labels = list(y = "Variables", y_norm = "Variables' transform"),
-                   columns = list(y = variable_columns())),
+                   columns = list(y = variable_columns()), second = list(y = "table")),
       blocks = step("halla", optional = TRUE, title = "Blocks (HAllA)",
                     labels = list(y = "Variables", y_norm = "Variables' transform", fnr = "False negative rate", max_freq = "Max share of one value"),
-                    columns = list(y = variable_columns(from = "cross")),
+                    columns = list(y = variable_columns(from = "cross")), second = list(y = "table"),
                     table = c("blocks", "members", "associations")),
       coin  = step("coinertia", optional = TRUE, title = "Co-inertia",
                    defaults = list(x_method = "ca", y_method = "pca_scaled"),
                    labels = list(y = "Variables", x_method = "Analysis of the counts", y_method = "Analysis of the variables"),
-                   columns = list(y = variable_columns(from = "cross", frame = TRUE)),
+                   columns = list(y = variable_columns(from = "cross", frame = TRUE)), second = list(y = "table"),
                    without = list(x_method = "pcoa", y_method = "pcoa"),
                    table = c("axes", "x_scores", "y_scores", "x_loadings", "y_loadings", "test")) ),
     result = "cross",

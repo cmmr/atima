@@ -32,6 +32,13 @@
 #'                 `step` is the name of what it draws (`"counts"`, the
 #'                 prepared table); `columns` what it is given from the
 #'                 project, by argument (`check_plot()`).
+#' @param second   With a second project's table (`R/second-project.R`):
+#'                 `list(file, calls, vars, lines, history)`: its file's
+#'                 address, its preparation's calls and its table's history,
+#'                 as `file`, `calls` and `history`; what the tables are
+#'                 called (`code_tables()`); and the lines that mark the
+#'                 features both have. A step's `tables` are the arguments
+#'                 it was given that table as, as code.
 #' @param made     The columns made from the project's roles, as
 #'                 `rbiom::mutate()` makes them (`role_edits()`).
 #' @return A string, with attribute `sections`: `list(head, prep, body)`,
@@ -40,50 +47,37 @@
 #'         (`report_code()`) reads the file again and prepares the data
 #'         again only when the next result's preparation differs.
 #' @noRd
-page_code <- function (file, calls, history, steps, plot, made = list()) {
+page_code <- function (file, calls, history, steps, plot, made = list(), second = NULL) {
 
   head <- c(
     "library(mieco)",
     "",
     sprintf("biom <- rbiom::read_biom(%s)", r_literal(file)) )
 
-  # The preparation as it ran (`prepare_table()`): the columns kept (those
-  # not ignored) and their classes; the samples kept, the controls among those left
-  # out; rarefying, which rbiom does with mieco, so that mieco's history
-  # starts with it; and the features summed to a rank.
-  prep <- character(0)
-  if (!is.null(calls[['select']]))
-    prep <- c(prep, prep_line("rbiom::select", vapply(calls[['select']], r_name, "", USE.NAMES = FALSE)))
-  if (length(calls[['edits']]) > 0)
-    prep <- c(prep, prep_line("rbiom::mutate", edits_code(calls[['edits']])))
-  if (!is.null(calls[['keep']]) || !is.null(calls[['drop']]))
-    prep <- c(prep, prep_line("rbiom::subset_samples", c(
-      if (!is.null(calls[['keep']])) paste("keep =", r_literal(calls[['keep']])),
-      if (!is.null(calls[['drop']])) paste("drop =", r_literal(calls[['drop']])) )))
-  if (!is.null(r <- calls[['rarefy']]))
-    prep <- c(prep, prep_line("rbiom::rarefy", c(
-      paste("depth =", r_literal(as.integer(r[['depth']]))),
-      if (!identical(as.integer(r[['seed']] %||% 0L), 0L)) paste("seed =", r_literal(as.integer(r[['seed']]))) )))
-
-  input <- "biom"
-  if (!is.null(calls[['rank']])) {
-    input <- rank_variable(calls[['rank']], names(steps))
-    prep  <- c(prep, "", sprintf("%s <- count_rollup(biom, %s)", input, r_literal(calls[['rank']])))
-  }
-  # The taxa found in enough samples. Of the rbiom object, by name, so that
-  # it stays one, with its taxonomy and tree.
-  if (length(calls[['filter']]) > 0) {
-    args <- paste(names(calls[['filter']]), "=", vapply(calls[['filter']], r_literal, ""))
-    prep <- c(prep, "", if (identical(input, "biom"))
-      c(prep_filter_line("keep", "biom", c(args, "value = \"names\"")), "biom <- rbiom::subset_taxa(biom, .otu %in% keep)")
-    else prep_filter_line(input, input, args))
-  }
-  var <- function (v) { v <- unname(as.character(v)); if (identical(v, "counts")) input else v }
+  # The preparation as it ran (`prepare_table()`, `prepare_pair()`). With a
+  # second project's table, its file is read and its samples chosen as the
+  # first's are, then the samples only one of them has are left out, before
+  # the features of either are summed or filtered.
+  vars <- second[['vars']] %||% list(mine = code_input(calls, names(steps)))
+  prep <- prep_rows_code(calls)
+  if (!is.null(second))
+    prep <- c(prep, if (length(prep) > 0) "",
+      sprintf("other <- rbiom::read_biom(%s)", r_literal(second[['file']])),
+      prep_rows_code(second[['calls']], "other"), "",
+      "# The samples both projects have, by name.",
+      "shared <- intersect(biom$samples, other$samples)",
+      "biom   <- rbiom::subset_samples(biom, .sample %in% shared)",
+      "other  <- rbiom::subset_samples(other, .sample %in% shared)" )
+  prep  <- c(prep, prep_features_code(calls, vars[['mine']]))
+  if (!is.null(second)) prep <- c(prep, prep_features_code(second[['calls']], vars[['theirs']], "other"))
+  input <- vars[['mine']]
+  var   <- function (v) { v <- unname(as.character(v)); if (identical(v, "counts")) input else if (identical(v, "second")) vars[['theirs']] else v }
 
   # Columns made from the roles (`role_edits()`), on the object the steps
   # are given as `data`.
   lines <- character(0)
   if (length(made) > 0) lines <- c(lines, prep_line("rbiom::mutate", edits_code(made)))
+  if (length(second[['lines']]) > 0) lines <- c(lines, "# Features of one name in both tables get the second project's after it.", second[['lines']])
 
   # The steps. Each continues the history of one of its inputs (the base),
   # which is its first argument; the others are named.
@@ -92,7 +86,8 @@ page_code <- function (file, calls, history, steps, plot, made = list()) {
     s       <- steps[[name]]
     hist    <- attr(s[['result']], ".mieco")[['history']]
     inputs  <- s[['inputs']] %||% list()
-    starts  <- lapply(inputs, function (v) if (identical(v, "counts")) history else attr(steps[[v]][['result']], ".mieco")[['history']])
+    starts  <- lapply(inputs, function (v) if (identical(v, "counts")) history else if (identical(v, "second")) second[['history']]
+                                           else attr(steps[[v]][['result']], ".mieco")[['history']])
     base    <- history_base(hist, starts)
     own     <- history_tail(hist, if (is.null(base)) list() else starts[[base]])
     others  <- inputs[setdiff(names(inputs), base)]
@@ -108,7 +103,14 @@ page_code <- function (file, calls, history, steps, plot, made = list()) {
     # makes it.
     for (arg in names(s[['frames']]))
       extra <- c(extra, sprintf("%s = biom$metadata[%s]", arg, r_literal(as.character(unlist(s[['frames']][[arg]])))))
-    plan[[name]] <- list(own = own, input = if (!is.null(base)) var(inputs[[base]]), extra = unname(extra))
+    # The second project's table, where the step takes it: the first
+    # argument of a step whose table it is (a list of both), else named.
+    first <- if (!is.null(base)) var(inputs[[base]])
+    for (arg in names(s[['tables']])) {
+      if (is.null(first) && is_scalar_character(fn) && identical(arg, names(formals(getExportedValue("mieco", fn)))[[1]])) first <- s[['tables']][[arg]]
+      else extra <- c(extra, paste(arg, "=", s[['tables']][[arg]]))
+    }
+    plan[[name]] <- list(own = own, input = first, extra = unname(extra))
   }
 
   # The figure. An argument given columns of the metadata is given them as
@@ -178,14 +180,81 @@ page_code <- function (file, calls, history, steps, plot, made = list()) {
 }
 
 
+#' The lines that choose a project's samples, as `prepare_rows()` does: the
+#' columns kept (those not ignored) and their classes; the samples kept, the
+#' controls among those left out; rarefying, which rbiom does with mieco, so
+#' that mieco's history starts with it.
+#' @param calls  The preparation's calls.
+#' @param var    What the rbiom object is called.
+#' @noRd
+prep_rows_code <- function (calls, var = "biom") {
+  out <- character(0)
+  if (!is.null(calls[['select']]))
+    out <- c(out, prep_line("rbiom::select", vapply(calls[['select']], r_name, "", USE.NAMES = FALSE), var))
+  if (length(calls[['edits']]) > 0)
+    out <- c(out, prep_line("rbiom::mutate", edits_code(calls[['edits']]), var))
+  if (!is.null(calls[['keep']]) || !is.null(calls[['drop']]))
+    out <- c(out, prep_line("rbiom::subset_samples", c(
+      if (!is.null(calls[['keep']])) paste("keep =", r_literal(calls[['keep']])),
+      if (!is.null(calls[['drop']])) paste("drop =", r_literal(calls[['drop']])) ), var))
+  if (!is.null(r <- calls[['rarefy']]))
+    out <- c(out, prep_line("rbiom::rarefy", c(
+      paste("depth =", r_literal(as.integer(r[['depth']]))),
+      if (!identical(as.integer(r[['seed']] %||% 0L), 0L)) paste("seed =", r_literal(as.integer(r[['seed']]))) ), var))
+  out
+}
+
+
+#' The lines that sum a project's features to a rank and filter them, as
+#' `prepare_features()` does. The taxa found in enough samples, of the rbiom
+#' object, are chosen by name, so that it stays one, with its taxonomy and
+#' tree.
+#' @param input  What the table the steps are given is called
+#'               (`code_input()`): `var`, or the table summed to the rank.
+#' @noRd
+prep_features_code <- function (calls, input, var = "biom") {
+  out <- character(0)
+  if (!is.null(calls[['rank']]))
+    out <- c(out, "", sprintf("%s <- count_rollup(%s, %s)", input, var, r_literal(calls[['rank']])))
+  if (length(calls[['filter']]) > 0) {
+    args <- paste(names(calls[['filter']]), "=", vapply(calls[['filter']], r_literal, ""))
+    keep <- if (identical(var, "biom")) "keep" else paste0(var, "_keep")
+    out  <- c(out, "", if (identical(input, var))
+      c(prep_filter_line(keep, var, c(args, "value = \"names\"")), sprintf("%s <- rbiom::subset_taxa(%s, .otu %%in%% %s)", var, var, keep))
+    else prep_filter_line(input, input, args))
+  }
+  out
+}
+
+
+#' What the R code calls the table a page's steps are given: the rbiom
+#' object, or its table summed to the rank.
+#' @param taken  The names of the page's steps.
+#' @noRd
+code_input <- function (calls, taken, var = "biom") {
+  if (is.null(calls[['rank']])) return (var)
+  name <- rank_variable(calls[['rank']], taken)
+  if (identical(var, "biom")) name else paste(var, name, sep = "_")
+}
+
+
+#' What the R code calls the two tables of a page that borrows a second
+#' project's: `list(mine, theirs)`.
+#' @noRd
+code_tables <- function (calls, other, taken) {
+  list(mine = code_input(calls, taken), theirs = code_input(other, taken, "other"))
+}
+
+
 #' `biom <- fn(biom, ...)`: one line, or, longer than 80 characters, each
 #' further argument on its own line, indented.
 #' @param args  The arguments after `biom`, as code.
+#' @param var   What the object is called.
 #' @noRd
-prep_line <- function (fn, args) {
-  one <- sprintf("biom <- %s(%s)", fn, paste(c("biom", args), collapse = ", "))
+prep_line <- function (fn, args, var = "biom") {
+  one <- sprintf("%s <- %s(%s)", var, fn, paste(c(var, args), collapse = ", "))
   if (nchar(one) <= 80 || length(args) == 0) return (one)
-  sprintf("biom <- %s(biom,\n%s)", fn, paste0(strrep(" ", 10), args, collapse = ",\n"))
+  sprintf("%s <- %s(%s,\n%s)", var, fn, var, paste0(strrep(" ", 10), args, collapse = ",\n"))
 }
 
 

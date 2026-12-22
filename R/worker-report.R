@@ -29,7 +29,9 @@
 #'                 `workflow_title` say which guided workflow and step a
 #'                 result was kept from ("" if none); `made_from` and
 #'                 `kept_utc` what it was made from and when
-#'                 (`kept_changed_note()`).
+#'                 (`kept_changed_note()`); `second`, the second project it
+#'                 borrows the table of (`second_open()`), or `unavailable`,
+#'                 why the reader cannot have it.
 #' @param what     `"view"`, `"html"`, `"zip"` or `"docx"`.
 #' @param tried    What else was tried (`report_job()`), or `NULL`.
 #' @param project  The project's title.
@@ -45,8 +47,8 @@ work_report <- function (ctx, file, out_dir, items, what, tried = NULL, project 
   # Which results are made from data that changed since they were kept.
   if (any(!is.na(unlist(lapply(items, `[[`, "made_from"))))) {
     detected <- cached_summary(ctx, file)[['detected']]
-    for (i in seq_along(items))
-      items[[i]][['changed']] <- kept_changed_note(items[[i]][['made_from']], file_hash, items[[i]][['state']], detected, items[[i]][['kept_utc']])
+    for (i in seq_along(items)) if (is.null(items[[i]][['unavailable']]))
+      items[[i]][['changed']] <- kept_changed_note(items[[i]][['made_from']], file_hash, items[[i]][['state']], detected, items[[i]][['kept_utc']], items[[i]][['second']][['print']])
   }
   full <- what == "zip"
   made <- lapply(items, function (it) report_make(ctx, file, out_dir, it, code_file, full))
@@ -139,11 +141,12 @@ report_label <- function (item) {
 #' when it cannot be (its settings no longer suit the project).
 #' @noRd
 report_make <- function (ctx, file, out_dir, item, code_file, full = FALSE, format = "png") {
+  if (!is.null(item[['unavailable']])) return (list(error = item[['unavailable']]))
   image <- tryCatch(check_image(c(list(format = format), item[['image']])), error = function (e) check_image(list(format = format)))
   state <- state_parse(item[['state']] %||% "{}")
   tryCatch(
     expr  = {
-      res <- work_page(ctx, file, out_dir, item[['page']], item[['request']], state, image, checked = FALSE, code_file = code_file, full = full)
+      res <- work_page(ctx, file, out_dir, item[['page']], item[['request']], state, image, checked = FALSE, code_file = code_file, full = full, second = item[['second']])
       if (!is.null(res[['needs']])) list(error = paste(vapply(res[['needs']], `[[`, "", "message"), collapse = " "))
       # A report says what the preparation left out with each result.
       else c(res[setdiff(names(res), c("warnings", "prep_warnings"))], list(warnings = c(res[['prep_warnings']], res[['warnings']])))

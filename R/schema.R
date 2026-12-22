@@ -682,6 +682,8 @@ step_schema <- function (name, step, ctx, wired, call = NULL) {
   sel  <- step_selector(step)
   fns  <- fn_selected(step)
   dots <- any(vapply(step[['fn']], passes_dots, logical(1)))
+  # The warnings of a choice are about this project's counts.
+  if (second_alone(step)) ctx <- utils::modifyList(ctx, list(as_is = FALSE, data_type = "unknown"))
 
   # The step's own controls: its function's (the first's, when several
   # wrappers share them); with atima's choice of function, the selector and
@@ -725,6 +727,9 @@ step_schema <- function (name, step, ctx, wired, call = NULL) {
     methods  = methods )
   out[['title']] <- step[['title']]
   out[['slow']]  <- step[['slow']]
+  # The arguments a second project's table is given as, in place of their
+  # controls while one is chosen.
+  if (length(step[['second']]) > 0) out[['second']] <- as.list(names(step[['second']]))
   out
 }
 
@@ -1077,8 +1082,9 @@ plot_schemas <- function (def, wired) {
 #' @noRd
 page_schema <- function (id, summary, state) {
 
-  def   <- page_def(id)
-  unmet <- page_unmet(def, state, isTRUE(as.logical(summary[['tree']])))
+  def    <- page_def(id)
+  second <- page_second(def)
+  unmet  <- page_unmet(def, state, isTRUE(as.logical(summary[['tree']])))
 
   base <- list(
     id     = id,
@@ -1099,10 +1105,13 @@ page_schema <- function (id, summary, state) {
   # its choices alone.
   prep_state <- page_state(def, state)
   data       <- check_data(summary, prep_state, role_columns(def, state))
+  # As the page opens: with no second project where it can do without one.
+  opens      <- second_def(def, isTRUE(second[['required']]))
+  if (isTRUE(second[['required']])) data <- second_data(data)
   call_of    <- function (step) tryCatch(
     expr  = step_call(step, list(), wired, data, ctx, state),
     error = function (e) list(disabled = step_disabled(step, args_over(step[['defaults']], wired), data)) )
-  calls <- lapply(def[['chain']], call_of)
+  calls <- lapply(opens[['chain']], call_of)
   plots <- plot_schemas(def, wired)
   # What each figure is for and how to read it, which the page shows above
   # it with the choices on screen put in (`R/plot-descriptions.R`).
@@ -1136,6 +1145,9 @@ page_schema <- function (id, summary, state) {
       list(unmet = step_unmet(def[['chain']][[name]], state, ctx[['tree']])) ))), data),
     plots       = said_plot_switches(contours_columns_in(arrows_ranks_in(plots, summary), summary, state)),
     chosen      = chosen,
+    # Whether a second project's table can, or must, be borrowed
+    # (`R/second-project.R`).
+    second      = if (!is.null(second)) list(steps = as.list(second[['steps']]), required = second[['required']], help = second_help(second)),
     role_args   = role_args(def[['wired']]) ))
 }
 
@@ -1522,12 +1534,14 @@ taxonomy_ranks <- function (ranks, rank = ".otu") {
 #'
 #' @param id       The page's id.
 #' @param request  `list(steps = list(<step> = <args> | NULL), plot =
-#'                 list(step, type, args), preparation)`. A step's args name its
+#'                 list(step, type, args), preparation, second)`. A step's args name its
 #'                 arguments as mieco does, the method among them; an
 #'                 optional step that is `NULL`, `FALSE` or left out is not
 #'                 run, unless the page switches it on when it opens (its
 #'                 `on`) and the request leaves it out. `plot` and `preparation` may be left out: the
 #'                 result's default plot, and the shared preparation.
+#'                 `second` names a second project to borrow the table of
+#'                 (`R/second-project.R`), on a page that takes one.
 #' @param summary  The project's summary.
 #' @param state    The project's state in force.
 #' @return `list(steps, needed, plot, preparation, made, chosen)`: for each
@@ -1603,6 +1617,7 @@ check_page_request <- function (id, request, summary, state) {
       needed      = needed,
       plot        = plot,
       preparation = preparation,
+      second      = x[['second']],
       made        = made,
       chosen      = chosen ),
     # A rank of atima's choosing gives way to the features themselves where
@@ -1647,8 +1662,8 @@ request_needs_tree <- function (steps) {
 #' The parts of a page request that every check of it reads, the request's
 #' shape checked: the page, the steps' arguments, the preparation, and what
 #' the project's data say (`check_data()`).
-#' @return `list(def, steps, preparation, prep_state, ctx, wired, made, plot,
-#'         data, tree)`.
+#' @return `list(def, second, steps, preparation, prep_state, ctx, wired,
+#'         made, plot, data, tree)`.
 #' @noRd
 page_request_setup <- function (id, request, summary, state) {
 
@@ -1661,11 +1676,19 @@ page_request_setup <- function (id, request, summary, state) {
   if (is.null(request)) request <- list()
   if (!is.list(request) || is.data.frame(request) || (length(request) > 0 && is.null(names(request))))
     stop("must be a set of named parts")
-  unknown <- setdiff(names(request), c("steps", "plot", "preparation"))
+  unknown <- setdiff(names(request), c("steps", "plot", "preparation", "second"))
   if (length(unknown) > 0) stop("has an unknown part '", log_truncate(unknown[[1]], 40L), "'")
+
+  # With a second project's table, or where the page needs one, the steps
+  # that take it are given nothing else for it. Whether the caller can open
+  # the project is `second_open()`'s to say.
+  second   <- check_second(def, request[['second']])
+  borrowed <- !is.null(second) || isTRUE(page_second(def)[['required']])
+  def      <- second_def(def, borrowed)
 
   steps <- request[['steps']] %||% list()
   if (!is.list(steps) || (length(steps) > 0 && is.null(names(steps)))) stop("must name each step's arguments")
+  if (borrowed) steps <- second_steps(def, steps)
   steps   <- shared_columns(def, steps)
   unknown <- setdiff(names(steps), names(def[['chain']]))
   if (length(unknown) > 0) stop("names a step, '", log_truncate(unknown[[1]], 40L), "', that this page does not have")
@@ -1688,9 +1711,12 @@ page_request_setup <- function (id, request, summary, state) {
   # The rank is atima's (`auto_rank()`) unless the page or the project chose one.
   prep_state <- page_state(def, state, preparation)
   made       <- role_columns(def, state)
+  data       <- check_data(summary, prep_state, made)
+  if (borrowed) data <- second_data(data)
 
   list(
     def         = def,
+    second      = second,
     steps       = steps,
     preparation = preparation,
     prep_state  = prep_state,
@@ -1698,7 +1724,7 @@ page_request_setup <- function (id, request, summary, state) {
     wired       = wired_defaults(def[['wired']], state),
     made        = made,
     plot        = request[['plot']],
-    data        = check_data(summary, prep_state, made),
+    data        = data,
     tree        = isTRUE(as.logical(summary[['tree']])) )
 }
 
@@ -1876,6 +1902,9 @@ step_call <- function (step, given, wired, data, ctx, state = list()) {
   fn  <- step[['fn']][[1]]
   sel <- step_selector(step)
   fns <- fn_selected(step)
+  # A step about the second project's table alone: what is known of this
+  # project's features says nothing of it.
+  if (second_alone(step)) data <- second_data(data, alone = TRUE)
 
   given  <- renamed_args(given, unique(unlist(lapply(step[['fn']], function (f) names(formals(getExportedValue("mieco", f)))))))
   # A switch is not mieco's to judge: atima passes it (`check_step()`).
@@ -2214,7 +2243,8 @@ step_supplies <- function (step, fn, own, tree = TRUE) {
   takes  <- names(formals(getExportedValue("mieco", fn)))
   passed <- Filter(function (arg) step_takes(list(fn = fn, own = own), arg), c("data", "tree"))
   gives  <- setdiff(c(takes, passed), step[['omit']])
-  unique(c(intersect(names(step[['inputs']]), takes), intersect(c(counts_arg(fn), "data", if (tree) "tree"), gives)))
+  unique(c(intersect(names(step[['inputs']]), takes), intersect(names(step[['second']]), takes),
+           intersect(c(counts_arg(fn), "data", if (tree) "tree"), gives)))
 }
 
 

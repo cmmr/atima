@@ -40,6 +40,8 @@
 #' @param image    From `check_image()`, or as sent when not `checked`.
 #' @param full     Also return the whole tables, as data frames (`frames`),
 #'                 and the checked request, for a download.
+#' @param second   The second project the page borrows the table of, opened
+#'                 for the user who asks (`second_open()`), or `NULL`.
 #' @param checked  Were `request` and `image` checked in the main process?
 #'                 They are not when it did not have the project's summary;
 #'                 the worker makes the summary, then the checks.
@@ -50,7 +52,7 @@
 #'         preparation, data)` when the controls are not yet enough to make
 #'         the figure (`R/needs.R`).
 #' @noRd
-work_page <- function (ctx, file, out_dir, page, request, state, image, checked = TRUE, code_file = "full.hdf5", full = FALSE) {
+work_page <- function (ctx, file, out_dir, page, request, state, image, checked = TRUE, code_file = "full.hdf5", full = FALSE, second = NULL) {
 
   worker_init(ctx)
 
@@ -62,7 +64,7 @@ work_page <- function (ctx, file, out_dir, page, request, state, image, checked 
     image   <- tryCatch(check_image(image), error = function (e) stop_arg("image", e))
   }
 
-  def <- page_def(page)
+  def <- second_def(page_def(page), !is.null(second))
 
   # A run that needs the tree's tips takes the features as uploaded, not
   # the rank atima chose (`request_needs_tree()`).
@@ -75,10 +77,14 @@ work_page <- function (ctx, file, out_dir, page, request, state, image, checked 
     preparation = page_preparation_text(def, state, request[['preparation']]),
     preparation_short = page_preparation_short(def, state, request[['preparation']]),
     data        = data )
+  # No second project was opened for a request that borrows one: the main
+  # process never sends such a job (`page_job_args()`), and none is run.
+  if (is.null(second) && (!is.null(request[['second']]) || isTRUE(page_second(page_def(page))[['required']])))
+    return (needing(list(second_need(second_words[['gone']]))))
   if (!is.null(request[['needs']])) return (needing(request[['needs']]))
 
   out <- tryCatch(
-    expr        = work_page_run(ctx, file, out_dir, page, def, request, state, image, code_file, data, full),
+    expr        = work_page_run(ctx, file, out_dir, page, def, request, state, image, code_file, data, full, second),
     atima_needs = function (e) needing(lapply(e[['needs']], function (n)
       if (is.null(n[['step']])) need_entry(def, "plot", n) else n)) )
 
@@ -91,7 +97,7 @@ work_page <- function (ctx, file, out_dir, page, request, state, image, checked 
 
 #' The run itself, once the request is checked; see `work_page()`.
 #' @noRd
-work_page_run <- function (ctx, file, out_dir, page, def, request, state, image, code_file, data, full = FALSE) {
+work_page_run <- function (ctx, file, out_dir, page, def, request, state, image, code_file, data, full = FALSE, second = NULL) {
 
   prep     <- page_preparation(def, state, request[['preparation']])
   cache    <- worker_cache(ctx)
@@ -102,7 +108,13 @@ work_page_run <- function (ctx, file, out_dir, page, def, request, state, image,
   # The prepared rbiom object, with the columns the page makes from the
   # roles, is every step's `data`; it is their `counts` too, unless the
   # features were summed to a rank (a table with the samples in rows).
-  prepared <- prepare_table(ctx, file, state, prep)
+  if (!is.null(second)) {
+    alone    <- Filter(function (name) second_alone(def[['chain']][[name]]), request[['needed']])
+    second   <- second_ready(ctx, second, features = request_needs_tree(request[['steps']][alone]))
+    prepared <- prepare_pair(ctx, file, state, prep, second)
+  } else {
+    prepared <- prepare_table(ctx, file, state, prep)
+  }
   made     <- role_edits(request[['made']])
   biom     <- if (length(made) > 0) rbiom_mutate(prepared[['biom']], made) else prepared[['biom']]
   counts   <- prepared[['counts']] %||% biom
@@ -113,6 +125,16 @@ work_page_run <- function (ctx, file, out_dir, page, def, request, state, image,
   # which does not know every sample the preparation keeps.
   known <- prepared_data(counts, biom, prep[['rank']])
 
+  # With a second project's table: what is known of it, and what the R code
+  # calls the two tables.
+  if (!is.null(second)) {
+    other       <- prepared[['other']]
+    known_other <- prepared_data(other[['counts']] %||% other[['biom']], other[['biom']], second[['prep']][['rank']])
+    vars        <- code_tables(prepared[['calls']], other[['calls']], request[['needed']])
+    marked      <- second_pair_code(def, request[['needed']], prepared, second, vars)
+    vars[['pair']] <- marked[['name']]
+  }
+
   # The steps.
   results <- list()
   keys    <- list()
@@ -120,6 +142,7 @@ work_page_run <- function (ctx, file, out_dir, page, def, request, state, image,
   drawing <- list()   # what each drawing step draws (`draws_itself()`)
   autos   <- list()   # what mieco chose for arguments given "auto"
   given_data <- character(0)   # the steps given the metadata
+  borrowed <- list()  # how the R code writes the second project's table, by step
 
   for (name in request[['needed']]) {
 
@@ -138,6 +161,15 @@ work_page_run <- function (ctx, file, out_dir, page, def, request, state, image,
       in_keys               <- c(in_keys, keys[[from[[arg]]]])
       inputs[[name]][[arg]] <- from[[arg]]
     }
+    # The second project's table, where the step takes it.
+    takes_second <- if (!is.null(second)) def[['chain']][[name]][['second']]
+    if (length(takes_second) > 0) {
+      got <- second_args(def[['chain']][[name]], prepared, second, vars)
+      for (arg in names(got[['args']])) call_args[[arg]] <- got[['args']][[arg]]
+      if (second_alone(def[['chain']][[name]])) inputs[[name]][[counts_arg(s[['fn']])]] <- "second"
+      borrowed[[name]] <- got[['code']]
+      in_keys          <- c(in_keys, list(takes_second))
+    }
     # The prepared table, the metadata and the tree, where the step's
     # function (or the method it passes its `...` on to) takes them, unless
     # the page omits them or mieco says they are not in force (`withhold`,
@@ -148,7 +180,7 @@ work_page_run <- function (ctx, file, out_dir, page, def, request, state, image,
     passed <- Filter(function (arg) step_takes(s, arg), c("data", "tree"))
     gives  <- setdiff(c(takes, passed), c(def[['chain']][[name]][['omit']], s[['withhold']]))
     table_arg <- counts_arg(s[['fn']])
-    if (table_arg %in% gives && !table_arg %in% names(from)) {
+    if (table_arg %in% gives && !table_arg %in% c(names(from), names(takes_second))) {
       call_args[[table_arg]]      <- counts
       inputs[[name]][[table_arg]] <- "counts"
     }
@@ -171,7 +203,8 @@ work_page_run <- function (ctx, file, out_dir, page, def, request, state, image,
     # The call judged again with the data it is given: what the settings
     # still need is a need, as the main process would have said, not a
     # failed run.
-    rejudge_step(def, name, s, call_args, names(from), known, setdiff(names(call_args), names(s[['args']])))
+    rejudge_step(def, name, s, call_args, names(from), if (second_alone(def[['chain']][[name]])) known_other else known,
+                 setdiff(names(call_args), names(s[['args']])))
 
     # A drawing step is not run here: the figure is its call.
     if (draws_itself(s[['fn']])) {
@@ -265,17 +298,20 @@ work_page_run <- function (ctx, file, out_dir, page, def, request, state, image,
     step_frames(def[['chain']][[name]], results[[name]], titles[[name]], drawing = name %in% names(drawing)) ))
   if (full && !is.null(surface)) frames <- c(frames, list(list(title = "Contours", df = result_frame(surface))))
 
-  n       <- list(start = prepared[['n_start']], kept = prepared[['n_kept']], rarefied = prepared[['n_samples']],
+  # Matching to a second table, after rarefying, leaves out samples too:
+  # `n_rare` is how many there were before.
+  n       <- list(start = prepared[['n_start']], kept = prepared[['n_kept']], rarefied = prepared[['n_rare']] %||% prepared[['n_samples']],
                   features = prepared[['n_features']], unfiltered = prepared[['n_unfiltered']])
   # The prepared table the results came from, for the preparation box.
-  sizes   <- list(features = prepared[['n_features']], kept = prepared[['n_samples']],
+  sizes   <- list(features = prepared[['n_features']], kept = prepared[['n_samples']], rarefied = prepared[['n_rare']],
                   selected = prepared[['n_kept']], start = prepared[['n_start']], unfiltered = prepared[['n_unfiltered']])
   shown   <- methods_results(c(lapply(drawn, function (name) if (name %in% names(drawing)) drawing[[name]] else results[[name]]),
                                if (!is.null(arrows)) list(arrows), if (!is.null(surface)) list(surface)))
+  said    <- prep_methods(prep, state, n, def = def, override = request[['preparation']],
+                          rarefy_call = if (is.null(second)) methods_step_call(shown, "rarefy"))
   methods <- page_methods(
     results     = shown,
-    preparation = prep_methods(prep, state, n, def = def, override = request[['preparation']],
-                               rarefy_call = methods_step_call(shown, "rarefy")),
+    preparation = if (is.null(second)) said else second_methods(said, prepared, second),
     figure      = if (draws) sprintf("The figure was drawn with %s.", methods_call(plot[['fn']], plot[['args']])) )
 
   ran  <- setdiff(names(results), names(drawing))
@@ -284,8 +320,12 @@ work_page_run <- function (ctx, file, out_dir, page, def, request, state, image,
     calls    = prepared[['calls']],
     history  = history,
     made     = made,
+    second   = if (!is.null(second)) list(
+      file = second[['code_file']], calls = prepared[['other']][['calls']], vars = vars, lines = marked[['lines']],
+      history = attr(prepared[['other']][['counts']] %||% prepared[['other']][['biom']]$counts, ".mieco")[['history']] ),
     steps    = lapply(stats::setNames(nm = ran), function (name) list(
       result = results[[name]], inputs = inputs[[name]], args = request[['steps']][[name]][['args']], data = name %in% given_data,
+      tables = borrowed[[name]],
       frames = request[['steps']][[name]][['args']][as.character(unlist(request[['steps']][[name]][['frames']]))] )),
     plot     = list(
       fn = plot[['fn']], step = if (draws) unlist(inputs[[step]])[1] %||% "counts" else step,
@@ -308,7 +348,9 @@ work_page_run <- function (ctx, file, out_dir, page, def, request, state, image,
     auto_prep   = if (page_auto_depth(def, state, request[['preparation']]))
       list(label = "Rarefaction depth", value = format(prep[['depth']][['depth']], big.mark = ",", scientific = FALSE)),
     auto        = autos[!duplicated(lapply(autos, function (a) a[c("step", "arg", "value")]))],
-    prep_warnings = unique(as.character(prepared[['warnings']])),
+    prep_warnings = unique(c(as.character(prepared[['warnings']]),
+      if (!is.null(second)) sprintf("'%s': %s", second[['title']], prepared[['other']][['warnings']]))),
+    second      = if (!is.null(second)) second_json(prepared[['other']][['match']], second),
     preparation = page_preparation_text(def, state, request[['preparation']]),
     preparation_short = page_preparation_short(def, state, request[['preparation']], sizes = sizes),
     preparation_facts = page_preparation_facts(def, state, request[['preparation']], sizes = sizes),
@@ -443,85 +485,115 @@ work_prep_depths <- function (ctx, file, state, samples) {
 #'         says for the user.
 #' @noRd
 prepare_table <- function (ctx, file, state, prep) {
+  key <- hash_key("prep4", prep_key_parts(file, state, prep))
+  with_cache(worker_cache(ctx), key, c(list(key = key), prepare_features(ctx, prepare_rows(ctx, file, state, prep), prep)))
+}
 
-  # The version of the layout ("prep4": rarefied before summing to a rank,
-  # by rbiom; columns to ignore left out with rbiom::select()), mieco's
-  # description and rbiom's version: a change of any of them gives other
-  # tables.
-  key <- hash_key("prep4", list(
+
+#' What a prepared table is made from, for its cache key: the version of the
+#' layout ("prep4": rarefied before summing to a rank, by rbiom; columns to
+#' ignore left out with rbiom::select()) is the key's own; mieco's
+#' description and rbiom's version, a change of either of which gives other
+#' tables; the stored file (named by its content), the preparation, and the
+#' parts of the state it reads.
+#' @noRd
+prep_key_parts <- function (file, state, prep) {
+  list(
     mieco_schema_hash(), as.character(utils::packageVersion("rbiom")), basename(file), prep,
-    state[['columns']], state[['roles']][['control']] ))
+    state[['columns']], state[['roles']][['control']] )
+}
 
-  with_cache(worker_cache(ctx), key, {
 
-    biom     <- read_biom(ctx, stored_path(ctx, file))
-    n_start  <- biom$n_samples
-    samples  <- prepare_samples(biom, state, prep)
-    biom     <- samples[['biom']]
-    n_kept   <- biom$n_samples
-    warnings <- character(0)
+#' The first part of a preparation, which is about the samples: the file
+#' read, the columns and samples chosen (`prepare_samples()`), rarefied or
+#' not. A page that borrows a second project's table leaves out the samples
+#' the two do not share after it (`prepare_pair()`, `R/second-project.R`).
+#' @return `list(biom, calls, n_start, n_kept, n_samples, all, warnings)`:
+#'         `all`, the names of the file's samples.
+#' @noRd
+prepare_rows <- function (ctx, file, state, prep) {
 
-    # Rarefied, or as is. rbiom leaves out the samples with fewer reads, from
-    # the counts and the metadata alike, and keeps mieco's record of it.
-    depth <- prep[['depth']]
-    rare  <- NULL
-    if (identical(depth[['route']], "rarefy")) {
-      rare <- list(depth = as.integer(depth[['depth']]), seed = as.integer(depth[['seed']] %||% 0L))
-      biom <- tryCatch(
-        expr  = rbiom::rarefy(biom, depth = rare[['depth']], seed = rare[['seed']], cpus = as.integer(ctx[['cpus']])),
-        error = function (e) {
-          if (grepl("No sample has", conditionMessage(e), fixed = TRUE))
-            stop_user("Fewer than two samples have enough reads to rarefy to that depth. Choose a lower depth.")
-          stop_user("The counts could not be rarefied: ", plain_message(e))
-        })
-      lost <- n_kept - biom$n_samples
-      if (lost > 0)
-        warnings <- c(warnings, sprintf(
-          "%i of %i samples had fewer than %s reads and were left out by rarefying.",
-          lost, n_kept, format(rare[['depth']], big.mark = ",") ))
-      if (biom$n_samples < 2)
-        stop_user("Fewer than two samples have enough reads to rarefy to that depth. Choose a lower depth.")
+  biom     <- read_biom(ctx, stored_path(ctx, file))
+  n_start  <- biom$n_samples
+  all      <- as.character(biom$samples)
+  samples  <- prepare_samples(biom, state, prep)
+  biom     <- samples[['biom']]
+  n_kept   <- biom$n_samples
+  warnings <- character(0)
+
+  # Rarefied, or as is. rbiom leaves out the samples with fewer reads, from
+  # the counts and the metadata alike, and keeps mieco's record of it.
+  depth <- prep[['depth']]
+  rare  <- NULL
+  if (identical(depth[['route']], "rarefy")) {
+    rare <- list(depth = as.integer(depth[['depth']]), seed = as.integer(depth[['seed']] %||% 0L))
+    biom <- tryCatch(
+      expr  = rbiom::rarefy(biom, depth = rare[['depth']], seed = rare[['seed']], cpus = as.integer(ctx[['cpus']])),
+      error = function (e) {
+        if (grepl("No sample has", conditionMessage(e), fixed = TRUE))
+          stop_user("Fewer than two samples have enough reads to rarefy to that depth. Choose a lower depth.")
+        stop_user("The counts could not be rarefied: ", plain_message(e))
+      })
+    lost <- n_kept - biom$n_samples
+    if (lost > 0)
+      warnings <- c(warnings, sprintf(
+        "%i of %i samples had fewer than %s reads and were left out by rarefying.",
+        lost, n_kept, format(rare[['depth']], big.mark = ",") ))
+    if (biom$n_samples < 2)
+      stop_user("Fewer than two samples have enough reads to rarefy to that depth. Choose a lower depth.")
+  }
+
+  list(biom = biom, calls = c(samples[['calls']], list(rarefy = rare)), n_start = n_start, n_kept = n_kept,
+       n_samples = biom$n_samples, all = all, warnings = warnings)
+}
+
+
+#' The second part of a preparation, which is about the features: summed to
+#' a rank, then filtered.
+#' @param rows  From `prepare_rows()`.
+#' @return What `prepare_table()` returns, without its key.
+#' @noRd
+prepare_features <- function (ctx, rows, prep) {
+
+  biom <- rows[['biom']]
+
+  # Features summed to a rank: a table with the samples in rows, which
+  # continues the record of the rarefying.
+  counts <- if (!is.null(prep[['rank']]))
+    count_rollup(biom, prep[['rank']], cpus = as.integer(ctx[['cpus']]))
+
+  # The taxa found in enough samples: of the table at the rank, or of the
+  # rbiom object, whose taxonomy and tree follow its features.
+  n_all  <- if (is.null(counts)) biom$n_otus else ncol(counts)
+  filter <- if (prep_filters(prep)) prep_filter_args(prep)
+  if (!is.null(filter)) {
+    # mieco warns when none is left, which is said below.
+    kept <- suppressWarnings(do.call(filter_features, c(list(if (is.null(counts)) biom else counts), filter, list(value = "names", cpus = as.integer(ctx[['cpus']])))))
+    if (length(kept) < 2)
+      stop_user(sprintf("The filter keeps %s. Choose a looser one in the preparation.", if (length(kept) == 0) "no taxa" else "only one taxon"))
+    if (is.null(counts)) {
+      before <- biom$n_samples
+      biom   <- eval(quote(rbiom::subset_taxa(biom, .otu %in% kept)))
+      empty  <- before - sum(Matrix::colSums(biom$counts) > 0)
+    } else {
+      counts <- do.call(filter_features, c(list(counts), filter, list(cpus = as.integer(ctx[['cpus']]))))
+      empty  <- sum(Matrix_row_sums(counts) <= 0)
     }
+    # A sample with nothing left has no composition to compare.
+    if (empty > 0)
+      stop_user(sprintf("The filter leaves %i sample%s without any taxa. Choose a looser one in the preparation.", as.integer(empty), if (empty == 1) "" else "s"))
+  }
 
-    # Features summed to a rank: a table with the samples in rows, which
-    # continues the record of the rarefying.
-    counts <- if (!is.null(prep[['rank']]))
-      count_rollup(biom, prep[['rank']], cpus = as.integer(ctx[['cpus']]))
-
-    # The taxa found in enough samples: of the table at the rank, or of the
-    # rbiom object, whose taxonomy and tree follow its features.
-    n_all  <- if (is.null(counts)) biom$n_otus else ncol(counts)
-    filter <- if (prep_filters(prep)) prep_filter_args(prep)
-    if (!is.null(filter)) {
-      # mieco warns when none is left, which is said below.
-      kept <- suppressWarnings(do.call(filter_features, c(list(if (is.null(counts)) biom else counts), filter, list(value = "names", cpus = as.integer(ctx[['cpus']])))))
-      if (length(kept) < 2)
-        stop_user(sprintf("The filter keeps %s. Choose a looser one in the preparation.", if (length(kept) == 0) "no taxa" else "only one taxon"))
-      if (is.null(counts)) {
-        before <- biom$n_samples
-        biom   <- eval(quote(rbiom::subset_taxa(biom, .otu %in% kept)))
-        empty  <- before - sum(Matrix::colSums(biom$counts) > 0)
-      } else {
-        counts <- do.call(filter_features, c(list(counts), filter, list(cpus = as.integer(ctx[['cpus']]))))
-        empty  <- sum(Matrix_row_sums(counts) <= 0)
-      }
-      # A sample with nothing left has no composition to compare.
-      if (empty > 0)
-        stop_user(sprintf("The filter leaves %i sample%s without any taxa. Choose a looser one in the preparation.", as.integer(empty), if (empty == 1) "" else "s"))
-    }
-
-    list(
-      key        = key,
-      biom       = biom,
-      counts     = counts,
-      calls      = c(samples[['calls']], list(rarefy = rare, rank = prep[['rank']], filter = filter)),
-      n_start    = n_start,
-      n_kept     = n_kept,
-      n_samples  = biom$n_samples,
-      n_features = if (is.null(counts)) biom$n_otus else ncol(counts),
-      n_unfiltered = if (!is.null(filter)) n_all,
-      warnings   = warnings )
-  })
+  list(
+    biom       = biom,
+    counts     = counts,
+    calls      = c(rows[['calls']], list(rank = prep[['rank']], filter = filter)),
+    n_start    = rows[['n_start']],
+    n_kept     = rows[['n_kept']],
+    n_samples  = biom$n_samples,
+    n_features = if (is.null(counts)) biom$n_otus else ncol(counts),
+    n_unfiltered = if (!is.null(filter)) n_all,
+    warnings   = rows[['warnings']] )
 }
 
 
@@ -1096,7 +1168,8 @@ step_part_frames <- function (step, x, title, drawing = FALSE) {
 
 
 #' The tables of a step's result's attributes (`step(attrs)`), those it
-#' has: a matrix with a row for each of its row names (a feature of
+#' has: a mieco result as mieco tables it (the distances of `rpca_joint()`),
+#' a matrix with a row for each of its row names (a feature of
 #' `percentile_norm()`'s `kept`, with a column for each batch), a data
 #' frame as it is, or one value as a table of one cell, its column named
 #' by the attribute (the small-world coefficient `sigma` of
@@ -1113,6 +1186,7 @@ step_attr_frames <- function (step, x, title) {
       rownames(d) <- NULL
       d
     } else if (is.data.frame(a)) a
+    else if (inherits(a, "mieco")) result_frame(a)
     else if (is.atomic(a) && length(a) == 1) stats::setNames(data.frame(as.vector(a)), name)
     if (is.null(df)) next
     out[[length(out) + 1]] <- list(title = paste0(title, ": ", step[['attrs']][[name]]), df = df)

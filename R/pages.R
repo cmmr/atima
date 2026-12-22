@@ -124,6 +124,15 @@ page_areas <- list(
 #' @param without   Choices a control does not offer, by argument, because
 #'                  nothing the page gives the step could satisfy them
 #'                  (`coinertia()`'s `"pcoa"`, which needs distances).
+#' @param second    Arguments that take the table of a second project, which
+#'                  the user picks among those they can open
+#'                  (`R/second-project.R`), by argument name: `"table"`, the
+#'                  second table alone (`cross_assoc()`'s `y`; `beta_div()`'s
+#'                  `counts`, for a step about the second table), or
+#'                  `"pair"`, a list of the page's table and the second,
+#'                  named by their projects (`rpca_joint()`'s `counts`). An
+#'                  argument that `columns` offers too takes the columns
+#'                  until the user picks a project.
 #' @param slow      A sentence for a step that can take minutes on a large
 #'                  table: how its time grows, and what makes it quicker.
 #'                  Its box shows it while the step is on, and so does the
@@ -154,7 +163,7 @@ page_areas <- list(
 #' @noRd
 step <- function (fn, ..., optional = FALSE, defaults = list(), fixed = list(), hide = character(0), on = FALSE,
                   title = NULL, needs = page_needs(), only = NULL, labels = list(), omit = character(0),
-                  table = NULL, attrs = NULL, columns = list(), without = list(), slow = NULL, unavailable = NULL, defaults_from = NULL) {
+                  table = NULL, attrs = NULL, columns = list(), without = list(), second = list(), slow = NULL, unavailable = NULL, defaults_from = NULL) {
   stopifnot(is.character(fn), length(fn) >= 1)
   stopifnot(all(fn %in% getNamespaceExports("mieco")))
   stopifnot(is.null(title) || is_scalar_character(title), is.null(only) || is.character(only))
@@ -163,6 +172,8 @@ step <- function (fn, ..., optional = FALSE, defaults = list(), fixed = list(), 
   stopifnot(is.list(columns), all(vapply(columns, function (x) is_scalar_character(x[['class']]) && is_scalar_character(x[['none']]), logical(1))))
   stopifnot(is.list(without), length(without) == 0 || all(nzchar(names(without))))
   stopifnot(is.null(slow) || is_scalar_character(slow))
+  stopifnot(is.list(second), length(second) == 0 || (all(unlist(second) %in% c("table", "pair")) &&
+    all(names(second) %in% names(formals(getExportedValue("mieco", fn[[1]]))))))
   stopifnot(is.null(unavailable) || is.function(unavailable), is.null(defaults_from) || inherits(defaults_from, "page_from_result"))
   if (length(fn) > 1) {
     sels <- lapply(fn, selector_of)
@@ -187,6 +198,7 @@ step <- function (fn, ..., optional = FALSE, defaults = list(), fixed = list(), 
     attrs    = attrs,
     columns  = columns,
     without  = without,
+    second   = second,
     slow     = slow,
     unavailable   = unavailable,
     defaults_from = defaults_from ))
