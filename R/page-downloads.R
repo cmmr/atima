@@ -54,6 +54,7 @@ api_page_download <- function (REQ, page, request, image = check_image(list()), 
     fn   = "work_page_download",
     args = c(run[['args']], list(what = what, table = table, project = project, versions = software_versions())),
     cpus = Inf,
+    failed = function (e) second_failed(REQ, run[['second']], e),
     finish = function (result) {
       if (!is.null(result[['data']])) memo_set(REQ, result[['data']])
       if (!second_kept(REQ, list(run[['second']]))) return (second_gone(REQ, result))

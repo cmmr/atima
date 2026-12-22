@@ -130,7 +130,7 @@ api_page_run <- function (REQ, page, request = list(), image = check_image(list(
     failed = function (e) {
       why <- visit_failure(e, second = !is.null(run[['second']]))
       if (!is.null(why)) log_visit(REQ, page, visit, sent, "failed", why, workflow, workflow_step)
-      stop(e)
+      second_failed(REQ, run[['second']], e)
     },
     finish = function (result) {
 

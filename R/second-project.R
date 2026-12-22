@@ -185,6 +185,15 @@ second_kept <- function (REQ, seconds) {
 }
 
 
+#' Stop with a job's error, unless the caller can no longer open the second
+#' project it read, whose table the error's words could name parts of.
+#' @noRd
+second_failed <- function (REQ, second, e) {
+  if (!second_kept(REQ, list(second))) stop_forbidden(second_words[['ended']])
+  stop(e)
+}
+
+
 #' What a second project's table is made from, as a hash: its stored file,
 #' by its content, and its saved state. A kept result remembers it
 #' (`kept_hash()`), to say when it is made again from other data.

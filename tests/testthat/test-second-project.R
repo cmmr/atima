@@ -355,6 +355,19 @@ test_that("access that ends while the job runs gives nothing out", {
   again()
   resp <- s$bob$post("/api/report/view")
   expect_identical(resp$status, 403L)
+  # Nor does a job that fails say why, in words that could name what is in
+  # the table.
+  local_mocked_bindings(work_page = function (...) { revoking(function (...) NULL)(); stop_user("Feature 'M01' of Secret metabolites is odd.") },
+                        work_page_download = function (...) { revoking(function (...) NULL)(); stop_user("Feature 'M01' of Secret metabolites is odd.") })
+  for (path in c("/api/page/run", "/api/page/download")) {
+    again()
+    resp <- s$bob$post(path, c(args, if (path == "/api/page/download") list(what = "tables")))
+    expect_identical(resp$status, 403L, info = path)
+    expect_no_match(resp$body, "Secret|M01", info = path)
+  }
+  again()
+  resp <- s$bob$post("/api/report/view")
+  expect_identical(resp$status, 403L)
   expect_match(resp$body, "ended while it was being made", fixed = TRUE)
   expect_no_match(resp$body, "Secret|M01")
 })
@@ -411,6 +424,9 @@ test_that("a kept result is shown only to a reader who can open the second proje
   expect_null(view$items[[1]]$image_url)
   expect_null(view$items[[2]]$error)
   expect_match(view$code, "# 1. Joint ordination: could not be made again (it uses the table of a second project", fixed = TRUE)
+  # The other result's code still stands on its own.
+  expect_true(startsWith(view$code, "library(mieco)"))
+  expect_true("dist" %in% names(second_eval(s, view$code)))
   list <- response_json(s$bob$post("/api/report/list"))
   expect_match(list$items[[1]]$data_changed, "not available to you", fixed = TRUE)
   expect_match(list$items[[1]]$summary, "^With the table of a second project; ")

@@ -162,7 +162,10 @@ report_make <- function (ctx, file, out_dir, item, code_file, full = FALSE, form
 #' @noRd
 report_code <- function (made, labels) {
 
-  out  <- character(0)
+  # The packages and the file come first, whichever is the first result that
+  # could be made: one that could not (a second project the reader cannot
+  # open) is a comment, and may be the first.
+  out  <- (Find(function (m) !is.null(m[['sections']]), made) %||% list())[['sections']][['head']]
   last <- NULL
 
   for (i in seq_along(made)) {
@@ -171,7 +174,6 @@ report_code <- function (made, labels) {
       out <- c(out, "", sprintf("# %i. %s: could not be made again (%s)", i, labels[[i]], made[[i]][['error']] %||% "unknown"))
       next
     }
-    if (length(out) == 0) out <- sec[['head']]
     out <- c(out, "", sprintf("# %i. %s %s", i, labels[[i]], strrep("-", max(3L, 72L - nchar(labels[[i]]) - nchar(i)))))
     # The preparation changes the object read (`biom <- ...`): another
     # starts from the file again.
