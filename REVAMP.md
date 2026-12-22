@@ -256,6 +256,8 @@ name.
 | | Turnover ("Turnover and nestedness") | `beta_partition()` | |
 | | What drives it ("What drives the difference") | `simper()` | `group` |
 | | Matrix correlation | `mantel()`, `mantel_partial()`, `mantel_regression()` | |
+| | Joint ordination ("Joint ordination of two projects") | `rpca_joint()` | a second project |
+| | Procrustes ("Procrustes comparison of two projects") | `procrustes()`, `procrustes_test()` | a second project |
 | **Differential abundance** ("Diff. abundance") | Test | `da_test()` (24 tests), ANCOM-BC's post-hoc tests | `group` or a model |
 | | Sensitivity | `da_sensitivity()` | |
 | | Log ratios | `log_ratio()`, `balance()` | |
@@ -266,7 +268,7 @@ name.
 | **Associations** | Network | `feature_assoc()` (9 methods) + `assoc_network()` (a threshold, or RMT's), `assoc_rmt()` | |
 | | Pairs | `assoc_pairs()` | |
 | | Network properties | robustness, vulnerability, cohesion, random networks (`assoc_network_random()`), compare, diff | |
-| | Taxa and variables | `cross_assoc()`, `halla()`, `coinertia()` | numeric columns |
+| | Taxa and variables | `cross_assoc()`, `halla()`, `coinertia()` | numeric columns, or a second project |
 | **Prediction** | Random forest | `random_forest()` (ROC and precision-recall curves) | `group` or a numeric column |
 | | Log-ratio signature | `coda_lasso()`, `coda_lasso_pairwise()` | |
 | **Ecology** | Assembly | `neutral_model()`, `stochasticity_ratio()`, `phylo_signal()`, `assembly_processes()`, `icamp()`, `mpd_ses()`, `mntd_ses()` | a tree for some |
@@ -277,12 +279,12 @@ name.
 | | Source tracking | `sourcetracker()` | `source` / `sink` |
 | **Planning** | Power | `alpha_power()`, `permanova_power()`, `composition_power()` | |
 
-39 pages (36 in the first build; Thresholds was added on 2026-12-17, the
-Dysbiosis score on 2026-12-21, Taxa and variables on 2026-12-22). Left for
-later, because each needs a second table of features that a project
-doesn't have yet: `diablo()`, `procrustes()`, `rpca_joint()`. The second
-table a project does have is its numeric metadata columns, which Taxa and
-variables uses.
+41 pages (36 in the first build; Thresholds was added on 2026-12-17, the
+Dysbiosis score on 2026-12-21, Taxa and variables, Joint ordination and
+Procrustes on 2026-12-22). A project has one table of features. The pages
+that relate two of them borrow the table of a second project, matched by
+sample name (the note of 2026-12-22, "a second project's table"). Left for
+later: `diablo()` and its relatives.
 
 ### Dropped
 
@@ -2472,3 +2474,102 @@ most of the gaps atima had worked around (the list sent to mieco, items
   heat map of `icamp()` has no `choices_in` for `group`; and the two
   sentences about corncob's `variability` name R arguments that
   `mieco_resolve(labels = )` does not put in the page's words.
+- **2026-12-22, a second project's table, matched by sample name (mieco
+  `rpca_joint()`, `procrustes()`, `procrustes_test()`; mieco `4d835b5`).**
+  Decided by the owner, of the options for several tables: "Borrow a second
+  project, matched by sample name". No project has several tables, and the
+  database did not change. `R/second-project.R` is the whole of it; its
+  head says the rules.
+  (1) **What a page says.** `step(second = list(<argument> = "table" |
+  "pair"))`: the argument is given the second project's table alone
+  (`cross_assoc()`'s `y`; `beta_div()`'s `counts`, for a step about the
+  second table), or a list of both, named by their projects' titles
+  (`rpca_joint()`'s `counts`). An argument that `columns` offers too is a
+  choice of metadata columns until a project is picked. The user picks one
+  project for the page, in a box of its own above the steps; a request has
+  it as `second: {"project": <number>}`, the address as `b`.
+  (2) **Who may borrow.** Whoever may open the second project, by the rule
+  that decides that (`project_access()`): their own, shared with them, or
+  public; guests too. What a request names is only a name: `second_open()`
+  asks the rule in the main process before every job that reads the table
+  (a run, a run again from the cache, a download, a Report, a tool's
+  call), and `second_kept()` asks again when the job is done, before
+  anything of it is given out. A project that does not exist, a deleted one
+  and one the user cannot open get one and the same answer, where the
+  figure would be. A private project's key opens nothing here (as for a
+  tool's `project`), and is never kept: `second_by_number()` turns a key
+  into the project's number before a request is stored.
+  (3) **What is kept, and who sees it.** The visit log and the Report's
+  items keep the request with the second project's number, and in words only
+  "With the table of a second project": no title, no key, no value, no name
+  of a sample or feature of it; what failed is not said either, since
+  mieco's words can name features. The Report was already made again for
+  each reader, from the requests; so a reader who can open this project but
+  not the second one sees that there is a result, and not the result
+  ("This result could not be made again: it uses the table of a second
+  project that is not available to you"), in the view, its downloads and a
+  copy saved with Save as. Sharing the second project with them is what
+  shows it. Two things are as they are for any result: a file somebody with
+  access downloaded is theirs to pass on, and its R code reads each project
+  at the address that opens it, which for a private project is its share
+  link.
+  (4) **What is borrowed.** The second project as it is saved. Unsaved
+  changes to it, in the user's own tab too, are not used: a Report and a
+  script would read something else. Its own saved settings prepare it
+  (`second_preparation()`): the columns' classes and those ignored, the
+  samples kept, negative controls left out, the rank (atima's choice, where
+  nobody made one), the filter; and rarefied only where someone chose a
+  depth for it, not to the default depth, which is a guess about reads that a
+  table of metabolites with whole numbers would fall for. A rank of atima's
+  choosing gives way to the features where a step on that table needs the
+  tree. The page's rules (the diversity pages' "features as uploaded") and
+  its own preparation are about this project's table only. The transform is
+  the page's, as always (`norm`, `y_norm`).
+  (5) **Matching** (`prepare_pair()`) is exact, letter for letter: names that
+  differ in capital letters or spaces can be two samples of one project, and
+  the R code matches with `intersect()`. Where more would match without
+  them, the page says how many. (A name twice in one file is refused when
+  it is uploaded.) Each table's samples are chosen and rarefied first, then
+  cut to those both have, then summed and filtered, so that the filter
+  counts the samples analysed. Fewer than three in both is a need
+  ("Second project") that says what names each has. A result says how many
+  match, how many are only in each (five named, the rest counted), how many
+  of those the other project does have but leaves out by its preparation,
+  and how the second table was prepared: under the picker, in a tool's
+  result (`second`) and in a download's README.
+  (6) **Caches.** The pair is cached under a key of both files, both
+  states, both preparations and both titles, and every step under a key
+  made from it, so a change of either project gives new results. A kept
+  result's fingerprint (`made_from`) has the second project's file and saved
+  state (`second_print()`); the Report uses that project's settings as they
+  are now, not as they were (they are its own to keep), and says when
+  something changed.
+  (7) **The pages.** *Joint ordination* and *Procrustes*, in Beta
+  diversity with the other ordinations; both need a second project.
+  Features of one name in both tables get the second project's title after
+  them (`rpca_joint()` takes each name once). The Procrustes page makes
+  distances of each table, with a metric each, and fits the second
+  project's PCoA to this one's; PROTEST is on. *Taxa and variables* takes a
+  second project in place of the metadata, for its three steps at once.
+  (8) **Tools.** `run_page`, `download_page` and `keep_result` take
+  `second` with the project's key; `describe_page` says which steps take one
+  and whether it is required. An app that has not signed in borrows public
+  projects only.
+  (9) **Known limits.** SQLite may give the number of a project that was
+  erased for good (30 days after it was deleted) to a new one, if it was the
+  newest; a kept result then borrows the new one if its reader can open it,
+  and says that the data changed.
+  (10) **Next**, each a page over the same mechanism: *DIABLO*
+  (`diablo()`, `diablo_tune()`): the pair, an outcome (the group role) and,
+  per table, how many features to keep, which needs a control of one value
+  per table; *sparse PLS* of two tables, if mieco gets one without an
+  outcome; Mantel's test between two projects' distances (`mantel()`, with
+  the two distance steps Procrustes has); a third table (the request's
+  `second` would become a list).
+  (11) **For mieco** (`4d835b5`). `rpca_joint()`'s history has its tables
+  only as `omitted`, without their own histories, so `methods_text()` and
+  code written from it say nothing of the rarefying or the rank before it.
+  `cross_assoc()`, `halla()` and `coinertia()` take an rbiom object as `x`
+  but not as `y` (`t(as.matrix(other))` in the R code). `rpca_joint()`
+  stops at a feature name that two tables share; an argument to prefix them
+  would save the caller three lines.

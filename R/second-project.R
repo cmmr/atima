@@ -85,7 +85,8 @@ check_second <- function (def, second) {
   if (is.null(page_second(def))) stop("names a second project, which this page has no use for")
   if (!is.list(second) || !identical(names(second), "project")) stop("must give the second project as {\"project\": ...}")
   id <- second[['project']]
-  if (is.null(id)) return (list(project = NA_integer_))
+  # A key that opens nothing is no number (`second_by_number()`).
+  if (is.null(id) || (length(id) == 1 && is.atomic(id) && is.na(id))) return (list(project = NA_integer_))
   ok <- (is_scalar_integerish(id) && id >= 1 && id <= .Machine$integer.max) ||
         (is_scalar_character(id) && grepl(access_key_pattern, id) && nchar(id) <= 40)
   if (!ok) stop("does not name the second project by its number or its key")
@@ -382,7 +383,7 @@ second_match <- function (mine, theirs) {
   b <- as.character(theirs[['biom']]$samples)
   only_a <- setdiff(a, b)
   only_b <- setdiff(b, a)
-  loose  <- function (x) tolower(gsub("[[:space:]]+", " ", trimws(x)))
+  loose  <- function (x) tolower(gsub("[[:space:]]+", "", x))
   list(
     shared     = a[a %in% b],
     mine       = only_a,

@@ -91,6 +91,10 @@ page_areas <- list(
 #' @param labels    What some of the step's controls are called on this
 #'                  page, by argument, where the general name does not fit
 #'                  (`groups` of a Mantel test is the variable it tests).
+#' @param tips      What some of the step's controls' tooltips say, by
+#'                  argument, where mieco's first sentence on it is written
+#'                  for an R caller (`rpca_joint()`'s filters, "[rpca()]'s
+#'                  filters, applied to each table").
 #' @param omit      Data arguments atima does not give the step, although
 #'                  its function takes them (`counts` of `envfit()`, which
 #'                  would otherwise fit every feature too).
@@ -162,12 +166,12 @@ page_areas <- list(
 #' (`methods` in the schema) and the plots its result can have.
 #' @noRd
 step <- function (fn, ..., optional = FALSE, defaults = list(), fixed = list(), hide = character(0), on = FALSE,
-                  title = NULL, needs = page_needs(), only = NULL, labels = list(), omit = character(0),
+                  title = NULL, needs = page_needs(), only = NULL, labels = list(), tips = list(), omit = character(0),
                   table = NULL, attrs = NULL, columns = list(), without = list(), second = list(), slow = NULL, unavailable = NULL, defaults_from = NULL) {
   stopifnot(is.character(fn), length(fn) >= 1)
   stopifnot(all(fn %in% getNamespaceExports("mieco")))
   stopifnot(is.null(title) || is_scalar_character(title), is.null(only) || is.character(only))
-  stopifnot(is.list(labels), is.character(omit), is.null(table) || isFALSE(table) || (is.character(table) && length(table) >= 1))
+  stopifnot(is.list(labels), is.list(tips), is.character(omit), is.null(table) || isFALSE(table) || (is.character(table) && length(table) >= 1))
   stopifnot(is.null(attrs) || (is.character(attrs) && !is.null(names(attrs)) && all(nzchar(names(attrs)))))
   stopifnot(is.list(columns), all(vapply(columns, function (x) is_scalar_character(x[['class']]) && is_scalar_character(x[['none']]), logical(1))))
   stopifnot(is.list(without), length(without) == 0 || all(nzchar(names(without))))
@@ -193,6 +197,7 @@ step <- function (fn, ..., optional = FALSE, defaults = list(), fixed = list(), 
     needs    = needs,
     only     = only,
     labels   = labels,
+    tips     = tips,
     omit     = omit,
     table    = table,
     attrs    = attrs,

@@ -79,6 +79,32 @@ An editor can **Rename** it or **Delete** it for everyone.
 ![The Projects window.](images/projects.jpg)
 
 
+## Using two projects together
+
+A project holds one table. When the same samples were measured twice (taxa
+and metabolites, bacteria and fungi), upload each table as a project of its
+own. Three pages can then use both: **Joint ordination** and
+**Procrustes**, under Beta diversity, and **Taxa and variables**, under
+Associations. Open one of the two projects, go to the page, and choose the
+other in the **Second project** box at the top of the controls.
+
+- **Which projects**: any you can open: your own, those shared with you, and
+  the public ones. If you lose access to the second project, or it is
+  deleted, the page says so and the results that used it are gone for you.
+- **Which samples**: those with the same name in both, letter for letter:
+  "S1", "s1" and "S 1" are three samples. Under the box, the page says how
+  many match and which are left out. With fewer than three it draws
+  nothing, and says what the names look like in each project.
+- **How the second table is prepared**: by the second project's own settings,
+  as they were last **saved** (its samples, rank and filter), not by the
+  open project's. It is rarefied only if someone chose a depth for it. To
+  change its settings, open that project, change them and save.
+- **Your Report** can keep these results. Someone who can see your project
+  but not the second one sees that there is a result, not the result: share
+  the second project with them too. Files you download are yours to pass on;
+  the R script reads both projects from ATIMA at their share links.
+
+
 ## Sharing
 
 The **Sharing** tab of a project's Settings (on a site with sign-in;

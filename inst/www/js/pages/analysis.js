@@ -20,8 +20,8 @@
 
 import { h, fill, icon, button, downloadButton, debounce, download, newId } from '../dom.js';
 import { call, abortJobs } from '../api.js';
-import { notify, showError, spinner, dialog, menu, bugReport, errorText, isFailure } from '../widgets.js';
-import { controlList, selector, UNSET } from '../controls.js';
+import { notify, showError, spinner, dialog, menu, picker, bugReport, errorText, isFailure } from '../widgets.js';
+import { controlList, controlRow, selector, UNSET } from '../controls.js';
 import { localTable } from '../tables.js';
 import { chooseTable, tableKey } from '../table-fit.js';
 import { codeBlock, methodsBlock, tableRows } from '../results.js';
@@ -78,7 +78,7 @@ function setDownloadPrefs(change) {
 }
 
 /** A fresh set of settings. */
-const blank = () => ({ values: {}, on: {}, plot: null, plotValues: {}, preparation: null, size: null });
+const blank = () => ({ values: {}, on: {}, plot: null, plotValues: {}, preparation: null, second: null, size: null });
 
 
 /**
@@ -218,7 +218,7 @@ export function show(container, id, settings = null, embed = null) {
   // line, at the top of the controls.
   const resetBtn = embed
     ? button('', resetSettings, { icon: 'rotate-left', kind: 'reset-all', title: 'Put every control back to the suggested settings' })
-    : button('', () => { st = { ...blank(), preparation: st.preparation }; shown = null; drawControls(); changed(); },
+    : button('', () => { st = { ...blank(), preparation: st.preparation, second: st.second }; shown = null; drawControls(); changed(); },
       { icon: 'rotate-left', kind: 'reset-all', title: 'Put every control of this page back to its default' });
 
   //___________________________________________________________________________
@@ -233,6 +233,7 @@ export function show(container, id, settings = null, embed = null) {
     store.set('pages', { ...store.get('pages'), [id]: st });
     // A bookmark carries the plot's size, when it was set by hand.
     const hash = A.buildHash('page', id, A.encodeState({
+      b: st.second ? st.second.project : null,
       v: st.values, o: st.on, p: st.plot, q: st.plotValues, r: st.preparation, s: manualSize() }));
     if (window.location.hash !== hash)
       window.history.replaceState(null, '', window.location.pathname + window.location.search + hash);
@@ -317,7 +318,7 @@ export function show(container, id, settings = null, embed = null) {
 
   let answer = null, inflight = null, resolveSeq = 0, lostKey = null;
 
-  const settingsKey = () => JSON.stringify([st.values, st.on, askedPlot(), st.plotValues, st.preparation]);
+  const settingsKey = () => JSON.stringify([st.values, st.on, askedPlot(), st.plotValues, st.preparation, st.second]);
 
   /**
    * The answer, marked fresh when it was for the settings on screen; or
@@ -550,7 +551,7 @@ export function show(container, id, settings = null, embed = null) {
     const pl   = now && S.plotFor(schema, now.step, now.type);
     const look = [];
     if (!only && pl) look.push({ box: 'plot', params: pl.params, values: st.plotValues[`${pl.step}/${pl.type}`] || {} });
-    for (const s of schema.steps) {
+    for (const s of schema.steps.map(x => S.withSecond(x, S.borrows(schema, st)))) {
       if ((only && s.name !== only) || !S.isOn(s, st.on)) continue;
       const values = st.values[s.name] || {};
       const ch = S.chosen(s, values);
@@ -656,6 +657,46 @@ export function show(container, id, settings = null, embed = null) {
     }
   }
 
+  //___________________________________________________________________________
+  // A second project, whose table the page borrows (`R/second-project.R`)
+
+  // What the last run said of it: how many samples match, which are left
+  // out, and how it was prepared.
+  let secondSaid = null;
+
+  function chooseSecond(project) {
+    st = { ...st, second: project ? { project } : null };
+    secondSaid = null;
+    drawControls();
+    changed();
+  }
+
+  /**
+   * The box that picks the second project, among those the user can open;
+   * or, where the page can do without one, this project's metadata. Null
+   * for a page that takes none.
+   */
+  function secondBox() {
+    const takes = schema.second;
+    if (!takes) return null;
+    const now  = st.second ? st.second.project : null;
+    const list = S.otherProjects(store.get('tree'), store.get('biom').node_id);
+    const options = [
+      takes.required ? null : { value: null, label: 'This project\u2019s metadata' },
+      ...list.map(p => ({ value: p.project, label: p.title, desc: `${Number(p.samples).toLocaleString()} samples`, group: p.mine ? 'My projects' : 'Public projects' })),
+      // One in a bookmark, or kept from before, that the user cannot open.
+      now && !list.some(p => p.project === now) ? { value: now, label: 'Not available to you', group: 'Chosen before' } : null ].filter(Boolean);
+    const id  = 'second-project';
+    const row = controlRow({ id, label: takes.required ? 'Project' : 'Variables from', help: takes.help });
+    row.el.dataset.param = 'project';
+    row.body.append(picker({ id, options, wide: true, value: now, placeholder: takes.required ? 'Choose a project\u2026' : 'This project\u2019s metadata', onchange: chooseSecond }));
+    row.describe();
+    const said = secondSaid && secondSaid.project === now ? secondSaid : null;
+    if (!options.some(o => o.value)) row.more.append(h('p.hint', 'You have no other project to choose, and there is no public one. Upload the second table as a project of its own first, with the same sample names.'));
+    else if (said) row.more.append(h('ul.second-facts', said.facts.map(f => h('li', f))));
+    return h('div.step', { dataset: { step: '.second' } }, h('div.step-head', h('h3', 'Second project')), h('div.controls', row.el));
+  }
+
   function drawControls() {
     drawAbout();
     const biom = store.get('biom');
@@ -663,7 +704,8 @@ export function show(container, id, settings = null, embed = null) {
     const env  = { biom, features: (biom.taxa || {})[rank] || [], ranks: S.coarserRanks(biom, rank), palette: openPalette };
     const ans  = said();
 
-    const steps = schema.steps.map(plain => {
+    const steps = schema.steps.map(whole => {
+      const plain  = S.withSecond(whole, S.borrows(schema, st));
       const values = st.values[plain.name] || {};
       const told   = S.saidFor(ans, plain.name);
       const step   = S.withSaid(plain, told);
@@ -726,7 +768,7 @@ export function show(container, id, settings = null, embed = null) {
     const top  = aside.scrollTop;
     fill(aside,
       // The preparation first, level with the tabs beside it.
-      prepBox,
+      prepBox, secondBox(),
       steps, plotBox);
     aside.scrollTop = top;
     if (where && where.step) {
@@ -1081,7 +1123,7 @@ export function show(container, id, settings = null, embed = null) {
       const resp = await call('/api/page/run', { page: id, request: sent, image, ...from },
         { signal: controller.signal });
       if (mine !== seq) return;
-      if (resp.needs && resp.needs.length) { prepNotes = []; showNeeds(resp.needs); drawPrep(resp.preparation, resp.preparation_short); }
+      if (resp.needs && resp.needs.length) { prepNotes = []; saySecond(null); showNeeds(resp.needs); drawPrep(resp.preparation, resp.preparation_short); }
       else showResult(resp, image, sent);
     }
     catch (err) {
@@ -1113,9 +1155,17 @@ export function show(container, id, settings = null, embed = null) {
     showMessage('Stopped. Change a setting to run it again.', { retry: true });
   }
 
+  /** What a run said of the second project, shown under its choice. */
+  function saySecond(said) {
+    if (S.same(said, secondSaid)) return;
+    secondSaid = said;
+    drawControls();
+  }
+
   function showResult(resp, image, sent) {
 
     showNeeds([]);
+    saySecond(resp.second || null);
     img.hidden = false;
     // A run of the same settings that left before a Keep answers without
     // it: the item kept meanwhile still stands.
@@ -1376,6 +1426,8 @@ export function show(container, id, settings = null, embed = null) {
   watcher.observe(figureBox);
 
   // A plot starred or unstarred, here or elsewhere: the tabs' stars follow.
+  // A project shared, uploaded or gone: the choice of a second project follows.
+  const offTree  = store.on('tree', () => { if (schema && schema.second && !gone && !schema.unmet) drawControls(); });
   const offStars = store.on('stars', () => { if (schema && !gone) { drawTabs(lastPlots); noteViewed(); } });
 
   /**
@@ -1402,6 +1454,7 @@ export function show(container, id, settings = null, embed = null) {
       seq++;
       closeOffer();
       offStars();
+      offTree();
       schedule.cancel(); scheduleResolve.cancel(); resized.cancel();
       watcher.disconnect();
       if (recent) recent.destroy();

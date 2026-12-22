@@ -349,6 +349,13 @@ Every connected app has these, and so does an app that has not signed in.
 samples, a rank, another rarefying depth) for that one call. Nothing in
 the project changes.
 
+On the pages that relate two tables of the same samples (Joint ordination,
+Procrustes, Taxa and variables), the request may name a second project:
+`"second": {"project": "<key>"}`, one that the person can open, matched by
+sample name. An app that has not signed in can only name a public one. The
+rules are the browser's: see [Using two projects
+together](projects.html#using-two-projects-together).
+
 ## Your working copy
 
 In the browser, a tab works on its own working copy of a project: what you

@@ -785,6 +785,7 @@ vary_settings <- function (params, choice) {
 step_params <- function (step, fn, exclude = character(0)) {
   params <- offered_params(mieco_entry(fn)[['params']], c(step[['hide']], names(step[['fixed']]), exclude), fn, keep = names(step[['columns']]))
   params <- relabel_params(params, step[['labels']])
+  for (arg in intersect(names(params), names(step[['tips']]))) params[[arg]][['desc']] <- step[['tips']][[arg]]
   params <- column_params(params, step[['columns']])
   # The choices that nothing the page gives could satisfy.
   for (arg in intersect(names(params), names(step[['without']])))
@@ -1012,6 +1013,10 @@ plot_schemas <- function (def, wired) {
       for (arg in intersect(names(params), names(of))) params[[arg]][['choices_in']] <- of[[arg]][['column']]
       # atima's arrows, where the plot takes those `ord_biplot()` makes.
       if (!is.null(arr <- arrows_arg(kinds[[kind[[1]]]][['args']]))) params <- c(params, arrows_controls(arr), contours_control())
+      # Of the arguments that only some methods' results use, a step of one
+      # function has its own function's (no arrows on a Procrustes fit).
+      if (is.null(step_selector(s)))
+        params <- Filter(function (p) is.null(p[['methods']]) || any(s[['fn']] %in% as.character(unlist(p[['methods']]))), params)
       # Colours and symbols by the palette button, and switches of them (`R/aesthetics.R`).
       params <- aesthetic_controls(params, kinds[[kind[[1]]]][['args']])
       own    <- def[['plot_defaults']][[step]]

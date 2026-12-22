@@ -45,9 +45,10 @@ function fromLetters(letters) {
 
 /**
  * A page's settings as they go into the address.
- * @param {object} state  `{v, o, p, q, r}`: the steps' values, the optional
- *   steps switched on or off, the plot on screen, the plots' values and a
- *   preparation for this page only. Whatever is empty is left out.
+ * @param {object} state  `{v, o, p, q, r, b}`: the steps' values, the optional
+ *   steps switched on or off, the plot on screen, the plots' values, a
+ *   preparation for this page only, and the second project borrowed, by its
+ *   number (which opens nothing). Whatever is empty is left out.
  * @return {string} '' when there is nothing to keep, or too much.
  */
 export function encodeState(state) {
@@ -80,10 +81,10 @@ export function decodeState(text) {
  * right shape is dropped here; whether a value suits the page and the open
  * project is for `schema.js` (`prune()`) and, in the end, the server to say.
  *
- * @return {{values, on, plot, plotValues, preparation}}  `values`: {step:
+ * @return {{values, on, plot, plotValues, preparation, second}}  `values`: {step:
  *   {control: value}}; `on`: {step: boolean}; `plot`: {step, type} or null;
  *   `plotValues`: {"step/type": {control: value}}; `preparation`: an object
- *   or null.
+ *   or null; `second`: {project}, a project's number, or null.
  */
 export function cleanState(state) {
 
@@ -112,6 +113,7 @@ export function cleanState(state) {
     plot,
     plotValues:  Object.fromEntries(Object.entries(nested(source.q)).filter(([k]) => /^[A-Za-z0-9_.]+\/[A-Za-z0-9_.]+$/.test(k))),
     preparation: isObject(source.r) ? source.r : null,
+    second:      Number.isInteger(source.b) && source.b > 0 ? { project: source.b } : null,
     size };
 }
 
@@ -130,11 +132,13 @@ export function buildHash(page, arg = null, state = '') {
 
 /**
  * A page's settings (`cleanState()`'s shape) as they are kept: in the
- * address, and as a guided workflow's progress (`{v, o, p, q, r}`).
+ * address, and as a guided workflow's progress (`{v, o, p, q, r}`, and `b`
+ * with a second project).
  */
 export function storedState(st) {
   const s = st || {};
-  return { v: s.values || {}, o: s.on || {}, p: s.plot || null, q: s.plotValues || {}, r: s.preparation || null };
+  return { v: s.values || {}, o: s.on || {}, p: s.plot || null, q: s.plotValues || {}, r: s.preparation || null,
+    ...(s.second && s.second.project ? { b: s.second.project } : {}) };
 }
 
 /**

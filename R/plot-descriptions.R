@@ -257,7 +257,7 @@ plot_descriptions <- list(
 
   `joint-ordination` = list(
     `joint/scatter` = paste(
-      "A map of the samples[, colored by {groups}] made from two tables at once, this project's and the second project's:",
+      "A map of the samples made from two tables at once, this project's and the second project's[, colored by {groups}]:",
       "samples close together are alike in what both tables say. Each axis is a direction along which the samples differ, with",
       "the share of the variation it shows. Triangles are the test samples, held out to check the model and placed afterwards:",
       "they are on a scale of their own, so compare them with each other and by their side of each axis, not by their distance",
