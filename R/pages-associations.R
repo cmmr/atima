@@ -90,8 +90,10 @@ list(
   # variables, chosen from the metadata. The roles give no default: a
   # choice here would become the project's covariates, which the models of
   # differential abundance adjust for. Blocks and co-inertia take the
-  # variables of the correlations until they are given their own. Every pair's correlation (`cross_assoc()`); blocks of
-  # features of each table that are associated as a whole (HAllA,
+  # variables of the correlations until they are given their own.
+  #
+  # Every pair's correlation (`cross_assoc()`); blocks of features and of
+  # variables that are associated as a whole (HAllA,
   # `halla()`), which finds structure that pairs alone, each corrected for
   # the thousands of tests, miss; and the co-structure of the two tables
   # (co-inertia, `coinertia()`), with its RV coefficient tested by
@@ -109,9 +111,9 @@ list(
                    labels = list(y = "Variables", y_norm = "Variables' transform"),
                    columns = list(y = variable_columns())),
       blocks = step("halla", optional = TRUE, title = "Blocks (HAllA)",
-                   labels = list(y = "Variables", y_norm = "Variables' transform", fnr = "False negative rate", max_freq = "Max share of one value"),
-                   columns = list(y = variable_columns(from = "cross")),
-                   table = c("blocks", "members", "associations")),
+                    labels = list(y = "Variables", y_norm = "Variables' transform", fnr = "False negative rate", max_freq = "Max share of one value"),
+                    columns = list(y = variable_columns(from = "cross")),
+                    table = c("blocks", "members", "associations")),
       coin  = step("coinertia", optional = TRUE, title = "Co-inertia",
                    defaults = list(x_method = "ca", y_method = "pca_scaled"),
                    labels = list(y = "Variables", x_method = "Analysis of the counts", y_method = "Analysis of the variables"),
