@@ -26,16 +26,26 @@
 #'                for as long as the job runs. It lets the main process see
 #'                when an interrupted job has really stopped, and which
 #'                process to end, and what to tidy up, if it has not.
+#' @param stop    A file the pool leaves for a job it has stopped
+#'                (`job_stop_file()`). A job that finds it when it starts
+#'                was stopped as it was handed over, and does no work.
 #' @return `list(value = <result>, tempdir)`, or
 #'         `list(error = list(status, message, detail, code), tempdir)` for an
 #'         error meant for the user. Any other error is left to propagate.
 #' @noRd
-worker_run <- function (fn, args, marker = NULL) {
+worker_run <- function (fn, args, marker = NULL, stop = NULL) {
 
   if (!is.null(marker)) {
     writeLines(c(Sys.getpid(), worker_litter()), marker)
     on.exit(unlink(marker), add = TRUE)
   }
+
+  # Looked for once the marker is written: the pool sees the marker of a job
+  # stopped from now on, and a job stopped before it finds the file.
+  if (!is.null(stop) && file.exists(stop))
+    return (list(
+      error   = list(status = 409L, message = "This request was cancelled."),
+      tempdir = worker_litter() ))
 
   outcome <- withCallingHandlers(
     expr = tryCatch(

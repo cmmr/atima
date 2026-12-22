@@ -32,6 +32,15 @@ export function valueOf(p, values) {
 }
 
 /**
+ * What a control says of the time its value takes (`slow`,
+ * `control_fn_slow` in `R/controls.R`): only of a value above its default
+ * (bootstrap draws, where the default is none); else null.
+ */
+export function slowValue(p, value) {
+  return p && p.slow && typeof value === 'number' && value > (defaultOf(p) || 0) ? p.slow : null;
+}
+
+/**
  * Is a control's value chosen for the user when the user does not choose
  * it: one mieco chooses from the data (`auto`), or a column from a role
  * atima guessed or fell back on (`wired_from`)?
@@ -223,7 +232,25 @@ export function stepArgs(step, values, said = null) {
 export function plotControls(plot, values, method = null, said = null) {
   const value = name => { const p = plot.params.find(q => q.name === name); return p ? valueOf(p, values) : null; };
   return inForce(plot.params, value, said).map(it => (method && it.p.methods && !it.p.methods.includes(method))
-    ? { p: it.p, active: false, why: 'Not used for the result of this method.' } : it);
+    ? { p: it.p, active: false, why: 'Not used for the result of this method.' } : { ...it, p: choicesOf(it.p, method) });
+}
+
+/** A control whose choices differ from method to method (`choices_by`), with those of one. */
+function choicesOf(p, method) {
+  const mine = method && p.choices_by ? p.choices_by[method] : null;
+  return mine ? { ...p, choices: mine } : p;
+}
+
+/**
+ * The values set for a plot, without a choice that only another method's
+ * result has (`choices_by`): kept for when that method is chosen again, but
+ * neither shown nor sent.
+ */
+export function plotValuesOf(plot, values, method = null) {
+  return Object.fromEntries(Object.entries(values || {}).filter(([name, v]) => {
+    const p = plot.params.find(q => q.name === name);
+    return !p || !p.choices_by || [].concat(v).every(x => choicesOf(p, method).choices.includes(x));
+  }));
 }
 
 /** What mieco said of a plot, if it said it of this one. */
@@ -280,10 +307,10 @@ export function request(schema, st, answer = null) {
 
   const pl = st.plot && plotFor(schema, st.plot.step, st.plot.type);
   if (pl && isOn(schema.steps.find(s => s.name === pl.step), st.on)) {
-    const values = (st.plotValues || {})[`${pl.step}/${pl.type}`] || {};
     const args = {};
     const step = schema.steps.find(s => s.name === pl.step);
     const ch   = step ? chosen(step, (st.values || {})[step.name]) : null;
+    const values = plotValuesOf(pl, (st.plotValues || {})[`${pl.step}/${pl.type}`], ch ? ch.id : null);
     for (const { p, active } of plotControls(pl, values, ch ? ch.id : null, saidOfPlot(answer, pl)))
       if (active && Object.prototype.hasOwnProperty.call(values, p.name)) args[p.name] = values[p.name];
     out.plot = { step: pl.step, type: pl.type, args };

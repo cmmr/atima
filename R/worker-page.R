@@ -128,7 +128,8 @@ work_page_run <- function (ctx, file, out_dir, page, def, request, state, image,
     given <- def[['chain']][[name]][['inputs']]
     from  <- given[names(given) %in% takes]
 
-    call_args <- s[['args']]
+    # A table given as metadata columns, made from them (`column_tables()`).
+    call_args <- column_tables(s[['args']], s[['frames']], biom)
     in_keys   <- list(prepared[['key']], request[['made']])
     inputs[[name]] <- list()
 
@@ -146,9 +147,10 @@ work_page_run <- function (ctx, file, out_dir, page, def, request, state, image,
     # table summed to a rank has no tree.
     passed <- Filter(function (arg) step_takes(s, arg), c("data", "tree"))
     gives  <- setdiff(c(takes, passed), c(def[['chain']][[name]][['omit']], s[['withhold']]))
-    if ("counts" %in% gives && !"counts" %in% names(from)) {
-      call_args[['counts']]      <- counts
-      inputs[[name]][['counts']] <- "counts"
+    table_arg <- counts_arg(s[['fn']])
+    if (table_arg %in% gives && !table_arg %in% names(from)) {
+      call_args[[table_arg]]      <- counts
+      inputs[[name]][[table_arg]] <- "counts"
     }
     if ("data" %in% gives) { call_args[['data']] <- biom; given_data <- c(given_data, name) }
     if ("tree" %in% gives && !is.null(biom$tree) && is.null(prep[['rank']]) && !inherits(call_args[['counts']], "rbiom"))
@@ -212,6 +214,10 @@ work_page_run <- function (ctx, file, out_dir, page, def, request, state, image,
     s    <- request[['steps']][[step]]
     need <- plot_need(plot, results[[step]], step_shown(def[['chain']][[step]], s[['fn']], s[['own']]))
     if (!is.null(need)) stop(needs_condition(list(need_entry(def, step, need))))
+    if ("halla" %in% as.character(unlist(attr(results[[step]], ".mieco")[['kind']])) && nrow(results[[step]]) == 0)
+      warnings <- c(warnings, paste(
+        "No cluster of features is associated with a cluster of variables at these settings. The Correlations and the table of",
+        "associations show every pair; other variables, a coarser rank, or a higher Significance or False negative rate may show blocks."))
     plot     <- result_plot(plot, results[[step]], request[['steps']][[step]][['fn']])
     warnings <- c(warnings, attr(plot, "note"))
     idle     <- rejudge_plot(plot, known, results[[step]])
@@ -278,7 +284,9 @@ work_page_run <- function (ctx, file, out_dir, page, def, request, state, image,
     calls    = prepared[['calls']],
     history  = history,
     made     = made,
-    steps    = lapply(stats::setNames(nm = ran), function (name) list(result = results[[name]], inputs = inputs[[name]], args = request[['steps']][[name]][['args']], data = name %in% given_data)),
+    steps    = lapply(stats::setNames(nm = ran), function (name) list(
+      result = results[[name]], inputs = inputs[[name]], args = request[['steps']][[name]][['args']], data = name %in% given_data,
+      frames = request[['steps']][[name]][['args']][as.character(unlist(request[['steps']][[name]][['frames']]))] )),
     plot     = list(
       fn = plot[['fn']], step = if (draws) unlist(inputs[[step]])[1] %||% "counts" else step,
       args = plot[['args']][setdiff(names(plot[['args']]), "arrows")],
@@ -358,7 +366,9 @@ rejudge_step <- function (def, name, s, call_args, from, known, supplies = chara
   r_only <- c(vapply(Filter(function (p) isTRUE(p[['r_only']]), params), `[[`, "", "name"), switch_names())
   args   <- c(s[['args']], call_args[intersect(names(call_args), s[['derive']])])
   args   <- args[setdiff(names(args), c(r_only, from))]
-  r      <- mieco_resolve(s[['fn']], args, known, supplies = setdiff(supplies, c(names(args), s[['derive']])),
+  # A table given as metadata columns (`step_columns()`) is given.
+  tables <- intersect(names(s[['args']]), names(def[['chain']][[name]][['columns']]))
+  r      <- mieco_resolve(s[['fn']], args, known, supplies = union(setdiff(supplies, c(names(args), s[['derive']])), tables),
                           labels = mieco_labels(c(s[['fn']], s[['own']]), def[['chain']][[name]][['labels']]))
   probs  <- Filter(function (p) !isTRUE(p[['arg']] %in% c(from, r_only)), r[['problems']])
   if (length(probs) == 0) return (invisible())
@@ -787,6 +797,9 @@ result_plot <- function (plot, result, fn) {
 #'    (`stochasticity_ratio(compare = FALSE)`): its boxes are the bootstrap
 #'    values, which only the comparison makes.
 #'
+#'  * The null distribution of a co-inertia analysis run without
+#'    permutations (`coinertia(permutations = 0)`).
+#'
 #' @param shown  The step's controls, so that the control to change is named
 #'               when it is one of them.
 #' @return `list(param, message)` for `need_entry()`, or `NULL`.
@@ -819,6 +832,11 @@ plot_need <- function (plot, result, shown = character(0)) {
     return (list(
       param   = if ("compare" %in% shown) "compare",
       message = "The box plot shows each group's bootstrap values, which are made only when the groups are compared. Turn on Compare, or choose the bar chart" ))
+
+  if (identical(type, "null") && "coinertia" %in% kinds && is.null(result[['test']]))
+    return (list(
+      param   = if ("permutations" %in% shown) "permutations",
+      message = "The null plot shows the RV coefficients of permuted samples, and Permutations is 0. Set Permutations above 0 (999 is usual), or choose the scatter plot" ))
 
   NULL
 }
@@ -876,6 +894,13 @@ with_group_colors <- function (plot, metadata, step_args, colors) {
 }
 
 
+# Plot arguments whose values are a column of a part of the result that is
+# not its first, where mieco's `choices_in` does not reach: iCAMP's groups,
+# whose bins the heat map shows ("all", and each group of samples).
+choices_in_part <- list(
+  icamp = list(group = c(part = "bins", column = "group")) )
+
+
 #' The choices of plot arguments that are in the result, for the browser's
 #' controls of its plots, by argument: the values of a column of the
 #' result's table (mieco's `choices_in`: simper's pairs, a model's
@@ -897,6 +922,12 @@ result_choices <- function (x, types) {
       if (!is.null(at <- a[['choices_attr']])) {
         got <- names(attr(x, at, exact = TRUE))
         if (length(got) > 0) out[[a[['name']]]] <- as.character(got)
+        next
+      }
+      # Values of a part of the result that is not its first.
+      if (!is.null(of <- choices_in_part[[kind[[1]]]][[a[['name']]]])) {
+        part <- tryCatch(as.data.frame(x, part = of[['part']]), error = function (e) NULL)
+        if (!is.null(part[[of[['column']]]])) out[[a[['name']]]] <- unique(as.character(part[[of[['column']]]]))
         next
       }
       col <- a[['choices_in']]

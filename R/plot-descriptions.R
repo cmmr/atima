@@ -55,8 +55,8 @@ describe_permdisp <- paste(
 
 describe_da <- list(
   volcano = paste(
-    "Each point is a feature: across, how much it changes between the groups[ of {groups}] (its fold change, on a log scale,",
-    "0 for no change); up, how sure the test[ ({test})] is that the change is real (higher is more significant). Features",
+    "Each point is a feature: across, how much it changes between the groups[ of {groups}] (a log fold change, or a log",
+    "odds ratio where the method models each feature's proportion, as corncob does; 0 for no change); up, how sure the test[ ({test})] is that the change is real (higher is more significant). Features",
     "above the dashed line and highlighted were found differentially abundant, and the most significant are named.",
     "Points far to the right are more abundant in the group compared, those to the left less. With many samples tiny",
     "changes can be significant, so look at how far from 0 they are too."),
@@ -453,6 +453,26 @@ plot_descriptions <- list(
       "the bars is a property random networks do not have: high modularity and clustering mean clusters of features that",
       "go together. The small-world coefficient (sigma, the subtitle) above 1 means clustered yet short paths.") ),
 
+  variables = list(
+    `cross/heatmap` = paste(
+      "Each row is a feature and each column one of the samples' variables[ ({cross.y})]; the color is their correlation[",
+      "({cross.method})] over the samples, from strongly negative to strongly positive, and stars mark small p-values, adjusted for",
+      "all the pairs tested. Rows and columns with similar correlations are side by side. A colored cell without a star may",
+      "be chance."),
+    `blocks/heatmap` = paste(
+      "The correlations[ ({blocks.method})] of the features (rows) with the samples' variables (columns), both in the order of",
+      "their clusters. Each outlined and numbered rectangle is a block: a cluster of features associated as a whole with a",
+      "cluster of variables, 1 being the strongest; a dot marks a pair that is significant by itself. No blocks means no",
+      "association stood out."),
+    `coin/scatter` = paste(
+      "Each arrow is a sample: it starts where the features place it and ends where the samples' variables[ ({coin.y})] do, on",
+      "the axes along which the two tables vary together most. Short arrows mean both tables tell the same story of the",
+      "sample. RV, in the subtitle, is how alike the tables are overall (0 to 1), with its p-value from permutations."),
+    `coin/null` = paste(
+      "The bars show the RV coefficient, how alike the two tables are, when the samples of one are shuffled at random many",
+      "times; the line marks the RV of your data. The p-value is the share of shuffles that reach the line: a line far to the",
+      "right of the bars means the features and the variables really vary together.") ),
+
   `random-forest` = list(
     `rf/bar` = paste(
       "The features that matter most to the forest's predictions[ ({importance} importance)], the most important at the top,",
@@ -541,6 +561,15 @@ plot_descriptions <- list(
       "Each point is a pair of samples, placed by its phylogenetic turnover score (across) and taxonomic turnover score (up),",
       "with lines at the thresholds that assign a process. Points far right or left are driven by selection; the others by",
       "dispersal or drift."),
+    `bins/bar` = paste(
+      "The share of the community's turnover that each ecological process governs[, in each group of {groups}]: selection",
+      "(homogeneous or variable), dispersal (homogenizing or limited), or drift. iCAMP judges the processes within bins of",
+      "closely related taxa and weighs each bin by its abundance, so different taxa may be shaped by different processes;",
+      "the largest segments are the processes that matter most."),
+    `bins/heatmap` = paste(
+      "Each row is a bin of closely related taxa, each column an ecological process, shaded by how much of the bin's",
+      "turnover the process governs[ in {group}]; the outlined cell is the process that dominates the bin. Bins with different",
+      "dominant processes are assembled in different ways; the tables say which taxa each bin holds and how abundant it is."),
     `mpd/dotchart` = paste(
       "Each sample's standardized mean phylogenetic distance[, by {groups}]: below 0, its features are more closely related",
       "than chance (clustered, as when the environment selects similar taxa); above 0, more distantly related (spread out).",

@@ -314,12 +314,21 @@ const editors = {
       return { inline: el, below: el.chips };
     }
     // What none chosen does, where it is not "None" (`step(columns)`: every
-    // numeric column).
+    // numeric column). A model of no columns (`constant`) is an option of
+    // its own, sent as its formula, and lets go of the columns; choosing a
+    // column lets go of it.
+    const CONSTANT = p.constant ? p.constant.value : null;
+    const none1 = p.constant ? [p.constant] : [];
+    const was   = Array.isArray(value) ? value : (value === null ? [] : p.constant && value === CONSTANT ? [CONSTANT] : def);
     const el = picker({
       id, multiple: true, placeholder: p.none || 'None',
-      options: cols.map(c => ({ value: c.name, label: c.name, note: c.cls })),
-      value: Array.isArray(value) ? value : (value === null ? [] : def),
-      onchange: v => emit(S.same(v, def) ? UNSET : (v.length ? v : (def.length ? null : UNSET))) });
+      options: none1.concat(cols.map(c => ({ value: c.name, label: c.name, note: c.cls }))),
+      value: was,
+      onchange: v => {
+        if (v.includes(CONSTANT) && !was.includes(CONSTANT)) return emit(CONSTANT);
+        const of = v.filter(x => x !== CONSTANT);
+        emit(S.same(of, def) ? UNSET : (of.length ? of : (def.length ? null : UNSET)));
+      } });
     return { inline: el, below: el.chips };
   },
 
@@ -442,6 +451,9 @@ export function control(p, { value, set, active = true, why = null, env }) {
   const refused = S.ruledOut(p, value === UNSET ? S.defaultOf(p) : value);
   if (refused) row.body.append(tip(h('span.control-warn-mark.off', { tabindex: 0, role: 'img', 'aria-label': `Not available: ${refused}` },
     icon('ban')), `Not available: ${refused}`));
+  // A value that can take minutes says so (`control_fn_slow`).
+  const slow = active ? S.slowValue(p, value) : null;
+  if (slow) row.more.append(h('p.hint.step-slow', icon('clock'), ' ', slow));
   row.describe();
   if (!active) row.el.classList.add('inactive');
   row.el.dataset.param = p.name;

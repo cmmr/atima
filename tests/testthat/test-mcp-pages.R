@@ -404,6 +404,34 @@ test_that("stochasticity ratios, phylogenetic signal, the abundance-occupancy co
 })
 
 
+test_that("iCAMP, corncob, HAllA and co-inertia are tools' pages like the others", {
+
+  mcp  <- local_mcp()
+  run  <- function (page, request) mcp$call("run_page", list(project = "hmp50", page = page, request = request))
+  step <- function (page, name) Filter(function (s) s$name == name, mcp$call("describe_page", list(project = "hmp50", page = page))$structuredContent$page$steps)[[1]]
+
+  expect_match(step("assembly", "bins")$slow, "possibly hours", fixed = TRUE)
+  out <- run("assembly", list(steps = list(bins = list(groups = "Body Site", n_draws = 20)), plot = list(step = "bins", type = "heatmap")))
+  expect_false(out$isError)
+  expect_identical(out$content[[1]]$type, "image")
+  expect_match(out$structuredContent$code, "<- icamp(biom,", fixed = TRUE)
+
+  out <- run("da-test", list(steps = list(test = list(test = "corncob", groups = "Body Site", phi_formula = "~ 1"))))$structuredContent
+  expect_match(out$code, "phi_formula = \"~1\"", fixed = TRUE)
+
+  # The second table is a list of the metadata's numeric columns.
+  expect_identical(Filter(function (p) p$name == "y", step("variables", "coin")$params)[[1]]$type, "columns")
+  y   <- list("Age", "BMI")
+  out <- run("variables", list(steps = list(cross = list(y = y), blocks = list(y = y), coin = list(y = y, permutations = 19)), plot = list(step = "coin", type = "null")))
+  expect_false(out$isError)
+  expect_identical(out$structuredContent$plot, list(step = "coin", type = "null"))
+  expect_match(out$structuredContent$code, "<- halla(", fixed = TRUE)
+  expect_true(any(vapply(out$structuredContent$tables, function (t) grepl("x loadings$", t$title), logical(1))))
+  needs <- run("variables", list())$structuredContent$needs
+  expect_identical(needs[[1]][c("step", "param")], list(step = "cross", param = "y"))
+})
+
+
 test_that("a page run is noted in the caller's working copy, which Save writes into the project", {
 
   mcp <- local_mcp()

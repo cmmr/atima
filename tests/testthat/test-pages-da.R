@@ -733,3 +733,59 @@ test_that("LEfSe on every clade runs on the demo data: the cladogram first, its 
   expect_identical(unlist(off$plots[[1]]$types), "bar")
   expect_no_match(off$code, "taxonomy", fixed = TRUE)
 })
+
+
+test_that("Test: corncob's two models, of abundance and of variability", {
+
+  op <- local_open_project()
+  da_set_state(op, roles = list(group = list("Body Site")), preparation = list(rank = "Genus"))
+
+  own <- Filter(function (s) s$name == "test", page_schema_of(op, "da-test")$steps)[[1]]$methods$corncob
+  own <- stats::setNames(own, vapply(own, `[[`, "", "name"))
+  expect_true(all(c("phi_formula", "lrt", "variability", "n_draws", "seed", "alpha", "p_adjust") %in% names(own)))
+  # The second model is a choice: the first one, none, or columns.
+  expect_identical(own$phi_formula[c("type", "label", "none")], list(type = "columns", label = "Variability model", none = "Same as the abundance model"))
+  expect_identical(own$phi_formula$constant, list(value = "~ 1", label = "None: the same in every sample"))
+  expect_match(own$n_draws$slow, "Bootstrap draws are slow", fixed = TRUE)
+
+  run  <- function (..., plot = list()) r5_run(op, "da-test", list(steps = list(test = list(test = "corncob", ...)), plot = plot))
+  body <- expect_page_works(op, "da-test", list(steps = list(test = list(test = "corncob"))))
+  expect_identical(vapply(body$plots[[1]]$types, identity, ""), c("volcano", "ma", "forest", "rank"))
+  expect_match(body$code, "corncob(genera, groups = \"Body Site\", data = biom)", fixed = TRUE)
+  expect_true("reason" %in% unlist(body$tables[[1]]$columns))
+  expect_true(any(grepl("^Martin", body$methods$references)))
+
+  expect_match(run(phi_formula = "~ 1")$code, "phi_formula = \"~1\"", fixed = TRUE)
+  body <- run(phi_formula = list("Sex", "Body Site"), variability = TRUE, plot = list(type = "forest", args = list(model = "variability")))
+  expect_match(body$code, "phi_formula = \"~ Sex + `Body Site`\"", fixed = TRUE)
+  expect_match(body$code, "plot_forest(test, model = \"variability\")", fixed = TRUE)
+  expect_true(all(c("estimate", "phi_estimate", "phi_p_adjusted") %in% unlist(body$tables[[1]]$columns)))
+  covariates <- unlist(body$plots[[1]]$choices$covariate)
+  body <- run(variability = TRUE, plot = list(type = "volcano", args = list(covariate = covariates[[2]])))
+  expect_match(body$code, "covariate = ", fixed = TRUE)
+
+  # What to change, in the page's words.
+  needs <- run(phi_formula = "~ 1", variability = TRUE)$needs
+  expect_identical(needs[[1]]$param, "variability")
+  expect_match(needs[[1]]$message, "Choose columns under Variability model, or leave it the same as the abundance model", fixed = TRUE)
+  needs <- run(plot = list(type = "volcano", args = list(model = "variability")))$needs
+  expect_match(needs[[1]]$message, "Turn on Test variability", fixed = TRUE)
+
+  # Its effects are log odds ratios: neither the description nor mieco's
+  # axis calls them fold changes alone.
+  volcano <- Filter(function (p) p$type == "volcano", page_schema_of(op, "da-test")$plots)[[1]]
+  expect_match(volcano$describe, "log odds ratio", fixed = TRUE)
+  args <- stats::setNames(volcano$params, vapply(volcano$params, `[[`, "", "name"))
+  expect_match(args$covariate$tip, "Which covariate's effects to plot", fixed = TRUE)
+  # The model drawn is one of corncob's, or one of MaAsLin 3's.
+  expect_identical(lapply(args$model$choices_by[c("corncob", "maaslin3")], unlist),
+                   list(corncob = c("abundance", "variability"), maaslin3 = c("abundance", "prevalence")))
+  expect_setequal(unlist(args$model$choices), c("abundance", "prevalence", "variability"))
+
+  # Sensitivity: whether modelling the variability changes the calls.
+  body <- r5_run(op, "sensitivity", list(steps = list(sensitivity = list(test = "corncob"))))
+  expect_null(body$needs)
+  expect_match(body$code, "test = \"corncob\"", fixed = TRUE)
+  col <- match("parameter", unlist(body$tables[[1]]$columns))
+  expect_true("phi_formula" %in% unlist(lapply(body$tables[[1]]$rows, function (r) r[[col]])))
+})

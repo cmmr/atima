@@ -29,6 +29,14 @@
 # keeps a marker file holding its process id for as long as it runs. If the
 # marker is still there after a grace period, that worker process is ended
 # and a new one is started in its place.
+#
+# mirai can also lose a cancellation: a job stopped in the instant after it
+# was handed to a worker is reported as cancelled, while the worker goes on
+# to run it in full. Its marker is not there yet, so the pool would take
+# that worker for free, and the next job would wait behind the one that was
+# stopped. So a stopped job also gets a stop file, which the worker looks
+# for when it starts a job (`worker_run()`): a job that finds one does no
+# work.
 #______________________________________________________________________________
 
 
@@ -122,7 +130,7 @@ job_value <- function (outcome) {
 
 #______________________________________________________________________________
 # What a worker process is asked to evaluate. Kept as quoted code because it
-# runs there, with `libs`, `init`, `fn`, `args` and `marker` supplied by
+# runs there, with `libs`, `init`, `fn`, `args`, `marker` and `stop` supplied by
 # mirai. `libs` is the main process's library search path: a worker is a new
 # R process and would not otherwise know of a library that was added after R
 # started (by `.libPaths()`, renv and the like).
@@ -135,7 +143,7 @@ worker_load_expr <- quote({
 worker_job_expr <- quote({
   .libPaths(libs)
   if (is.function(init)) init()
-  (get("worker_run", envir = asNamespace("atima"), mode = "function"))(fn, args, marker)
+  (get("worker_run", envir = asNamespace("atima"), mode = "function"))(fn, args, marker, stop)
 })
 
 
@@ -197,9 +205,11 @@ pool_start <- function (
   pool$peak_queue <- 0L
   pool$stopped    <- FALSE
   pool$marker_dir <- tempfile("atima_jobs_")
+  pool$stop_dir   <- tempfile("atima_stops_")
   pool$tempdirs   <- character(0)
 
   dir.create(pool$marker_dir)
+  dir.create(pool$stop_dir)
 
   mirai::daemons(pool$workers, dispatcher = TRUE, .compute = profile)
 
@@ -243,8 +253,10 @@ pool_stop <- function (pool) {
 
   pool$queue <- character(0)
 
+  pool$tempdirs <- union(pool$tempdirs, pool_litter(pool))
+
   try(silent = TRUE, mirai::daemons(0, .compute = pool$profile))
-  unlink(pool$marker_dir, recursive = TRUE)
+  unlink(c(pool$marker_dir, pool$stop_dir), recursive = TRUE)
 
   # Give the workers a moment to exit, then remove what they left behind.
   Sys.sleep(0.5)
@@ -253,6 +265,36 @@ pool_stop <- function (pool) {
   log_event("info", "pool_stop")
 
   invisible(NULL)
+}
+
+
+#______________________________________________________________________________
+#' Ask every worker what it would leave on disk if it were ended
+#' (`worker_litter()`), for the pool to remove once the workers are gone.
+#'
+#' The workers started with the pool said so then, and a worker says so
+#' again with each job's result. But a worker started in place of a lost
+#' one (`worker_replace()`) that has run no job since has not: on Windows
+#' its `Rscript...` file would be left in the temporary directory. A worker
+#' that does not answer within `seconds`, because it is still stopping a
+#' job, is not waited for.
+#'
+#' @return Paths.
+#' @noRd
+pool_litter <- function (pool, seconds = 2) {
+
+  # Evaluated without atima, which a new worker has not loaded yet.
+  expr <- body(worker_litter)
+
+  tryCatch(
+    error = function (e) character(0),
+    expr  = {
+      calls    <- mirai::everywhere(.expr = expr, .compute = pool$profile)
+      deadline <- Sys.time() + seconds
+      while (any(mirai::unresolved(calls)) && Sys.time() < deadline) Sys.sleep(0.05)
+      answers  <- lapply(calls, function (m) m$data)
+      answers  <- Filter(function (x) is.character(x) && !mirai::is_error_value(x), answers)
+      unique(unlist(answers)) })
 }
 
 
@@ -315,6 +357,7 @@ pool_submit <- function (pool, fn, args, session_id = NULL, key = NULL, time_lim
   j$state      <- "queued"
   j$queued_at  <- Sys.time()
   j$marker     <- file.path(pool$marker_dir, j$id)
+  j$stop       <- file.path(pool$stop_dir, j$id)
 
   promise <- promises::promise(function (resolve, reject) {
     j$resolve <- resolve
@@ -404,8 +447,29 @@ pool_cancel <- function (pool, j, reason) {
   } else if (identical(j$state, "running")) {
     # The mirai now resolves as cancelled, which takes it to job_done().
     j$reason <- reason
+    job_stop_file(pool, j)
     mirai::stop_mirai(j$mirai)
   }
+
+  invisible(NULL)
+}
+
+
+#______________________________________________________________________________
+#' Leave a stop file for a job that is being stopped while it has a worker,
+#' before the worker is told: should the cancellation be lost, the worker
+#' finds the file when it starts the job and does no work (`worker_run()`).
+#'
+#' A job can only find its file in the moment after it was stopped, so the
+#' files of jobs stopped more than an hour ago are removed here.
+#' @noRd
+job_stop_file <- function (pool, j) {
+
+  file.create(j$stop)
+
+  old <- list.files(pool$stop_dir, full.names = TRUE)
+  old <- old[difftime(Sys.time(), file.mtime(old), units = "hours") > 1]
+  unlink(old)
 
   invisible(NULL)
 }
@@ -461,7 +525,7 @@ pool_dispatch <- function (pool) {
 
     j$mirai <- mirai::mirai(
       .expr    = worker_job_expr,
-      .args    = list(libs = .libPaths(), init = pool$init, fn = j$fn, args = j$args, marker = j$marker),
+      .args    = list(libs = .libPaths(), init = pool$init, fn = j$fn, args = j$args, marker = j$marker, stop = j$stop),
       .timeout = if (is.finite(j$time_limit)) as.integer(j$time_limit * 1000),
       .compute = pool$profile )
 
@@ -524,6 +588,7 @@ job_done <- function (pool, j) {
     worker_released(pool, j)
 
   } else if (code == 5L) {
+    job_stop_file(pool, j)
     log_event("warn", "job_timeout", fn = j$fn, seconds = j$time_limit)
     job_settle(pool, j, error = http_condition(504L, paste(c(sprintf(
       "That took longer than the %i seconds allowed, and was stopped.", as.integer(j$time_limit) ),

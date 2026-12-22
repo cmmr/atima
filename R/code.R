@@ -25,7 +25,9 @@
 #'                 `list(result, inputs, args)`, where `inputs` names, by
 #'                 argument, the step each input came from, or `"counts"`
 #'                 for the prepared table, `args` are the arguments atima
-#'                 gave it, and `data` whether it was given the metadata.
+#'                 gave it, `data` whether it was given the metadata, and
+#'                 `frames` the tables it was given as metadata columns
+#'                 (`column_tables()`), by argument: the columns' names.
 #' @param plot     `list(fn, step, args, data, columns)`: the plot drawn;
 #'                 `step` is the name of what it draws (`"counts"`, the
 #'                 prepared table); `columns` what it is given from the
@@ -102,6 +104,10 @@ page_code <- function (file, calls, history, steps, plot, made = list()) {
     fn <- if (length(own) > 0) own[[length(own)]][['fn']]
     if (isTRUE(s[['data']]) && is_scalar_character(fn) && "data" %in% names(formals(getExportedValue("mieco", fn))))
       extra <- c(extra, "data = biom")
+    # A table made from metadata columns (`column_tables()`), as the worker
+    # makes it.
+    for (arg in names(s[['frames']]))
+      extra <- c(extra, sprintf("%s = biom$metadata[%s]", arg, r_literal(as.character(unlist(s[['frames']][[arg]])))))
     plan[[name]] <- list(own = own, input = if (!is.null(base)) var(inputs[[base]]), extra = unname(extra))
   }
 

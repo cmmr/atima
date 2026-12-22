@@ -21,7 +21,12 @@ list(
   # preferences (Stegen et al.: closely related taxa prefer similar
   # environments, along the project's numeric columns). Both of the new
   # steps can take minutes on large tables (`slow`): NST with the number of
-  # samples, the signal with the square of the number of taxa.
+  # samples, the signal with the square of the number of taxa. iCAMP
+  # (Ning et al. 2020) attributes the processes as the assembly processes
+  # do, but within bins of closely related taxa, and weighs each bin by
+  # its abundance: what share of the community each process governs, and
+  # which bins each governs. Slower still: with the number of pairs of
+  # samples, times the draws.
   assembly = page(
     area   = "ecology",
     label  = "Assembly",
@@ -42,10 +47,18 @@ list(
                          "On a large table, keep only the taxa found in a share of the samples (the Preparation's filter of the",
                          "taxa), as papers do.")),
       processes = step("assembly_processes", optional = TRUE, needs = page_needs(tree = TRUE), title = "Assembly processes"),
+      bins      = step("icamp", optional = TRUE, needs = page_needs(tree = TRUE), title = "Processes by bin (iCAMP)",
+                       hide = "taxa_dm", table = c("pairs", "groups", "bins", "contributions", "taxa"),
+                       labels = list(max_distance = "Bin distance", min_bin_size = "Smallest bin", conf_threshold = "Confidence threshold"),
+                       slow = paste(
+                         "This can take minutes on a large table: about 11 seconds for 50 samples and 1,000 taxa, minutes for 200",
+                         "samples and possibly hours for 1,000, as every pair of samples is compared in every bin, in each draw.",
+                         "Groups (only the pairs within a group are compared), fewer draws (Draws), or keeping only the taxa found",
+                         "in a share of the samples (the Preparation's filter of the taxa) make it quicker.")),
       mpd       = step("mpd_ses", optional = TRUE, needs = page_needs(tree = TRUE), title = "Net relatedness (NRI)"),
       mntd      = step("mntd_ses", optional = TRUE, needs = page_needs(tree = TRUE), title = "Nearest taxon (NTI)") ),
     result = "neutral",
-    draw   = c("neutral", "nst", "signal", "processes", "mpd", "mntd"),
+    draw   = c("neutral", "nst", "signal", "processes", "bins", "mpd", "mntd"),
     wired  = list(groups = role("group")),
     aspect = 1.25 ),
 
