@@ -97,18 +97,34 @@ test_that("a job runs in a worker process, not in the main process", {
 
 test_that("two workers run two jobs at the same time, and more jobs wait their turn", {
 
-  started <- Sys.time()
-  jobs    <- lapply(1:4, function (i) submit(quote({ Sys.sleep(1); Sys.getpid() })))
+  # The first two jobs wait for each other, so they finish only if they run
+  # at the same time; each job says when it started and ended.
+  dir  <- withr::local_tempdir()
+  meet <- function (i) bquote({
+    start <- Sys.time()
+    writeLines("here", file.path(.(dir), .(i)))
+    until <- Sys.time() + 30
+    while (length(list.files(.(dir))) < 2L && Sys.time() < until) Sys.sleep(0.05)
+    Sys.sleep(0.5)
+    list(pid = Sys.getpid(), met = length(list.files(.(dir))) == 2L, start = start, end = Sys.time())
+  })
+  wait <- quote({ start <- Sys.time(); Sys.sleep(0.5); list(pid = Sys.getpid(), start = start, end = Sys.time()) })
+
+  jobs <- c(lapply(1:2, function (i) submit(meet(i))), lapply(3:4, function (i) submit(wait)))
 
   expect_identical(pool$busy, 2L)
   expect_length(pool$queue, 2L)
 
-  pids    <- vapply(jobs, value_of, integer(1))
-  elapsed <- as.numeric(difftime(Sys.time(), started, units = "secs"))
+  out <- lapply(jobs, value_of)
 
-  expect_length(unique(pids), 2L)
-  expect_gte(elapsed, 2)
-  expect_lt(elapsed, 3.9)
+  expect_true(out[[1]]$met)
+  expect_true(out[[2]]$met)
+  expect_length(unique(vapply(out, function (x) x$pid, integer(1))), 2L)
+
+  # The other two started only when a worker was free.
+  first_end <- min(out[[1]]$end, out[[2]]$end)
+  expect_true(out[[3]]$start >= first_end)
+  expect_true(out[[4]]$start >= first_end)
   expect_true(pool_idle())
 })
 
@@ -266,6 +282,49 @@ test_that("all of a session's jobs can be cancelled at once", {
   expect_identical(value_of(theirs), "theirs")
   expect_identical(pool_cancel_session(pool, 7L), 0L)
   expect_true(pool_idle())
+})
+
+
+test_that("a job stopped as it is handed to a worker does no work there", {
+
+  # mirai may report such a job as cancelled while its worker goes on to
+  # start it, or not hear of the cancellation at all. The stop file the pool
+  # leaves tells the worker not to run it, so the worker is free at once, as
+  # the pool believes, and the job ends as cancelled either way: with a 409
+  # from the pool, or with one from the worker. Many tries: the moment is
+  # short.
+  stopped_with <- function (promise) {
+    result <- await(promise)
+    if (!is.null(result$error)) return (result$error$status)
+    tryCatch(job_value(result$value), atima_http_error = function (e) e$status)
+  }
+  ran    <- withr::local_tempdir()
+  before <- list.files(pool$stop_dir)
+  for (i in 1:20) {
+    jobs <- lapply(1:2, function (k) submit(session_id = 9L, bquote({
+      Sys.sleep(1)
+      writeLines("ran", .(file.path(ran, paste0(i, "-", k)))) })))
+    expect_identical(pool_cancel_session(pool, 9L), 2L)
+    for (j in jobs) expect_identical(stopped_with(j), 409L)
+    expect_true(pool_idle())
+  }
+  Sys.sleep(1.5)
+  expect_length(list.files(ran), 0L)
+
+  # The worker's side: a job that finds its stop file does nothing, and
+  # leaves no marker.
+  marker <- withr::local_tempfile()
+  stop   <- withr::local_tempfile(lines = "")
+  out    <- worker_run("eval", list(expr = bquote(writeLines("ran", .(marker)))), marker, stop)
+  expect_identical(out$error$status, 409L)
+  expect_false(file.exists(marker))
+
+  # The pool left a stop file for each job it stopped. It keeps them for an
+  # hour, much longer than a job takes to be handed over.
+  expect_length(setdiff(list.files(pool$stop_dir), before), 40L)
+  Sys.setFileTime(list.files(pool$stop_dir, full.names = TRUE), Sys.time() - 2 * 3600)
+  job_stop_file(pool, list(stop = file.path(pool$stop_dir, "new")))
+  expect_identical(list.files(pool$stop_dir), "new")
 })
 
 
@@ -439,6 +498,13 @@ test_that("a worker that crashes is replaced, and its job fails cleanly", {
   expect_length(after, 2L)
   expect_identical(length(setdiff(after, before)), 1L)
 
+  # The new worker has run no job, so the pool has not heard what it would
+  # leave behind; stopping the pool asks every worker (pool_litter()).
+  dirs    <- mirai::collect_mirai(mirai::everywhere(list(Sys.getpid(), tempdir()), .compute = pool$profile))
+  new_dir <- Filter(function (x) is.list(x) && identical(x[[1]], setdiff(after, before)), dirs)[[1]][[2]]
+  expect_false(new_dir %in% pool$tempdirs)
+  expect_true(new_dir %in% pool_litter(pool))
+
   # Both workers, the new one included, do real work. (The new one has to
   # load the package first, which can take longer than this pool's limit.)
   withr::defer(pool$time_limit <- 3)
@@ -481,6 +547,7 @@ test_that("pool_call waits for a job, and stopping the pool ends everything", {
   expect_identical(error_of(queued)$status, 503L)
   expect_identical(error_of(pool_submit(other, "eval", list(expr = 1)))$status, 503L)
   expect_false(dir.exists(other$marker_dir))
+  expect_false(dir.exists(other$stop_dir))
   expect_false(any(dir.exists(other$tempdirs)))
   expect_identical(pool_stop(other), NULL)
 })

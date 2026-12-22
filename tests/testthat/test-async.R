@@ -428,13 +428,21 @@ test_that("a response says how long its job waited and ran", {
 
   s <- local_async_app()
 
+  # Each job waits for the gate to open, then runs for half a second: so
+  # however long the requests take to send, the third has to wait for a
+  # worker for at least that half second.
+  gate <- withr::local_tempfile()
   local_handlers(list(
-    "/api/project/export" = function (REQ, args) eval_job(quote({ Sys.sleep(0.5); "exported" }), function (result) list(result = unbox(result))) ))
+    "/api/project/export" = function (REQ, args) eval_job(
+      bquote({ while (!file.exists(.(gate))) Sys.sleep(0.05); Sys.sleep(0.5); "exported" }),
+      function (result) list(result = unbox(result)) )))
 
   export <- function () handle_request(fake_request("POST", "/api/project/export", list(what = "metadata"), s$session), s$app)
 
   # Three jobs for two workers: the third waits for one of the others.
-  resps  <- lapply(list(export(), export(), export()), response_of)
+  jobs <- list(export(), export(), export())
+  writeLines("open", gate)
+  resps  <- lapply(jobs, response_of)
   timing <- lapply(resps, function (resp) {
     expect_match(resp$headers[['Server-Timing']], "^queue;dur=[0-9.]+, job;dur=[0-9.]+$")
     as.numeric(regmatches(resp$headers[['Server-Timing']], gregexpr("[0-9.]+", resp$headers[['Server-Timing']]))[[1]])
