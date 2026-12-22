@@ -80,7 +80,13 @@ param_labels <- c(
   wbinary     = "Binary weights",
   fit_type    = "Fit type",
   cooks       = "Cook's cutoff",
-  t           = "Diffusion time" )
+  t           = "Diffusion time",
+  phi_formula = "Variability model",
+  lrt         = "Likelihood ratio tests",
+  variability = "Test variability",
+  gini_tolerance = "Gini tolerance",
+  n_x         = "Features shown",
+  n_y         = "Variables shown" )
 
 
 # Labels of one function's arguments, where the argument's usual name
@@ -141,6 +147,16 @@ control_data_types <- c("samples", "columns", "features", "column_sets", "levels
 # over a plot that is not there; `keep_forest` keeps a fitted object for
 # R). Each keeps mieco's default.
 control_hidden <- c("add", "keep_forest")
+
+# Arguments whose value can turn a result of seconds into one of minutes or
+# more, by function: what the control says while its value is above its
+# default (`slow`, as a step's: `step(slow)`), also in the figure's box
+# while the result is calculated.
+control_fn_slow <- list(
+  corncob = list(n_draws = paste(
+    "Bootstrap draws are slow: each fits every feature's models again. 200 draws take about 10 seconds for 50 samples and",
+    "200 genera, and a large table can take hours. Leave it at 0, or keep fewer taxa (the Preparation's filter), to be",
+    "quicker.")) )
 
 # One function's arguments that no page offers: the number of decimal
 # places of an alpha diversity value is for printing in R.
@@ -223,6 +239,9 @@ control_tip <- function (p) {
   if (length(head) == 1) text <- head
   text <- gsub(",? as [^,;()]*(::[^,;()]*|\\(\\))[^,;()]*( does)?", "", text, perl = TRUE)
   text <- gsub(" ?\\([^()]*(\\bdefault\\b|\\bmatched\\b|case-insensitive|\\bsee |\\bq2's|'s [a-z_.]+\\b|e[.]g[.]|::)[^()]*\\)", "", text, perl = TRUE)
+  # Not every method's effects are fold changes (corncob's are log odds
+  # ratios), and a plot's control is shared by all of them.
+  text <- sub("covariate's log2 fold changes", "covariate's effects", text, fixed = TRUE)
   text <- sub(", (a|an|one|any) [^,]*\\b(number|numbers|integer)\\b[^,]*$", "", text, perl = TRUE)
   text <- sub(",? such as [^,]*[(\"'][^,]*$", "", text, perl = TRUE)
   text <- trimws(sub("[,;]$", "", text))

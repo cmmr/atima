@@ -111,7 +111,19 @@ page_areas <- list(
 #'                  column they take, and what choosing none does
 #'                  (`list(formula = list(class = "numeric", none = "Every
 #'                  numeric column"))`, `phylo_signal()`'s variables, which
-#'                  mieco takes as column names too).
+#'                  mieco takes as column names too). Or a second table,
+#'                  which only an R caller can give, offered as the columns
+#'                  it is made of: given to mieco by their names, with the
+#'                  metadata (`halla()`'s `y`), or, with `frame = TRUE`, as
+#'                  the data frame of them (`coinertia()`'s `y`, which takes
+#'                  no metadata). With `from`, choosing none is the choice of
+#'                  another step, by name (`shared_columns()`), which
+#'                  always runs. With `constant`, a model may also be of no
+#'                  columns, `~ 1`, in the words given (`corncob()`'s
+#'                  `phi_formula`, where choosing none is the other model).
+#' @param without   Choices a control does not offer, by argument, because
+#'                  nothing the page gives the step could satisfy them
+#'                  (`coinertia()`'s `"pcoa"`, which needs distances).
 #' @param slow      A sentence for a step that can take minutes on a large
 #'                  table: how its time grows, and what makes it quicker.
 #'                  Its box shows it while the step is on, and so does the
@@ -142,13 +154,14 @@ page_areas <- list(
 #' @noRd
 step <- function (fn, ..., optional = FALSE, defaults = list(), fixed = list(), hide = character(0), on = FALSE,
                   title = NULL, needs = page_needs(), only = NULL, labels = list(), omit = character(0),
-                  table = NULL, attrs = NULL, columns = list(), slow = NULL, unavailable = NULL, defaults_from = NULL) {
+                  table = NULL, attrs = NULL, columns = list(), without = list(), slow = NULL, unavailable = NULL, defaults_from = NULL) {
   stopifnot(is.character(fn), length(fn) >= 1)
   stopifnot(all(fn %in% getNamespaceExports("mieco")))
   stopifnot(is.null(title) || is_scalar_character(title), is.null(only) || is.character(only))
   stopifnot(is.list(labels), is.character(omit), is.null(table) || isFALSE(table) || (is.character(table) && length(table) >= 1))
   stopifnot(is.null(attrs) || (is.character(attrs) && !is.null(names(attrs)) && all(nzchar(names(attrs)))))
   stopifnot(is.list(columns), all(vapply(columns, function (x) is_scalar_character(x[['class']]) && is_scalar_character(x[['none']]), logical(1))))
+  stopifnot(is.list(without), length(without) == 0 || all(nzchar(names(without))))
   stopifnot(is.null(slow) || is_scalar_character(slow))
   stopifnot(is.null(unavailable) || is.function(unavailable), is.null(defaults_from) || inherits(defaults_from, "page_from_result"))
   if (length(fn) > 1) {
@@ -173,6 +186,7 @@ step <- function (fn, ..., optional = FALSE, defaults = list(), fixed = list(), 
     table    = table,
     attrs    = attrs,
     columns  = columns,
+    without  = without,
     slow     = slow,
     unavailable   = unavailable,
     defaults_from = defaults_from ))

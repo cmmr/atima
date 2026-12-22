@@ -21,7 +21,7 @@ test_that("Assembly: how stochastic each group's assembly is, and the phylogenet
   r5_set_state(op, list(confirmed = TRUE, roles = list(group = list("Body Site"))))
 
   schema  <- page_schema_of(op, "assembly")
-  expect_identical(vapply(schema$steps, `[[`, "", "name"), c("neutral", "nst", "signal", "processes", "mpd", "mntd"))
+  expect_identical(vapply(schema$steps, `[[`, "", "name"), c("neutral", "nst", "signal", "processes", "bins", "mpd", "mntd"))
   step_of <- function (name) Filter(function (s) s$name == name, schema$steps)[[1]]
   named   <- function (step) stats::setNames(step$params, vapply(step$params, `[[`, "", "name"))
 
@@ -355,4 +355,42 @@ test_that("the browser shows the steps a page uses, and the optional steps to tu
   expect_false("n_draws" %in% js$get("active({ groups: 'Sex', compare: false })"))
   expect_identical(js$get("Object.keys(stepArgs(decay, { model: 'linear', fit: 'glm' }))"), "model")
   expect_identical(js$get("plotLabel('prc')"), "Response curves")
+})
+
+
+test_that("Assembly: iCAMP's processes by phylogenetic bin", {
+
+  op <- local_open_project()
+  r5_set_state(op, list(confirmed = TRUE, roles = list(group = list("Body Site"))))
+
+  schema <- page_schema_of(op, "assembly")
+  bins   <- Filter(function (s) s$name == "bins", schema$steps)[[1]]
+  params <- stats::setNames(bins$params, vapply(bins$params, `[[`, "", "name"))
+  expect_true(bins$optional)
+  expect_false(bins$on)
+  expect_match(bins$slow, "possibly hours", fixed = TRUE)
+  expect_setequal(names(params), c("groups", "max_distance", "min_bin_size", "index", "conf_threshold", "nti_threshold", "rc_threshold", "n_draws", "seed"))
+  expect_identical(params$groups$default, "Body Site")
+  # Which threshold applies to which index is mieco's rule.
+  expect_identical(params$conf_threshold$when, list(list(param = "index", is = "confidence")))
+  for (arg in c("nti_threshold", "rc_threshold")) expect_identical(params[[arg]]$when, list(list(param = "index", is = "ses_rc")))
+  plots <- Filter(function (p) p$step == "bins", schema$plots)
+  expect_identical(vapply(plots, `[[`, "", "type"), c("bar", "heatmap"))
+  expect_identical(vapply(plots[[2]]$params, `[[`, "", "name")[1:2] %in% c("group", "n_bins"), c(TRUE, TRUE))
+
+  # On the features themselves, whatever rank atima chose: they are the
+  # tree's tips.
+  req  <- list(steps = list(bins = list(n_draws = 20)), plot = list(step = "bins"))
+  body <- expect_page_works(op, "assembly", req)
+  expect_identical(body$plot, list(step = "bins", type = "bar"))
+  expect_match(body$code, "<- icamp(biom, groups = \"Body Site\", n_draws = 20, data = biom)", fixed = TRUE)
+  titles <- vapply(Filter(function (t) t$step == "bins", body$tables), `[[`, "", "title")
+  expect_identical(sub("^.*: ", "", titles), c("pairs", "groups", "bins", "contributions", "taxa"))
+  expect_true(any(grepl("^Ning", body$methods$references)))
+
+  # The heat map is of one group's bins, chosen from those the result has.
+  mine <- Filter(function (p) p$step == "bins", body$plots)[[1]]
+  expect_identical(unlist(mine$choices$group), c("all", "Anterior nares", "Buccal mucosa", "Mid vagina", "Saliva", "Stool"))
+  body <- r5_run(op, "assembly", utils::modifyList(req, list(plot = list(step = "bins", type = "heatmap", args = list(group = "Stool", n_bins = 5)))))
+  expect_match(body$code, "plot_heatmap(bins, group = \"Stool\", n_bins = 5)", fixed = TRUE)
 })

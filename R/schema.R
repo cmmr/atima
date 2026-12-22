@@ -190,18 +190,23 @@ fn_selector_param <- function (step) {
 #' by the page.
 #' @param fn  The function (or plot function) whose arguments they are, for
 #'            its own labels and hidden arguments (`R/controls.R`).
+#' @param keep  Arguments only an R caller can give that are offered all the
+#'            same: a step's tables given as metadata columns
+#'            (`step(columns)`, `step_columns()`).
 #' @return A list of mieco's argument descriptions, named by argument, each
 #'         with a `label`.
 #' @noRd
-offered_params <- function (params, hide = character(0), fn = NULL) {
+offered_params <- function (params, hide = character(0), fn = NULL, keep = character(0)) {
   hidden <- c(page_hidden, control_hidden, if (!is.null(fn)) control_fn_hidden[[fn]], hide)
   params <- Filter(x = params, function (p) {
-    (!isTRUE(p[['r_only']]) || is_switch(p)) && !identical(p[['type']], "dots") && !(p[['name']] %in% hidden) })
+    (!isTRUE(p[['r_only']]) || is_switch(p) || p[['name']] %in% keep) && !identical(p[['type']], "dots") && !(p[['name']] %in% hidden) })
   # An argument only an R caller can give that also takes TRUE is a
   # yes/no that atima passes itself (`R/schema-switches.R`).
   params <- lapply(params, function (p) if (is_switch(p)) as_switch(p) else p)
   names(params) <- vapply(params, function (p) p[['name']], character(1))
-  lapply(params, function (p) c(list(name = p[['name']], label = param_label(p[['name']], fn)), p[setdiff(names(p), "name")]))
+  lapply(params, function (p) c(
+    list(name = p[['name']], label = param_label(p[['name']], fn)), p[setdiff(names(p), "name")],
+    if (!is.null(fn) && !is.null(control_fn_slow[[fn]][[p[['name']]]])) list(slow = control_fn_slow[[fn]][[p[['name']]]]) ))
 }
 
 
@@ -773,29 +778,78 @@ vary_settings <- function (params, choice) {
 #' @param exclude  Arguments shown elsewhere (the wrapper's own).
 #' @noRd
 step_params <- function (step, fn, exclude = character(0)) {
-  params <- offered_params(mieco_entry(fn)[['params']], c(step[['hide']], names(step[['fixed']]), exclude), fn)
+  params <- offered_params(mieco_entry(fn)[['params']], c(step[['hide']], names(step[['fixed']]), exclude), fn, keep = names(step[['columns']]))
   params <- relabel_params(params, step[['labels']])
   params <- column_params(params, step[['columns']])
+  # The choices that nothing the page gives could satisfy.
+  for (arg in intersect(names(params), names(step[['without']])))
+    params[[arg]][['choices']] <- Filter(function (ch)
+      !(if (is.list(ch)) ch[['id']] else ch) %in% step[['without']][[arg]], params[[arg]][['choices']])
   derived_params(step, params)
 }
 
 
-#' Model arguments a step offers as a choice of metadata columns
-#' (`step(columns = )`): mieco takes their names as the model's variables
-#' (`phylo_signal(formula = c("pH", "Depth"))`). The control is one of
-#' columns of the class given, and says what choosing none does (`none`).
+#' Arguments a step offers as a choice of metadata columns
+#' (`step(columns = )`): a model, whose variables mieco takes by their
+#' names (`phylo_signal(formula = c("pH", "Depth"))`); or a second table
+#' that only an R caller can give, which the columns chosen are
+#' (`halla(y = )`, `coinertia(y = )`, `step_columns()`). The control is one
+#' of columns of the class given, and says what choosing none does
+#' (`none`).
 #' @noRd
 column_params <- function (params, columns) {
   for (arg in intersect(names(params), names(columns))) {
     p <- params[[arg]]
-    stopifnot(identical(p[['type']], "model"))
-    p[['type']]  <- "columns"
-    p[['class']] <- columns[[arg]][['class']]
-    p[['none']]  <- columns[[arg]][['none']]
-    p[['model']] <- NULL
+    stopifnot(identical(p[['type']], "model") || isTRUE(p[['r_only']]))
+    if (isTRUE(p[['r_only']]))
+      p[['desc']] <- sprintf("The %s columns of the metadata that make the second table, of the same samples.", columns[[arg]][['class']])
+    p[['type']]   <- "columns"
+    p[['class']]  <- columns[[arg]][['class']]
+    p[['none']]   <- columns[[arg]][['none']]
+    # A model of no columns, beside choosing none: `~ 1`.
+    if (!is.null(columns[[arg]][['constant']])) p[['constant']] <- list(value = "~ 1", label = columns[[arg]][['constant']])
+    p[['model']]  <- NULL
+    p[['r_only']] <- NULL
+    p[['forms']]  <- NULL
     params[[arg]] <- p
   }
   params
+}
+
+
+#' A step's tables given as metadata columns (`step(columns)` of an
+#' argument only an R caller can give): by argument, `"names"` where the
+#' function takes the columns' names with `data` (`halla()`'s `y`), or
+#' `"frame"` where it takes the table itself, which the worker makes from
+#' the metadata (`coinertia()`'s `y`, `column_tables()`).
+#' @noRd
+step_columns <- function (step, fn) {
+  params <- Filter(function (p) isTRUE(p[['r_only']]) && p[['name']] %in% names(step[['columns']]), mieco_entry(fn)[['params']])
+  out    <- vapply(params, function (p) if (isTRUE(step[['columns']][[p[['name']]]][['frame']])) "frame" else "names", "")
+  stats::setNames(out, vapply(params, `[[`, "", "name"))
+}
+
+
+#' The arguments of a step's function that take a table made from metadata
+#' columns (`step_columns()`, `"frame"`).
+#' @noRd
+step_frame_args <- function (step, fn) {
+  out <- step_columns(step, fn)
+  names(out)[out == "frame"]
+}
+
+
+#' The metadata columns a step's table is (`step_columns()`, `"frame"`), as
+#' the function takes them: a data frame of them, one row per sample, in the
+#' samples' order, as a plot is given columns (`biom$metadata[...]`).
+#' @param args    The step's arguments, the columns' names among them.
+#' @param frames  The arguments that are such tables (`check_step()`'s
+#'                `frames`).
+#' @noRd
+column_tables <- function (args, frames, biom) {
+  for (arg in intersect(as.character(unlist(frames)), names(args)))
+    args[[arg]] <- as.data.frame(biom$metadata[as.character(unlist(args[[arg]]))])
+  args
 }
 
 
@@ -947,6 +1001,10 @@ plot_schemas <- function (def, wired) {
       kind    <- intersect(unlist(returns[['kind']]), names(kinds))
       if (length(kind) == 0) next
       params <- offered_params(kinds[[kind[[1]]]][['args']], fn = plot_fn)
+      # Values of a part of the result (`choices_in_part`), a list to choose
+      # from as mieco's `choices_in` are.
+      of <- choices_in_part[[kind[[1]]]]
+      for (arg in intersect(names(params), names(of))) params[[arg]][['choices_in']] <- of[[arg]][['column']]
       # atima's arrows, where the plot takes those `ord_biplot()` makes.
       if (!is.null(arr <- arrows_arg(kinds[[kind[[1]]]][['args']]))) params <- c(params, arrows_controls(arr), contours_control())
       # Colours and symbols by the palette button, and switches of them (`R/aesthetics.R`).
@@ -966,6 +1024,21 @@ plot_schemas <- function (def, wired) {
       if (key %in% have) {
         i     <- match(key, have)
         known <- vapply(plots[[i]][['params']], function (p) p[['name']], character(1))
+        # A choice whose methods offer different values (the second model of
+        # MaAsLin 3, prevalence, and of corncob, variability) offers all of
+        # them, and says which are each method's (`choices_by`).
+        for (j in seq_along(known)) {
+          one <- plots[[i]][['params']][[j]]
+          two <- params[[known[[j]]]]
+          if (!identical(one[['type']], "choice") || !identical(two[['type']], "choice")) next
+          if (is.null(one[['choices_by']]) && setequal(one[['choices']], two[['choices']])) next
+          by <- function (p, methods) stats::setNames(rep(list(as.list(p[['choices']])), length(methods)), methods)
+          one[['choices_by']] <- c(one[['choices_by']] %||% by(one, setdiff(as.character(takers[[key]][[known[[j]]]]), as.character(returns[['methods']]))),
+                                   by(two, as.character(returns[['methods']])))
+          one[['choices']]    <- as.list(unique(c(one[['choices']], two[['choices']])))
+          one[['tip']]        <- "Which of the method's models the figure shows."
+          plots[[i]][['params']][[j]] <- one
+        }
         plots[[i]][['params']] <- c(plots[[i]][['params']], unname(params[setdiff(names(params), known)]))
         next
       }
@@ -1593,6 +1666,7 @@ page_request_setup <- function (id, request, summary, state) {
 
   steps <- request[['steps']] %||% list()
   if (!is.list(steps) || (length(steps) > 0 && is.null(names(steps)))) stop("must name each step's arguments")
+  steps   <- shared_columns(def, steps)
   unknown <- setdiff(names(steps), names(def[['chain']]))
   if (length(unknown) > 0) stop("names a step, '", log_truncate(unknown[[1]], 40L), "', that this page does not have")
 
@@ -1626,6 +1700,26 @@ page_request_setup <- function (id, request, summary, state) {
     plot        = request[['plot']],
     data        = check_data(summary, prep_state, made),
     tree        = isTRUE(as.logical(summary[['tree']])) )
+}
+
+
+#' Columns a step takes from another step's choice when it is given none of
+#' its own (`step(columns = list(y = list(from = "cross")))`).
+#' @param steps  A request's steps, as sent.
+#' @noRd
+shared_columns <- function (def, steps) {
+  for (name in intersect(names(steps), names(def[['chain']]))) {
+    if (isFALSE(steps[[name]]) || is.null(steps[[name]])) next
+    columns <- def[['chain']][[name]][['columns']]
+    for (arg in names(columns)) {
+      from  <- columns[[arg]][['from']]
+      given <- if (is.list(steps[[name]])) steps[[name]] else list()
+      if (is.null(from) || length(given[[arg]]) > 0 || !is.list(steps[[from]])) next
+      given[[arg]]  <- steps[[from]][[arg]]
+      steps[[name]] <- given
+    }
+  }
+  steps
 }
 
 
@@ -1705,7 +1799,7 @@ page_resolve <- function (id, request, summary, state) {
   needed <- page_needed(def, on = intersect(names(calls), names(Filter(function (s) s[['optional']], def[['chain']]))),
                         fns = lapply(calls, function (s) s[['fn']]))
   for (name in intersect(needed, names(calls))) {
-    found <- tryCatch(step_needs(def[['chain']][[name]], calls[[name]]), error = function (e) list(list(message = plain_message(e))))
+    found <- tryCatch(step_needs(def[['chain']][[name]], calls[[name]], x[['data']][['columns']]), error = function (e) list(list(message = plain_message(e))))
     if (!is.null(why <- calls[[name]][['unavailable']])) found <- c(found, list(list(param = calls[[name]][['sel']], message = why)))
     needs <- c(needs, lapply(found, function (n) need_entry(def, name, n)))
   }
@@ -1790,8 +1884,14 @@ step_call <- function (step, given, wired, data, ctx, state = list()) {
   # their terms (mieco's parts of a model, which `mieco_resolve()` takes
   # where the names alone are refused, although the function takes them).
   # A formula's text (an app's) is left as it is.
+  # A table given as columns is their names (`step_columns()`).
+  tables <- unique(unlist(lapply(step[['fn']], function (f) names(step_columns(step, f)))))
   for (arg in intersect(names(given), names(step[['columns']]))) {
     v <- given[[arg]]
+    if (arg %in% tables) {
+      given[arg] <- list(if (length(v) > 0) as.character(unlist(v)))
+      next
+    }
     if ((is.list(v) && is.null(names(v))) || (is.character(v) && !any(grepl("~", v, fixed = TRUE))))
       given[arg] <- list(if (length(v) > 0) list(terms = as.character(unlist(v))))
   }
@@ -1813,11 +1913,12 @@ step_call <- function (step, given, wired, data, ctx, state = list()) {
 
   fixed   <- step[['fixed']]
   params  <- mieco_entry(fn)[['params']]
-  offered <- c(names(offered_params(params, c(step[['hide']], names(fixed)))), if (fns) sel)
+  keep    <- names(step[['columns']])
+  offered <- c(names(offered_params(params, c(step[['hide']], names(fixed)), keep = keep)), if (fns) sel)
 
   # A default from the roles applies to an argument the step hides, too:
   # the user sets it with the roles, not on the page.
-  takes <- names(offered_params(params))
+  takes <- names(offered_params(params, keep = keep))
 
   args <- step[['defaults']]
   for (arg in intersect(names(wired), takes)) args[[arg]] <- wired[[arg]]
@@ -1909,6 +2010,14 @@ step_call <- function (step, given, wired, data, ctx, state = list()) {
   # (`hill_extrapolation()`'s `data` without `incidence`): the worker does
   # not give that (`withhold`).
   supplies <- setdiff(step_supplies(step, fn, own, isTRUE(data[['tree']])), names(stand))
+  # A table given as metadata columns (`step_columns()`) is judged as
+  # given, as only an R caller can give it, and its columns are kept aside
+  # for the worker.
+  frames <- names(step_columns(step, fn))
+  framed <- args[intersect(frames, names(args))]
+  framed <- Filter(function (v) length(v) > 0, framed)
+  args   <- args[setdiff(names(args), frames)]
+  supplies <- c(supplies, names(framed))
   # mieco writes its messages with the page's labels of the controls.
   labels   <- mieco_labels(c(unlist(lapply(step_choices(step), function (ch) c(ch[['fn']], ch[['id']]))), fn, own, method[['id']]), step[['labels']])
   withhold <- character(0)
@@ -1962,6 +2071,7 @@ step_call <- function (step, given, wired, data, ctx, state = list()) {
     resolved = resolved,
     disabled = disabled,
     withhold = withhold,
+    framed   = framed,
     wired_here = wired_here,
     unavailable = if (!is.null(method) && is.function(step[['unavailable']])) step[['unavailable']](method[['choice']]) )
 }
@@ -1990,7 +2100,7 @@ check_step <- function (step, given, wired, data, ctx, state = list()) {
   if (!is.null(why <- call[['unavailable']]))
     stop(sprintf("`%s = \"%s\"` cannot be used. %s", call[['sel']], call[['id']], why))
 
-  needs <- step_needs(step, call)
+  needs <- step_needs(step, call, data[['columns']])
   if (length(needs) > 0) stop(needs_condition(needs))
 
   r       <- call[['resolved']]
@@ -2001,9 +2111,10 @@ check_step <- function (step, given, wired, data, ctx, state = list()) {
     fn       = call[['fn']],
     own      = call[['own']],
     # With the switches that are on and in force (`R/schema-switches.R`).
-    args     = c(checked, fixed[intersect(names(fixed), call[['r_only']])], switch_args(step, call, given, data)),
+    args     = c(checked, fixed[intersect(names(fixed), call[['r_only']])], call[['framed']], switch_args(step, call, given, data)),
     derive   = call[['derive']],
     withhold = call[['withhold']],
+    frames   = if (length(call[['framed']]) > 0) as.list(intersect(names(call[['framed']]), step_frame_args(step, call[['fn']]))),
     wired_here = call[['wired_here']] )
 }
 
@@ -2015,10 +2126,12 @@ check_step <- function (step, given, wired, data, ctx, state = list()) {
 #' sentence. A problem with an argument the page does not show stops: the
 #' request is malformed, unless it is about the data, which no setting of
 #' that argument can change.
-#' @param call  From `step_call()`.
+#' @param call     From `step_call()`.
+#' @param columns  The project's columns (`check_data()`), for the tables
+#'                 given as columns.
 #' @return A list of needs, as `needs_condition()` takes them.
 #' @noRd
-step_needs <- function (step, call) {
+step_needs <- function (step, call, columns = NULL) {
 
   own    <- call[['own']]
   of_own <- if (!is.null(own) && !is.na(own)) vapply(Filter(function (p) isTRUE(p[['required']]), mieco_entry(own)[['params']]), `[[`, "", "name")
@@ -2043,6 +2156,11 @@ step_needs <- function (step, call) {
       out[[length(out) + 1L]] <- need
   }
 
+  # A table given as metadata columns (`step_columns()`), which mieco does
+  # not judge: it takes it as given.
+  for (n in column_needs(step, call, columns))
+    if (n[['param']] %in% call[['shown']]) out[[length(out) + 1L]] <- n
+
   # A value a rule refuses with the other settings, and a method the data
   # or the settings rule out, are needs of their controls.
   r     <- call[['resolved']]
@@ -2055,6 +2173,31 @@ step_needs <- function (step, call) {
   out <- ruled_needs(out, ruled, args, c(call[['shown']], call[['sel']]))
   # Each names the functions, for its control's label (`need_entry()`).
   lapply(out, function (n) { n[['fns']] <- n[['fns']] %||% c(call[['fn']], own); n })
+}
+
+
+#' What the tables a step is given as metadata columns (`step_columns()`)
+#' still need: a column, where the function cannot do without the table,
+#' and columns the project has, of the class the control offers.
+#' @noRd
+column_needs <- function (step, call, columns = NULL) {
+  out <- list()
+  for (arg in names(step_columns(step, call[['fn']]))) {
+    of <- as.character(call[['framed']][[arg]])
+    if (length(of) == 0) {
+      p <- Find(function (p) identical(p[['name']], arg), mieco_entry(call[['fn']])[['params']])
+      # Where another step's choice stands in, that step asks for it.
+      if (isTRUE(p[['required']]) && is.null(step[['columns']][[arg]][['from']])) out <- c(out, list(list(param = arg, message = NULL)))
+      next
+    }
+    class <- step[['columns']][[arg]][['class']]
+    bad   <- if (!is.null(columns)) Filter(function (n) !identical(columns[[n]][['class']], class), of)
+    if (length(bad) > 0)
+      out <- c(out, list(list(param = arg, message = sprintf(
+        "%s %s of this project's metadata", paste0("'", bad, "'", collapse = ", "),
+        if (length(bad) > 1) paste("are not", class, "columns") else paste("is not a", class, "column") ))))
+  }
+  out
 }
 
 
@@ -2071,7 +2214,20 @@ step_supplies <- function (step, fn, own, tree = TRUE) {
   takes  <- names(formals(getExportedValue("mieco", fn)))
   passed <- Filter(function (arg) step_takes(list(fn = fn, own = own), arg), c("data", "tree"))
   gives  <- setdiff(c(takes, passed), step[['omit']])
-  unique(c(intersect(names(step[['inputs']]), takes), intersect(c("counts", "data", if (tree) "tree"), gives)))
+  unique(c(intersect(names(step[['inputs']]), takes), intersect(c(counts_arg(fn), "data", if (tree) "tree"), gives)))
+}
+
+
+#' The argument of a function that takes the prepared table: `counts`, or,
+#' for a function that relates two tables, the first (`x` of
+#' `cross_assoc()`, `halla()` and `coinertia()`), the one of mieco's type
+#' `counts` that only an R caller gives.
+#' @noRd
+counts_arg <- function (fn) {
+  takes <- names(formals(getExportedValue("mieco", fn)))
+  if ("counts" %in% takes) return ("counts")
+  first <- Find(function (p) identical(p[['type']], "counts") && isTRUE(p[['r_only']]), mieco_entry(fn)[['params']])
+  if (is.null(first)) "counts" else first[['name']]
 }
 
 

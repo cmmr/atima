@@ -186,3 +186,92 @@ test_that("Network properties: the network against random networks, with the sma
   expect_match(body$code, "model = \"gnm\"", fixed = TRUE)
   expect_match(body$code, "plot_null(random, which = c(\"modularity\", \"transitivity\"))", fixed = TRUE)
 })
+
+
+test_that("Taxa and variables correlates the features with metadata columns, and finds their blocks (HAllA)", {
+
+  op <- local_r5_project(roles = list(group = list("Body Site")))
+  xy <- list("Age", "BMI", "Latitude", "Day")
+
+  schema <- page_schema_of(op, "variables")
+  expect_identical(vapply(schema$steps, `[[`, "", "name"), c("cross", "blocks", "coin"))
+  params <- lapply(schema$steps, function (s) stats::setNames(s$params, vapply(s$params, `[[`, "", "name")))
+  # The second table is a choice of numeric columns, in every step.
+  for (p in params) expect_identical(p$y[c("type", "class", "label", "tier")], list(type = "columns", class = "numeric", label = "Variables", tier = "main"))
+  expect_identical(vapply(params, function (p) p$y$none, ""), c("Choose the variables", "Same as in Correlations", "Same as in Correlations"))
+  # No role gives them: a choice here is not what the models adjust for.
+  expect_null(schema$role_args$y)
+  expect_setequal(names(params[[2]]), c("y", "method", "norm", "y_norm", "pseudocount", "alpha", "p_adjust", "fnr", "rank_by", "gini_tolerance", "linkage", "max_freq"))
+  expect_setequal(names(params[[3]]), c("y", "x_method", "y_method", "n_axes", "permutations", "seed"))
+  # Distances are no table this page has, so neither side offers a PCoA.
+  for (arg in c("x_method", "y_method")) expect_identical(unlist(params[[3]][[arg]]$choices), c("pca", "pca_scaled", "ca"))
+
+  # None chosen: what to set, asked once.
+  needs <- r5_run(op, "variables", list(steps = list(blocks = list(), coin = list())))$needs
+  expect_length(needs, 1L)
+  expect_identical(needs[[1]][c("step", "param", "label", "box")], list(step = "cross", param = "y", label = "Variables", box = "Correlations"))
+  expect_match(needs[[1]]$message, "Choose one or more columns under 'Variables' in the Correlations box.", fixed = TRUE)
+  # Nor are columns that are not numeric, or not there.
+  needs <- r5_run(op, "variables", list(steps = list(cross = list(y = list("Age", "Body Site", "Nope")))))$needs
+  expect_match(needs[[1]]$message, "'Body Site', 'Nope' are not numeric columns of this project's metadata", fixed = TRUE)
+  resolved <- response_json(op$post("/api/page/resolve", list(page = "variables", request = list(steps = list(cross = list(y = list("Nope")))))))
+  expect_match(resolved$needs[[1]]$message, "'Nope' is not a numeric column", fixed = TRUE)
+
+  # Correlations, and the blocks; HAllA takes the columns by name.
+  req  <- list(steps = list(cross = list(y = xy), blocks = list(y = xy, alpha = 0.25, fnr = 0.4)), plot = list(step = "blocks"))
+  body <- expect_page_works(op, "variables", req)
+  expect_identical(body$plot, list(step = "blocks", type = "heatmap"))
+  expect_match(body$code, "<- halla(genera,", fixed = TRUE)
+  expect_match(body$code, "y = c(\"Age\", \"BMI\", \"Latitude\", \"Day\")", fixed = TRUE)
+  expect_match(body$code, "data = biom", fixed = TRUE)
+  drawn <- r5_run(op, "variables", utils::modifyList(req, list(plot = list(step = "blocks", args = list(n_blocks = 5, mask = TRUE)))))
+  expect_match(drawn$code, "plot_heatmap(blocks, n_blocks = 5, mask = TRUE)", fixed = TRUE)
+  titles <- vapply(Filter(function (t) t$step == "blocks", body$tables), `[[`, "", "title")
+  expect_identical(sub("^.*: ", "", titles), c("blocks", "members", "associations"))
+  expect_match(body$methods$text, "HAllA", fixed = TRUE)
+  expect_true(any(grepl("^Ghazi", body$methods$references)))
+
+  # The other steps take the correlations' variables until they have their own.
+  body <- r5_run(op, "variables", list(steps = list(cross = list(y = list("Age", "BMI")), blocks = list(y = list("Day")), coin = list(permutations = 0)),
+                                       plot = list(step = "blocks")))
+  expect_null(body$needs)
+  expect_match(body$code, "cross_assoc(genera, y = c(\"Age\", \"BMI\"), data = biom)", fixed = TRUE)
+  expect_match(body$code, "halla(genera, y = \"Day\", data = biom)", fixed = TRUE)
+  expect_match(body$code, "y = biom$metadata[c(\"Age\", \"BMI\")]", fixed = TRUE)
+  # No block is a result, whose figure says so; the page adds what to try.
+  expect_match(unlist(body$warnings), "No cluster of features is associated", fixed = TRUE, all = FALSE)
+})
+
+
+test_that("Taxa and variables: co-inertia of the features and the columns, given as their table", {
+
+  op   <- local_r5_project(roles = list(group = list("Body Site")))
+  y    <- list("Age", "BMI", "Latitude")
+  req  <- list(steps = list(cross = list(y = y), coin = list(y = y, permutations = 99)), plot = list(step = "coin"))
+  body <- expect_page_works(op, "variables", req)
+  expect_identical(body$plot, list(step = "coin", type = "scatter"))
+  expect_match(body$code, "y = biom$metadata[c(\"Age\", \"BMI\", \"Latitude\")]", fixed = TRUE)
+  expect_match(body$code, "x_method = \"ca\"", fixed = TRUE)
+  titles <- vapply(Filter(function (t) t$step == "coin", body$tables), `[[`, "", "title")
+  expect_identical(sub("^.*: ", "", titles), c("axes", "x scores", "y scores", "x loadings", "y loadings", "test"))
+  expect_match(body$methods$text, "co-inertia", fixed = TRUE)
+
+  # The metadata's rows are the samples of the counts, in their order, which
+  # is what lets the table go without names.
+  biom <- rbiom::rarefy(rbiom::as_rbiom(r5_stored_file(op)), depth = 1183)
+  expect_identical(as.character(biom$metadata$.sample), colnames(biom$counts))
+
+  # The null distribution takes permutations: what to change without them.
+  body <- r5_run(op, "variables", utils::modifyList(req, list(plot = list(step = "coin", type = "null"))))
+  expect_identical(body$plot, list(step = "coin", type = "null"))
+  req$steps$coin$permutations <- 0
+  needs <- r5_run(op, "variables", utils::modifyList(req, list(plot = list(step = "coin", type = "null"))))$needs
+  expect_identical(needs[[1]][c("step", "param", "label", "box")], list(step = "coin", param = "permutations", label = "Permutations", box = "Co-inertia"))
+  expect_match(needs[[1]]$message, "Set Permutations above 0 (999 is usual), or choose the scatter plot", fixed = TRUE)
+  body <- r5_run(op, "variables", req)
+  expect_identical(unlist(body$plots[[2]]$types), "scatter")
+
+  # Two correspondence analyses have two sets of weights: mieco says so.
+  needs <- r5_run(op, "variables", list(steps = list(cross = list(y = y), coin = list(y = y, y_method = "ca"))))$needs
+  expect_match(needs[[1]]$message, "Only one of", fixed = TRUE)
+})

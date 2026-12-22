@@ -1952,3 +1952,29 @@ test_that("a number that may also be a word has the words beside its box, and a 
   expect_match(analysis, "on && step.slow ? h('p.hint.step-slow', icon('clock'), ' ', step.slow) : null", fixed = TRUE)
   expect_match(analysis, "R.progress(schema.title || schema.label, status, (Date.now() - since) / 1000, slowNote())", fixed = TRUE)
 })
+
+
+test_that("a model of no columns is a choice beside the columns, and a setting that costs minutes says so while it does", {
+
+  controls <- read_text(www("js", "controls.js"))
+  # corncob's variability model (`step(columns = list(constant))`): choosing
+  # none lets go of the columns, and a column of it.
+  expect_match(controls, "if (v.includes(CONSTANT) && !was.includes(CONSTANT)) return emit(CONSTANT);", fixed = TRUE)
+  expect_match(controls, "const of = v.filter(x => x !== CONSTANT);", fixed = TRUE)
+  expect_match(controls, "const slow = active ? S.slowValue(p, value) : null;", fixed = TRUE)
+
+  # A cost is said of a value above the default (`control_fn_slow`).
+  js <- local_js("schema.js")
+  expect_identical(js$get("slowValue({ default: 0, slow: 'Slow.' }, 200)"), "Slow.")
+  expect_null(js$get("slowValue({ default: 0, slow: 'Slow.' }, 0)"))
+  expect_null(js$get("slowValue({ default: 0 }, 200)"))
+
+  # A plot's choice that differs from method to method: each method's own,
+  # and another's value neither shown nor sent.
+  js$eval("const both = { params: [{ name: 'model', type: 'choice', choices: ['abundance', 'prevalence', 'variability'], choices_by: { maaslin3: ['abundance', 'prevalence'], corncob: ['abundance', 'variability'] } }, { name: 'labels', type: 'integer' }] };")
+  expect_identical(js$get("plotControls(both, {}, 'corncob')[0].p.choices"), c("abundance", "variability"))
+  expect_identical(js$get("plotValuesOf(both, { model: 'variability', labels: 3 }, 'corncob')"), list(model = "variability", labels = 3L))
+  expect_identical(js$get("plotValuesOf(both, { model: 'variability', labels: 3 }, 'maaslin3')"), list(labels = 3L))
+  analysis <- read_text(www("js", "pages", "analysis.js"))
+  expect_match(analysis, "S.slowValue(c.p, S.valueOf(c.p, values))", fixed = TRUE)
+})

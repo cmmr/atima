@@ -549,3 +549,38 @@ test_that("the Report keeps stochasticity ratios, phylogenetic signal, the abund
   # name cuts short).
   expect_identical(sum(grepl("^tables/04-network-properties-", files)), 3L)
 })
+
+
+test_that("the Report keeps iCAMP, corncob, HAllA and co-inertia as any other result", {
+
+  op   <- local_r5_project(roles = list(group = list("Body Site")), preparation = list(rank = "Genus"))
+  y    <- list("Age", "BMI", "Latitude")
+  reqs <- list(
+    assembly  = list(steps = list(bins = list(n_draws = 20)), plot = list(step = "bins", type = "heatmap")),
+    `da-test` = list(steps = list(test = list(test = "corncob", phi_formula = "~ 1"))),
+    variables = list(steps = list(cross = list(y = y), blocks = list(y = y), coin = list(y = y, permutations = 99)), plot = list(step = "coin")) )
+  reqs$assembly$preparation <- list(rank = NULL)
+  for (page in names(reqs)) {
+    r <- J(op$post("/api/page/run", list(page = page, request = reqs[[page]])))
+    expect_null(r$needs, info = page)
+    J(op$post("/api/report/keep", list(page = page, request = reqs[[page]], visit_id = r$visit_id)))
+  }
+
+  v <- J(op$post("/api/report/view", list()))
+  expect_identical(vapply(v$items, `[[`, "", "page"), names(reqs))
+  for (it in v$items) expect_true(file.exists(file.path(op$temp, basename(it$image_url))), info = it$page)
+  refs <- unlist(v$methods$references)
+  for (who in c("^Ning", "^Martin", "^Ghazi", "^Dol")) expect_true(any(grepl(who, refs)), info = who)
+  expect_identical(anyDuplicated(refs), 0L)
+
+  # One script makes them all again, and the zip has every table.
+  for (call in c("icamp(", "corncob(", "halla(", "coinertia(", "plot_heatmap(bins)", "plot_volcano(test)", "plot_scatter(coin)"))
+    expect_match(v$code, call, fixed = TRUE)
+  z   <- J(op$post("/api/report/download", list(format = "zip")))
+  dir <- withr::local_tempdir()
+  zip::unzip(file.path(op$temp, basename(z$download_url)), exdir = dir)
+  env <- r5_eval_code(op, paste(readLines(file.path(dir, "report.R")), collapse = "\n"))
+  expect_true(all(c("bins", "test", "cross", "blocks", "coin") %in% ls(env)))
+  files <- zip::zip_list(file.path(op$temp, basename(z$download_url)))$filename
+  expect_true(any(grepl("^tables/03-taxa-and-variables-.*members", files)))
+})

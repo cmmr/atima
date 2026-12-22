@@ -706,7 +706,7 @@ export function show(container, id, settings = null, embed = null) {
     // The plot's choices a rule refuses with the other settings, marked.
     const pl  = def && { ...def, params: S.withRuled(def.params, (S.saidOfPlot(ans, def) || {}).choices) };
     const key = pl ? `${pl.step}/${pl.type}` : null;
-    const pv      = key ? st.plotValues[key] || {} : {};
+    const pv      = key ? S.plotValuesOf(pl, st.plotValues[key], plotMethod(pl.step)) : {};
     const plotBox = pl && pl.params.length
       ? h('div.step', { dataset: { step: '.plot' } }, h('div.step-head', h('h3', `Plot: ${plotName(pl.step, pl.type)}`)),
           controlList(S.plotControls(pl, pv, plotMethod(pl.step), S.saidOfPlot(ans, pl)).map(it =>
@@ -966,7 +966,10 @@ export function show(container, id, settings = null, embed = null) {
 
   /** What the slow steps in use say of their time (`step(slow)`), or null. */
   function slowNote() {
-    const said = schema.steps.filter(s => s.slow && S.isOn(s, st.on) && S.isUsed(schema, s, st.on)).map(s => s.slow);
+    const said = schema.steps.filter(s => S.isOn(s, st.on) && S.isUsed(schema, s, st.on)).flatMap(s => {
+      const values = st.values[s.name] || {};
+      return [s.slow, ...S.stepControls(s, values, null).filter(c => c.active).map(c => S.slowValue(c.p, S.valueOf(c.p, values)))];
+    }).filter(Boolean);
     return said.length ? said.join(' ') : null;
   }
 

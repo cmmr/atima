@@ -27,6 +27,12 @@ da_wired <- function () list(
   random = role("subject") )
 
 
+# corncob's second model, of how variable each feature's proportion is
+# (`phi_formula`): the abundance model (choosing none), the same variability
+# in every sample (`~ 1`), or the columns chosen.
+phi_columns <- list(class = "any", none = "Same as the abundance model", constant = "None: the same in every sample")
+
+
 #' A ranking of the features needs effects with a direction: ANCOM's W and
 #' LEfSe's LDA score have none (`signed` in mieco's registry).
 #' @noRd
@@ -49,7 +55,8 @@ pages_da <- function () list(
     title  = "Differential abundance test",
     needs  = page_needs(roles = "group"),
     chain  = list(
-      test = step("da_test", title = "Differential abundance", defaults = list(test = "linda"), hide = c("term")) ),
+      test = step("da_test", title = "Differential abundance", defaults = list(test = "linda"), hide = c("term"),
+                  columns = list(phi_formula = phi_columns)) ),
     result = "test",
     wired  = da_wired(),
     prep   = da_prep(),
@@ -84,7 +91,8 @@ pages_da <- function () list(
     label  = "Log ratios",
     needs  = page_needs(roles = "group"),
     chain  = list(
-      ranking = step("da_test", defaults = list(test = "linda"), hide = c("term", "taxonomy"), unavailable = da_unsigned),
+      ranking = step("da_test", defaults = list(test = "linda"), hide = c("term", "taxonomy"), unavailable = da_unsigned,
+                     columns = list(phi_formula = phi_columns)),
       ratio   = step(c("log_ratio", "balance"),
         defaults_from = from_result("ranking", "log_ratio_features", c("numerator", "denominator"))) ),
     result = "ratio",
