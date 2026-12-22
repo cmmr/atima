@@ -528,7 +528,7 @@ test_that("the tools take a second project by its key, with the same checks", {
   expect_null(mcp$call("describe_page", list(project = "hmp50", page = "alpha"))$structuredContent$page$second)
   request <- mcp_tool_table()$run_page$args$request$json
   expect_true("second" %in% names(request$properties))
-  expect_match(request$description, "whose table is analysed together with this one's", fixed = TRUE)
+  expect_match(request$description, "whose saved table is analysed with this one's", fixed = TRUE)
 
   out <- run("joint-ordination", key(mine))$structuredContent
   expect_identical(out$second[c("project", "title", "n_shared")], list(project = key(mine), title = "Metabolites", n_shared = 47L))

@@ -99,10 +99,9 @@ mcp_page_tools <- function (project) {
       "lists the steps), each the values of that step's controls by name, including the method (for example",
       "{\"dist\": {\"metric\": \"bray\"}, \"ord\": {\"method\": \"pcoa\"}}), or true/false to switch an optional",
       "step on or off; `plot` ({step, type, args}) to choose one of the result's plots and its controls; and",
-      "`preparation` ({samples, rank, depth, filter}) to use another preparation for this page only; and, on a page whose",
-      "description has `second`, `second` ({\"project\": \"<key>\"}), the key of a second project, as list_projects gives it,",
-      "whose table is analysed together with this one's: you must be able to open it yourself, its samples must have the same",
-      "names, and it is used as it is saved, with its own preparation. Anything left out",
+      "`preparation` ({samples, rank, depth, filter}) to use another preparation for this page only; and `second`",
+      "({project: key}), where describe_page gives `second`: another project you can open, with the same sample names, whose",
+      "saved table is analysed with this one's. Anything left out",
       "takes the page's default, which comes from the project's roles where it can: {} runs the page as it opens.",
       "A step of a guided workflow",
       "gives its request ready made (describe_workflow, start_workflow)." ),
@@ -114,9 +113,7 @@ mcp_page_tools <- function (project) {
         preparation = list(type = "object"),
         second      = list(
           type       = "object",
-          properties = list(project = list(type = "string", description = "The second project's key, as list_projects gives it.")),
-          required   = list("project"),
-          additionalProperties = FALSE ) ),
+          properties = list(project = list(type = "string")) ) ),
       additionalProperties = FALSE ))
 
   image <- tool_arg(
