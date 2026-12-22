@@ -44,7 +44,8 @@ being a subset of another (Turnover), which taxa drive a
 difference (What drives it) and whether two distance matrices agree
 (Matrix correlation).
 
-**Diff. abundance**: which taxa differ between groups. The tests (Test),
+**Diff. abundance**: which taxa differ between groups. The tests (Test;
+corncob also tests whether a taxon is more variable in one group),
 which results hold when a test's settings that have no single right value
 are varied (Sensitivity), and
 ratios of taxa, which do not depend on the total (Log ratios).
@@ -62,7 +63,11 @@ only a column of groups, one of which is the controls.
 the MENA pipeline chooses it), the pairs of taxa whose association passes a threshold (Pairs) and
 the properties of a network, such as how connected it is, and how it
 compares with random networks of as many taxa and links (Network
-properties).
+properties). And which taxa go with the samples' measured variables, the
+numeric columns of the metadata (Taxa and variables): the correlation of
+every taxon with every variable, blocks of taxa and variables associated
+as a whole (HAllA), and how alike the two tables are overall (co-inertia
+analysis).
 
 **Prediction**: can the community predict a group or a value? Random
 forests (Random forest, with ROC and precision-recall curves), and a small set of log ratios of taxa that
@@ -72,7 +77,8 @@ predicts it (Log-ratio signature).
 are assembled by chance or by selection (Assembly: the neutral model, the
 stochasticity ratio of each group, and, with a tree, the phylogenetic
 null models after the check they rest on, whether related taxa prefer
-similar conditions), how widely each
+similar conditions, and iCAMP, which finds the processes behind each bin
+of related taxa), how widely each
 taxon is spread (Niche breadth), whether poorer communities are subsets
 of richer ones (Nestedness), where along a measured variable, such as
 pH or age, taxa appear or disappear (Thresholds, with TITAN, which needs

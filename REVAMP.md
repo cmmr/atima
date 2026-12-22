@@ -256,7 +256,7 @@ name.
 | | Turnover ("Turnover and nestedness") | `beta_partition()` | |
 | | What drives it ("What drives the difference") | `simper()` | `group` |
 | | Matrix correlation | `mantel()`, `mantel_partial()`, `mantel_regression()` | |
-| **Differential abundance** ("Diff. abundance") | Test | `da_test()` (23 tests), ANCOM-BC's post-hoc tests | `group` or a model |
+| **Differential abundance** ("Diff. abundance") | Test | `da_test()` (24 tests), ANCOM-BC's post-hoc tests | `group` or a model |
 | | Sensitivity | `da_sensitivity()` | |
 | | Log ratios | `log_ratio()`, `balance()` | |
 | **Longitudinal** | Volatility | `volatility()`, `first_differences()`, `first_distances()` | `subject`, `time` |
@@ -266,9 +266,10 @@ name.
 | **Associations** | Network | `feature_assoc()` (9 methods) + `assoc_network()` (a threshold, or RMT's), `assoc_rmt()` | |
 | | Pairs | `assoc_pairs()` | |
 | | Network properties | robustness, vulnerability, cohesion, random networks (`assoc_network_random()`), compare, diff | |
+| | Taxa and variables | `cross_assoc()`, `halla()`, `coinertia()` | numeric columns |
 | **Prediction** | Random forest | `random_forest()` (ROC and precision-recall curves) | `group` or a numeric column |
 | | Log-ratio signature | `coda_lasso()`, `coda_lasso_pairwise()` | |
-| **Ecology** | Assembly | `neutral_model()`, `stochasticity_ratio()`, `phylo_signal()`, `assembly_processes()`, `mpd_ses()`, `mntd_ses()` | a tree for some |
+| **Ecology** | Assembly | `neutral_model()`, `stochasticity_ratio()`, `phylo_signal()`, `assembly_processes()`, `icamp()`, `mpd_ses()`, `mntd_ses()` | a tree for some |
 | | Niche breadth | `niche_breadth()`, `niche_breadth_test()` | |
 | | Nestedness | `nodf()`, `nodf_test()` | |
 | | Thresholds ("Threshold indicator taxa (TITAN)") | `titan()` | a numeric column |
@@ -276,10 +277,12 @@ name.
 | | Source tracking | `sourcetracker()` | `source` / `sink` |
 | **Planning** | Power | `alpha_power()`, `permanova_power()`, `composition_power()` | |
 
-38 pages (36 in the first build; Thresholds was added on 2026-12-17, the
-Dysbiosis score on 2026-12-21). Left for later, because each needs a
-second table that a project doesn't have yet: `diablo()`, `cross_assoc()`,
-`procrustes()`.
+39 pages (36 in the first build; Thresholds was added on 2026-12-17, the
+Dysbiosis score on 2026-12-21, Taxa and variables on 2026-12-22). Left for
+later, because each needs a second table of features that a project
+doesn't have yet: `diablo()`, `procrustes()`, `rpca_joint()`. The second
+table a project does have is its numeric metadata columns, which Taxa and
+variables uses.
 
 ### Dropped
 
@@ -2407,3 +2410,65 @@ most of the gaps atima had worked around (the list sent to mieco, items
   `plot_correlogram()` of its result is titled "Mantel correlogram", not
   the result's title (an `auto_title`). And the RMT scan's plots, where no
   cutoff was tested, say "There is nothing to plot" without what to change.
+- **2026-12-22, iCAMP, corncob, HAllA and co-inertia (mieco `icamp()`,
+  `corncob()`, `halla()`, `coinertia()`, with `cross_assoc()`; mieco
+  `7743b06`).**
+  (1) **Processes by bin (iCAMP)** (`bins`), an optional step of Assembly
+  after the assembly processes; it needs the tree and whole-number counts.
+  The groups of the roles (pairs within a group only) or none; `index`
+  (which threshold applies to which is mieco's `when`), its other settings
+  under More options, `taxa_dm` hidden. Bars first, the heat map of one
+  group's bins (`group`, chosen from the groups the result has:
+  `choices_in_part`, as mieco gives the argument no `choices_in`); all five
+  parts as tables. `slow` says how its time grows and what makes it
+  quicker.
+  (2) **corncob** came with mieco's registry as a method of Test, Log
+  ratios and Sensitivity (which varies `phi_formula`). Its second model,
+  "Variability model", is a choice of columns (`step(columns)`): none
+  chosen is the abundance model, and one option is a model of no columns
+  (`constant`, sent as `~ 1`). Bootstrap draws say what they cost under
+  their control while they are above 0, and while the result is calculated
+  (`control_fn_slow`, a control's `slow`). A plot's choice that differs
+  from method to method (`model`: abundance or prevalence of MaAsLin 3's,
+  abundance or variability of corncob's) offers all of them to the server
+  and each method's own in the browser (`choices_by`); before, the first
+  method's hid the others'. Its effects are log odds ratios: mieco's axes
+  say so, and the volcano's description and the Covariate control's tooltip
+  no longer speak of fold changes only. mieco's two sentences about tests
+  of variability that were not or cannot be made are said in the page's
+  words (`need_words`).
+  (3) **Taxa and variables** (`variables`, Associations; 39 pages now): the
+  features against the samples' numeric metadata columns, the one second
+  table a project has. Correlations (`cross_assoc()`, which no page had),
+  Blocks (HAllA; optional) and Co-inertia (optional). Blocks and
+  co-inertia take the Correlations' variables until they are given their
+  own (`from`, `shared_columns()`); none at all, or a column that is not
+  numeric, is a need (`column_needs()`). No role gives the variables: a
+  choice on a page is offered to its role, and the covariates are what the
+  models of differential abundance adjust for. HAllA finding no block is a
+  result, drawn as mieco draws it, with a note of what to try. Co-inertia
+  starts from the pair ecologists use (Doledec and Chessel 1994): a
+  correspondence analysis of the counts and a PCA of the standardized
+  variables; `"pcoa"` is not offered, as the page has no distances
+  (`step(without)`). Its null plot without permutations says to set
+  Permutations above 0 (`plot_need()`).
+  (4) **A table given as columns** (`step(columns)` of an argument only an
+  R caller can give; `step_columns()`): the names with the metadata where
+  the function takes them (`cross_assoc()`, `halla()`), or, with `frame =
+  TRUE`, the data frame the worker makes of them (`coinertia()`, which has
+  no `data`), written `y = biom$metadata[c("Age", "BMI")]` in the R code.
+  mieco judges the call with the table as supplied. The prepared table is
+  given to the argument mieco describes as the counts when it is not called
+  `counts` (`counts_arg()`: `x`).
+  (5) **Not built: several tables of features in one project** (a second
+  upload, a BIOM split by data type), which `rpca_joint()`, `diablo()`,
+  `procrustes()` and metabolite tables need: a decision for the owner.
+  (6) **For mieco** (`7743b06`). `coinertia()` has no `data`, so its `y`
+  cannot be given as column names, as `halla()`'s and `cross_assoc()`'s
+  can; `mieco_resolve()` cannot judge a `y` given by name (it "can only be
+  given by an R caller"), nor say that a required one is missing;
+  `plot_scatter()` of a co-inertia analysis takes an ordination plot's
+  arguments (`groups`, `ellipses`), but its schema lists only `...`; the
+  heat map of `icamp()` has no `choices_in` for `group`; and the two
+  sentences about corncob's `variability` name R arguments that
+  `mieco_resolve(labels = )` does not put in the page's words.
