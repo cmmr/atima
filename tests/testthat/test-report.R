@@ -621,7 +621,7 @@ test_that("the Report keeps CTF, CLME, FEAST and DCA as any other result", {
   # file again, though its preparation is the same.
   J(op$post("/api/report/keep", list(page = "alpha", request = other, visit_id = r$visit_id)))
   code <- strsplit(J(op$post("/api/report/view", list()))$code, "\n")[[1]]
-  expect_identical(sum(grepl("rbiom::read_biom(", code, fixed = TRUE)), 5L)
+  expect_identical(sum(grepl("rbiom::read_biom(", code, fixed = TRUE)), 4L)   # the last two results share one
   two  <- report_code(rep(list(list(sections = list(head = c("library(mieco)", "", "biom <- read()"), prep = "prep()", body = "a()", alters = TRUE))), 2), c("A", "B"))
   expect_identical(lengths(regmatches(two, gregexpr("biom <- read()", two, fixed = TRUE))), 2L)
   same <- report_code(rep(list(list(sections = list(head = c("library(mieco)", "", "biom <- read()"), prep = "prep()", body = "a()", alters = FALSE))), 2), c("A", "B"))

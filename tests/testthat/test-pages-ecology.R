@@ -319,7 +319,7 @@ test_that("Source tracking runs on mieco's depths, leaving out the sinks too sha
   sources <- list("Anterior nares", "Buccal mucosa", "Mid vagina", "Saliva")
   op <- local_r5_project(roles = list(source = list(column = "Env", levels = sources)))
   schema <- response_json(op$post("/api/page/schema", list(page = "source-tracking")))$page
-  params <- schema$steps[[1]]$params
+  params <- schema$steps[[1]]$methods$sourcetracker     # FEAST has a depth of its own
   expect_identical(Filter(function (p) p$name == "depth", params)[[1]]$default, 1000L)
   body <- expect_page_works(op, "source-tracking", list(steps = list(st = list(n_restarts = 2))))
   expect_identical(body$tables[[1]]$n_rows, 9L)
