@@ -280,6 +280,13 @@ name.
 | | Source tracking | `sourcetracker()`, `feast()` | `source` (and `sink`, if set) |
 | **Planning** | Power | `alpha_power()`, `permanova_power()`, `composition_power()` | |
 
+**Split by** (the notes of 2026-12-23): a page has the control where mieco's
+schema says that its own result can be split. At mieco `0af86a8`: Rarefaction;
+Stacked bars, Heat map, Core features; Compare, Richness estimates;
+Ordination, Group tests, What explains it, Turnover, Matrix correlation,
+Procrustes; Differential abundance > Test; Volatility, Dysbiosis score; Random
+forest; Assembly, Spatial, Source tracking; Power.
+
 42 pages (36 in the first build; Thresholds was added on 2026-12-17, the
 Dysbiosis score on 2026-12-21, Taxa and variables, Joint ordination and
 Procrustes on 2026-12-22, Subjects over time on 2026-12-23). A project has one table of features. The pages
@@ -2780,3 +2787,130 @@ most of the gaps atima had worked around (the list sent to mieco, items
   differentially abundant" (the volcano is empty). The warning that null fits
   did not converge says "see the `converged` attribute". The "observed" label
   of `plot_null()` prints over the subtitle when the line is at the left edge.
+- **2026-12-23, Split by (mieco `a5f9495`).** A page's analyses run within each
+  level of a metadata column and drawn as a panel for each: "a visualization
+  feature, to enable a user to visually skim a collection of related plots to
+  identify different trends among them" (Daniel). mieco's `split`
+  (`?mieco_split`, its `plans/facets.md`); atima's side is `R/split.R`.
+  Before any change, five expectations in four tests failed with that
+  mieco: the R code of an unsplit ordination said `data = biom`, which only
+  a split needs (`split_only_data()` keeps it back).
+  (1) **One control for the page**, not one for each step: a box "Split"
+  above the steps, "Split by" with "None" as its default. The question a
+  split asks ("the same, in each body site") is of the whole page: an
+  ordination and its test split by different columns would be one figure and
+  another study's table, and the user would set the same column twice. It is no
+  role: roles set defaults on every page quietly, and a split changes what the
+  page asks. It is the part `split` of a request, `{by, adjust, level}`; `f` in
+  the address and in a workflow's progress. Without it a page, its request, its
+  cache keys and its Report entries are what they were.
+  (2) **mieco's schema decides everything.** A step is split when its function,
+  and the method it runs, has `split` in `mieco_schema()`; one that `follows`
+  (`envfit()`) is when its input is. A figure is offered for a split when the
+  function's `split$plots` names it, and one that only a split has
+  (`split_only`) only then; its panels' arguments are `split$args`. So a function
+  that gains `split` is split here with no change, tried with mieco `0739d34`
+  (the distance tests and differential abundance): Group tests opens on its new
+  chart of the levels, Test on volcano panels. Not split: a step whose result
+  another takes without following it, or works its defaults out from (the
+  ranking behind Log ratios). A result with a figure that is not split is
+  said to be of all the samples.
+  (3) **What is refused, and where.** The arguments of the split are among
+  the step's fixed ones (`split_call()`), so mieco judges them with the rest:
+  the groups' column, or the subjects', is a need at Split by, before any
+  worker starts; more than one level for two samples, or no level that can be
+  tested, is one after. A figure asked for that cannot show every level (a
+  bookmark's, an app's) is a need that names the figures that can.
+  (4) **"Show": all the levels, or one**, whose own result
+  (`split_level()`) has every figure, loadings and forests too. It is in the
+  same box, because it changes the tables and the Methods as well as the
+  figure. "Levels shown" (`panels`), in the figure's own controls, only
+  picks panels.
+  (5) **The adjustment** ("P-values adjusted: across all levels, within each
+  level") is shown when a split step has p-values, with a line on what the
+  choice means. That separate tests do not compare the levels is said in
+  its tooltip, at the end of the figure's description, in a tool's answer and in the
+  Report. Only "within each level" is passed on: a few methods cannot adjust
+  over the levels, and refuse to be told to.
+  (6) **The figure's size.** The browser sends its box's size with `grow`, and
+  the worker, which knows how many panels there are, makes the figure as
+  tall as they need (`split_grow()`, `split_panel`): 235 by 215 pixels
+  for a panel that shares its axes, 230 by 255 for one with its own. The
+  answer has the size made; the box scrolls, and always keeps room for its
+  scroll bar while a page is split, so that the figure is not drawn again
+  for it. A size set by hand is kept (and one larger than
+  the box scrolls again: the box of a figure that had been drawn cut it off).
+  Downloads, the Report (which stores
+  `grow`) and a tool's image without a height are made the same way.
+  (7) **Models made from the roles.** Split by body site, each subject has one
+  sample in each level: the random intercept that `finish_design()` makes of
+  the subject role cannot be fitted, and every level failed. The worker, which
+  has the samples, then runs the step without it, and the box says so
+  (`split_subjects()`). A split column among the covariates of the roles is
+  not adjusted for (`split_wired()`).
+  (8) **Tables** are mieco's: the split column first, `reason` last; a table
+  "Levels of <column>" after them (mieco's part `levels`) says how many samples
+  each has and why one was not analysed. The table of Stacked bars has a column
+  per sample, and does not say its level.
+  (9) **Guided workflows** are as they were. A split would fit after the main
+  comparison of *compare-groups*, as an optional question ("Is there a column,
+  such as body site, to look at separately?") whose answer is the `split` of
+  its alpha, ordination and composition steps; and in *repeated-measures*, by time.
+  (10) **For mieco** (`a5f9495`, `0739d34`). A level's reason names arguments
+  ("x must have at least two samples", "groups must have", "dm must
+  have"). `mieco_resolve()` does not find a split with more than one level
+  for two samples, which only the run does. `p_adjust` of a function that
+  follows a split has no condition, only a note. The value of
+  `plot_composition()` has each sample's level but no table with it, and its
+  `split` no `shared_axes`. LEfSe, ANCOM and the like have no figure of a split
+  at all, so their page has a message in place of the tables too, until one
+  level is chosen. New descriptions to write when `0739d34` or later is taken:
+  the distance tests' "dotchart" has only the general sentence on splits.
+- **2026-12-23, Split by on every page that can (mieco `0af86a8`).** mieco's
+  fourth phase gave `split` to 30 more functions, and 11 more pages have the
+  control: Rarefaction, Heat map, Richness estimates, Turnover, Procrustes,
+  Volatility, Random forest, Assembly, Spatial, Source tracking and Power. On
+  Core features and Dysbiosis score, which had it for their test, the core and
+  the scores are split too. Each was run split and its figure looked at.
+  (1) **A page has the control when its own result can be split**, the one it
+  opens on (`page_splits()`). Left without it by this rule: *Taxa and
+  variables* (only the co-inertia beside the correlations can be split),
+  *Network properties* (only the cohesion, and its associations are of all the
+  samples) and *Subjects over time* (only the test, of distances from a
+  factorization of all the samples); and *Log ratios*, as before. Such a page
+  opens on a figure of all the samples, which the control would deny. It has
+  no figure or control that is only a split's either.
+  (2) **Dysbiosis score.** Split, each level's samples are scored against that
+  level's own controls. The test of the scores takes no split result, so the
+  rule on inputs would have made the scores those of all the samples as soon
+  as the test was turned on. The scores are now given to it as a value for each
+  sample (`step(split_value)`), in the worker and the R code.
+  (3) **Assembly.** The neutral model's figure of several groups divides the
+  page, so a split one shows one group in each panel. The groups of the role are
+  not used in a split (`step(split_without)`), and the control reads "None"; a
+  user who chooses groups is asked for one, at Group.
+  (4) **Power.** Each level's curve has the study sizes that its own effect
+  calls for, 20 a group in one and 30,000 in another: its panels share the y axis
+  only (`plot_defaults`).
+  (5) **Controls show what a split uses** (`withSplit()` in `js/schema.js`): the
+  split column is taken out of "Adjust for", and the box says that a
+  covariate of the project's is not adjusted for.
+  (6) **What adjusts within each level whatever is asked** (ANCOM, a
+  correlogram while Progressive is on) is read from the result: the choice is
+  disabled and says why, or, beside a step that does adjust over the levels,
+  names the one that does not.
+  (7) **One figure in place of panels.** Stochasticity ratios, assembly
+  processes, iCAMP and core features without groups have a bar or a curve for
+  each level in one figure, though mieco's schema says panels
+  (`split_one_figure()`): the size and the description follow.
+  (8) **Left over from the first note.** The tables of Stacked bars and Heat map
+  have a row for each sample when split, its level first. The visit log and the
+  Report say the model that ran when the subjects were set aside. "Split
+  by" is found by "facet", "panels" and "stratify" in the search. The figures
+  with every level in them have texts of their own (`split_descriptions`): the
+  distance tests' row for each level, ROC and precision-recall curves, and the heat map's blocks.
+  (9) **For mieco** (`0af86a8`). A split neutral model with `group` is an error
+  when one level lacks that group, where the other levels could be drawn. The
+  schema does not say which kinds draw one figure without groups, nor,
+  but for a note, when `split_adjust = "all"` is refused. `alpha_power()`
+  shares an x axis that its own "auto" sizes make useless.

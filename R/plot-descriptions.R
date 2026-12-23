@@ -778,6 +778,34 @@ plot_descriptions_by <- function (page, step, type) {
 }
 
 
+# What a figure shows when it has every level of a split in it, by its type,
+# where that is not what the figure of one analysis shows: after the
+# sentence on how the levels are shown (`split_describe()`), in place of the
+# plot's own text. (`{.split}` is the column. Figures of a panel for each level
+# keep their own.)
+split_descriptions <- list(
+  dotchart = paste(
+    "Each row is a level: the dot is how strong the effect is in its samples, in the measure the axis names (for PERMANOVA the",
+    "share of the variation explained), and the grey bar is where 95% of the values fall when the samples are shuffled at",
+    "random. A dot to the right of its bar, drawn filled, is a level where the effect is significant at 0.05, after the",
+    "correction for the levels. Small levels have wide bars, since chance alone gives large values there: compare each dot",
+    "with its bar before comparing it with the other dots."),
+  roc = paste(
+    "Each curve is a level: how well a forest grown on its samples alone tells their classes apart, true positives (up)",
+    "against false positives (across) as the threshold changes. A curve hugging the top left corner is a good classifier; the",
+    "diagonal is guessing. The AUC in the legend sums each up: 1 is perfect, 0.5 is chance. A curve from few samples is",
+    "coarse, and could have come out quite different."),
+  pr = paste(
+    "Each curve is a level: of the samples that a forest grown on its samples alone assigns to a class, how many belong to it",
+    "(precision, up), against how many of the class's samples it finds (recall, across). A curve that stays high to the right is",
+    "a good classifier. What guessing gives is the share of the class in each level, so levels with different shares are not",
+    "compared by the height of their curves alone."),
+  abundance = paste(
+    "Each row is a taxon[ at the {.rank} level] and each column a sample; a cell's color is how abundant the taxon is in that",
+    "sample. The taxa and their order are the same throughout, so read along a row: a taxon that is dark in one block and pale",
+    "in the next is typical of that level.[ Within a block, the samples are grouped by {groups}, as the bar above shows.]") )
+
+
 #' A plot's description, from `plot_descriptions`, or `NULL`.
 #' @noRd
 plot_description <- function (page, step, type) {

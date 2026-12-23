@@ -69,8 +69,10 @@ tool_image <- function (image, page) {
   aspect <- page_def(page)[['aspect']] %||% 1.25
   width  <- image[['width']]  %||% if (!is.null(image[['height']])) round(image[['height']] * aspect) else mcp_image_width
   height <- image[['height']] %||% round(width / aspect)
+  # Without a height of the caller's, the panels of a split may need more.
+  grow   <- is.null(image[['height']])
   tryCatch(
-    expr  = check_image(list(format = "png", width = width, height = height, ratio = 1)),
+    expr  = check_image(list(format = "png", width = width, height = height, ratio = 1, grow = grow)),
     error = function (e) stop_arg("image", e) )
 }
 
@@ -95,16 +97,16 @@ mcp_page_tools <- function (project) {
   request <- tool_arg(
     spec        = arg_page_request("page"),
     description = paste(
-      "The page's settings, exactly as the browser sends them: `steps`, an object by step name (as describe_page",
-      "lists the steps), each the values of that step's controls by name, including the method (for example",
+      "The page's settings, as the browser sends them: `steps`, an object by step name (describe_page",
+      "lists them), each the values of that step's controls by name, including the method (for example",
       "{\"dist\": {\"metric\": \"bray\"}, \"ord\": {\"method\": \"pcoa\"}}), or true/false to switch an optional",
-      "step on or off; `plot` ({step, type, args}) to choose one of the result's plots and its controls; and",
-      "`preparation` ({samples, rank, depth, filter}) to use another preparation for this page only; and `second`",
+      "step on or off; `plot` ({step, type, args}) to choose a plot and its controls;",
+      "`preparation` ({samples, rank, depth, filter}), another preparation for this page only; `second`",
       "({project: key}), where describe_page gives `second`: another project you can open, with the same sample names, whose",
-      "saved table is analysed with this one's. Anything left out",
-      "takes the page's default, which comes from the project's roles where it can: {} runs the page as it opens.",
-      "A step of a guided workflow",
-      "gives its request ready made (describe_workflow, start_workflow)." ),
+      "saved table is analysed with this one's; and `split` ({by, adjust, level}), where describe_page gives `split`. Anything left out",
+      "takes the page's default, from the project's roles where it can: {} runs the page as it opens.",
+      "A guided workflow's step",
+      "gives its request ready made (describe_workflow)." ),
     json        = list(
       type       = "object",
       properties = list(
@@ -113,14 +115,15 @@ mcp_page_tools <- function (project) {
         preparation = list(type = "object"),
         second      = list(
           type       = "object",
-          properties = list(project = list(type = "string")) ) ),
+          properties = list(project = list(type = "string")) ),
+        split       = list(type = "object") ),
       additionalProperties = FALSE ))
 
   image <- tool_arg(
     spec        = arg_tool_image(optional = TRUE),
     description = sprintf(paste(
-      "The figure's size in pixels. Left out, it is %i pixels wide in the page's own proportions; with one side",
-      "given, the other follows the page's proportions." ), as.integer(mcp_image_width)),
+      "The figure's size in pixels. Left out, it is %i wide, in the page's proportions; with one side given, the other",
+      "follows." ), as.integer(mcp_image_width)),
     json        = list(
       type       = "object",
       properties = list(
@@ -187,8 +190,9 @@ mcp_page_tools <- function (project) {
         "Give one analysis page's settings for a project, exactly as the browser gets them: its steps, each with",
         "its controls (type, choices, default, and which choices the project's data rule out with the page's",
         "default settings, with the reason), the notes on when to use each method (`tier`: recommended or not; `use_when`), the plots the result can",
-        "draw, the preparation the page uses and why, for a page that can relate two projects' tables, `second`: which",
-        "steps take the table of a second project and whether one is required; and, if the project cannot use the page at all, why",
+        "draw, the preparation the page uses and why; `second`, for a page that can relate two projects' tables: which steps",
+        "take the second's, and whether one is required; `split`, for one that can run in each level of a metadata column:",
+        "which columns, and how to ask; and, if the project cannot use the page at all, why",
         "(`unmet`). Defaults already come from the project's roles. Read it before run_page: the controls' names",
         "and values are what run_page's `request` takes." ),
       permission  = "viewer",
@@ -570,6 +574,7 @@ tool_run_page <- function (REQ, project, page, request, image = NULL, workflow =
           label       = page_def(page)[['label']],
           preparation = out[['preparation']],
           second      = second_for_tool(REQ, out[['second']]),
+          split       = out[['split']],
           plot        = out[['plot']],
           plots       = out[['plots']],
           image_url   = out[['image_url']],

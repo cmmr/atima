@@ -175,7 +175,8 @@ step_failure <- function (error) {
 #' @noRd
 methods_results <- function (results) {
   unname(unlist(recursive = FALSE, lapply(results, function (x) {
-    fits <- attr(x, "fits", exact = TRUE)
+    # (Of a split result, each level's own: mieco's paragraph covers them.)
+    fits <- if (is.null(split_info_of(x))) attr(x, "fits", exact = TRUE)
     if (is.list(fits) && length(fits) > 0 && !is.null(attr(fits[[1]], ".mieco", exact = TRUE))) list(fits[[1]], x) else list(x)
   })))
 }

@@ -160,8 +160,14 @@ export function stepControls(step, values, said = null) {
   const choice = chosen(step, values);
   const own    = choice && step.methods ? (step.methods[choice.id] || []) : [];
   const all    = [...step.params, ...own];
-  const value  = name => { const p = all.find(q => q.name === name); return p ? valueOf(p, values) : null; };
-  return inForce(all, value, said);
+  // (The page's split is an argument of the step too: `withSplit()`.)
+  const value  = name => { const p = all.find(q => q.name === name); return p ? valueOf(p, values) : name === 'split' ? step.split_by || null : null; };
+  return withPanels(inForce(all, value, said), !!step.split_by && !step.split_level);
+}
+
+/** Controls in force, those of a split's panels (`split`) only while there are panels. */
+function withPanels(items, panels) {
+  return items.map(it => (it.p.split && !panels ? { p: it.p, active: false, why: 'Only used when every level of a split is shown.' } : it));
 }
 
 /**
@@ -253,10 +259,11 @@ export function stepArgs(step, values, said = null) {
  * effect for the others.
  * @param {string|null} method  The id of the method the step has chosen.
  * @param {object|null} said    What mieco said of the plot (`saidFor()`).
+ * @param {boolean} panels      Does it show every level of a split (`showsLevels()`)?
  */
-export function plotControls(plot, values, method = null, said = null) {
+export function plotControls(plot, values, method = null, said = null, panels = false) {
   const value = name => { const p = plot.params.find(q => q.name === name); return p ? valueOf(p, values) : null; };
-  return inForce(plot.params, value, said).map(it => (method && it.p.methods && !it.p.methods.includes(method))
+  return withPanels(inForce(plot.params, value, said), panels).map(it => (method && it.p.methods && !it.p.methods.includes(method))
     ? { p: it.p, active: false, why: 'Not used for the result of this method.' } : { ...it, p: choicesOf(it.p, method) });
 }
 
@@ -330,6 +337,100 @@ export function withSecond(step, borrowed) {
 }
 
 /**
+ * The steps that the page's split splits (`R/split.R`), for the settings: of
+ * those that are on, each whose function, with the method chosen, can be
+ * split or follows a step that is; but not one whose result another of them
+ * takes without following it (or taking its values: `values`), or has its
+ * defaults worked out from.
+ * @return {Set<string>}  Their names; none without a column to split by.
+ */
+export function splitSteps(schema, st) {
+  if (!schema.split || !st.split || !st.split.by) return new Set();
+  const on  = schema.steps.filter(s => isOn(s, st.on));
+  const can = s => {
+    if (!s.split) return false;
+    const c = chosen(s, (st.values || {})[s.name]);
+    return !c || !s.split.methods || s.split.methods.includes(c.id);
+  };
+  const out = new Set();
+  for (;;) {
+    const is = new Set();
+    for (const s of on) if (!out.has(s.name) && can(s) && (!s.split.follows || is.has(s.split.follows))) is.add(s.name);
+    const bad = on.flatMap(s => [...Object.values(s.inputs || {}).filter(from => !(s.split && (s.split.follows === from || s.split.values === from))), s.defaults_from].filter(from => is.has(from)));
+    if (!bad.length) return is;
+    for (const name of bad) out.add(name);
+  }
+}
+
+/** Has a step's result every level of the split to show, and not one of them? */
+export function showsLevels(schema, st, step) {
+  return !(st.split || {}).level && splitSteps(schema, st).has(step);
+}
+
+/** Does the split adjust p-values over its levels: has one of the steps it splits any? */
+export function splitAdjusts(schema, st) {
+  const is = splitSteps(schema, st);
+  return schema.steps.some(s => {
+    if (!is.has(s.name) || !s.split.adjust) return false;
+    const c = chosen(s, (st.values || {})[s.name]);
+    return !c || !s.split.adjust_methods || s.split.adjust_methods.includes(c.id);
+  });
+}
+
+/**
+ * A step with the column it is split by, if it is, for the conditions of its
+ * controls that ask; its controls with the defaults they have then: the
+ * column is not one of the covariates to adjust for, and some take none
+ * (`without`), as the server has them (`split_wired()`).
+ */
+export function withSplit(step, schema, st) {
+  if (!splitSteps(schema, st).has(step.name)) return step;
+  const by  = st.split.by, none = step.split.without || [];
+  const own = params => params.map(p => {
+    if (!p.wired) return p;
+    if (none.includes(p.name)) { const { wired_from, ...rest } = p; return { ...rest, default: null }; }
+    const cols = [].concat(p.default ?? []);
+    if (p.name !== 'given' || !cols.includes(by)) return p;
+    const left = cols.filter(c => c !== by);
+    return { ...p, default: left.length ? left : null };
+  });
+  return { ...step, split_by: by, split_level: st.split.level || null, params: own(step.params),
+    methods: step.methods ? Object.fromEntries(Object.entries(step.methods).map(([id, ps]) => [id, own(ps)])) : step.methods };
+}
+
+/**
+ * The results shown that are of all the samples on a page that is split
+ * (`split_whole()`): not those a split step starts from, such as the
+ * diversity of each sample, which is the same either way.
+ * @return {Array<object>}  Their steps.
+ */
+export function wholeSteps(schema, st) {
+  const is = splitSteps(schema, st);
+  if (!is.size) return [];
+  const used = new Set(schema.steps.filter(s => is.has(s.name)).flatMap(s => Object.values(s.inputs || {})));
+  return schema.steps.filter(s => (schema.draw || []).includes(s.name) && isOn(s, st.on) && isUsed(schema, s, st.on) && !is.has(s.name) && !used.has(s.name));
+}
+
+/**
+ * Can a plot be of the result of a step's method: every level of a split
+ * (`levels`), for the plots that say so (`split`), or an ordinary one, for
+ * all but those that only a split result has (`split_only`)?
+ */
+export function plotCan(p, method, levels) {
+  const of = levels ? p.split : p.split_only ? null : p;
+  return !!of && (!method || !of.methods || of.methods.includes(method));
+}
+
+/**
+ * The split sent with a request, or kept: `{by}`, with `adjust` only when it
+ * is not the default and `level` only for one; null for none.
+ */
+export function splitOf(x) {
+  if (!x || typeof x !== 'object' || typeof x.by !== 'string' || !x.by) return null;
+  return { by: x.by, ...(x.adjust === 'level' ? { adjust: 'level' } : {}), ...(typeof x.level === 'string' && x.level ? { level: x.level } : {}) };
+}
+
+/**
  * The projects a page may borrow the table of: every one in the tree (the
  * user's own and shared ones, then the public ones), each once, but the
  * open one.
@@ -358,14 +459,15 @@ export function otherProjects(tree, open) {
  * @param {object} st      The page's settings: `values` (by step, then
  *   by control), `on` (by optional step), `plot` ({step, type}),
  *   `plotValues` (by "step/type", then by control) and `preparation`
- *   (a preparation for this page only, or null), and `second`, the second
- *   project whose table the page borrows (`{project}`, or null).
+ *   (a preparation for this page only, or null), `second`, the second
+ *   project whose table the page borrows (`{project}`, or null), and `split`,
+ *   the column its analyses are run within each level of (`splitOf()`).
  * @param {object|null} answer  What mieco said of the settings
  *   (`/api/page/resolve`, with `fresh`); null for the controls' `when`.
  */
 export function request(schema, st, answer = null) {
   const steps = {}, borrowed = borrows(schema, st);
-  for (const step of schema.steps.map(s => withSecond(s, borrowed)))
+  for (const step of schema.steps.map(s => withSplit(withSecond(s, borrowed), schema, st)))
     steps[step.name] = isOn(step, st.on) ? stepArgs(step, (st.values || {})[step.name], saidFor(answer, step.name)) : false;
 
   const out = { steps };
@@ -376,13 +478,15 @@ export function request(schema, st, answer = null) {
     const step = schema.steps.find(s => s.name === pl.step);
     const ch   = step ? chosen(step, (st.values || {})[step.name]) : null;
     const values = plotValuesOf(pl, (st.plotValues || {})[`${pl.step}/${pl.type}`], ch ? ch.id : null);
-    for (const { p, active } of plotControls(pl, values, ch ? ch.id : null, saidOfPlot(answer, pl)))
+    for (const { p, active } of plotControls(pl, values, ch ? ch.id : null, saidOfPlot(answer, pl), showsLevels(schema, st, pl.step)))
       if (active && Object.prototype.hasOwnProperty.call(values, p.name)) args[p.name] = values[p.name];
     out.plot = { step: pl.step, type: pl.type, args };
   }
 
   if (st.preparation) out.preparation = st.preparation;
   if (schema.second && st.second && st.second.project) out.second = { project: st.second.project };
+  const split = schema.split ? splitOf(st.split) : null;
+  if (split) out.split = split;
   return out;
 }
 
@@ -535,7 +639,14 @@ export function prune(schema, st, biom) {
   }
 
   const plot = st.plot && plotFor(schema, st.plot.step, st.plot.type) ? st.plot : null;
-  return { ...st, values, plotValues, plot, second: schema.second && st.second && st.second.project ? st.second : null };
+  // A split by a column the project has; a level, of those known of it.
+  let split = schema.split ? splitOf(st.split) : null;
+  if (split && !names.has(split.by)) split = null;
+  if (split && split.level) {
+    const known = ((schema.split.columns.find(c => c.name === split.by) || {}).levels || []).map(String);
+    if (known.length && !known.includes(split.level)) split = splitOf({ ...split, level: null });
+  }
+  return { ...st, values, plotValues, plot, split, second: schema.second && st.second && st.second.project ? st.second : null };
 }
 
 /**

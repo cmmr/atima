@@ -103,9 +103,10 @@ page_schema_json <- function (x) {
 #' @param workflow,workflow_step  The guided workflow and step the run is
 #'                 part of, if any, for the visit log (R7).
 #' @return `list(image_url, image, plot, plots, tables, methods, code,
-#'         warnings, notes, prep_warnings, preparation, second, filename, visit_id,
+#'         warnings, notes, split, prep_warnings, preparation, second, filename, visit_id,
 #'         kept)` (`second`, of the second project the page borrowed the
-#'         table of, `second_json()`), or
+#'         table of, `second_json()`; `split`, of the levels the page was
+#'         split into, `split_said()`), or
 #'         `list(needs, preparation)` when the controls are not yet enough
 #'         (`needs_response()`). `visit_id` is the run's entry in the
 #'         visit log; `kept`, the Report item made from the same settings,
@@ -138,7 +139,10 @@ api_page_run <- function (REQ, page, request = list(), image = check_image(list(
       if (!second_kept(REQ, list(run[['second']]))) return (second_gone(REQ, result))
       if (!is.null(result[['needs']])) return (needs_response(REQ, result[['needs']], result[['preparation']], result[['preparation_short']]))
 
-      visit_id <- log_visit(REQ, page, result[['visit']] %||% visit, sent, "ran", workflow = workflow, workflow_step = workflow_step)
+      # (Under the settings asked for, in the words of what ran.)
+      visit    <- result[['visit']] %||% visit
+      if (!is.null(result[['visit_summary']])) visit[['summary']] <- result[['visit_summary']]
+      visit_id <- log_visit(REQ, page, visit, sent, "ran", workflow = workflow, workflow_step = workflow_step)
 
       list(
         image_url   = unbox(paste0(REQ[['SESSION']][['client_temp']], "/", result[['file']])),
@@ -153,6 +157,7 @@ api_page_run <- function (REQ, page, request = list(), image = check_image(list(
         code        = unbox(result[['code']]),
         warnings    = as.character(result[['warnings']]),
         notes       = as.character(result[['notes']]),
+        split       = result[['split']],
         auto        = lapply(result[['auto']], function (a) lapply(a, unbox)),
         chosen      = chosen_json(result[['chosen']]),
         auto_prep   = if (!is.null(result[['auto_prep']])) lapply(result[['auto_prep']], unbox),
@@ -163,7 +168,7 @@ api_page_run <- function (REQ, page, request = list(), image = check_image(list(
         second      = result[['second']],
         filename    = unbox(safe_filename(page_def(page)[['label']], page)),
         visit_id    = if (!is.null(visit_id)) unbox(visit_id),
-        kept        = if (!is.null(kept <- kept_item(REQ, page, (result[['visit']] %||% visit)[['key']]))) unbox(kept) )
+        kept        = if (!is.null(kept <- kept_item(REQ, page, visit[['key']]))) unbox(kept) )
     })
 }
 

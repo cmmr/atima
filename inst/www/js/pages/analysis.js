@@ -78,7 +78,7 @@ function setDownloadPrefs(change) {
 }
 
 /** A fresh set of settings. */
-const blank = () => ({ values: {}, on: {}, plot: null, plotValues: {}, preparation: null, second: null, size: null });
+const blank = () => ({ values: {}, on: {}, plot: null, plotValues: {}, preparation: null, second: null, split: null, size: null });
 
 
 /**
@@ -235,7 +235,7 @@ export function show(container, id, settings = null, embed = null) {
     store.set('pages', { ...store.get('pages'), [id]: st });
     // A bookmark carries the plot's size, when it was set by hand.
     const hash = A.buildHash('page', id, A.encodeState({
-      b: st.second ? st.second.project : null,
+      b: st.second ? st.second.project : null, f: st.split,
       v: st.values, o: st.on, p: st.plot, q: st.plotValues, r: st.preparation, s: manualSize() }));
     if (window.location.hash !== hash)
       window.history.replaceState(null, '', window.location.pathname + window.location.search + hash);
@@ -320,7 +320,7 @@ export function show(container, id, settings = null, embed = null) {
 
   let answer = null, inflight = null, resolveSeq = 0, lostKey = null;
 
-  const settingsKey = () => JSON.stringify([st.values, st.on, askedPlot(), st.plotValues, st.preparation, st.second]);
+  const settingsKey = () => JSON.stringify([st.values, st.on, askedPlot(), st.plotValues, st.preparation, st.second, st.split]);
 
   /**
    * The answer, marked fresh when it was for the settings on screen; or
@@ -375,8 +375,8 @@ export function show(container, id, settings = null, embed = null) {
   function available(pl) {
     const p = pl && S.plotFor(schema, pl.step, pl.type);
     if (!p) return false;
-    const m = plotMethod(pl.step);
-    if (m && p.methods && !p.methods.includes(m)) return false;
+    // Of a split result, those that can show every level (`R/split.R`).
+    if (!S.plotCan(p, plotMethod(pl.step), S.showsLevels(schema, st, pl.step))) return false;
     // A plot that only a switch makes (LEfSe's cladogram, of every clade).
     return !p.switch || switchOn(pl.step, p.switch);
   }
@@ -548,6 +548,7 @@ export function show(container, id, settings = null, embed = null) {
 
   function wordOf(name) {
     if (name === '.rank') return rankNow();
+    if (name === '.split') return st.split ? st.split.by : null;
     const [only, param] = name.includes('.') ? name.split('.') : [null, name];
     const now  = currentPlot();
     const pl   = now && S.plotFor(schema, now.step, now.type);
@@ -579,8 +580,14 @@ export function show(container, id, settings = null, embed = null) {
     const now  = currentPlot();
     const pl   = now && S.plotFor(schema, now.step, now.type);
     // One method's figure may have a text of its own (`describe_by`).
-    const mine = pl && ((pl.describe_by || {})[plotMethod(pl.step)] || pl.describe);
-    const text = mine ? fillDescription(mine, wordOf) : '';
+    // (And one of every level of a split together, `describe_all`.)
+    const all  = !!(pl && pl.split && S.showsLevels(schema, st, pl.step));
+    const mine = pl && ((all && pl.split.describe_all) || (pl.describe_by || {})[plotMethod(pl.step)] || pl.describe);
+    // How the levels of a split are shown comes first.
+    const levels = all ? `${(splitSaid && splitSaid.by === st.split.by && splitSaid.describe) || pl.split.describe} ` : '';
+    // (And what tests of each level do not say of the levels, at the end.)
+    const last = levels && schema.split.adjust && S.splitAdjusts(schema, st) ? ` ${schema.split.adjust.note}` : '';
+    const text = mine || levels ? fillDescription(levels + (mine || '') + last, wordOf) : '';
     about.hidden = !text;
     if (!text) return;
     const n = aboutNow();
@@ -704,15 +711,112 @@ export function show(container, id, settings = null, embed = null) {
     return h('div.step', { dataset: { step: '.second' } }, h('div.step-head', h('h3', 'Second project')), h('div.controls', row.el));
   }
 
+  //___________________________________________________________________________
+  // The page's split: its analyses run once within each level of a column,
+  // and a panel for each (`R/split.R`)
+
+  // What the last run said of it: its levels, and why one was not analysed.
+  let splitSaid = null;
+
+  function setSplit(change) {
+    const was  = st.split || {};
+    const next = S.splitOf({ ...was, ...change });
+    // The levels chosen for the panels, and one shown, are of one column.
+    if ((next || {}).by !== was.by) {
+      if (next) delete next.level;
+      const drop = byKey => Object.fromEntries(Object.entries(byKey).map(([key, mine]) => { const { panels, ...rest } = mine; return [key, rest]; }));
+      st = { ...st, values: drop(st.values), plotValues: drop(st.plotValues) };
+      splitSaid = null;
+    }
+    st = { ...st, split: next };
+    drawControls();
+    changed();
+  }
+
+  /** The levels of the column split by: as the last run found them, else as the project has them. */
+  function splitLevels() {
+    if (!st.split || !schema.split) return [];
+    if (splitSaid && splitSaid.by === st.split.by) return splitSaid.levels.map(l => ({ name: l.name, n: l.n_samples, reason: l.tested ? null : l.reason || 'It could not be analysed.' }));
+    const col = schema.split.columns.find(c => c.name === st.split.by);
+    return ((col && col.levels) || []).map(l => ({ name: String(l), n: null, reason: null }));
+  }
+
+  /** The box that splits the page, or null for a page none of whose analyses can be. */
+  function splitBox() {
+    const of = schema.split;
+    if (!of) return null;
+    const now  = st.split;
+    const rows = [];
+    const row  = (param, id, label, help, el, more = null) => {
+      const r = controlRow({ id, label, help });
+      r.el.dataset.param = param;
+      r.body.append(el);
+      if (more) r.more.append(...[].concat(more));
+      r.describe();
+      rows.push(r.el);
+    };
+
+    const levelsOf = c => (c.n_levels === null || c.n_levels === undefined ? '' : `${c.n_levels} ${c.class === 'numeric' ? 'values' : 'levels'}`);
+    const listed   = of.columns.map(c => ({ value: c.name, label: c.name, note: levelsOf(c), disabled: c.disabled || null, group: c.class === 'numeric' ? 'Numbers' : 'Categories' }));
+    // One of an address or a tool that the list leaves out.
+    if (now && !listed.some(o => o.value === now.by)) listed.push({ value: now.by, label: now.by, group: 'Other' });
+    row('by', 'split-by', of.labels.by, of.help, picker({ id: 'split-by', wide: true, value: now ? now.by : null, placeholder: 'None', label: of.labels.by,
+      options: [{ value: null, label: 'None' }, ...listed], onchange: v => setSplit({ by: v }) }));
+
+    if (now) {
+      const is     = S.splitSteps(schema, st);
+      const levels = splitLevels();
+      const shown  = now.level && !levels.some(l => l.name === now.level) ? [...levels, { name: now.level, n: null, reason: null }] : levels;
+      const failed = levels.filter(l => l.reason);
+      const drawn  = splitSaid && splitSaid.by === now.by && !now.level ? splitSaid.first : null;
+      const left   = drawn && drawn < levels.length ? drawn : null;
+      // The figures that show one level at a time (the run says which its
+      // result has), and what is not split.
+      const single = splitSaid && splitSaid.by === now.by && !now.level
+        ? [...new Set((splitSaid.single || []).filter(p => is.has(p.step)).map(p => (p.step === schema.result ? plotName(p.step, p.type)
+          : `${plotName(p.step, p.type)} (${stepTitle(schema.steps.find(s => s.name === p.step))})`)))] : [];
+      const whole  = S.wholeSteps(schema, st).map(stepTitle);
+      const facts = [
+        now.level ? null : single.length ? `${single.length > 1 ? `${single.slice(0, -1).join(', ')} and ${single[single.length - 1]}` : single[0]}: for one level at a time. Choose it here.` : null,
+        now.level ? null : failed.length ? `Not analysed: ${failed.slice(0, 4).map(l => `${l.name} (${l.n} sample${l.n === 1 ? '' : 's'})`).join(', ')}${failed.length > 4 ? `, and ${failed.length - 4} more` : ''}. The table of the levels says why.` : null,
+        // The panels left out, which the caption says at the foot of a tall figure.
+        left ? `The figure shows the first ${left} of ${levels.length} levels. Choose others under Levels shown, or more under More options.` : null,
+        ...(splitSaid && splitSaid.by === now.by ? [].concat(splitSaid.remarks || []) : []),
+        whole.length && is.size ? `Not split, but of all the samples: ${whole.join(', ')}.` : null ].filter(Boolean);
+      row('level', 'split-level', of.labels.level, of.level_help, picker({ id: 'split-level', wide: true, value: now.level || null, placeholder: 'All levels', label: of.labels.level,
+        options: [{ value: null, label: `All levels${levels.length ? ` (${levels.length})` : ''}` },
+          ...shown.map(l => ({ value: l.name, label: l.name, note: l.n === null ? null : `${l.n} sample${l.n === 1 ? '' : 's'}`, disabled: l.reason }))],
+        onchange: v => setSplit({ level: v }) }), facts.length ? h('ul.split-facts', facts.map(f => h('li', f))) : null);
+
+      if (of.adjust && !now.level && S.splitAdjusts(schema, st)) {
+        // What only decides within each level (the run says which): when that is
+        // every test there is no choice.
+        const mine = splitSaid && splitSaid.by === now.by && !now.adjust ? splitSaid : null;
+        const own  = mine ? [].concat(mine.adjust_own || []) : [];
+        const only = own.length > 0 && mine.adjust === 'level';
+        const a  = of.adjust, chosen = a.choices.find(c => c.id === (only ? 'level' : now.adjust || a.default));
+        const el = h('select', { id: 'split-adjust', disabled: only, onchange: e => setSplit({ adjust: e.target.value }) },
+          a.choices.map(c => h('option', { value: c.id, selected: c.id === chosen.id }, c.name)));
+        row('adjust', 'split-adjust', of.labels.adjust, a.help, el,
+          h('p.hint.control-hint', only ? 'This method adjusts within each level, whatever is asked.'
+            : own.length ? `${chosen.says} Not of ${own.join(' and ')}, which adjust${own.length === 1 ? 's' : ''} within each level.` : chosen.says));
+      }
+    }
+    return h('div.step', { dataset: { step: '.split' } }, h('div.step-head', h('h3', 'Split')), h('div.controls', rows));
+  }
+
   function drawControls() {
+    // The figure's box keeps room for a scroll bar while its figure can be
+    // taller than it (the panels of a split).
+    figureBox.classList.toggle('tall', !!(schema.split && st.split && !st.split.level));
     drawAbout();
     const biom = store.get('biom');
     const rank = rankNow() || '.otu';
-    const env  = { biom, features: (biom.taxa || {})[rank] || [], ranks: S.coarserRanks(biom, rank), palette: openPalette };
+    const env  = { biom, features: (biom.taxa || {})[rank] || [], ranks: S.coarserRanks(biom, rank), palette: openPalette, splitLevels: splitLevels() };
     const ans  = said();
 
     const steps = schema.steps.map(whole => {
-      const plain  = S.withSecond(whole, S.borrows(schema, st));
+      const plain  = S.withSplit(S.withSecond(whole, S.borrows(schema, st)), schema, st);
       const values = st.values[plain.name] || {};
       const told   = S.saidFor(ans, plain.name);
       const step   = S.withSaid(plain, told);
@@ -758,7 +862,7 @@ export function show(container, id, settings = null, embed = null) {
     const pv      = key ? S.plotValuesOf(pl, st.plotValues[key], plotMethod(pl.step)) : {};
     const plotBox = pl && pl.params.length
       ? h('div.step', { dataset: { step: '.plot' } }, h('div.step-head', h('h3', `Plot: ${plotName(pl.step, pl.type)}`)),
-          controlList(S.plotControls(pl, pv, plotMethod(pl.step), S.saidOfPlot(ans, pl)).map(it =>
+          controlList(S.plotControls(pl, pv, plotMethod(pl.step), S.saidOfPlot(ans, pl), S.showsLevels(schema, st, pl.step)).map(it =>
             resultIdle.key === key && resultIdle.params[it.p.name] ? { ...it, active: false, why: resultIdle.params[it.p.name].why || 'Nothing to choose in this result.' } : it),
             pv, (name, v) => setPlotValue(key, name, v),
             { ...env, choices: resultChoices[pl.step] || {}, autoValue: p => autoValueOf('plot', p), value: name => { const q = pl.params.find(x => x.name === name); return q ? S.valueOf(q, pv) : null; },
@@ -775,7 +879,7 @@ export function show(container, id, settings = null, embed = null) {
     const top  = aside.scrollTop;
     fill(aside,
       // The preparation first, level with the tabs beside it.
-      prepBox, secondBox(),
+      prepBox, secondBox(), splitBox(),
       steps, plotBox);
     aside.scrollTop = top;
     if (where && where.step) {
@@ -796,7 +900,9 @@ export function show(container, id, settings = null, embed = null) {
     const m = manualSize();
     if (m) return { format: fmt, width: m.w, height: m.h, ratio, zoom: m.z };
     const box = boxSize();
-    return { format: fmt, width: box.w, height: box.h, ratio };
+    // The panels of a split may need more height than the box has: the server
+    // knows how many there are, and says the size it made (`split_grow()`).
+    return { format: fmt, width: box.w, height: box.h, ratio, ...(figureBox.classList.contains('tall') ? { grow: true } : {}) };
   }
 
   /** The size the figure's box gives a plot: what fills it, the default. */
@@ -932,9 +1038,11 @@ export function show(container, id, settings = null, embed = null) {
 
   // What the image on screen was drawn at, beside its size (`lastSize`).
   let lastZoom = 1;
+  // The size it was made at, which the panels of a split can make taller.
+  let drawnAt = null;
   // Back to the image as drawn: a drag that ended where it began.
   function showResult0() {
-    const [w, hgt] = lastSize.split('x').map(Number);
+    const [w, hgt] = drawnAt || [];
     if (w && hgt) { img.style.width = `${w}px`; img.style.height = `${hgt}px`; }
     placeSizer();
   }
@@ -1020,6 +1128,13 @@ export function show(container, id, settings = null, embed = null) {
       return [s.slow, ...S.stepControls(s, values, null).filter(c => c.active).map(c => S.slowValue(c.p, S.valueOf(c.p, values)))];
     }).filter(Boolean);
     return said.length ? said.join(' ') : null;
+  }
+
+  /** What a split costs, for a run that took too long, or null. */
+  function splitNote() {
+    if (!st.split || !S.splitSteps(schema, st).size) return null;
+    const n = splitLevels().length;
+    return `The analysis is run once in each ${n ? `of the ${n} levels` : 'level'} of "${st.split.by}": without the split, or by a column with fewer levels, it is quicker.`;
   }
 
   function refreshStatus() {
@@ -1140,7 +1255,7 @@ export function show(container, id, settings = null, embed = null) {
       // A method can refuse the data (400), which may still be ATIMA asking
       // it for the wrong thing; a run that failed (500) is ATIMA's.
       if (err.status === 400) showMessage(err.message, { bug: err });
-      else if (err.status === 503 || err.status === 504 || err.status === -1) showMessage(err.message, { retry: true, change: err.status === 504 ? slowNote() : null });
+      else if (err.status === 503 || err.status === 504 || err.status === -1) showMessage(err.message, { retry: true, change: err.status === 504 ? [splitNote(), slowNote()].filter(Boolean).join(' ') || null : null });
       else { showMessage(errorText(err), { id: err.id, retry: true, bug: err }); console.error(err); }
       downloadBtn.disabled = keepBtn.disabled = true;
       tellKeep();
@@ -1164,6 +1279,13 @@ export function show(container, id, settings = null, embed = null) {
     showMessage('Stopped. Change a setting to run it again.', { retry: true });
   }
 
+  /** What a run said of the split's levels, which its controls list. */
+  function saySplit(said) {
+    if (S.same(said, splitSaid)) return;
+    splitSaid = said;
+    drawControls();
+  }
+
   /** What a run said of the second project, shown under its choice. */
   function saySecond(said) {
     if (S.same(said, secondSaid)) return;
@@ -1175,6 +1297,7 @@ export function show(container, id, settings = null, embed = null) {
 
     showNeeds([]);
     saySecond(resp.second || null);
+    saySplit(resp.split || null);
     img.hidden = false;
     // A run of the same settings that left before a Keep answers without
     // it: the item kept meanwhile still stands.
@@ -1182,10 +1305,11 @@ export function show(container, id, settings = null, embed = null) {
     visitId = resp.visit_id || null;
     drawKeep();
     img.src = resp.image_url;
-    img.style.width = `${image.width}px`;
-    img.style.height = `${image.height}px`;
+    drawnAt = [(resp.image || image).width, (resp.image || image).height];
+    img.style.width = `${drawnAt[0]}px`;
+    img.style.height = `${drawnAt[1]}px`;
     lastZoom = image.zoom || 1;
-    placeSizer(image.width, image.height);
+    placeSizer(...drawnAt);
     figureBox.classList.add('fitted');
     downloadBtn.disabled = false;
 
@@ -1286,7 +1410,7 @@ export function show(container, id, settings = null, embed = null) {
     const fmt  = downloadFormat();
     const img  = downloadImage(fmt);
     // A raster too large to make is said here, not left to the server.
-    if (RASTER.includes(fmt) && img.width * img.height * img.ratio ** 2 > MAX_PIXELS) {
+    if (RASTER.includes(fmt) && img.width * (drawnAt && img.grow ? drawnAt[1] : img.height) * img.ratio ** 2 > MAX_PIXELS) {
       notify(`At ${downloadDpi()} dpi this figure would be more than ${MAX_PIXELS / 1e6} million pixels. Choose 300 dpi, or a smaller size.`, 'error');
       return;
     }

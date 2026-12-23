@@ -107,6 +107,11 @@ search_entries <- function (schemas = search_schemas()) {
     at <- list(page = id, page_label = page[['label']], area_label = areas[[page[['area']]]] %||% "")
     add(at, kind = "page", label = page[['label']], id = id, also = unique(c(page[['title']], id)))
 
+    # The page's split, by the names other programs have for it.
+    if (!is.null(page[['split']]))
+      add(at, kind = "option", label = page[['split']][['labels']][['by']], id = "split", also = split_names,
+          step = split_box[['step']], step_title = split_box[['box']], param = "by", param_label = split_box[['box']], tier = "main")
+
     seen <- character(0)   # choices indexed on this page: step/param/value
     for (step in page[['steps']]) {
 
@@ -115,7 +120,7 @@ search_entries <- function (schemas = search_schemas()) {
       selector <- step[['selector']]
 
       # The step's own controls; the selector's choices are its methods.
-      for (p in step[['params']]) {
+      for (p in Filter(function (p) !isTRUE(p[['split']]), step[['params']])) {
         kind <- if (identical(p[['name']], "metric")) "metric" else if (identical(p[['name']], selector)) "method" else "option"
         for (ch in search_choices(p)) {
           key <- paste(step[['name']], p[['name']], ch[['id']])
@@ -164,7 +169,8 @@ search_entries <- function (schemas = search_schemas()) {
                            on = isTRUE(step[['optional']]) && !isTRUE(step[['on']])))
       plot   <- list(step = pl[['step']], type = pl[['type']], kind = pl[['kind']])
       add(st, kind = "plot", label = pl[['type']], id = pl[['type']], also = pl[['fn']], plot = plot, method = method)
-      for (p in pl[['params']]) {
+      # (Not those of a split's panels, which need one first.)
+      for (p in Filter(function (p) !isTRUE(p[['split']]), pl[['params']])) {
         for (ch in search_choices(p)) {
           key <- paste("plot", pl[['step']], pl[['type']], p[['name']], ch[['id']])
           if (key %in% seen) next

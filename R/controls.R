@@ -86,6 +86,10 @@ param_labels <- c(
   variability = "Test variability",
   gini_tolerance = "Gini tolerance",
   level_order  = "Level order",
+  split        = "Split by",
+  split_adjust = "P-values adjusted",
+  panels       = "Levels shown",
+  max_panels   = "Most panels",
   environments = "Pool each source",
   max_power_iters = "Power iterations",
   min_sample_count      = "Min sample count",
@@ -145,7 +149,7 @@ control_main <- c(
   "method", "metric", "index", "incidence", "detection", "prevalence", "coverage",
   "threshold", "sign", "removal", "effect_size", "sizes", "power",
   "covariate", "parameter", "feature", "group", "which", "importance", "pairs", "by",
-  "n_types", "q", "depth", "n_features", "ellipses", "use_colors", "use_symbols", "arrows_rank", "contours", "letters", "layout", "mems", "x_scale" )
+  "n_types", "q", "depth", "n_features", "ellipses", "use_colors", "use_symbols", "arrows_rank", "contours", "letters", "panels", "layout", "mems", "x_scale" )
 
 # The arguments that pick metadata columns or features but are seldom
 # changed: under "More options" although of a type that is on show.
@@ -158,7 +162,8 @@ control_data_types <- c("samples", "columns", "features", "column_sets", "levels
 # Arguments no page offers: they mean nothing in a web page (`add` draws
 # over a plot that is not there; `keep_forest` keeps a fitted object for
 # R). Each keeps mieco's default.
-control_hidden <- c("add", "keep_forest")
+# (`split` and `split_adjust` are the page's, `R/split.R`.)
+control_hidden <- c("add", "keep_forest", "split", "split_adjust")
 
 # Arguments whose value can turn a result of seconds into one of minutes or
 # more, by function: what the control says while its value is above its

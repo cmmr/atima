@@ -1158,8 +1158,8 @@ api_workflow_progress <- function (REQ, workflow, step, settings = NULL, of = NU
   if (!is.null(settings)) {
     # As the page keeps them, so that a list of one stays a list.
     settings <- tryCatch(fromJSON(settings, simplifyVector = FALSE), error = function (e) NA)
-    if (!is.list(settings) || (length(settings) > 0 && is.null(names(settings))) || length(setdiff(names(settings), c("v", "o", "p", "q", "r", "b"))))
-      stop_user("Argument 'settings' must be a page's settings: v, o, p, q, r and b, as JSON.")
+    if (!is.list(settings) || (length(settings) > 0 && is.null(names(settings))) || length(setdiff(names(settings), c("v", "o", "p", "q", "r", "b", "f"))))
+      stop_user("Argument 'settings' must be a page's settings: v, o, p, q, r, b and f, as JSON.")
     all[[as.character(of)]] <- if (length(settings)) settings else structure(list(), names = character(0))
   }
   json <- settings_json(if (length(all)) all else structure(list(), names = character(0)))

@@ -156,6 +156,15 @@ page_areas <- list(
 #' @param defaults_from  Arguments whose default is worked out from another
 #'                  step's result, when the user leaves them empty
 #'                  (`from_result()`, `R/schema-methods.R`).
+#' @param split_value  Inputs from a step that is split with this one, by
+#'                  argument: the column of its table that is given, as a
+#'                  value for each sample (`split_value()`), because the
+#'                  function does not take a split result (the dysbiosis
+#'                  scores of each level, tested in each level).
+#' @param split_without  Arguments whose default from the roles is not used
+#'                  while the step is split, since its figure could not show
+#'                  both (the groups of `neutral_model()`). The user's own
+#'                  choice of them is.
 #' @return A list of class `page_step`.
 #'
 #' A step whose function is one of mieco's plot functions (`plot_*()`)
@@ -176,7 +185,7 @@ page_areas <- list(
 step <- function (fn, ..., input_attrs = character(0), optional = FALSE, defaults = list(), fixed = list(), hide = character(0), on = FALSE,
                   title = NULL, needs = page_needs(), only = NULL, labels = list(), tips = list(), omit = character(0),
                   table = NULL, attrs = NULL, columns = list(), without = list(), second = list(), slow = NULL, random = NULL, table_by = list(),
-                  unavailable = NULL, defaults_from = NULL) {
+                  unavailable = NULL, defaults_from = NULL, split_value = list(), split_without = character(0)) {
   stopifnot(is.character(fn), length(fn) >= 1)
   stopifnot(all(fn %in% getNamespaceExports("mieco")))
   stopifnot(is.null(title) || is_scalar_character(title), is.null(only) || is.character(only))
@@ -188,7 +197,7 @@ step <- function (fn, ..., input_attrs = character(0), optional = FALSE, default
   stopifnot(is.list(table_by), all(vapply(table_by, is.character, logical(1))))
   stopifnot(is.list(second), length(second) == 0 || (all(unlist(second) %in% c("table", "pair")) &&
     all(names(second) %in% names(formals(getExportedValue("mieco", fn[[1]]))))))
-  stopifnot(all(names(input_attrs) %in% names(list(...))))
+  stopifnot(all(names(input_attrs) %in% names(list(...))), all(names(split_value) %in% names(list(...))), is.character(split_without))
   stopifnot(is.null(unavailable) || is.function(unavailable), is.null(defaults_from) || inherits(defaults_from, "page_from_result"))
   if (length(fn) > 1) {
     sels <- lapply(fn, selector_of)
@@ -220,7 +229,9 @@ step <- function (fn, ..., input_attrs = character(0), optional = FALSE, default
     random   = random,
     table_by = table_by,
     unavailable   = unavailable,
-    defaults_from = defaults_from ))
+    defaults_from = defaults_from,
+    split_value   = split_value,
+    split_without = split_without ))
 }
 
 
