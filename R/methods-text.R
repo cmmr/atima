@@ -7,11 +7,13 @@
 # four parts, each sentence once:
 #
 #  1. the preparation, in atima's words (the samples kept, the rank,
-#     rarefying): mieco's history starts at the rarefying, which rbiom does
-#     with mieco, and its sentences on it and on summing to a rank are
-#     replaced by atima's, which say more (the samples left out, the pool
-#     of features without a name at the rank); the call of the rarefying is
-#     mieco's own (`methods_step_call()`);
+#     rarefying, the filter of the taxa): mieco's history starts at the
+#     rarefying, which rbiom does with mieco, and its sentences on it, on
+#     summing to a rank and on filtering are replaced by atima's, which say
+#     more (the samples left out, the pool of features without a name at the
+#     rank); the call of the rarefying is mieco's own
+#     (`methods_step_call()`). So are those on how each table of a list was
+#     prepared (`without_tables()`);
 #  2. the steps, in mieco's words (mieco has a sentence, with references,
 #     for every function that returns a result), without the R names of the
 #     inputs each step was given ("with counts from rarefy()": the sentences
@@ -52,7 +54,7 @@ methods_parts <- function (results, preparation = character(0), figure = charact
   refs  <- character(0)
 
   for (x in results) {
-    m <- tryCatch(methods_text(x, format = "text"), error = function (e) NULL)
+    m <- tryCatch(methods_text(without_tables(x), format = "text"), error = function (e) NULL)
     if (is.null(m)) next
     m    <- unclass(m)
     refs <- c(refs, m[names(m) != "text"])
@@ -60,7 +62,7 @@ methods_parts <- function (results, preparation = character(0), figure = charact
     for (s in split_sentences(m[["text"]])) {
       # The software (once, at the end) and the preparation (atima's).
       if (grepl("^Analyses were run with the R package mieco", s)) next
-      if (grepl("\\((count_rollup|rarefy)\\(", s)) next
+      if (grepl("\\((count_rollup|rarefy|filter_features)\\(", s)) next
       steps <- c(steps, without_inputs(s))
     }
   }
@@ -71,6 +73,26 @@ methods_parts <- function (results, preparation = character(0), figure = charact
     steps       = unique(steps),
     figure      = unique(figure),
     refs        = vapply(refs, function (r) trimws(gsub("[[:space:]]+", " ", r)), "") )
+}
+
+
+#' A result without the names and histories of the tables it was given as
+#' a list (`rpca_joint()`'s): which they are and how each was prepared is
+#' atima's to say (`second_methods()`), and they are named by the projects'
+#' titles, which can have any commas and full stops. mieco's sentence is
+#' then "The tables were ordinated together ...".
+#' @noRd
+without_tables <- function (x) {
+  made <- attr(x, ".mieco", exact = TRUE)
+  for (i in seq_along(made[['history']])) {
+    s <- made[['history']][[i]]
+    if (length(s[['tables']]) == 0) next
+    s[['inputs']] <- s[['inputs']][setdiff(names(s[['inputs']]), s[['tables']])]
+    s[['tables']] <- NULL
+    made[['history']][[i]] <- s
+  }
+  if (!is.null(made)) attr(x, ".mieco") <- made
+  x
 }
 
 
