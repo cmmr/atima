@@ -1007,10 +1007,6 @@ plot_schemas <- function (def, wired) {
       kind    <- intersect(unlist(returns[['kind']]), names(kinds))
       if (length(kind) == 0) next
       params <- offered_params(kinds[[kind[[1]]]][['args']], fn = plot_fn)
-      # Values of a part of the result (`choices_in_part`), a list to choose
-      # from as mieco's `choices_in` are.
-      of <- choices_in_part[[kind[[1]]]]
-      for (arg in intersect(names(params), names(of))) params[[arg]][['choices_in']] <- of[[arg]][['column']]
       # atima's arrows, where the plot takes those `ord_biplot()` makes.
       if (!is.null(arr <- arrows_arg(kinds[[kind[[1]]]][['args']]))) params <- c(params, arrows_controls(arr), contours_control())
       # Of the arguments that only some methods' results use, a step of one

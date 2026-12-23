@@ -966,17 +966,11 @@ with_group_colors <- function (plot, metadata, step_args, colors) {
 }
 
 
-# Plot arguments whose values are a column of a part of the result that is
-# not its first, where mieco's `choices_in` does not reach: iCAMP's groups,
-# whose bins the heat map shows ("all", and each group of samples).
-choices_in_part <- list(
-  icamp = list(group = c(part = "bins", column = "group")) )
-
-
 #' The choices of plot arguments that are in the result, for the browser's
 #' controls of its plots, by argument: the values of a column of the
 #' result's table (mieco's `choices_in`: simper's pairs, a model's
-#' covariates, the metrics of `alpha_test()`), or the names of one of its
+#' covariates, the metrics of `alpha_test()`) or of another part of it
+#' (`choices_part`: iCAMP's groups, of its bins), or the names of one of its
 #' attributes (`choices_attr`: the settings `da_sensitivity()` varied).
 #' @param types  The result's plot types.
 #' @return A named list of vectors; empty where none of its plots has one.
@@ -984,7 +978,7 @@ choices_in_part <- list(
 result_choices <- function (x, types) {
   kinds <- as.character(unlist(attr(x, ".mieco")[['kind']]))
   out   <- structure(list(), names = character(0))
-  df    <- NULL
+  dfs   <- list()
   for (type in types) {
     entry <- mieco_entry(paste0("plot_", type))[['kinds']]
     kind  <- intersect(kinds, names(entry))
@@ -996,15 +990,12 @@ result_choices <- function (x, types) {
         if (length(got) > 0) out[[a[['name']]]] <- as.character(got)
         next
       }
-      # Values of a part of the result that is not its first.
-      if (!is.null(of <- choices_in_part[[kind[[1]]]][[a[['name']]]])) {
-        part <- tryCatch(as.data.frame(x, part = of[['part']]), error = function (e) NULL)
-        if (!is.null(part[[of[['column']]]])) out[[a[['name']]]] <- unique(as.character(part[[of[['column']]]]))
-        next
-      }
       col <- a[['choices_in']]
       if (is.null(col)) next
-      if (is.null(df)) df <- tryCatch(as.data.frame(x), error = function (e) data.frame())
+      part <- a[['choices_part']] %||% ""   # "" is the result's own table
+      if (is.null(dfs[[paste0(".", part)]]))
+        dfs[[paste0(".", part)]] <- tryCatch(if (nzchar(part)) as.data.frame(x, part = part) else as.data.frame(x), error = function (e) data.frame())
+      df <- dfs[[paste0(".", part)]]
       if (col %in% names(df)) {
         values <- unique(df[[col]][!is.na(df[[col]])])
         out[[a[['name']]]] <- if (is.numeric(values)) values else as.character(values)
