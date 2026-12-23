@@ -711,7 +711,7 @@ test_that("an address that someone cut short or wrote by hand does no harm", {
   for (x in c("null", "undefined", "'text'", "[1, 2]"))
     expect_identical(
       js$get(sprintf("JSON.stringify(cleanState(%s))", x)),
-      '{"values":{},"on":{},"plot":null,"plotValues":{},"preparation":null,"second":null,"size":null}', info = x )
+      '{"values":{},"on":{},"plot":null,"plotValues":{},"preparation":null,"second":null,"size":null,"split":null}', info = x )
 })
 
 
@@ -2047,5 +2047,5 @@ test_that("a model of no columns is a choice beside the columns, and a setting t
   analysis <- read_text(www("js", "pages", "analysis.js"))
   expect_match(analysis, "S.slowValue(c.p, S.valueOf(c.p, values))", fixed = TRUE)
   # And so does the message of a run stopped at the time limit.
-  expect_match(analysis, "change: err.status === 504 ? slowNote() : null", fixed = TRUE)
+  expect_match(analysis, "change: err.status === 504 ? [splitNote(), slowNote()]", fixed = TRUE)
 })

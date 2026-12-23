@@ -301,6 +301,17 @@ const editors = {
         onclick: e => { e.preventDefault(); e.stopPropagation(); if (has) env.palette(col); } }, icon('palette')));
   },
 
+  // Levels of the page's split to draw (`panels`): those the last run found,
+  // else the column's (`env.splitLevels`).
+  split_levels(p, env, value, emit, id) {
+    const el = picker({
+      id, multiple: true, placeholder: p.null ? noDot(p.null) : 'All',
+      options: (env.splitLevels || []).map(l => ({ value: l.name, label: l.name, note: l.note || null })),
+      value: [].concat(value === UNSET || value === null ? [] : value).map(String),
+      onchange: v => emit(v.length ? v : UNSET) });
+    return { inline: el, below: el.chips };
+  },
+
   // Several metadata columns. A default (from the roles) is shown; clearing
   // it sends none.
   columns(p, env, value, emit, id) {
