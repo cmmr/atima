@@ -444,7 +444,13 @@ plot_descriptions <- list(
       "Each line is a subject over the states[ of {states}][, colored by {groups}]: how it moves along one component of the",
       "model, chosen under Component. Lines that part ways mean subjects that change differently; a group whose lines rise while",
       "another's stay level is what to look for. Look at every component: they are not in order of importance, and none is the",
-      "first axis of the plot of the subjects.") ),
+      "first axis of the plot of the subjects."),
+    `test/null` = paste(
+      "The bars show PERMANOVA's pseudo-F of the distances between the samples' trajectories when whole subjects, each with all",
+      "of its samples, change places between the groups[ of {groups}] at random many times: what it looks like when there is no",
+      "real effect. The line marks the pseudo-F of your data, and the p-value is the share of exchanges that reach it. Few",
+      "subjects can change places in few ways, so with a handful no p-value can be small. The samples are never shuffled by",
+      "themselves: that finds differences between groups of subjects that are not there.") ),
 
   `response-curves` = list(
     `prc/prc` = paste(

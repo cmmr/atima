@@ -1082,7 +1082,7 @@ page_schema <- function (id, summary, state) {
   prep_state <- page_state(def, state)
   data       <- check_data(summary, prep_state, role_columns(def, state))
   # As the page opens: with no second project where it can do without one.
-  opens      <- second_def(def, isTRUE(second[['required']]))
+  opens      <- same_steps(second_def(def, isTRUE(second[['required']])), list(), wired)
   if (isTRUE(second[['required']])) data <- second_data(data)
   call_of    <- function (step) tryCatch(
     expr  = step_call(step, list(), wired, data, ctx, state),
@@ -1699,6 +1699,8 @@ page_request_setup <- function (id, request, summary, state) {
   made       <- role_columns(def, state)
   data       <- check_data(summary, prep_state, made)
   if (borrowed) data <- second_data(data)
+  wired      <- wired_defaults(def[['wired']], state)
+  def        <- same_steps(def, steps, wired)
 
   list(
     def         = def,
@@ -1707,7 +1709,7 @@ page_request_setup <- function (id, request, summary, state) {
     preparation = preparation,
     prep_state  = prep_state,
     ctx         = page_choice_context(def, summary, prep_state, preparation),
-    wired       = wired_defaults(def[['wired']], state),
+    wired       = wired,
     made        = made,
     plot        = request[['plot']],
     data        = data,
@@ -1866,6 +1868,9 @@ args_over <- function (...) {
 #' is the user's to set with the roles, not a setting of this call. When
 #' the user did not choose the method and the default is one the data rule
 #' out, the first the data allow is the default (`usable_default()`).
+#'
+#' (An argument that is another step's, `same_as()`, has its value here:
+#' `same_steps()`.)
 #'
 #' @param given  The arguments the user gave.
 #' @return `list(fn, own, sel, id, choice, args, given, shown, order, fixed,

@@ -133,9 +133,10 @@ test_that("Tensor factorization: the subjects as points, and their trajectories"
   # What is fitted to an ordination of samples is not offered on one of
   # subjects, nor the scalings mieco refuses it.
   plots <- stats::setNames(sch$plots, vapply(sch$plots, `[[`, "", "type"))
-  expect_identical(names(plots), c("scatter", "rank", "curve"))
+  expect_identical(names(plots), c("scatter", "rank", "curve", "null"))
+  expect_identical(vapply(sch$plots, `[[`, "", "step"), c("tensor", "tensor", "tensor", "test"))
   expect_false(any(c("contours", "arrows_rank", "scaling") %in% vapply(plots$scatter$params, `[[`, "", "name")))
-  axes <- Filter(function (q) q$name == "axes", plots$curve$params)[[1]]
+  axes <- Filter(function (q) q$name == "axes", Filter(function (q) q$type == "curve", sch$plots)[[1]]$params)[[1]]
   expect_identical(axes[c("label", "default", "tier")], list(label = "Component", default = 1L, tier = "main"))
 
   body <- expect_page_works(op, "tensor-factorization")
@@ -167,4 +168,51 @@ test_that("Tensor factorization: the subjects as points, and their trajectories"
   # It needs no role: the controls ask for both columns.
   r5_set_state(op, list(confirmed = TRUE, roles = json_empty()))
   expect_identical(vapply(r5_run(op, "tensor-factorization")$needs, `[[`, "", "param"), c("subjects", "states"))
+})
+
+
+test_that("Tensor factorization: a test of groups of subjects exchanges whole subjects, never samples", {
+
+  op <- local_r5_project(roles = list(subject = "Subject", time = "Day", group = list("Arm")))
+
+  # Neither the subjects it exchanges nor another way to permute is a choice.
+  test <- page_schema_of(op, "tensor-factorization")$steps[[2]]
+  expect_identical(test[c("name", "optional", "on")], list(name = "test", optional = TRUE, on = FALSE))
+  expect_identical(vapply(test$params, `[[`, "", "name"), c("groups", "pairwise", "p_adjust", "permutations", "seed"))
+  resp <- op$post("/api/page/run", list(page = "tensor-factorization", request = list(steps = list(test = list(plots = "Day")))))
+  expect_identical(resp$status, 400L)
+  expect_match(response_json(resp)$error$message, "`plots` is not an argument this page offers", fixed = TRUE)
+
+  # Subjects of other sizes than the rest stay where they are, which it says.
+  req  <- function (...) list(steps = list(...), plot = list(step = "test"))
+  body <- expect_page_works(op, "tensor-factorization", req(test = list(pairwise = TRUE)))
+  expect_identical(body$plot, list(step = "test", type = "null"))
+  expect_match(body$code, "permanova(attr(tensor, \"dm\"),", fixed = TRUE)
+  expect_match(body$code, "plots = \"Subject\"", fixed = TRUE)
+  expect_match(unlist(body$warnings), "The 'Subjects' differ in their numbers of samples, and only those with the same number change places (1 of 10 can't)", fixed = TRUE, all = FALSE)
+  mine <- Filter(function (t) t$step == "test", body$tables)
+  expect_identical(sub("^.*: ", "", vapply(mine, `[[`, "", "title")), c("test", "pairwise"))
+
+  # It is the test of permanova() itself, of the distances the result carries.
+  ran <- r5_eval_code(op, body$code)
+  expect_identical(ran$test$permutation, "whole plots")
+  expect_equal(r5_rows(mine[[1]])$p_value, ran$test$p_value)
+
+  # The subjects are those the model was made of, whatever the role says.
+  body <- r5_run(op, "tensor-factorization", req(tensor = list(subjects = "Sex"), test = list(groups = "Arm")))
+  expect_match(body$needs[[1]]$message, "changes within", fixed = TRUE)
+  r5_set_state(op, list(confirmed = TRUE, roles = json_empty()))
+  body <- r5_run(op, "tensor-factorization", req(tensor = list(subjects = "Subject", states = "Day"), test = list(groups = "Arm")))
+  expect_null(body$needs)
+  expect_match(body$code, "plots = \"Subject\"", fixed = TRUE)
+  expect_setequal(vapply(r5_run(op, "tensor-factorization", req(test = list(groups = "Arm")))$needs, `[[`, "", "param"), c("subjects", "states"))
+
+  # What changes within the subjects is not theirs to test: mieco would give
+  # a p-value that means nothing.
+  need <- r5_run(op, "tensor-factorization", req(tensor = list(subjects = "Subject", states = "Day"), test = list(groups = "Day")))$needs[[1]]
+  expect_identical(need[c("step", "param")], list(step = "test", param = "groups"))
+  expect_match(need$message, "'Day' changes within 10 of the 10 subjects", fixed = TRUE)
+  # Nor is anything run without the subjects.
+  step <- page_def("tensor-factorization")$chain$test
+  expect_match(plots_need(step, list(groups = "Arm"), data.frame(Arm = "a"))$message, "none are named", fixed = TRUE)
 })

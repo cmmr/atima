@@ -65,6 +65,10 @@ page_areas <- list(
 #'                  `dm = "dist"` gives the result of step `dist` as `dm`.
 #'                  An argument for a count table that is not named here is
 #'                  the prepared table.
+#' @param input_attrs  Of those, the ones that are an attribute of the other
+#'                  step's result rather than the result itself, by argument:
+#'                  the attribute's name (`c(dm = "dm")`, the distances
+#'                  between the samples that a `ctf()` carries).
 #' @param optional  Can the user leave the step out? Only a step that no
 #'                  other step needs may be.
 #' @param defaults  Values atima starts the step's controls with, such as
@@ -74,7 +78,7 @@ page_areas <- list(
 #'                  it never offers, `page_hidden`).
 #'                  A value may be a `role()`: the column(s) of the
 #'                  project's roles, for an argument only R can give (such
-#'                  as `space`).
+#'                  as `space`); or `same_as()`: another step's argument.
 #' @param on        For an optional step: is it switched on when the page
 #'                  opens?
 #' @param title     What the step is called above its controls, and what its
@@ -169,7 +173,7 @@ page_areas <- list(
 #' method chosen decides the function that runs, the controls of its own
 #' (`methods` in the schema) and the plots its result can have.
 #' @noRd
-step <- function (fn, ..., optional = FALSE, defaults = list(), fixed = list(), hide = character(0), on = FALSE,
+step <- function (fn, ..., input_attrs = character(0), optional = FALSE, defaults = list(), fixed = list(), hide = character(0), on = FALSE,
                   title = NULL, needs = page_needs(), only = NULL, labels = list(), tips = list(), omit = character(0),
                   table = NULL, attrs = NULL, columns = list(), without = list(), second = list(), slow = NULL, random = NULL, table_by = list(),
                   unavailable = NULL, defaults_from = NULL) {
@@ -184,6 +188,7 @@ step <- function (fn, ..., optional = FALSE, defaults = list(), fixed = list(), 
   stopifnot(is.list(table_by), all(vapply(table_by, is.character, logical(1))))
   stopifnot(is.list(second), length(second) == 0 || (all(unlist(second) %in% c("table", "pair")) &&
     all(names(second) %in% names(formals(getExportedValue("mieco", fn[[1]]))))))
+  stopifnot(all(names(input_attrs) %in% names(list(...))))
   stopifnot(is.null(unavailable) || is.function(unavailable), is.null(defaults_from) || inherits(defaults_from, "page_from_result"))
   if (length(fn) > 1) {
     sels <- lapply(fn, selector_of)
@@ -194,6 +199,7 @@ step <- function (fn, ..., optional = FALSE, defaults = list(), fixed = list(), 
   structure(class = "page_step", list(
     fn       = fn,
     inputs   = list(...),
+    input_attrs = input_attrs,
     optional = isTRUE(optional),
     on       = isTRUE(on),
     defaults = defaults,
@@ -258,14 +264,47 @@ page_hidden <- c("margin")
 #'               `"values"`: the role's values, and `NA` for every other
 #'               sample (`source_group`, the source environments of
 #'               `sourcetracker()`).
+#' @param only   The methods, by id, whose argument has this default, where
+#'               it would change what the others of a step's do (a t-test
+#'               given `subjects` is a paired one): `NULL`, every method.
 #' @noRd
-role <- function (name, class = NULL, all = FALSE, made = NULL, fallback = FALSE) {
+role <- function (name, class = NULL, all = FALSE, made = NULL, fallback = FALSE, only = NULL) {
   stopifnot(is.character(name), length(name) >= 1, all(name %in% state_roles))
   stopifnot(is.null(class) || is_one_of(class, c("categorical", "numeric")), !(isTRUE(all) && length(name) > 1))
   stopifnot(is.null(made) || (is_one_of(made, c("flag", "values")) && length(name) == 1 &&
     name %in% state_roles_levels && is.null(class) && !isTRUE(all)))
   stopifnot(!isTRUE(fallback) || (!is.null(class) && length(name) == 1 && !isTRUE(all)))
-  structure(list(role = name, class = class, all = isTRUE(all), made = made, fallback = isTRUE(fallback)), class = "page_role")
+  structure(list(role = name, class = class, all = isTRUE(all), made = made, fallback = isTRUE(fallback), only = only), class = "page_role")
+}
+
+
+#' An argument that is always another step's (`step(fixed)`), as the request
+#' gives that one, or its default: the subjects a test permutes are those
+#' the ordination it tests was made of.
+#' @param step  The other step's name.
+#' @param arg   Its argument.
+#' @noRd
+same_as <- function (step, arg) {
+  stopifnot(is_scalar_character(step), is_scalar_character(arg))
+  structure(list(step = step, arg = arg), class = "page_same_as")
+}
+
+
+#' A page with the arguments that are other steps' (`same_as()`) as they are
+#' for a request.
+#' @param steps  The request's steps, as sent.
+#' @param wired  The page's defaults from the roles.
+#' @noRd
+same_steps <- function (def, steps, wired) {
+  for (name in names(def[['chain']])) for (arg in names(def[['chain']][[name]][['fixed']])) {
+    of <- def[['chain']][[name]][['fixed']][[arg]]
+    if (!inherits(of, "page_same_as")) next
+    given <- if (is.list(steps[[of[['step']]]])) steps[[of[['step']]]] else list()
+    value <- if (of[['arg']] %in% names(given)) given[[of[['arg']]]]
+             else args_over(def[['chain']][[of[['step']]]][['defaults']], wired)[[of[['arg']]]]
+    def[['chain']][[name]][['fixed']][arg] <- list(value)
+  }
+  def
 }
 
 

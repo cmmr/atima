@@ -157,6 +157,11 @@ work_page_run <- function (ctx, file, out_dir, page, def, request, state, image,
 
     for (arg in names(from)) {
       call_args[[arg]]      <- results[[from[[arg]]]]
+      # An attribute of the other step's result (`step(input_attrs)`).
+      if (arg %in% names(of <- def[['chain']][[name]][['input_attrs']])) {
+        call_args[[arg]] <- attr(call_args[[arg]], of[[arg]], exact = TRUE)
+        from[[arg]]      <- structure(from[[arg]], of = of[[arg]])
+      }
       in_keys               <- c(in_keys, keys[[from[[arg]]]])
       inputs[[name]][[arg]] <- from[[arg]]
     }
@@ -201,6 +206,10 @@ work_page_run <- function (ctx, file, out_dir, page, def, request, state, image,
 
     # Roles that leave no source or no sink to trace (`R/result-notes.R`).
     if (!is.null(need <- sources_need(def[['chain']][[name]], call_args, biom$metadata)))
+      stop(needs_condition(list(need_entry(def, name, need))))
+
+    # A test of whole subjects of a variable that changes within them.
+    if (!is.null(need <- plots_need(def[['chain']][[name]], call_args, biom$metadata)))
       stop(needs_condition(list(need_entry(def, name, need))))
 
     # The call judged again with the data it is given: what the settings
