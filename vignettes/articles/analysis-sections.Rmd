@@ -58,7 +58,8 @@ samples alike (Procrustes, with its permutation test).
 **Diff. abundance**: which taxa differ between groups. The tests (Test;
 corncob also tests whether a taxon is more variable in one group, and
 radEmu how much more each taxon changes than the typical one, with tests
-that hold in small studies but are slow with many taxa),
+that hold in small studies but are slow with many taxa; it tests the groups,
+and its figures of a covariate show estimates only),
 which results hold when a test's settings that have no single right value
 are varied (Sensitivity), and
 ratios of taxa, which do not depend on the total (Log ratios).
@@ -69,7 +70,8 @@ volatility), how groups diverge over time (Response curves), a map of the
 subjects themselves and the path of each over time (Subjects over time,
 by compositional tensor factorization, CTF, with a test of whether groups
 of subjects differ, which never takes the samples of one subject for
-separate subjects), and how far
+separate subjects, and so tests only what is the same in all of a subject's
+samples, such as their treatment), and how far
 each sample's community is from those of a control group (Dysbiosis
 score). The volatility pages need the Subject and Time roles; Response
 curves need Time and Sample groups; Subjects over time takes any two
@@ -132,7 +134,8 @@ too few samples or only one of the groups, has a panel too, which says why.
   time.
 - **P-values adjusted** says what the correction for testing many times
   spans: every level together (the default), or each level by itself, as if
-  each were a study of its own.
+  each were a study of its own. A method that can only do the second, such as
+  a correlogram while Progressive is on, has the choice disabled, and says why.
 - **Levels shown**, among the figure's own controls, picks the panels. Twelve
   are drawn at most, unless you ask for more. A figure with many panels is
   taller than its box, which then scrolls; a size you set yourself is kept.

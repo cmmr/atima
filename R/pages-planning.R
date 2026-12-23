@@ -25,8 +25,5 @@ pages_planning <- function () list(
       composition = step("composition_power", optional = TRUE, title = "Power of a composition test") ),
     result = "power",
     draw   = c("power", "permanova", "composition"),
-    # Split, each level has the study sizes its own effect calls for: tens for
-    # one, thousands for another, which on one axis would hide the first.
-    plot_defaults = list(`power/curve` = list(shared_axes = "y")),
     wired  = list(groups = role("group")),
     aspect = 1.4 ) )

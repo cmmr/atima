@@ -85,24 +85,43 @@ sources_need <- function (step, args, metadata) {
 }
 
 
-#' What must change before whole subjects can be permuted
-#' (`permanova(plots = )`): a variable that changes within them is not one of
-#' the subjects, and the test would answer another question (mieco runs it,
-#' and gives a p-value that means nothing).
+#' What must change before whole subjects can be permuted (a step whose
+#' `plots` are another's subjects, `same_as()`): the subjects. Never without
+#' them: samples permuted freely find differences between groups of subjects
+#' that are not there. (A variable that changes within them is mieco's to
+#' refuse: `plots_words()`.)
 #' @return A need, as `sources_need()`'s, or `NULL`.
 #' @noRd
 plots_need <- function (step, args, metadata) {
   if (!"plots" %in% names(step[['fixed']])) return (NULL)
-  subject <- if (is_scalar_character(args[['plots']]))  metadata[[args[['plots']]]]
-  x       <- if (is_scalar_character(args[['groups']])) metadata[[args[['groups']]]]
-  # Never without the subjects: samples permuted freely find differences
-  # between groups of subjects that are not there.
-  if (is.null(subject)) return (list(param = NULL, message = "The test exchanges whole subjects, and none are named. Choose the column of the subjects"))
-  if (is.null(x)) return (NULL)
-  has <- !is.na(x) & !is.na(subject)
-  n   <- vapply(split(as.character(x[has]), as.character(subject[has])), function (v) length(unique(v)), 0L)
-  if (!any(n > 1)) return (NULL)
-  list(param = "groups", message = sprintf(
-    "The test exchanges whole subjects, and '%s' changes within %d of the %d subjects: it can only test what is the same in all of a subject's samples. Choose a variable of the subjects, such as their treatment",
-    args[['groups']], sum(n > 1), length(n) ))
+  if (is_scalar_character(args[['plots']]) && args[['plots']] %in% names(metadata)) return (NULL)
+  list(param = NULL, message = "The test exchanges whole subjects, and none are named. Choose the column of the subjects")
+}
+
+
+#' mieco's refusal to test a variable that changes within the samples that
+#' are exchanged together (its condition `constant_within`), with the ways out
+#' that the page has: any other message as it is.
+#' @param msg   The message, without its full stop.
+#' @param step  The step (`step()`).
+#' @param fns   The function that runs and that of its method, for the
+#'              controls' labels.
+#' @noRd
+plots_words <- function (msg, step, fns) {
+  if (!grepl("must (be|test what is) the same in all the samples of each of ", msg)) return (msg)
+  # (When the rule holds is in the sentence already, and it is of calls that
+  # are not split, which the page's box says.)
+  msg <- sub(" when [^:]* is given( and [^:]* is not given)?: ", ": ", msg)
+  if ("plots" %in% names(step[['fixed']]))
+    return (paste0(msg, ". The test exchanges whole subjects, so choose a variable of theirs, such as their treatment"))
+  labels <- step_labels(step, fns)
+  label  <- function (arg) { l <- labels[[arg]]; if (is.list(l)) l[['label']] else l }
+  # A treatment over time is of the whole plot, by the method's design.
+  if (!is.null(label("treatment")))
+    return (paste0(msg, ". Give all the samples of one the same value, those taken before the treatment too"))
+  # (mieco ends with the two columns: "Day" changes within "Subject".)
+  named <- regmatches(msg, regexec("\"([^\"]*)\" changes within \"([^\"]*)\"$", msg))[[1]]
+  if (is.null(label("strata")) || length(named) != 3) return (msg)
+  paste0(msg, sprintf(". To test it, choose \"%s\" under %s instead of %s", named[[3]], label("strata"), label("plots")),
+         if (!is.null(label("given"))) sprintf("; to only allow for it, put \"%s\" under %s", named[[2]], label("given")))
 }

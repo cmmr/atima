@@ -112,6 +112,19 @@ score_tests_groups <- function (args, shown, given) {
 }
 
 
+#' What mieco says of a figure of p-values (a volcano) of a covariate that
+#' was not score-tested, in words for the page: mieco's way out is an argument
+#' that the page sets itself (`score_tests_groups()`).
+#' @param msg  Any error of a figure.
+#' @noRd
+score_tests_words <- function (msg) {
+  if (!grepl("was not tested, so it has no p-values to plot", msg, fixed = TRUE)) return (msg)
+  msg <- sub("^`covariate` ", "", msg)
+  msg <- sub("; `score_tests` asked for (.*?) only[.]", ": the score tests were of \\1 only.", msg, perl = TRUE)
+  sub("To test it, run `rademu\\(\\)`.*?for every covariate[.]", "To test it, choose its column under Groups, turn off Score tests, or give the model under Model, which tests every term.", msg, perl = TRUE)
+}
+
+
 #' The columns a model names: of a formula as text, or of one built from
 #' parts (`list(terms, random)`); none when it cannot be read.
 #' @noRd

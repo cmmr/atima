@@ -409,6 +409,15 @@ test_that("mieco is told only what the main process knows exactly of the prepara
   # Rarefied to a depth some samples lack: not how many samples or features
   # are left, nor how many in each level; the levels rarefying keeps.
   depth    <- sort(unlist(summary$depths))[[3]]
+  # What is the same within each value of a column: known of every sample,
+  # and not when some are left out, among which more may be.
+  twice   <- summary
+  twice$fields <- lapply(twice$fields, function (f) { if (f$name == "Sex") f$constant <- list("Age"); f })
+  expect_identical(check_data(twice, hmp50_state(twice, preparation = list(depth = list(route = "as_is"))))$columns$Sex$constant, "Age")
+  expect_identical(check_data(twice, hmp50_state(twice, preparation = list(depth = list(route = "as_is"))), list(is_control = list(made = "flag")))$columns$Sex$constant, c("Age", "is_control"))
+  expect_null(check_data(twice, hmp50_state(twice, preparation = list(samples = list(`Body Site` = list("Stool")), depth = list(route = "as_is"))))$columns$Sex$constant)
+  expect_false("constant" %in% names(second_data(check_data(twice, hmp50_state(twice)))$columns$Sex))
+
   rarefied <- check_data(summary, hmp50_state(summary, preparation = list(depth = list(route = "rarefy", depth = depth))))
   expect_null(rarefied$n_samples)
   expect_null(rarefied$features)

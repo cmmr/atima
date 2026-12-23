@@ -225,3 +225,36 @@ test_that("what the page asks for and why a choice is ruled out are in the contr
   expect_gte(length(said), 6L)
   for (text in said) expect_no_match(text, "`", fixed = TRUE, info = text)
 })
+
+
+test_that("a need of the figure points at the figure's own box, with the result's choices to choose from", {
+  src <- paste(readLines(system.file("www", "js", "pages", "analysis.js", package = "atima")), collapse = "\n")
+  expect_match(src, "n.step === 'plot' ? '.plot' : n.step", fixed = TRUE)
+  expect_match(src, "sayChoices(resp.choices); showNeeds(resp.needs)", fixed = TRUE)
+  # Said only when there are any.
+  REQ <- new.env()
+  expect_null(needs_response(REQ, list(), "As uploaded.", choices = list())$choices)
+  expect_identical(needs_response(REQ, list(), "As uploaded.", choices = list(test = list(covariate = "Age")))$choices$test$covariate, "Age")
+})
+
+
+test_that("what is the same within each value of a column is known of every project, and quickly of wide ones", {
+
+  md <- data.frame(.sample = letters[1:8], Subject = rep(c("P1", "P2"), each = 4), Day = rep(1:4, 2), Arm = rep(c("a", "b"), each = 4), Weight = 1:8 + 0.5)
+  expect_identical(constant_fields(md)$Subject, "Arm")
+  expect_identical(constant_fields(md)$Day, character(0))
+  expect_null(constant_fields(md)$Weight)   # a measurement
+  # Not worked out of every pair of very many columns.
+  local_mocked_bindings(constant_most = 10)
+  expect_null(constant_fields(md))
+
+  # The worker looks at the columns that the request names, of any kind.
+  request <- list(steps = list(test = list(args = list(groups = "Arm", formula = "~ `Body Site` + log(Age)", given = c("Sex", "BMI"), permutations = 99L))),
+                  plot = list(args = list(groups = "Day")), split = list(by = "Site"))
+  expect_true(all(c("Arm", "Body Site", "Age", "Sex", "BMI", "Day", "Site") %in% request_columns(request)))
+  known <- prepared_data(rbiom::hmp50, rbiom::hmp50, request = list(steps = list(test = list(args = list(groups = "Sex")))))
+  every <- prepared_data(rbiom::hmp50, rbiom::hmp50)
+  expect_setequal(names(known$columns), names(every$columns))
+  expect_identical(known$columns$Age[c("class", "n_distinct")], every$columns$Age[c("class", "n_distinct")])
+  expect_identical(known[c("n_samples", "features", "tree")], every[c("n_samples", "features", "tree")])
+})

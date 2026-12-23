@@ -75,6 +75,11 @@ test_that("p-values of 0 that are only below a bound say so, wherever the table 
   # `result_frame()` is what the browser, the downloads and the Report table.
   x <- mieco::alpha_clme(stats::setNames(c(1:4, 11:14, 21:24) + 0.5, letters[1:12]), groups = rep(1:3, each = 4), n_bootstraps = 100)
   expect_identical(result_frame(x)$p_value, "< 0.01")
+  counts <- matrix(rep(c(40, 60, 55, 45, 80, 20), 15) + 1:90, 30, dimnames = list(paste0("s", 1:30), c("a", "b", "c")))
+  counts[21:30, 1] <- counts[21:30, 1] * 40
+  trend  <- suppressWarnings(mieco::ancombc_trend(mieco::ancombc2(counts, groups = rep(c("1", "2", "3"), each = 10)), n_bootstraps = 100))
+  expect_true("< 0.01" %in% result_frame(trend)$p_value)
+  expect_false(any(grepl("_bound$", names(result_frame(trend)))))
   step <- step("alpha_test", table_by = clme_tables)
   frames <- step_frames(step, x, "CLME")
   expect_match(frames[[3]]$df$p_value, "^< 0.01$")

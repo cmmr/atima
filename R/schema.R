@@ -252,6 +252,8 @@ mieco_labels_of <- function (fns, labels = list(), params = NULL) {
     name  <- p[['name']]
     label <- labels[[name]] %||% param_label(name, fn)
     words <- p[['choices']]
+    # (The page's own box: `R/split.R`.)
+    if (identical(name, "split_adjust")) return (list(label = label, choices = split_scopes))
     if (identical(p[['type']], "choice") && length(words) > 0 && all(vapply(words, function (w) is_scalar_character(w), logical(1)))) {
       words <- as.character(unlist(words))
       return (list(label = label, choices = stats::setNames(words, words)))
@@ -1378,6 +1380,9 @@ page_preparation <- function (def, state, override = NULL) {
 #'  * the samples of each level and those without a value (`n`,
 #'    `n_missing`), and a numeric column's distinct values (`n_distinct`):
 #'    when no sample is left out but by this column (`kept_counts()`);
+#'  * the columns that are the same in all the samples of each of a column's
+#'    values (`constant`: each subject's treatment), when every sample is
+#'    kept: among fewer samples, more columns may be;
 #'  * the number of samples: when that is known of the column they are
 #'    chosen by, or no sample is left out;
 #'  * the features and their number: when no sample is left out and the
@@ -1411,7 +1416,11 @@ check_data <- function (summary, state, made = list()) {
     columns[[name]] <- c(
       list(class = class),
       if (!is.null(lev)) list(levels = lev),
-      if (identical(class, f[['class']])) kept_counts(name, f, state, kept) )
+      if (identical(class, f[['class']])) kept_counts(name, f, state, kept),
+      # (Whether a column a page makes is one of them is not known: it is
+      # taken for one, as mieco takes what it is not told of to hold.)
+      if (isTRUE(kept[['known']]) && length(kept[['by']]) == 0 && !is.null(f[['constant']]))
+        list(constant = c(as.character(unlist(f[['constant']])), names(made))) )
   }
   for (name in names(made))
     columns[[name]] <- list(class = "categorical", levels = if (identical(made[[name]][['made']], "flag")) c("FALSE", "TRUE") else made[[name]][['levels']])
@@ -1825,7 +1834,7 @@ request_step_args <- function (step, name, given) {
 #' browser leaves it out of a run (`stepArgs()` in `js/schema.js`).
 #'
 #' @param id, request, summary, state  As for `check_page_request()`.
-#' @return `list(steps, plot, needs)`: `steps`, by name, for each step that
+#' @return `list(steps, plot, needs, split)`: `steps`, by name, for each step that
 #'         is on, `list(method, params, choices)`: the method that runs
 #'         (`NULL` without a selector), each control's `list(active, why,
 #'         required)` by argument, and by control, then by choice, why it
@@ -1834,7 +1843,9 @@ request_step_args <- function (step, name, given) {
 #'         other settings (`ruled_choices()`); `plot`, `list(step, type,
 #'         params, choices)` for the plot asked for (or the result's
 #'         default), or `NULL`; `needs`, what the settings still need, as a run answers
-#'         it (`need_entry()`), for the steps the page runs.
+#'         it (`need_entry()`), for the steps the page runs; `split`, of a
+#'         page that is split, the tests it shows that adjust within each level
+#'         whatever is asked (`split_own_adjust()`), or `NULL`.
 #' @noRd
 page_resolve <- function (id, request, summary, state) {
 
@@ -1896,7 +1907,8 @@ page_resolve <- function (id, request, summary, state) {
   if (length(needs) == 0 && !is.null(none <- split_none_need(x[['split']], calls[intersect(needed, names(calls))])))
     needs <- list(need_entry(def, def[['result']], none))
 
-  list(steps = out, plot = plot, needs = needs_once(needs_no_metadata(needs, x[['data']])))
+  list(steps = out, plot = plot, needs = needs_once(needs_no_metadata(needs, x[['data']])),
+       split = split_own_adjust(def, calls[intersect(intersect(needed, names(calls)), def[['draw']])]))
 }
 
 
@@ -2184,7 +2196,7 @@ step_call <- function (step, given, wired, data, ctx, state = list()) {
     disabled = disabled,
     withhold = union(withhold, split_only_data(own, split)),
     wired_here = wired_here,
-    split    = split_covariate(split, roles, given, method[['choice']][['design']]),
+    split    = split_ruled(split_covariate(split, roles, given, method[['choice']][['design']]), resolved),
     unavailable = if (!is.null(method) && is.function(step[['unavailable']])) step[['unavailable']](method[['choice']]) )
 }
 
@@ -2267,7 +2279,7 @@ step_needs <- function (step, call) {
       list(param = arg, message = NULL, fns = c(call[['fn']], own),
            why = if (arg %in% of_own || (arg == "groups" && design %in% c("groups", "model"))) need_why(step, own))
     else
-      list(param = arg, message = sub("[.]$", "", p[['message']]))
+      list(param = arg, message = plots_words(sub("[.]$", "", p[['message']]), step, c(call[['fn']], own)))
 
     if (!any(vapply(out, function (n) identical(n[c("param", "message")], need[c("param", "message")]), logical(1))))
       out[[length(out) + 1L]] <- need

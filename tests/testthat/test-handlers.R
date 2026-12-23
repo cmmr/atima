@@ -65,6 +65,10 @@ test_that("a project summary is computed once and then served from memory", {
   expect_identical(sum(unlist(s$BIOM$fields[[5]]$n)), s$BIOM$n_samples)
   expect_identical(c(s$BIOM$fields[[5]]$n_missing, s$BIOM$fields[[2]]$n_missing), c(0L, 0L))
   expect_gt(s$BIOM$fields[[2]]$n_distinct, 1L)
+  # The fields that are the same in all the samples of each value: none here,
+  # and nothing is said of a field without repeated values.
+  expect_identical(s$BIOM$fields[[5]]$constant, list())
+  expect_null(s$BIOM$fields[[1]]$constant)
   expect_identical(unlist(s$BIOM$ranks), c(".otu", "Kingdom", "Phylum", "Class", "Order", "Family", "Genus"))
   expect_true("Firmicutes" %in% unlist(s$BIOM$taxa$Phylum))
 

@@ -827,12 +827,17 @@ test_that("Test: radEmu tests the groups, by subject, with the covariates adjust
   expect_true(any(!is.na(rows$p_value[rows$covariate == "Armtreated"])))
   expect_true(all(is.finite(rows$estimate[rows$covariate == "Age"])))
   expect_true(any(grepl("^Clausen", body$methods$references)))
-  # A plot of one would show nothing, or that nothing differs: what to change.
-  for (type in c("volcano", "forest")) {
-    need <- run(plot = list(type = type, args = list(covariate = "Age")))$needs[[1]]
-    expect_identical(need[c("step", "param")], list(step = "plot", param = "covariate"))
-    expect_match(need$message, "'Age' was adjusted for and not tested", fixed = TRUE)
-  }
+  # The figures of one show its estimates, and say so; a volcano, which needs
+  # p-values, is refused by mieco: what to change on this page.
+  for (type in c("forest", "ma", "rank")) expect_null(run(plot = list(type = type, args = list(covariate = "Age")))$needs)
+  need <- run(plot = list(type = "volcano", args = list(covariate = "Age")))$needs[[1]]
+  expect_identical(need[c("step", "param")], list(step = "plot", param = "covariate"))
+  expect_match(need$message, "\"Age\" was not tested, so it has no p-values to plot: the score tests were of 'Armtreated' only. To test it, choose its column under Groups", fixed = TRUE)
+  expect_no_match(need$message, "rademu()", fixed = TRUE)
+  # The answer has the covariates to choose from, though nothing was drawn.
+  expect_identical(unlist(run(plot = list(type = "volcano", args = list(covariate = "Age")))$choices$test$covariate), c("Armtreated", "Age", "SexMale"))
+  # The covariate drawn when none is chosen is the one tested.
+  expect_null(run(plot = list(type = "volcano"))$needs)
 
   # Off: Wald tests, of every covariate.
   body <- run(score_tests = FALSE, plot = list(type = "volcano", args = list(covariate = "Age")))
@@ -862,4 +867,5 @@ test_that("Test: radEmu tests the groups, by subject, with the covariates adjust
   expect_true("constraint_param" %in% rows$parameter)
   need <- r5_run(op, "sensitivity", list(steps = list(sensitivity = list(test = "rademu")), plot = list(type = "curve", args = list(covariate = "Age"))))$needs[[1]]
   expect_identical(need$param, "covariate")
+  expect_match(need$message, "'Age' was adjusted for and not tested", fixed = TRUE)
 })

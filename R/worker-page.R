@@ -49,8 +49,9 @@
 #'         prep_warnings, preparation, data)`; `prep_warnings`, what the
 #'         preparation says (`prepare_table()`), apart from the rest; `data` is the summary, when it was made
 #'         here, and then `visit` too (`visit_settings()`). Or `list(needs,
-#'         preparation, data)` when the controls are not yet enough to make
-#'         the figure (`R/needs.R`).
+#'         choices, preparation, data)` when the controls are not yet enough to
+#'         make the figure (`R/needs.R`); `choices`, what its controls offer of
+#'         the results, when it was only the figure (`needs_response()`).
 #' @noRd
 work_page <- function (ctx, file, out_dir, page, request, state, image, checked = TRUE, code_file = "full.hdf5", full = FALSE, second = NULL) {
 
@@ -72,8 +73,12 @@ work_page <- function (ctx, file, out_dir, page, request, state, image, checked 
 
   # What the controls still need, found by the checks or by mieco when a
   # step or the plot ran (an input error): no figure, and no error.
+  # (`seen`: what the results made before it have to choose from, so that a
+  # need of the figure can be met: the covariates of a model.)
+  seen    <- new.env(parent = emptyenv())
   needing <- function (needs) list(
     needs       = needs,
+    choices     = seen[['choices']],
     preparation = page_preparation_text(def, state, request[['preparation']]),
     preparation_short = page_preparation_short(def, state, request[['preparation']]),
     data        = data )
@@ -84,7 +89,7 @@ work_page <- function (ctx, file, out_dir, page, request, state, image, checked 
   if (!is.null(request[['needs']])) return (needing(request[['needs']]))
 
   out <- tryCatch(
-    expr        = work_page_run(ctx, file, out_dir, page, def, request, state, image, code_file, data, full, second),
+    expr        = work_page_run(ctx, file, out_dir, page, def, request, state, image, code_file, data, full, second, seen),
     atima_needs = function (e) needing(lapply(e[['needs']], function (n)
       # (A drawing step's figure is made of the step's own controls.)
       if (is.null(n[['step']])) need_entry(def, if (draws_itself(def[['chain']][[def[['result']]]][['fn']])) def[['result']] else "plot", n) else n)) )
@@ -98,7 +103,7 @@ work_page <- function (ctx, file, out_dir, page, request, state, image, checked 
 
 #' The run itself, once the request is checked; see `work_page()`.
 #' @noRd
-work_page_run <- function (ctx, file, out_dir, page, def, request, state, image, code_file, data, full = FALSE, second = NULL) {
+work_page_run <- function (ctx, file, out_dir, page, def, request, state, image, code_file, data, full = FALSE, second = NULL, seen = new.env()) {
 
   asked    <- request
   prep     <- page_preparation(def, state, request[['preparation']])
@@ -127,13 +132,13 @@ work_page_run <- function (ctx, file, out_dir, page, def, request, state, image,
   # What the steps and the plot are given, as mieco judges data: the main
   # process judged the request by the project's summary (`check_data()`),
   # which does not know every sample the preparation keeps.
-  known <- prepared_data(counts, biom, prep[['rank']])
+  known <- prepared_data(counts, biom, prep[['rank']], request)
 
   # With a second project's table: what is known of it, and what the R code
   # calls the two tables.
   if (!is.null(second)) {
     other       <- prepared[['other']]
-    known_other <- prepared_data(second_table(other), other[['biom']], second[['prep']][['rank']])
+    known_other <- prepared_data(second_table(other), other[['biom']], second[['prep']][['rank']], request)
     vars        <- code_tables(prepared[['calls']], other[['calls']], request[['needed']])
   }
 
@@ -217,7 +222,7 @@ work_page_run <- function (ctx, file, out_dir, page, def, request, state, image,
     if (!is.null(need <- sources_need(def[['chain']][[name]], call_args, biom$metadata)))
       stop(needs_condition(list(need_entry(def, name, need))))
 
-    # A test of whole subjects of a variable that changes within them.
+    # A test of whole subjects, without them.
     if (!is.null(need <- plots_need(def[['chain']][[name]], call_args, biom$metadata)))
       stop(needs_condition(list(need_entry(def, name, need))))
 
@@ -264,6 +269,8 @@ work_page_run <- function (ctx, file, out_dir, page, def, request, state, image,
     c(list(step = unbox(name), title = unbox(titles[[name]]), types = types),
       if (!name %in% names(drawing)) list(choices = result_choices(results[[name]], types)) )
   })
+
+  seen[['choices']] <- stats::setNames(lapply(plots, function (p) p[['choices']] %||% structure(list(), names = character(0))), drawn)
 
   # The figure: the plot asked for, or the result's own first when the
   # result cannot have it (`result_plot()`). A drawing step's is drawn from
@@ -328,8 +335,8 @@ work_page_run <- function (ctx, file, out_dir, page, def, request, state, image,
     split_said(request[['split']], c(if (draws) list(drew), all_levels[intersect(drawn, names(all_levels))]), drawn, titles, request[['steps']],
                split_whole(def, drawn, request[['steps']]),
                split_first(plot, request[['steps']][[step]], if (draws) drew else all_levels[[step]]),
-               lapply(stats::setNames(nm = drawn), function (name) step_box_title(name, def[['chain']][[name]])),
-               !draws && split_shown(request[['steps']][[step]]) && split_one_figure(plot, request[['steps']][[step]]))
+               split_own_adjust(def, request[['steps']][drawn]),
+               !draws && split_shown(request[['steps']][[step]]) && split_one_figure(plot, request[['steps']][[step]], known))
   if (!is.null(said_split)) tables <- c(tables, list(table_json(said_split[['step']], said_split[['title']], said_split[['frame']])))
 
   # The contours' fit: how much of the column the surface explains.
@@ -421,11 +428,31 @@ work_page_run <- function (ctx, file, out_dir, page, def, request, state, image,
 #' @param rank    The rank the table was summed to, or `NULL`. With one,
 #'                the ranks that can group its features are the coarser
 #'                ones, as the main process says (`taxonomy_ranks()`).
+#' @param request The checked request. Which columns are the same within each
+#'                value of another (`constant`) is worked out only of those it
+#'                names: of every pair of 150 columns it takes ten seconds with
+#'                5,000 samples, on every run.
 #' @noRd
-prepared_data <- function (counts, biom, rank = NULL) {
-  out <- mieco_data(if (inherits(counts, "rbiom")) counts else unclass_counts(counts), biom)
+prepared_data <- function (counts, biom, rank = NULL, request = NULL) {
+  md    <- biom$metadata
+  names <- setdiff(colnames(md), ".sample")
+  used  <- if (is.null(request)) names else intersect(names, request_columns(request))
+  out   <- mieco_data(if (inherits(counts, "rbiom")) counts else unclass_counts(counts), md[c(".sample", used)])
+  out[['columns']] <- c(out[['columns']],
+    lapply(stats::setNames(nm = setdiff(names, used)), function (name) mieco_data(data = md[c(".sample", name)])[['columns']][[name]]))
   if (!is.null(rank)) out[['ranks']] <- taxonomy_ranks(biom$ranks, rank)
   out
+}
+
+
+#' The texts of a checked request that may name columns: every value of its
+#' steps' and its plot's arguments, the variables of a model among them, and
+#' the column it is split by.
+#' @noRd
+request_columns <- function (request) {
+  texts <- unlist(rapply(c(lapply(unname(request[['steps']]), `[[`, "args"), list(request[['plot']][['args']], request[['split']][['by']])),
+                         as.character, classes = c("character", "factor", "formula"), how = "unlist"), use.names = FALSE)
+  unique(c(texts, unlist(lapply(grep("~", texts, fixed = TRUE, value = TRUE), model_columns))))
 }
 
 
@@ -463,7 +490,7 @@ rejudge_step <- function (def, name, s, call_args, from, known, supplies = chara
   if (length(probs) == 0) return (invisible())
   shown <- c(step_shown(def[['chain']][[name]], s[['fn']], s[['own']]), split_params)
   stop(needs_condition(lapply(probs, function (p) need_entry(def, name, list(
-    param = if (isTRUE(p[['arg']] %in% shown)) p[['arg']], message = sub("[.]$", "", p[['message']]) )))))
+    param = if (isTRUE(p[['arg']] %in% shown)) p[['arg']], message = plots_words(sub("[.]$", "", p[['message']]), def[['chain']][[name]], c(s[['fn']], s[['own']])) )))))
 }
 
 
@@ -929,9 +956,10 @@ result_plot <- function (plot, result, fn) {
 #'
 #'  * The null distribution of a co-inertia analysis run without
 #'    permutations (`coinertia(permutations = 0)`).
-#'  * Any plot of a covariate that radEmu did not test, since only the groups
-#'    are (`score_tests_groups()`): a volcano would be empty, and the others
-#'    would say that no feature differs.
+#'  * A sensitivity analysis of a covariate that radEmu did not test, since
+#'    only the groups are (`score_tests_groups()`): its figures would say that
+#'    no feature is significant at any setting. (A figure of radEmu's own says
+#'    that the covariate was not tested, or is refused by mieco.)
 #'
 #' @param shown  The step's controls, so that the control to change is named
 #'               when it is one of them.
@@ -949,7 +977,7 @@ plot_need <- function (plot, result, shown = character(0)) {
       "Use more features: a finer rank, or a looser filter of the taxa, in the Preparation") ))
 
   covariate <- plot[['args']][['covariate']]
-  if (is_scalar_character(covariate) && identical(attr(result, "method", exact = TRUE), "rademu") && is.data.frame(result)) {
+  if (is_scalar_character(covariate) && "da_sensitivity" %in% kinds && identical(attr(result, "method", exact = TRUE), "rademu") && is.data.frame(result)) {
     p <- result[['p_adjusted']][result[['covariate']] == covariate]
     if (length(p) > 0 && all(is.na(p)) && !all(is.na(result[['p_adjusted']])))
       return (list(of = "plot", param = "covariate", message = sprintf(
@@ -1143,7 +1171,7 @@ draw_page_plot <- function (out_dir, key, result, plot, biom, image, cache = NUL
   if (!is.null(out[['error']])) {
     unlink(path)
     if (isTRUE(out[['input']]))
-      stop(needs_condition(list(list(param = if (isTRUE(out[['arg']] %in% c(names(plot[['args']]), plot_shown(plot)))) out[['arg']], message = out[['error']]))))
+      stop(needs_condition(list(list(param = if (isTRUE(out[['arg']] %in% c(names(plot[['args']]), plot_shown(plot)))) out[['arg']], message = score_tests_words(out[['error']])))))
     stop_user("The plot could not be drawn: ", out[['error']])
   }
 

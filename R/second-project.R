@@ -261,7 +261,7 @@ second_data <- function (data, alone = FALSE) {
   data <- data[setdiff(names(data), c("n_samples", "n_features", "features", if (alone) c("values", "tree", "ranks")))]
   # Named even when empty, as `check_data()` has them.
   data[['columns']] <- structure(
-    lapply(data[['columns']], function (col) col[setdiff(names(col), c("levels", "n", "n_missing", "n_distinct"))]),
+    lapply(data[['columns']], function (col) col[setdiff(names(col), c("levels", "n", "n_missing", "n_distinct", "constant"))]),
     names = names(data[['columns']]) %||% character(0) )
   for (a in setdiff(names(kept), "names")) attr(data, a) <- kept[[a]]
   data

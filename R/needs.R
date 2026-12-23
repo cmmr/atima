@@ -23,7 +23,8 @@
 # `work_page()`.
 #
 # The answer is a 200 with `needs`, a list of `list(step, param, label,
-# box, message)` (REVAMP.md, "R6 notes").
+# box, message)` (REVAMP.md, "R6 notes"), and with what the results made
+# have for the figure's controls to offer (`choices`), when they were made.
 #______________________________________________________________________________
 
 
@@ -115,6 +116,8 @@ need_entry <- function (def, name, need) {
   box   <- if (identical(name, "plot")) "Figure" else step_box_title(name, step)
   msg   <- need[['message']]
   if (!is.null(msg)) msg <- need_labelled(def, name, msg, need[['fns']])
+  # (A figure's own control, which no step has.)
+  if (!is.null(msg) && !is.null(param) && identical(name, "plot")) msg <- gsub(sprintf("`%s`", param), sprintf("'%s'", label), msg, fixed = TRUE)
 
   if (is.null(msg)) {
     why   <- need[['why']]
