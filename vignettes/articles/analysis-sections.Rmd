@@ -117,8 +117,10 @@ counts rather than relative abundances).
 ## The same analysis in each body site, sex or time point
 
 Pages whose analysis can be split have a box **Split** at the top of their
-controls: among them Compare, Ordination, What explains it, Stacked bars,
-and the tests of Core features and of the Dysbiosis score. Choose a column
+controls: Rarefaction; Stacked bars, Heat map and Core features; both pages of
+Alpha diversity; most of Beta diversity; the test of Diff. abundance;
+Volatility and the Dysbiosis score; Random forest; Assembly, Spatial and
+Source tracking; and Power. Choose a column
 under **Split by**, such as the body site, and the analysis is run on the
 samples of each of its levels by themselves. The figure has a panel for
 each level, so that you can skim them for different trends, and the tables
@@ -134,6 +136,13 @@ too few samples or only one of the groups, has a panel too, which says why.
 - **Levels shown**, among the figure's own controls, picks the panels. Twelve
   are drawn at most, unless you ask for more. A figure with many panels is
   taller than its box, which then scrolls; a size you set yourself is kept.
+
+A few analyses have every level in one figure instead: the tests of distances
+and the forest plot (a row for each level), a random forest's ROC and
+precision-recall curves (a curve for each), and the heat map (a block of
+samples for each). The Dysbiosis score measures each sample against the
+controls of its own level, so each level needs some. In Source tracking, the
+sinks of a level are traced to the sources of that level.
 
 An ordination's panels have axes of their own: compare how well the groups
 separate, not where the samples lie. And tests of each level do not compare
