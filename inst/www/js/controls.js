@@ -500,7 +500,7 @@ export function control(p, { value, set, active = true, why = null, env }) {
   if (refused) row.body.append(tip(h('span.control-warn-mark.off', { tabindex: 0, role: 'img', 'aria-label': `Not available: ${refused}` },
     icon('ban')), `Not available: ${refused}`));
   // A value that can take minutes says so (`control_fn_slow`).
-  const slow = active ? S.slowValue(p, value) : null;
+  const slow = active ? S.slowValue(p, value === UNSET ? S.defaultOf(p) : value) : null;
   if (slow) row.more.append(h('p.hint.step-slow', icon('clock'), ' ', slow));
   // What must be known before choosing (`control_fn_hints`).
   if (p.hint) row.more.append(h('p.hint.control-hint', p.hint));

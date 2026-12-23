@@ -33,11 +33,12 @@ export function valueOf(p, values) {
 
 /**
  * What a control says of the time its value takes (`slow`,
- * `control_fn_slow` in `R/controls.R`): only of a value above its default
- * (bootstrap draws, where the default is none); else null.
+ * `control_fn_slow` in `R/controls.R`): of a number, only above its default
+ * (bootstrap draws, where the default is none); of a yes/no, while it is on
+ * (`rademu()`'s score tests); else null.
  */
 export function slowValue(p, value) {
-  return p && p.slow && typeof value === 'number' && value > (defaultOf(p) || 0) ? p.slow : null;
+  return p && p.slow && (value === true || (typeof value === 'number' && value > (defaultOf(p) || 0))) ? p.slow : null;
 }
 
 /**

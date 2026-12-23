@@ -94,7 +94,9 @@ param_labels <- c(
   negative_sample_rate  = "Negative samples",
   var_equal    = "Equal variances",
   n_x         = "Features shown",
-  n_y         = "Variables shown" )
+  n_y         = "Variables shown",
+  constraint_param = "Median smoothing",
+  max_abs_coef     = "Max coefficient" )
 
 
 # Labels of one function's arguments, where the argument's usual name
@@ -166,14 +168,21 @@ control_fn_slow <- list(
   corncob = list(n_draws = paste(
     "Bootstrap draws are slow: each fits every feature's models again. 200 draws take about 10 seconds for 50 samples and",
     "200 genera, and a large table can take hours. Leave it at 0, or keep fewer taxa (the Preparation's filter), to be",
-    "quicker.")) )
+    "quicker.")),
+  rademu = list(score_tests = paste(
+    "Score tests are slow: each fits the whole model again, for every feature. Two groups take about 8 seconds with 300 features,",
+    "30 with a numeric covariate and 200 samples too, and minutes with 1,000 features; a sensitivity analysis takes that for each",
+    "of its runs. Keep fewer taxa (the Preparation's filter) to be quicker, or turn them off: the estimates alone are quick.")) )
 
 # What a control says under itself, always: what a user must know before
 # choosing, which a tooltip would hide.
 control_fn_hints <- list(
   alpha_clme = list(statistic = paste(
     "Keep 'williams'. The likelihood ratio type ('lrt'), CLME's own default, finds trends that are not there in small",
-    "samples: 19% of the time at 24 samples, where 5% is meant. It is here to reproduce a CLME analysis.")) )
+    "samples: 19% of the time at 24 samples, where 5% is meant. It is here to reproduce a CLME analysis.")),
+  rademu = list(score_tests = paste(
+    "Only the groups are tested: the covariates are adjusted for. Turned off, the p-values are of Wald tests, which find too many",
+    "differences in small samples (19% of the time with 10 samples and 12% with 20, where 5% is meant).")) )
 
 # A method's own arguments that are on show, in this order, where the
 # others are under "More options": what the method asks.
@@ -181,7 +190,8 @@ control_fn_main <- list(
   ctf        = "n_axes",
   plot_curve = "axes",
   feast      = "environments",
-  alpha_clme = c("patterns", "nodes", "statistic") )
+  alpha_clme = c("patterns", "nodes", "statistic"),
+  rademu     = c("subjects", "score_tests") )
 
 # What a control says in place of mieco's words for an R caller: its tooltip
 # (`desc`), and what leaving it empty is called (`null`).
@@ -388,7 +398,7 @@ choice_short_names <- c(
   ancom = "ANCOM", da_lm = "Linear model", da_ttest = "Welch t-test", da_wilcoxon = "Wilcoxon",
   deseq2_lrt = "DESeq2 LRT", dirmult_lm = "DM linear model", dirmult_ttest = "DM t-test",
   edger_exact = "edgeR exact", edger_lrt = "edgeR LRT", indicator_species = "Indicator species",
-  metagenomeseq = "metagenomeSeq ZILN", metagenomeseq_zig = "metagenomeSeq ZIG",
+  metagenomeseq = "metagenomeSeq ZILN", metagenomeseq_zig = "metagenomeSeq ZIG", rademu = "radEmu",
   # Associations
   sparcc = "SparCC", spiec_easi_mb = "SPIEC-EASI MB", spiec_easi_glasso = "SPIEC-EASI glasso",
   secom_pearson = "SECOM Pearson", secom_spearman = "SECOM Spearman", secom_dcor = "SECOM dCor",

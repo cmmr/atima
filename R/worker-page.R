@@ -259,7 +259,7 @@ work_page_run <- function (ctx, file, out_dir, page, def, request, state, image,
   if (!draws) {
     s    <- request[['steps']][[step]]
     need <- plot_need(plot, results[[step]], step_shown(def[['chain']][[step]], s[['fn']], s[['own']]))
-    if (!is.null(need)) stop(needs_condition(list(need_entry(def, step, need))))
+    if (!is.null(need)) stop(needs_condition(list(need_entry(def, need[['of']] %||% step, need))))
     if ("halla" %in% as.character(unlist(attr(results[[step]], ".mieco")[['kind']])) && nrow(results[[step]]) == 0)
       warnings <- c(warnings, paste(
         "No cluster of features is associated with a cluster of variables at these settings. The Correlations and the table of",
@@ -896,10 +896,14 @@ result_plot <- function (plot, result, fn) {
 #'
 #'  * The null distribution of a co-inertia analysis run without
 #'    permutations (`coinertia(permutations = 0)`).
+#'  * Any plot of a covariate that radEmu did not test, since only the groups
+#'    are (`score_tests_groups()`): a volcano would be empty, and the others
+#'    would say that no feature differs.
 #'
 #' @param shown  The step's controls, so that the control to change is named
 #'               when it is one of them.
-#' @return `list(param, message)` for `need_entry()`, or `NULL`.
+#' @return `list(param, message)` for `need_entry()`, or `NULL`; `of` is
+#'         "plot" for a control of the figure, not of the step.
 #' @noRd
 plot_need <- function (plot, result, shown = character(0)) {
   type  <- plot[['type']]
@@ -910,6 +914,15 @@ plot_need <- function (plot, result, shown = character(0)) {
     return (list(param = NULL, message = paste(
       "No cutoff of the associations left enough features linked to test (11), so the scan has nothing to draw.",
       "Use more features: a finer rank, or a looser filter of the taxa, in the Preparation") ))
+
+  covariate <- plot[['args']][['covariate']]
+  if (is_scalar_character(covariate) && identical(attr(result, "method", exact = TRUE), "rademu") && is.data.frame(result)) {
+    p <- result[['p_adjusted']][result[['covariate']] == covariate]
+    if (length(p) > 0 && all(is.na(p)) && !all(is.na(result[['p_adjusted']])))
+      return (list(of = "plot", param = "covariate", message = sprintf(
+        "radEmu's score tests are of the groups only, so '%s' was adjusted for and not tested. Choose a covariate of the groups, turn off Score tests, or give the model under Model, which tests every term",
+        covariate )))
+  }
 
   if (!isTRUE(plot[['chosen']]) || !is_scalar_character(type) || type %in% own) return (NULL)
 

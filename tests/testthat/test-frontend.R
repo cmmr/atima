@@ -2027,13 +2027,16 @@ test_that("a model of no columns is a choice beside the columns, and a setting t
   # none lets go of the columns, and a column of it.
   expect_match(controls, "if (v.includes(CONSTANT) && !was.includes(CONSTANT)) return emit(CONSTANT);", fixed = TRUE)
   expect_match(controls, "const of = v.filter(x => x !== CONSTANT);", fixed = TRUE)
-  expect_match(controls, "const slow = active ? S.slowValue(p, value) : null;", fixed = TRUE)
+  expect_match(controls, "const slow = active ? S.slowValue(p, value === UNSET ? S.defaultOf(p) : value) : null;", fixed = TRUE)
 
   # A cost is said of a value above the default (`control_fn_slow`).
   js <- local_js("schema.js")
   expect_identical(js$get("slowValue({ default: 0, slow: 'Slow.' }, 200)"), "Slow.")
   expect_null(js$get("slowValue({ default: 0, slow: 'Slow.' }, 0)"))
   expect_null(js$get("slowValue({ default: 0 }, 200)"))
+  # A yes/no (`rademu()`'s score tests): while it is on.
+  expect_identical(js$get("slowValue({ default: true, slow: 'Slow.' }, true)"), "Slow.")
+  expect_null(js$get("slowValue({ default: true, slow: 'Slow.' }, false)"))
 
   # A plot's choice that differs from method to method: each method's own,
   # and another's value neither shown nor sent.
@@ -2043,4 +2046,6 @@ test_that("a model of no columns is a choice beside the columns, and a setting t
   expect_identical(js$get("plotValuesOf(both, { model: 'variability', labels: 3 }, 'maaslin3')"), list(labels = 3L))
   analysis <- read_text(www("js", "pages", "analysis.js"))
   expect_match(analysis, "S.slowValue(c.p, S.valueOf(c.p, values))", fixed = TRUE)
+  # And so does the message of a run stopped at the time limit.
+  expect_match(analysis, "change: err.status === 504 ? slowNote() : null", fixed = TRUE)
 })
