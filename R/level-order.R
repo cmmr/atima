@@ -190,25 +190,18 @@ orders_present <- function (def, request, metadata) {
 }
 
 
-#' What a result's Methods and warnings say of the orders tested: every
-#' level in its order, and that nobody chose it, if so.
+#' The warnings that nobody chose the order in which the levels of a column
+#' were tested. (The order itself is in mieco's sentence of the Methods.)
 #' @param steps     The checked steps that ran.
 #' @param metadata  The metadata they were given.
-#' @return `list(methods, warnings)`.
 #' @noRd
-orders_said <- function (steps, metadata) {
-  methods <- warnings <- character(0)
-  for (s in steps) {
+orders_unconfirmed <- function (steps, metadata) {
+  unique(unlist(lapply(unname(steps), function (s) {
     o <- s[['order']]
-    x <- if (!is.null(o)) metadata[[o[['column']]]]
-    if (is.null(x)) next
-    if (is.numeric(x)) { methods <- c(methods, sprintf("The values of %s were tested in numeric order.", o[['column']])); next }
-    levels  <- levels(droplevels(as.factor(x)))
-    methods <- c(methods, sprintf("The levels of %s were tested in this order: %s.", o[['column']], paste(levels, collapse = ", ")))
-    if (identical(o[['from']], "sorted"))
-      warnings <- c(warnings, sprintf(
-        "The levels of '%s' were tested in alphabetical order (%s), which nobody has confirmed as their order. Arrange or confirm them under '%s'.",
-        o[['column']], log_truncate(paste(levels, collapse = ", "), 300L), param_label(level_order_param) ))
-  }
-  list(methods = unique(methods), warnings = unique(warnings))
+    x <- if (identical(o[['from']], "sorted")) metadata[[o[['column']]]]
+    if (is.null(x) || is.numeric(x)) return (NULL)
+    sprintf(
+      "The levels of '%s' were tested in alphabetical order (%s), which nobody has confirmed as their order. Arrange or confirm them under '%s'.",
+      o[['column']], log_truncate(paste(levels(droplevels(as.factor(x))), collapse = ", "), 300L), param_label(level_order_param) )
+  })))
 }

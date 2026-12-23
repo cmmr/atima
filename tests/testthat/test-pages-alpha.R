@@ -168,6 +168,12 @@ test_that("Compare: a trend test of ordered groups asks for their order, and say
   titles <- vapply(Filter(function (t) t$step == "test", body$tables), `[[`, "", "title")
   expect_identical(sub("^.*: ", "", titles), c("tests", "means", "constraints"))
   expect_identical(unlist(body$tables[[1]]$columns), c("metric", "pattern", "w", "p_value"))
+  # A bootstrap p-value of 0 is below its bound, in every table.
+  zero <- r5_run(op, "alpha", on(level_order = list("Mid vagina", "Anterior nares", "Buccal mucosa", "Stool", "Saliva")))$tables
+  expect_identical(r5_rows(zero[[1]])$p_value, "< 0.01")
+  expect_true(all(c("< 0.01", "1") %in% r5_rows(zero[[3]])$p_value))
+  expect_true("< 0.04" %in% r5_rows(zero[[3]])$p_adjusted)
+  expect_false(any(grepl("bound", unlist(lapply(zero, `[[`, "columns")))))
   # The subjects are for this test only: a linear model is what it was.
   expect_no_match(r5_run(op, "alpha", list(steps = list(test = list(test = "alpha_lm"))))$code, "Subject", fixed = TRUE)
 
@@ -184,7 +190,7 @@ test_that("Compare: a trend test of ordered groups asks for their order, and say
   expect_length(unlist(body$warnings), 0L)
   means <- Filter(function (t) endsWith(t$title, ": means"), body$tables)[[1]]
   expect_identical(r5_rows(means)$group, o)
-  expect_match(body$methods$text, "The levels of Body Site were tested in this order: Mid vagina, Anterior nares, Buccal mucosa, Stool, Saliva.", fixed = TRUE)
+  expect_match(body$methods$text, "with the levels of \"Body Site\" in the order \"Mid vagina\", \"Anterior nares\", \"Buccal mucosa\", \"Stool\" and \"Saliva\"", fixed = TRUE)
   expect_match(body$code, "factor(`Body Site`, levels = c(\"Mid vagina\", \"Anterior nares\"", fixed = TRUE)
   expect_match(body$code, "ordered = TRUE", fixed = TRUE)
   # Confirming the alphabetical order takes the warning away.
@@ -196,7 +202,7 @@ test_that("Compare: a trend test of ordered groups asks for their order, and say
 
   # Numbers are tested in their order; an umbrella has a node.
   body <- r5_run(op, "alpha", on(groups = "Day"))
-  expect_match(body$methods$text, "The values of Day were tested in numeric order.", fixed = TRUE)
+  expect_match(body$methods$text, "with the levels of \"Day\" in the order \"0\", \"7\", \"14\", \"21\" and \"28\"", fixed = TRUE)
   expect_length(unlist(body$warnings), 0L)
   body <- r5_run(op, "alpha", on(level_order = as.list(o), patterns = list("umbrella"), nodes = list("Buccal mucosa")))
   expect_match(r5_rows(body$tables[[1]])$pattern, "umbrella (Buccal mucosa)", fixed = TRUE)

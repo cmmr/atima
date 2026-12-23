@@ -20,11 +20,14 @@ da_prep <- function () prep_instead(
 
 # The defaults the pages take from the roles. `random` is no argument of any
 # function: it is the subjects, a random intercept in a model built from
-# parts for the methods that take one.
+# parts for the methods that take one. radEmu takes them as they are, to
+# allow for samples of one subject in its tests; the t and rank tests that
+# have a `subjects` too would become paired tests, which the user asks for.
 da_wired <- function () list(
-  groups = role("group"),
-  given  = role("covariates", all = TRUE),
-  random = role("subject") )
+  groups   = role("group"),
+  given    = role("covariates", all = TRUE),
+  random   = role("subject"),
+  subjects = role("subject", only = "rademu") )
 
 
 # corncob's second model, of how variable each feature's proportion is

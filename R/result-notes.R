@@ -83,3 +83,26 @@ sources_need <- function (step, args, metadata) {
     return (list(param = NULL, message = "A source is called 'Unknown', the name of the source that is not known in the result. Rename that value in the metadata, or leave it out of the sources"))
   NULL
 }
+
+
+#' What must change before whole subjects can be permuted
+#' (`permanova(plots = )`): a variable that changes within them is not one of
+#' the subjects, and the test would answer another question (mieco runs it,
+#' and gives a p-value that means nothing).
+#' @return A need, as `sources_need()`'s, or `NULL`.
+#' @noRd
+plots_need <- function (step, args, metadata) {
+  if (!"plots" %in% names(step[['fixed']])) return (NULL)
+  subject <- if (is_scalar_character(args[['plots']]))  metadata[[args[['plots']]]]
+  x       <- if (is_scalar_character(args[['groups']])) metadata[[args[['groups']]]]
+  # Never without the subjects: samples permuted freely find differences
+  # between groups of subjects that are not there.
+  if (is.null(subject)) return (list(param = NULL, message = "The test exchanges whole subjects, and none are named. Choose the column of the subjects"))
+  if (is.null(x)) return (NULL)
+  has <- !is.na(x) & !is.na(subject)
+  n   <- vapply(split(as.character(x[has]), as.character(subject[has])), function (v) length(unique(v)), 0L)
+  if (!any(n > 1)) return (NULL)
+  list(param = "groups", message = sprintf(
+    "The test exchanges whole subjects, and '%s' changes within %d of the %d subjects: it can only test what is the same in all of a subject's samples. Choose a variable of the subjects, such as their treatment",
+    args[['groups']], sum(n > 1), length(n) ))
+}

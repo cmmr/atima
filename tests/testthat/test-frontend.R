@@ -464,7 +464,7 @@ test_that("the browser reads mieco's conditions as mieco does", {
   js <- local_js("schema.js")
   js$eval(paste0("const cases = (", read_text(system.file("schema", "conditions.json", package = "mieco")), ").cases;"))
   js$eval("
-    const kinds = ['param', 'is', 'not', 'not_null', 'is_null', 'min', 'max', 'exclusive_min', 'exclusive_max', 'ordered'];
+    const kinds = ['param', 'is', 'not', 'some', 'none', 'above', 'not_null', 'is_null', 'min', 'max', 'exclusive_min', 'exclusive_max', 'ordered'];
     const ours  = c => c.any ? c.any.every(ours) : Object.keys(c).every(k => kinds.includes(k));
     const mine  = cases.filter(x => ours(x.condition));
     const value = x => n => (x.values && Object.prototype.hasOwnProperty.call(x.values, n) ? x.values[n] : null);
@@ -472,15 +472,13 @@ test_that("the browser reads mieco's conditions as mieco does", {
 
   expect_gte(js$get("mine.length"), 30L)
   expect_setequal(js$get("[...new Set(mine.flatMap(x => x.condition.any ? ['any'] : Object.keys(x.condition)))]"),
-                  c("param", "is", "not", "not_null", "is_null", "min", "max", "exclusive_min", "exclusive_max", "ordered", "any"))
+                  c("param", "is", "not", "some", "none", "above", "not_null", "is_null", "min", "max", "exclusive_min", "exclusive_max", "ordered", "any"))
   expect_identical(js$get("wrong"), list())
   expect_gte(js$get("mine.filter(x => x.condition.ordered).length"), 5L)
 
-  # atima's own `some` (`control_fn_when`): of several values, one of these.
-  expect_true(js$get("condHolds({ param: 'patterns', some: ['umbrella', 'tree'] }, ['increasing', 'tree'])"))
-  expect_true(js$get("condHolds({ param: 'patterns', some: ['umbrella', 'tree'] }, 'tree')"))
-  expect_false(js$get("condHolds({ param: 'patterns', some: ['umbrella', 'tree'] }, ['increasing', 'decreasing'])"))
-  expect_false(js$get("condHolds({ param: 'patterns', some: ['umbrella', 'tree'] }, null)"))
+  # In words, where a control has no effect.
+  expect_identical(js$get("whenText({ when: [{ param: 'patterns', none: ['tree'] }, { param: 'n_neighbors', above: 'perplexity' }] })"),
+                   "Only used when patterns has no tree and n_neighbors is more than perplexity.")
 })
 
 
@@ -1186,6 +1184,15 @@ test_that("the Metadata, Taxonomy and Tree download their part and take a replac
   expect_identical(fit$get("pageStart(36, 7)"), 35L)                 # row 37 is on the page 36-42
   expect_identical(fit$get("pageStart(49, 25)"), 25L)
   expect_identical(fit$get("pageStart(0, 9)"), 0L)
+
+  # P-values of which some are only below a bound are aligned and sorted as
+  # the numbers they are; other text is text.
+  expect_true(fit$get("isBounded(['< 0.001', '0.012', null, 1])"))
+  expect_false(fit$get("isBounded(['0.012', '1'])"))
+  expect_false(fit$get("isBounded(['< 0.001', 'umbrella'])"))
+  expect_false(fit$get("isBounded(['< 2 weeks', '0.5'])"))
+  expect_identical(fit$get("['0.012', '< 0.001', '0.001', '0'].sort((a, b) => boundedValue(a) - boundedValue(b))"), c("0", "< 0.001", "0.001", "0.012"))
+  expect_match(tables, "const x = valueOf(a, c), y = valueOf(b, c);", fixed = TRUE)
 
   # Read first, nothing changed; asked when samples, features or columns
   # would go; then sent again to replace.
@@ -2020,13 +2027,16 @@ test_that("a model of no columns is a choice beside the columns, and a setting t
   # none lets go of the columns, and a column of it.
   expect_match(controls, "if (v.includes(CONSTANT) && !was.includes(CONSTANT)) return emit(CONSTANT);", fixed = TRUE)
   expect_match(controls, "const of = v.filter(x => x !== CONSTANT);", fixed = TRUE)
-  expect_match(controls, "const slow = active ? S.slowValue(p, value) : null;", fixed = TRUE)
+  expect_match(controls, "const slow = active ? S.slowValue(p, value === UNSET ? S.defaultOf(p) : value) : null;", fixed = TRUE)
 
   # A cost is said of a value above the default (`control_fn_slow`).
   js <- local_js("schema.js")
   expect_identical(js$get("slowValue({ default: 0, slow: 'Slow.' }, 200)"), "Slow.")
   expect_null(js$get("slowValue({ default: 0, slow: 'Slow.' }, 0)"))
   expect_null(js$get("slowValue({ default: 0 }, 200)"))
+  # A yes/no (`rademu()`'s score tests): while it is on.
+  expect_identical(js$get("slowValue({ default: true, slow: 'Slow.' }, true)"), "Slow.")
+  expect_null(js$get("slowValue({ default: true, slow: 'Slow.' }, false)"))
 
   # A plot's choice that differs from method to method: each method's own,
   # and another's value neither shown nor sent.
@@ -2036,4 +2046,6 @@ test_that("a model of no columns is a choice beside the columns, and a setting t
   expect_identical(js$get("plotValuesOf(both, { model: 'variability', labels: 3 }, 'maaslin3')"), list(labels = 3L))
   analysis <- read_text(www("js", "pages", "analysis.js"))
   expect_match(analysis, "S.slowValue(c.p, S.valueOf(c.p, values))", fixed = TRUE)
+  # And so does the message of a run stopped at the time limit.
+  expect_match(analysis, "change: err.status === 504 ? slowNote() : null", fixed = TRUE)
 })

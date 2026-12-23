@@ -180,6 +180,9 @@ test_that("atima's own sentences name the samples kept, and a result without tex
   # Sentences are split where they end, not after an abbreviation.
   expect_identical(split_sentences("As in Smith et al. 2001. Then e.g. this. A. B. Jones said so."),
     c("As in Smith et al. 2001.", "Then e.g. this.", "A. B. Jones said so."))
+  # A name in quotes is not cut; a lone quotation mark changes nothing.
+  expect_identical(split_sentences('The tables "Dr. A. Vol. 2. Gut" and "Two. Three" were used. Then more. It is 5" long. The end.'),
+    c('The tables "Dr. A. Vol. 2. Gut" and "Two. Three" were used.', "Then more.", 'It is 5" long.', "The end."))
 
   # Something mieco has no text for gives none, without an error; repeats go.
   m <- page_methods(list(list(a = 1), NULL), preparation = c("One.", "One."))

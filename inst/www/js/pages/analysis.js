@@ -1032,11 +1032,13 @@ export function show(container, id, settings = null, embed = null) {
   }
 
   // `bug`: the error that stopped the run, when it may be ATIMA's: the
-  // message then says where to report it.
-  function showMessage(text, { id: errId = null, retry = false, bug = null } = {}) {
+  // message then says where to report it. `change`: what to change on the
+  // page, of a run that took too long (its slow steps' own words).
+  function showMessage(text, { id: errId = null, retry = false, bug = null, change = null } = {}) {
     message.hidden = !text;
     message.classList.remove('needs');
     if (text) fill(message, icon('triangle-exclamation'), h('p', text),
+      change ? h('p', change) : null,
       errId && !bug ? h('p.hint', `Error id: ${errId}`) : null,
       bug ? bugReport(bug) : null,
       retry ? button('Try again', () => run(), { icon: 'rotate-right' }) : null);
@@ -1138,7 +1140,7 @@ export function show(container, id, settings = null, embed = null) {
       // A method can refuse the data (400), which may still be ATIMA asking
       // it for the wrong thing; a run that failed (500) is ATIMA's.
       if (err.status === 400) showMessage(err.message, { bug: err });
-      else if (err.status === 503 || err.status === 504 || err.status === -1) showMessage(err.message, { retry: true });
+      else if (err.status === 503 || err.status === 504 || err.status === -1) showMessage(err.message, { retry: true, change: err.status === 504 ? slowNote() : null });
       else { showMessage(errorText(err), { id: err.id, retry: true, bug: err }); console.error(err); }
       downloadBtn.disabled = keepBtn.disabled = true;
       tellKeep();

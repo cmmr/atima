@@ -792,3 +792,74 @@ test_that("Test: corncob's two models, of abundance and of variability", {
   col <- match("parameter", unlist(body$tables[[1]]$columns))
   expect_true("phi_formula" %in% unlist(lapply(body$tables[[1]]$rows, function (r) r[[col]])))
 })
+
+
+test_that("Test: radEmu tests the groups, by subject, with the covariates adjusted for", {
+
+  op <- local_r5_project(roles = list(subject = "Subject", group = list("Arm"), covariates = list("Age", "Sex")), preparation = list(rank = "Phylum"))
+  test <- Filter(function (s) s$name == "test", page_schema_of(op, "da-test")$steps)[[1]]
+  own  <- stats::setNames(test$methods$rademu, vapply(test$methods$rademu, `[[`, "", "name"))
+
+  # Its name, its cost, and what its controls say.
+  row <- Filter(function (ch) ch$id == "rademu", Filter(function (p) p$name == "test", test$params)[[1]]$choices)[[1]]
+  expect_identical(row$short, "radEmu")
+  expect_identical(vapply(own[c("subjects", "score_tests", "penalize", "constraint_param")], `[[`, "", "tier"),
+                   c(subjects = "main", score_tests = "main", penalize = "more", constraint_param = "more"))
+  expect_match(own$score_tests$slow, "Score tests are slow", fixed = TRUE)
+  expect_match(own$score_tests$hint, "Wald tests, which find too many differences in small samples", fixed = TRUE)
+  expect_match(own$penalize$tip, "absent from a group finite", fixed = TRUE)
+  # The subjects are its own default: they would make a t-test a paired one.
+  subjects <- function (id) Filter(function (p) p$name == "subjects", test$methods[[id]])[[1]]$default
+  expect_identical(own$subjects$default, "Subject")
+  expect_null(subjects("da_ttest"))
+  expect_null(subjects("da_wilcoxon"))
+  expect_no_match(r5_run(op, "da-test", list(steps = list(test = list(test = "da_ttest"))))$code, "Subject", fixed = TRUE)
+
+  run  <- function (..., plot = list()) r5_run(op, "da-test", list(steps = list(test = list(test = "rademu", ...)), plot = plot))
+  body <- expect_page_works(op, "da-test", list(steps = list(test = list(test = "rademu"))))
+  expect_identical(unlist(body$plots[[1]]$types), c("forest", "volcano", "ma", "rank"))
+  expect_identical(body$plot$type, "forest")
+  # Only the groups are tested: a covariate has its estimate and no p-value.
+  expect_match(body$code, "score_tests = \"Arm\"", fixed = TRUE)
+  expect_match(body$code, "subjects = \"Subject\"", fixed = TRUE)
+  rows <- r5_rows(body$tables[[1]])
+  expect_true(all(is.na(rows$p_value[rows$covariate == "Age"])))
+  expect_true(any(!is.na(rows$p_value[rows$covariate == "Armtreated"])))
+  expect_true(all(is.finite(rows$estimate[rows$covariate == "Age"])))
+  expect_true(any(grepl("^Clausen", body$methods$references)))
+  # A plot of one would show nothing, or that nothing differs: what to change.
+  for (type in c("volcano", "forest")) {
+    need <- run(plot = list(type = type, args = list(covariate = "Age")))$needs[[1]]
+    expect_identical(need[c("step", "param")], list(step = "plot", param = "covariate"))
+    expect_match(need$message, "'Age' was adjusted for and not tested", fixed = TRUE)
+  }
+
+  # Off: Wald tests, of every covariate.
+  body <- run(score_tests = FALSE, plot = list(type = "volcano", args = list(covariate = "Age")))
+  expect_null(body$needs)
+  expect_match(body$code, "score_tests = FALSE", fixed = TRUE)
+  # A model of the user's own is tested whole; without covariates, so is mieco's default.
+  expect_no_match(run(formula = "~ Arm * Age")$code, "score_tests", fixed = TRUE)
+  expect_identical(score_tests_groups(list(groups = "Arm"), "score_tests", list()), list(groups = "Arm"))
+  expect_identical(score_tests_groups(list(groups = "Arm", given = "Age"), "alpha", list()), list(groups = "Arm", given = "Age"))
+  expect_match(run(penalize = FALSE, constraint_param = 1)$code, "penalize = FALSE", fixed = TRUE)
+
+  # What its effects are, in its own descriptions.
+  plots <- Filter(function (p) "rademu" %in% names(p$describe_by), page_schema_of(op, "da-test")$plots)
+  expect_setequal(vapply(plots, `[[`, "", "type"), c("forest", "volcano", "ma", "rank"))
+  for (p in plots) {
+    expect_match(p$describe_by$rademu, "natural log fold difference", fixed = TRUE)
+    expect_no_match(p$describe_by$rademu, "odds ratio")
+  }
+  expect_match(Filter(function (p) p$type == "forest", plots)[[1]]$describe_by$rademu, "The intervals are of the Wald test and the p-values, unless Score tests is turned off, of score tests", fixed = TRUE)
+  expect_match(plot_descriptions_by("log-ratios", "ranking", "rank")[["rademu"]], "typical feature", fixed = TRUE)
+
+  # Sensitivity: how the typical feature is worked out.
+  body <- r5_run(op, "sensitivity", list(steps = list(sensitivity = list(test = "rademu"))))
+  expect_null(body$needs)
+  expect_match(body$code, "score_tests = \"Arm\"", fixed = TRUE)
+  rows <- r5_rows(body$tables[[1]])
+  expect_true("constraint_param" %in% rows$parameter)
+  need <- r5_run(op, "sensitivity", list(steps = list(sensitivity = list(test = "rademu")), plot = list(type = "curve", args = list(covariate = "Age"))))$needs[[1]]
+  expect_identical(need$param, "covariate")
+})

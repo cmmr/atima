@@ -291,7 +291,10 @@ report_num_columns <- function (rows, n) {
   vapply(seq_len(n), FUN.VALUE = logical(1), function (j) {
     v <- lapply(rows, function (r) if (length(r) >= j) r[[j]])
     v <- Filter(function (x) !is.null(x) && !(length(x) == 1 && is.na(x)), v)
-    length(v) > 0 && all(vapply(v, is.numeric, logical(1)))
+    # (P-values of which some are below a bound are text: `bounds_shown()`.)
+    said <- vapply(v, function (x) is_scalar_character(x) && startsWith(x, "< "), logical(1))
+    if (any(said)) v <- suppressWarnings(as.numeric(sub("^< ", "", vapply(v, as.character, ""))))
+    length(v) > 0 && !anyNA(v) && all(vapply(v, is.numeric, logical(1)))
   })
 }
 

@@ -373,14 +373,28 @@ annotate_choice <- function (choice, wrapper, ctx, disabled = NULL) {
 #' @param state  The project's state in force.
 #' @return A named list; roles that are not set are left out. Its attribute
 #'         `from` says where a default did not come from a role the user
-#'         set (`wired_from()`).
+#'         set (`wired_from()`), and `only` which methods' argument has it,
+#'         where not every method's (`role(only)`).
 #' @noRd
 wired_defaults <- function (wired, state) {
   out <- list()
   for (name in names(wired))
     if (!is.null(value <- role_value(wired[[name]], state))) out[[name]] <- value
   attr(out, "from") <- wired_from(wired, state)
+  attr(out, "only") <- Filter(Negate(is.null), lapply(wired, function (r) if (inherits(r, "page_role")) r[['only']]))
   out
+}
+
+
+#' The defaults from the roles that a method takes: all but those of other
+#' methods (`role(only)`).
+#' @param method  The method's id, or `NULL` for a step without one.
+#' @noRd
+wired_for <- function (wired, method = NULL) {
+  only <- attr(wired, "only")
+  keep <- Filter(function (arg) is.null(only[[arg]]) || isTRUE(method %in% only[[arg]]), names(wired))
+  if (length(keep) == length(wired)) return (wired)
+  structure(wired[keep], from = attr(wired, "from"), only = only)
 }
 
 
@@ -702,7 +716,7 @@ step_schema <- function (name, step, ctx, wired, call = NULL) {
   # the controls that all the functions share, described alike.
   params <- if (fns) c(stats::setNames(list(fn_selector_param(step)), sel), shared_params(step))
             else step_params(step, step[['fn']][[1]])
-  params <- with_defaults(params, step, wired)
+  params <- with_defaults(params, step, wired_for(wired))
 
   methods <- NULL
 
@@ -720,7 +734,7 @@ step_schema <- function (name, step, ctx, wired, call = NULL) {
       methods <- list()
       for (ch in choices) {
         if (!fns && (!passes_dots(ch[['wrapper']]) || is.na(ch[['fn']] %||% NA))) next
-        own <- present_params(with_defaults(step_params(step, ch[['fn']], exclude = names(params)), step, wired), method = !fns)
+        own <- present_params(with_defaults(step_params(step, ch[['fn']], exclude = names(params)), step, wired_for(wired, ch[['id']])), method = !fns)
         if (!fns && varies_dots(ch[['wrapper']])) own <- vary_settings(own, ch)
         methods[[ch[['id']]]] <- unname(own)
       }
@@ -987,7 +1001,7 @@ plot_schemas <- function (def, wired) {
       # Of the arguments that only some methods' results use, a step of one
       # function has its own function's (no arrows on a Procrustes fit).
       if (is.null(step_selector(s)))
-        params <- Filter(function (p) { of <- p[['methods']] %||% control_fn_methods[[plot_fn]][[p[['name']]]]; is.null(of) || any(s[['fn']] %in% as.character(unlist(of))) }, params)
+        params <- Filter(function (p) { of <- p[['methods']]; is.null(of) || any(s[['fn']] %in% as.character(unlist(of))) }, params)
       # Colours and symbols by the palette button, and switches of them (`R/aesthetics.R`).
       params <- aesthetic_controls(params, kinds[[kind[[1]]]][['args']])
       own    <- page_plot_defaults(def, step, type)
@@ -1037,7 +1051,7 @@ plot_schemas <- function (def, wired) {
       some <- unique(takers[[key]][[name]])
       # Only the results of the methods mieco names use it (its `methods`:
       # an ordination's biplot draws the constraints of a constrained one).
-      only <- plots[[i]][['params']][[j]][['methods']] %||% control_fn_methods[[plots[[i]][['fn']]]][[name]]
+      only <- plots[[i]][['params']][[j]][['methods']]
       if (!is.null(only)) some <- intersect(some, as.character(unlist(only)))
       plots[[i]][['params']][[j]][['methods']] <- NULL
       if (!setequal(some, have)) plots[[i]][['params']][[j]][['methods']] <- as.list(some)
@@ -1082,7 +1096,7 @@ page_schema <- function (id, summary, state) {
   prep_state <- page_state(def, state)
   data       <- check_data(summary, prep_state, role_columns(def, state))
   # As the page opens: with no second project where it can do without one.
-  opens      <- second_def(def, isTRUE(second[['required']]))
+  opens      <- same_steps(second_def(def, isTRUE(second[['required']])), list(), wired)
   if (isTRUE(second[['required']])) data <- second_data(data)
   call_of    <- function (step) tryCatch(
     expr  = step_call(step, list(), wired, data, ctx, state),
@@ -1699,6 +1713,8 @@ page_request_setup <- function (id, request, summary, state) {
   made       <- role_columns(def, state)
   data       <- check_data(summary, prep_state, made)
   if (borrowed) data <- second_data(data)
+  wired      <- wired_defaults(def[['wired']], state)
+  def        <- same_steps(def, steps, wired)
 
   list(
     def         = def,
@@ -1707,7 +1723,7 @@ page_request_setup <- function (id, request, summary, state) {
     preparation = preparation,
     prep_state  = prep_state,
     ctx         = page_choice_context(def, summary, prep_state, preparation),
-    wired       = wired_defaults(def[['wired']], state),
+    wired       = wired,
     made        = made,
     plot        = request[['plot']],
     data        = data,
@@ -1867,6 +1883,9 @@ args_over <- function (...) {
 #' the user did not choose the method and the default is one the data rule
 #' out, the first the data allow is the default (`usable_default()`).
 #'
+#' (An argument that is another step's, `same_as()`, has its value here:
+#' `same_steps()`.)
+#'
 #' @param given  The arguments the user gave.
 #' @return `list(fn, own, sel, id, choice, args, given, shown, order, fixed,
 #'         r_only, stand, derive, resolved, disabled, withhold, wired_here,
@@ -1941,6 +1960,10 @@ step_call <- function (step, given, wired, data, ctx, state = list()) {
   # the user sets it with the roles, not on the page.
   takes <- names(offered_params(params))
 
+  # (Those of one method only once it is known: `role(only)`.)
+  all_wired <- wired
+  wired     <- wired_for(wired)
+
   args <- step[['defaults']]
   for (arg in intersect(names(wired), takes)) args[[arg]] <- wired[[arg]]
   wired_here <- intersect(names(wired), takes)
@@ -1974,6 +1997,7 @@ step_call <- function (step, given, wired, data, ctx, state = list()) {
     fn          <- method[['fn']]
     own         <- method[['choice']][['fn']]
     args[[sel]] <- method[['id']]
+    wired       <- wired_for(all_wired, method[['id']])
 
     # The method's own arguments, passed on by the wrapper, take their
     # defaults from the roles too.
@@ -1988,6 +2012,7 @@ step_call <- function (step, given, wired, data, ctx, state = list()) {
     # The rest of the design follows the method (`finish_design()`).
     args <- finish_design(args, method[['choice']], if (takes_subjects(step, method[['id']], wired[['random']], data)) wired else wired[setdiff(names(wired), "random")],
                           wired_here, given, shown)
+    args <- score_tests_groups(args, shown, given)
 
     # atima's own selector of the function is no argument of it.
     if (fns) args[[sel]] <- NULL
@@ -1999,7 +2024,7 @@ step_call <- function (step, given, wired, data, ctx, state = list()) {
   pool  <- c(if (is_scalar_character(own) && !is.na(own)) mieco_entry(own)[['params']], mieco_entry(fn)[['params']])
   stale <- unoffered(pool, given[setdiff(names(given), step_selector(step))])
   if (length(stale) > 0) {
-    out <- step_call(step, with_order(given[setdiff(names(given), stale)]), wired, data, ctx, state)
+    out <- step_call(step, with_order(given[setdiff(names(given), stale)]), all_wired, data, ctx, state)
     out[['dropped']] <- union(stale, out[['dropped']])
     return (out)
   }
@@ -2066,13 +2091,10 @@ step_call <- function (step, given, wired, data, ctx, state = list()) {
   if (!is.null(method) && !fns && !sel %in% names(given) && !is.null(disabled[[method[['id']]]])) {
     other <- usable_default(step, method[['id']], disabled)
     if (!identical(other, method[['id']]))
-      return (step_call(step, with_order(c(given, stats::setNames(list(other), sel))), wired, data, ctx, state))
+      return (step_call(step, with_order(c(given, stats::setNames(list(other), sel))), all_wired, data, ctx, state))
   }
 
-  # A control that has an effect only with some values of another, where
-  # mieco only says so in words (`control_fn_when`).
-  resolved <- resolve_own_when(resolved, c(fn, own), args)
-  ordered  <- tests_order(fn, own)
+  ordered <- tests_order(fn, own)
 
   list(
     fn       = fn,

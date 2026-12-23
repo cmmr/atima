@@ -59,6 +59,8 @@ test_that("Joint ordination: both tables in one ordination, and R code that read
     offered <- vapply(response_json(s$ada$post("/api/page/schema", list(page = page)))$page$plots[[1]]$params, `[[`, "", "name")
     expect_true(all(c("groups", "contours") %in% offered), info = page)
     expect_false(any(c("arrows_rank", "arrows_norm", "biplot", "links") %in% offered), info = page)
+    # The arrows to the other table's ordination, of a Procrustes fit alone.
+    expect_identical("target" %in% offered, page == "procrustes", info = page)
   }
 
   # None chosen: what to choose, in the second project's box; no job, no visit.
@@ -130,8 +132,9 @@ test_that("the Methods say how each table was prepared once, whatever the projec
   # mieco's own sentences on it (each table's history) are not repeated.
   text <- said("joint-ordination")
   expect_identical(c(n(text, "rarefy("), n(text, "filter_features(")), c(1L, 2L))
-  expect_match(text, "The tables were ordinated together by joint robust Aitchison PCA", fixed = TRUE)
+  expect_match(text, "The tables \"Ada's gut study\" and \"Dr. A. Vol. 2. Metabolites\" were ordinated together by joint robust Aitchison PCA", fixed = TRUE)
   expect_no_match(text, "for the table", fixed = TRUE)
+  expect_length(grep("Vol. 2.", split_sentences(text), fixed = TRUE), 2L)   # atima's sentence of the two projects, and mieco's
   text <- said("variables")
   expect_identical(c(n(text, "rarefy("), n(text, "count_rollup("), n(text, "filter_features(")), c(1L, 1L, 2L))
 })

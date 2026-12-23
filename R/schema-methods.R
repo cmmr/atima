@@ -97,6 +97,21 @@ finish_design <- function (args, choice, wired, wired_here, given, takes) {
 }
 
 
+#' The score tests of the groups alone (`rademu()`): each test fits the whole
+#' model again, so that testing the covariates too, which are there to be
+#' adjusted for, would cost as much again for each. With a model of the
+#' user's own, every term is tested: which one they are after is not known.
+#' @param shown,given  As `finish_design()`'s `takes` and `given`.
+#' @noRd
+score_tests_groups <- function (args, shown, given) {
+  if (!"score_tests" %in% shown || "formula" %in% names(given)) return (args)
+  if (!isTRUE(args[['score_tests']] %||% TRUE) || !is_scalar_character(args[['groups']])) return (args)
+  covs <- if (is.list(args[['formula']])) args[['formula']][['terms']] else args[['given']]
+  if (length(setdiff(unlist(covs), args[['groups']])) > 0) args[['score_tests']] <- args[['groups']]
+  args
+}
+
+
 #' The columns a model names: of a formula as text, or of one built from
 #' parts (`list(terms, random)`); none when it cannot be read.
 #' @noRd

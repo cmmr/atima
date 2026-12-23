@@ -69,10 +69,13 @@ list(
   # another condition each subject was sampled in (a visit, a body site), so
   # the page needs no role: the controls ask for both columns. Its results'
   # rows are subjects, so what is fitted to an ordination of samples
-  # (contours) is not offered, nor a PERMANOVA of its distances between
-  # samples: `permanova()` would shuffle the samples of one subject among the
-  # groups, as if each were a subject of its own, and find differences that
-  # are not there.
+  # (contours) is not offered. The test is of the distances between the
+  # samples' trajectories (its `dm`), of a variable of the subjects, and
+  # always exchanges whole subjects (`plots`, the subjects the model was made
+  # of): shuffling the samples, as if each were a subject of its own, finds
+  # differences that are not there (9 times in 10 in a simulation of mieco's).
+  # So neither the subjects nor another way to permute is a choice, and a
+  # variable that changes within them is a need (`plots_need()`).
   `tensor-factorization` = page(
     area   = "longitudinal",
     label  = "Subjects over time",
@@ -91,8 +94,15 @@ list(
                       min_sample_count      = "Leave out samples whose total is not above this.",
                       min_feature_count     = "Leave out features whose total is not above this.",
                       min_feature_frequency = "Leave out features found in no more than this percentage of the samples."),
-                    table  = c("scores", "axes", "loadings", "state_loadings", "trajectories", "feature_trajectories")) ),
+                    table  = c("scores", "axes", "loadings", "state_loadings", "trajectories", "feature_trajectories")),
+      test   = step("permanova", dm = "tensor", input_attrs = c(dm = "dm"), title = "Group test (PERMANOVA)", optional = TRUE,
+                    fixed  = list(plots = same_as("tensor", "subjects")), hide = c("formula", "by", "strata"),
+                    table  = c("test", "pairwise"), labels = list(plots = "Subjects"),
+                    tips   = list(
+                      groups       = "What to compare the subjects by. It must be the same in all of a subject's samples, as their treatment is.",
+                      permutations = "How many times whole subjects, each with all of its samples, change places at random.")) ),
     result = "tensor",
+    draw   = c("tensor", "test"),
     wired  = series,
     plot_defaults = list(`tensor/curve` = list(axes = 1L)),
     aspect = 1.25 ),

@@ -13,7 +13,7 @@
 #     more (the samples left out, the pool of features without a name at the
 #     rank); the call of the rarefying is mieco's own
 #     (`methods_step_call()`). So are those on how each table of a list was
-#     prepared (`without_tables()`);
+#     prepared (`second_methods()` says it, and which samples matched);
 #  2. the steps, in mieco's words (mieco has a sentence, with references,
 #     for every function that returns a result), without the R names of the
 #     inputs each step was given ("with counts from rarefy()": the sentences
@@ -54,7 +54,7 @@ methods_parts <- function (results, preparation = character(0), figure = charact
   refs  <- character(0)
 
   for (x in results) {
-    m <- tryCatch(methods_text(without_tables(x), format = "text"), error = function (e) NULL)
+    m <- tryCatch(methods_text(x, format = "text"), error = function (e) NULL)
     if (is.null(m)) next
     m    <- unclass(m)
     refs <- c(refs, m[names(m) != "text"])
@@ -73,26 +73,6 @@ methods_parts <- function (results, preparation = character(0), figure = charact
     steps       = unique(steps),
     figure      = unique(figure),
     refs        = vapply(refs, function (r) trimws(gsub("[[:space:]]+", " ", r)), "") )
-}
-
-
-#' A result without the names and histories of the tables it was given as
-#' a list (`rpca_joint()`'s): which they are and how each was prepared is
-#' atima's to say (`second_methods()`), and they are named by the projects'
-#' titles, which can have any commas and full stops. mieco's sentence is
-#' then "The tables were ordinated together ...".
-#' @noRd
-without_tables <- function (x) {
-  made <- attr(x, ".mieco", exact = TRUE)
-  for (i in seq_along(made[['history']])) {
-    s <- made[['history']][[i]]
-    if (length(s[['tables']]) == 0) next
-    s[['inputs']] <- s[['inputs']][setdiff(names(s[['inputs']]), s[['tables']])]
-    s[['tables']] <- NULL
-    made[['history']][[i]] <- s
-  }
-  if (!is.null(made)) attr(x, ".mieco") <- made
-  x
 }
 
 
@@ -203,13 +183,14 @@ without_inputs <- function (sentence) {
 
 #' A paragraph's sentences. A full stop followed by a space and a capital
 #' letter ends a sentence, unless it ends an abbreviation such as "e.g." or
-#' an initial ("J. R.").
+#' an initial ("J. R."), or is within quotes: mieco quotes the names of tables
+#' and levels ("Dr. A. Metabolites"), which can hold any full stops.
 #' @noRd
 split_sentences <- function (text) {
   text  <- trimws(gsub("[[:space:]]+", " ", text))
   if (!nzchar(text)) return (character(0))
-  parts <- strsplit(text, "(?<=[.!?])(?<!\\b[A-Z]\\.)(?<!e\\.g\\.)(?<!i\\.e\\.)(?<!et al\\.) (?=[A-Z])", perl = TRUE)[[1]]
-  trimws(parts)
+  ends <- gregexpr("\"[^\"]*\"(*SKIP)(*F)|(?<=[.!?])(?<!\\b[A-Z]\\.)(?<!e\\.g\\.)(?<!i\\.e\\.)(?<!et al\\.) (?=[A-Z])", text, perl = TRUE)
+  trimws(regmatches(text, ends, invert = TRUE)[[1]])
 }
 
 

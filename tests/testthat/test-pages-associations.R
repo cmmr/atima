@@ -214,7 +214,7 @@ test_that("Taxa and variables correlates the features with metadata columns, and
   # Nor are columns that are not numeric, or not there.
   needs <- r5_run(op, "variables", list(steps = list(cross = list(y = list("Age", "Body Site", "Nope")))))$needs
   expect_identical(needs[[1]]$param, "y")
-  expect_match(needs[[1]]$message, "^Variables: `data` has no column \"Nope\"")
+  expect_match(needs[[1]]$message, "^Variables: the metadata has no column \"Nope\"")
   needs <- r5_run(op, "variables", list(steps = list(cross = list(y = list("Age", "Body Site")))))$needs
   expect_match(needs[[1]]$message, "Variables must name numeric columns: Body Site is not", fixed = TRUE)
   resolved <- response_json(op$post("/api/page/resolve", list(page = "variables", request = list(steps = list(cross = list(y = list("Nope")))))))

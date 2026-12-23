@@ -63,7 +63,7 @@ step_box_title <- function (name, step) {
 
 #' A sentence of mieco's with the arguments it names in backticks under the
 #' labels of the page's controls. `mieco_resolve()` writes its messages with
-#' them (`mieco_labels()`); an error of a step or a plot that runs, which
+#' them (`mieco_labels()`); an error or a warning of a step or a plot that runs, which
 #' knows no labels, names the arguments ("runs with `variability` turned
 #' on"). Only those that are controls of the page: `data` stays.
 #' @param name  The step's name; for any other (`"plot"`), every step's
@@ -79,8 +79,9 @@ need_labelled <- function (def, name, msg, fns = NULL) {
   for (tick in found) for (s in steps) {
     arg <- gsub("`", "", tick)
     of  <- Filter(function (fn) known(fn) && arg %in% step_shown(s, fn), c(s[['fn']], lapply(step_choices(s), `[[`, "fn"), fns))
-    if (length(of) == 0) next
-    label <- step_labels(s, of)[[arg]]
+    # An argument the page sets itself has a label where its step gives one.
+    label <- if (length(of) > 0) step_labels(s, of)[[arg]] else if (arg %in% names(s[['fixed']])) s[['labels']][[arg]]
+    if (is.null(label)) next
     msg   <- gsub(tick, sprintf("'%s'", if (is.list(label)) label[['label']] else label), msg, fixed = TRUE)
     break
   }

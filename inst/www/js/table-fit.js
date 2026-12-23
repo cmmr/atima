@@ -67,3 +67,20 @@ export function tableLabels(tables) {
   if (several.length !== 1) return tables.map(t => t.title);
   return parts.map(([of, part], i) => (of === several[0] ? part.charAt(0).toUpperCase() + part.slice(1) : tables[i].title));
 }
+
+/**
+ * Is a column one of p-values of which some are only known to be below a
+ * bound ("< 0.001", `bounds_shown()` in `R/worker-page.R`)? It is then text,
+ * all of it numbers but for those, and is aligned and sorted as numbers.
+ */
+export function isBounded(values) {
+  return values.some(v => typeof v === 'string' && v.startsWith('< ')) &&
+    values.every(v => v === null || v === undefined || Number.isFinite(boundedValue(v)));
+}
+
+/** The number a value of such a column is sorted by: just under its bound, for one below it. */
+export function boundedValue(v) {
+  if (v === null || v === undefined) return v;
+  const s = String(v);
+  return s.startsWith('< ') ? Number(s.slice(2)) * (1 - 1e-9) : s.trim() === '' ? NaN : Number(s);
+}

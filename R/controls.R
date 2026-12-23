@@ -94,7 +94,9 @@ param_labels <- c(
   negative_sample_rate  = "Negative samples",
   var_equal    = "Equal variances",
   n_x         = "Features shown",
-  n_y         = "Variables shown" )
+  n_y         = "Variables shown",
+  constraint_param = "Median smoothing",
+  max_abs_coef     = "Max coefficient" )
 
 
 # Labels of one function's arguments, where the argument's usual name
@@ -166,14 +168,21 @@ control_fn_slow <- list(
   corncob = list(n_draws = paste(
     "Bootstrap draws are slow: each fits every feature's models again. 200 draws take about 10 seconds for 50 samples and",
     "200 genera, and a large table can take hours. Leave it at 0, or keep fewer taxa (the Preparation's filter), to be",
-    "quicker.")) )
+    "quicker.")),
+  rademu = list(score_tests = paste(
+    "Score tests are slow: each fits the whole model again, for every feature. Two groups take about 8 seconds with 300 features,",
+    "30 with a numeric covariate and 200 samples too, and minutes with 1,000 features; a sensitivity analysis takes that for each",
+    "of its runs. Keep fewer taxa (the Preparation's filter) to be quicker, or turn them off: the estimates alone are quick.")) )
 
 # What a control says under itself, always: what a user must know before
 # choosing, which a tooltip would hide.
 control_fn_hints <- list(
   alpha_clme = list(statistic = paste(
     "Keep 'williams'. The likelihood ratio type ('lrt'), CLME's own default, finds trends that are not there in small",
-    "samples: 19% of the time at 24 samples, where 5% is meant. It is here to reproduce a CLME analysis.")) )
+    "samples: 19% of the time at 24 samples, where 5% is meant. It is here to reproduce a CLME analysis.")),
+  rademu = list(score_tests = paste(
+    "Only the groups are tested: the covariates are adjusted for. Turned off, the p-values are of Wald tests, which find too many",
+    "differences in small samples (19% of the time with 10 samples and 12% with 20, where 5% is meant).")) )
 
 # A method's own arguments that are on show, in this order, where the
 # others are under "More options": what the method asks.
@@ -181,27 +190,21 @@ control_fn_main <- list(
   ctf        = "n_axes",
   plot_curve = "axes",
   feast      = "environments",
-  alpha_clme = c("patterns", "nodes", "statistic") )
+  alpha_clme = c("patterns", "nodes", "statistic"),
+  rademu     = c("subjects", "score_tests") )
 
-# Arguments whose type a page can offer better than mieco describes it:
-# the nodes of a pattern are levels of the groups, which mieco says only in
-# words (its type is "string").
-control_fn_as <- list(
+# What a control says in place of mieco's words for an R caller: its tooltip
+# (`desc`), and what leaving it empty is called (`null`).
+control_fn_words <- list(
+  plot_scatter = list(target = list(desc = "Draw an arrow from each sample to its place in the other ordination.")),
   alpha_clme = list(nodes = list(
-    type = "levels", of = "groups", null = "Automatic",
-    desc = "The level where an umbrella peaks, a valley is lowest or a tree starts; with none, every inner level is tried, and a tree starts at the first.")) )
-
-# Conditions on a control that mieco says only in words (its `note`), in
-# the form of mieco's `when`. `some`: the other argument's values, which may
-# be several, have one of these.
-control_fn_when <- list(
-  alpha_clme = list(nodes = list(list(param = "patterns", some = c("umbrella", "valley", "tree", "tree_decreasing")))) )
-
-# The arguments of a plot that only some methods' results take, where mieco
-# lists them for every method and refuses them when it draws: the biplot
-# scalings, which are of the methods that have singular values.
-control_fn_methods <- list(
-  plot_scatter = list(scaling = c("pca", "rpca", "rpca_phylo", "rda", "cca", "ca")) )
+    null = "Automatic",
+    desc = "The level where an umbrella peaks, a valley is lowest or a tree starts; with none, every inner level is tried, and a tree starts at the first.")),
+  rademu = list(
+    subjects         = list(desc = "The subject each sample came from, so that the tests allow for samples of one subject being alike."),
+    score_tests      = list(desc = "Test each feature's difference with a robust score test."),
+    penalize         = list(desc = "Keep the estimate of a feature that is absent from a group finite (Firth's bias reduction)."),
+    constraint_param = list(desc = "How the typical feature is worked out from all the features' differences, from their median (near 0) to their mean (1000).")) )
 
 # One function's arguments that no page offers: the number of decimal
 # places of an alpha diversity value is for printing in R.
@@ -265,8 +268,8 @@ when_params <- function (when) {
 
 
 #' What this file's tables add to a function's arguments: a hint, a place on
-#' show, another type and conditions (`control_fn_hints`, `control_fn_main`,
-#' `control_fn_as`, `control_fn_when`).
+#' show, and words of atima's (`control_fn_hints`, `control_fn_main`,
+#' `control_fn_words`).
 #' @param params  mieco's descriptions, by argument.
 #' @noRd
 own_params <- function (params, fn) {
@@ -277,29 +280,10 @@ own_params <- function (params, fn) {
     p[['hint']] <- control_fn_hints[[fn]][[name]]
     # After the arguments on show wherever they are.
     if (name %in% main) p[['show']] <- length(control_main) + match(name, main)
-    for (part in names(control_fn_as[[fn]][[name]])) p[[part]] <- control_fn_as[[fn]][[name]][[part]]
-    if (!is.null(control_fn_when[[fn]][[name]])) p[['when']] <- c(p[['when']], control_fn_when[[fn]][[name]])
+    for (part in names(control_fn_words[[fn]][[name]])) p[[part]] <- control_fn_words[[fn]][[name]][[part]]
     params[[name]] <- p
   }
   params
-}
-
-
-#' mieco's answer about a step's arguments, with those that atima's own
-#' conditions (`control_fn_when`) leave without effect marked so.
-#' @param resolved  From `mieco::mieco_resolve()`.
-#' @param fns       The step's function and the method's.
-#' @param args      The arguments given.
-#' @noRd
-resolve_own_when <- function (resolved, fns, args) {
-  for (fn in unique(fns[!is.na(fns)])) for (name in intersect(names(control_fn_when[[fn]]), names(resolved[['params']]))) {
-    unmet <- Filter(function (c) !any(as.character(unlist(args[[c[['param']]]] %||% resolved[['params']][[c[['param']]]][['default']])) %in% c[['some']]),
-                    control_fn_when[[fn]][[name]])
-    if (length(unmet) == 0) next
-    resolved[['params']][[name]][['active']] <- FALSE
-    resolved[['params']][[name]][['why']]    <- sprintf("Only used when %s has %s.", param_label(unmet[[1]][['param']], fn), words_or(unmet[[1]][['some']]))
-  }
-  resolved
 }
 
 
@@ -414,7 +398,7 @@ choice_short_names <- c(
   ancom = "ANCOM", da_lm = "Linear model", da_ttest = "Welch t-test", da_wilcoxon = "Wilcoxon",
   deseq2_lrt = "DESeq2 LRT", dirmult_lm = "DM linear model", dirmult_ttest = "DM t-test",
   edger_exact = "edgeR exact", edger_lrt = "edgeR LRT", indicator_species = "Indicator species",
-  metagenomeseq = "metagenomeSeq ZILN", metagenomeseq_zig = "metagenomeSeq ZIG",
+  metagenomeseq = "metagenomeSeq ZILN", metagenomeseq_zig = "metagenomeSeq ZIG", rademu = "radEmu",
   # Associations
   sparcc = "SparCC", spiec_easi_mb = "SPIEC-EASI MB", spiec_easi_glasso = "SPIEC-EASI glasso",
   secom_pearson = "SECOM Pearson", secom_spearman = "SECOM Spearman", secom_dcor = "SECOM dCor",

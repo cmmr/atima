@@ -54,6 +54,31 @@ describe_alpha_clme <- paste(
   "at 0.05, a dashed one is not. The p-value in the subtitle is of the whole pattern: small means that diversity follows it, not",
   "that it follows it in a straight line; read the steps only when it is.")
 
+# radEmu's effects are of another kind: not fold changes against a group's
+# abundance, nor log odds ratios.
+describe_rademu <- list(
+  volcano = paste(
+    "Each point is a feature: across, how much more it changes between the groups[ of {groups}] than the typical feature does",
+    "(a natural log fold difference: 1 is 2.7 times, and 0 is as the typical feature, a smoothed median of them all); up, how",
+    "sure the test is that the difference is real (higher is more significant). Features above the dashed line and highlighted",
+    "were found differentially abundant, and the most significant are named. If most features change the same way, 0 is that",
+    "change and not no change."),
+  ma = paste(
+    "Each point is a feature: up, how much more it changes between the groups[ of {groups}] than the typical feature does (a",
+    "natural log fold difference: 1 is 2.7 times, and 0 is as the typical feature); across, how abundant it is on average.",
+    "Highlighted features were found differentially abundant. Rare features, on the left, vary most from sampling alone, so",
+    "large differences among them deserve caution."),
+  forest = paste(
+    "Each row is one of the most significant features: the point is how much more it changes between the groups[ of {groups}]",
+    "than the typical feature does (a natural log fold difference: 1 is 2.7 times, and 0 is as the typical feature, a smoothed",
+    "median of them all), and the bar is its confidence interval. The intervals are of the Wald test and the p-values, unless Score",
+    "tests is turned off, of score tests, which hold better in small samples, so the two can disagree: go by the p-value. The",
+    "intervals are not corrected for testing many features either."),
+  rank = paste(
+    "Every feature, sorted by how much more it changes between the groups[ of {groups}] than the typical feature does (natural",
+    "log fold differences; 0 is as the typical feature), from the lowest to the highest. Highlighted features were found",
+    "differentially abundant. The shape shows whether a few features differ a lot or many differ a little.") )
+
 describe_dist_null <- paste(
   "The bars show the test's statistic[ ({test})] when the samples' labels are shuffled at random many times: what it looks",
   "like when there is no real effect. The line marks the statistic of your data. The p-value is the share of shuffles that",
@@ -382,7 +407,11 @@ plot_descriptions <- list(
     `test/voom`       = describe_da[['voom']],
     `test/bar`        = describe_da[['bar']],
     `test/tree`       = describe_da[['tree']],
-    `test/heatmap`    = describe_da[['heatmap']] ),
+    `test/heatmap`    = describe_da[['heatmap']],
+    `test/volcano@rademu` = describe_rademu[['volcano']],
+    `test/ma@rademu`      = describe_rademu[['ma']],
+    `test/forest@rademu`  = describe_rademu[['forest']],
+    `test/rank@rademu`    = describe_rademu[['rank']] ),
 
   sensitivity = list(
     `sensitivity/heatmap` = paste(
@@ -411,7 +440,11 @@ plot_descriptions <- list(
     `ranking/voom`       = describe_da[['voom']],
     `ranking/bar`        = describe_da[['bar']],
     `ranking/tree`       = describe_da[['tree']],
-    `ranking/heatmap`    = describe_da[['heatmap']] ),
+    `ranking/heatmap`    = describe_da[['heatmap']],
+    `ranking/volcano@rademu` = describe_rademu[['volcano']],
+    `ranking/ma@rademu`      = describe_rademu[['ma']],
+    `ranking/forest@rademu`  = describe_rademu[['forest']],
+    `ranking/rank@rademu`    = describe_rademu[['rank']] ),
 
   volatility = list(
     `vol/volatility` = paste(
@@ -444,7 +477,13 @@ plot_descriptions <- list(
       "Each line is a subject over the states[ of {states}][, colored by {groups}]: how it moves along one component of the",
       "model, chosen under Component. Lines that part ways mean subjects that change differently; a group whose lines rise while",
       "another's stay level is what to look for. Look at every component: they are not in order of importance, and none is the",
-      "first axis of the plot of the subjects.") ),
+      "first axis of the plot of the subjects."),
+    `test/null` = paste(
+      "The bars show PERMANOVA's pseudo-F of the distances between the samples' trajectories when whole subjects, each with all",
+      "of its samples, change places between the groups[ of {groups}] at random many times: what it looks like when there is no",
+      "real effect. The line marks the pseudo-F of your data, and the p-value is the share of exchanges that reach it. Few",
+      "subjects can change places in few ways, so with a handful no p-value can be small. The samples are never shuffled by",
+      "themselves: that finds differences between groups of subjects that are not there.") ),
 
   `response-curves` = list(
     `prc/prc` = paste(

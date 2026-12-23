@@ -70,6 +70,8 @@ page_code <- function (file, calls, history, steps, plot, made = list(), second 
   if (!is.null(second)) prep <- c(prep, prep_features_code(second[['calls']], vars[['theirs']], "other"))
   input <- vars[['mine']]
   var   <- function (v) { v <- unname(as.character(v)); if (identical(v, "counts")) input else if (identical(v, "second")) vars[['theirs']] else v }
+  # (An input that is an attribute of a step's result: `step(input_attrs)`.)
+  taken <- function (v) if (is.null(attr(v, "of"))) var(v) else sprintf("attr(%s, %s)", var(v), r_literal(attr(v, "of")))
 
   # Columns made from the roles (`role_edits()`), on the object the steps
   # are given as `data`.
@@ -88,7 +90,7 @@ page_code <- function (file, calls, history, steps, plot, made = list(), second 
     base    <- history_base(hist, starts)
     own     <- history_tail(hist, if (is.null(base)) list() else starts[[base]])
     others  <- inputs[setdiff(names(inputs), base)]
-    extra   <- vapply(names(others), function (arg) paste(arg, "=", var(others[[arg]])), character(1))
+    extra   <- vapply(names(others), function (arg) paste(arg, "=", taken(others[[arg]])), character(1))
     # The metadata, where the worker gave it to the function that ran: an
     # rbiom object with a history of its own is no input mieco records for
     # a function that takes no counts (`dbmem()`), but the start of its
@@ -98,7 +100,7 @@ page_code <- function (file, calls, history, steps, plot, made = list(), second 
       extra <- c(extra, "data = biom")
     # The second project's table, where the step takes it: the first
     # argument of a step whose table it is (a list of both), else named.
-    first <- if (!is.null(base)) var(inputs[[base]])
+    first <- if (!is.null(base)) taken(inputs[[base]])
     for (arg in names(s[['tables']])) {
       if (is.null(first) && is_scalar_character(fn) && identical(arg, names(formals(getExportedValue("mieco", fn)))[[1]])) first <- s[['tables']][[arg]]
       else extra <- c(extra, paste(arg, "=", s[['tables']][[arg]]))

@@ -5,7 +5,7 @@
 import { h, fill, button, serverHtml, debounce } from './dom.js';
 import { call } from './api.js';
 import { showError, spinner } from './widgets.js';
-import { rowsThatFit, pageStart } from './table-fit.js';
+import { rowsThatFit, pageStart, isBounded, boundedValue } from './table-fit.js';
 
 /**
  * A table paged by the server.
@@ -178,8 +178,11 @@ export function localTable(rows, { tooltips = {}, lead = null, total = null, fit
 
   // A column of numbers (every value it has is one) is aligned to the
   // right, its header too, so that the header sits over its digits.
-  const nums = new Set(columns.filter(c => rows.some(r => typeof r[c] === 'number') &&
+  // (P-values of which some are below a bound are text, but numbers too.)
+  const bounded = new Set(columns.filter(c => isBounded(rows.map(r => r[c]))));
+  const nums = new Set(columns.filter(c => bounded.has(c) || rows.some(r => typeof r[c] === 'number') &&
     rows.every(r => r[c] === null || r[c] === undefined || typeof r[c] === 'number')));
+  const valueOf = (r, c) => bounded.has(c) ? boundedValue(r[c]) : r[c];
 
   const heads = columns.map(col => h('th.sortable', {
     tabindex: 0, title: tooltips[col] || '', class: nums.has(col) ? 'num' : '',
@@ -192,7 +195,7 @@ export function localTable(rows, { tooltips = {}, lead = null, total = null, fit
     if (state.sort) {
       const c = state.sort;
       out.sort((a, b) => {
-        const x = a[c], y = b[c];
+        const x = valueOf(a, c), y = valueOf(b, c);
         if (x === y) return 0;
         if (x === null || x === undefined) return 1;
         if (y === null || y === undefined) return -1;

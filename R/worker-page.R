@@ -157,6 +157,11 @@ work_page_run <- function (ctx, file, out_dir, page, def, request, state, image,
 
     for (arg in names(from)) {
       call_args[[arg]]      <- results[[from[[arg]]]]
+      # An attribute of the other step's result (`step(input_attrs)`).
+      if (arg %in% names(of <- def[['chain']][[name]][['input_attrs']])) {
+        call_args[[arg]] <- attr(call_args[[arg]], of[[arg]], exact = TRUE)
+        from[[arg]]      <- structure(from[[arg]], of = of[[arg]])
+      }
       in_keys               <- c(in_keys, keys[[from[[arg]]]])
       inputs[[name]][[arg]] <- from[[arg]]
     }
@@ -201,6 +206,10 @@ work_page_run <- function (ctx, file, out_dir, page, def, request, state, image,
 
     # Roles that leave no source or no sink to trace (`R/result-notes.R`).
     if (!is.null(need <- sources_need(def[['chain']][[name]], call_args, biom$metadata)))
+      stop(needs_condition(list(need_entry(def, name, need))))
+
+    # A test of whole subjects of a variable that changes within them.
+    if (!is.null(need <- plots_need(def[['chain']][[name]], call_args, biom$metadata)))
       stop(needs_condition(list(need_entry(def, name, need))))
 
     # The call judged again with the data it is given: what the settings
@@ -250,7 +259,7 @@ work_page_run <- function (ctx, file, out_dir, page, def, request, state, image,
   if (!draws) {
     s    <- request[['steps']][[step]]
     need <- plot_need(plot, results[[step]], step_shown(def[['chain']][[step]], s[['fn']], s[['own']]))
-    if (!is.null(need)) stop(needs_condition(list(need_entry(def, step, need))))
+    if (!is.null(need)) stop(needs_condition(list(need_entry(def, need[['of']] %||% step, need))))
     if ("halla" %in% as.character(unlist(attr(results[[step]], ".mieco")[['kind']])) && nrow(results[[step]]) == 0)
       warnings <- c(warnings, paste(
         "No cluster of features is associated with a cluster of variables at these settings. The Correlations and the table of",
@@ -313,14 +322,13 @@ work_page_run <- function (ctx, file, out_dir, page, def, request, state, image,
                                if (!is.null(arrows)) list(arrows), if (!is.null(surface)) list(surface)))
   said    <- prep_methods(prep, state, n, def = def, override = request[['preparation']],
                           rarefy_call = if (is.null(second)) methods_step_call(shown, "rarefy"))
-  # The orders of levels that were tested (`R/level-order.R`).
-  orders   <- orders_said(request[['steps']][intersect(drawn, names(results))], biom$metadata)
-  warnings <- c(warnings, orders[['warnings']])
+  # The orders of levels tested that nobody confirmed (`R/level-order.R`).
+  warnings <- c(warnings, orders_unconfirmed(request[['steps']][intersect(drawn, names(results))], biom$metadata))
   # What a result says that its figure does not show (`R/result-notes.R`).
   notes   <- if (draws) character(0) else result_notes(results[[step]], biom$metadata, request[['steps']][[step]][['args']])
   methods <- page_methods(
     results     = shown,
-    preparation = c(if (is.null(second)) said else second_methods(said, prepared, second), orders[['methods']]),
+    preparation = if (is.null(second)) said else second_methods(said, prepared, second),
     figure      = if (draws) sprintf("The figure was drawn with %s.", methods_call(plot[['fn']], plot[['args']])) )
 
   ran  <- setdiff(names(results), names(drawing))
@@ -888,10 +896,14 @@ result_plot <- function (plot, result, fn) {
 #'
 #'  * The null distribution of a co-inertia analysis run without
 #'    permutations (`coinertia(permutations = 0)`).
+#'  * Any plot of a covariate that radEmu did not test, since only the groups
+#'    are (`score_tests_groups()`): a volcano would be empty, and the others
+#'    would say that no feature differs.
 #'
 #' @param shown  The step's controls, so that the control to change is named
 #'               when it is one of them.
-#' @return `list(param, message)` for `need_entry()`, or `NULL`.
+#' @return `list(param, message)` for `need_entry()`, or `NULL`; `of` is
+#'         "plot" for a control of the figure, not of the step.
 #' @noRd
 plot_need <- function (plot, result, shown = character(0)) {
   type  <- plot[['type']]
@@ -902,6 +914,15 @@ plot_need <- function (plot, result, shown = character(0)) {
     return (list(param = NULL, message = paste(
       "No cutoff of the associations left enough features linked to test (11), so the scan has nothing to draw.",
       "Use more features: a finer rank, or a looser filter of the taxa, in the Preparation") ))
+
+  covariate <- plot[['args']][['covariate']]
+  if (is_scalar_character(covariate) && identical(attr(result, "method", exact = TRUE), "rademu") && is.data.frame(result)) {
+    p <- result[['p_adjusted']][result[['covariate']] == covariate]
+    if (length(p) > 0 && all(is.na(p)) && !all(is.na(result[['p_adjusted']])))
+      return (list(of = "plot", param = "covariate", message = sprintf(
+        "radEmu's score tests are of the groups only, so '%s' was adjusted for and not tested. Choose a covariate of the groups, turn off Score tests, or give the model under Model, which tests every term",
+        covariate )))
+  }
 
   if (!isTRUE(plot[['chosen']]) || !is_scalar_character(type) || type %in% own) return (NULL)
 
@@ -1230,7 +1251,8 @@ result_table <- function (name, x, title = NULL, part = NULL) {
 #' list it returns. Row names that are not row numbers (a count table's
 #' samples, a matrix's) become the first column. The rows of an ordination of
 #' subjects (`ctf()`) are subjects, which mieco's column `sample` holds: it
-#' is called `subject` here.
+#' is called `subject` here. A p-value that is only known to be below a bound
+#' is written so (`bounds_shown()`).
 #' @noRd
 result_frame <- function (x, part = NULL) {
 
@@ -1243,6 +1265,7 @@ result_frame <- function (x, part = NULL) {
   if (is.null(df)) return (data.frame())
   if (identical(attr(x, "method", exact = TRUE), "ctf") && identical(names(df)[1], "sample") && !"subject" %in% names(df)) names(df)[1] <- "subject"
 
+  df <- bounds_shown(df)
   rn <- attr(df, "row.names")
   if (is.character(rn)) {
     id <- if (inherits(x, "mieco")) "sample" else "name"
@@ -1251,6 +1274,33 @@ result_frame <- function (x, part = NULL) {
   rownames(df) <- NULL
   df
 }
+
+
+#' A table's p-values that are 0 as what they are, below a bound: "< 0.001".
+#' mieco says the bound in a column of its own (`p_value_bound` beside
+#' `p_value`: a bootstrap that never reached the statistic says only that
+#' the p-value is below 1 in the number of draws), which is not shown. A
+#' column with such a value is text; one without stays numbers.
+#' @noRd
+bounds_shown <- function (df) {
+  for (bound in grep("_bound$", names(df), value = TRUE)) {
+    name <- sub("_bound$", "", bound)
+    if (!is.numeric(df[[name]]) || !is.numeric(df[[bound]])) next
+    low <- !is.na(df[[name]]) & df[[name]] <= 0
+    if (any(low)) {
+      said <- ifelse(is.na(df[[name]]), NA_character_, format_each(df[[name]]))
+      said[low]  <- paste("<", format_each(df[[bound]][low]))
+      df[[name]] <- said
+    }
+    df[[bound]] <- NULL
+  }
+  df
+}
+
+
+#' Numbers as text, each by itself, to six significant digits.
+#' @noRd
+format_each <- function (x) vapply(x, function (v) format(v, digits = 6, scientific = if (isTRUE(abs(v) >= 1e-5)) FALSE else NA), "")
 
 
 #' A data frame as a table for the browser; see `result_table()`.
