@@ -107,6 +107,11 @@ search_entries <- function (schemas = search_schemas()) {
     at <- list(page = id, page_label = page[['label']], area_label = areas[[page[['area']]]] %||% "")
     add(at, kind = "page", label = page[['label']], id = id, also = unique(c(page[['title']], id)))
 
+    # The page's split, by the names other programs have for it.
+    if (!is.null(page[['split']]))
+      add(at, kind = "option", label = page[['split']][['labels']][['by']], id = "split", also = split_names,
+          step = split_box[['step']], step_title = split_box[['box']], param = "by", param_label = split_box[['box']], tier = "main")
+
     seen <- character(0)   # choices indexed on this page: step/param/value
     for (step in page[['steps']]) {
 

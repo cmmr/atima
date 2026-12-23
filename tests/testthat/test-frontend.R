@@ -518,7 +518,7 @@ test_that("the browser arranges the levels of the column whose order is tested",
   # which keeps its height (a note of its own would draw every figure twice).
   analysis <- read_text(www("js", "pages", "analysis.js"))
   expect_match(analysis, "fill(aboutText, resultNotes.length ? [h('strong.plot-said'", fixed = TRUE)
-  expect_match(analysis, "((pl.describe_by || {})[plotMethod(pl.step)] || pl.describe)", fixed = TRUE)
+  expect_match(analysis, "(pl.describe_by || {})[plotMethod(pl.step)] || pl.describe)", fixed = TRUE)
   expect_identical(js$get("[plotLabel('curve', 'ord'), plotLabel('curve', 'alpha_gam')]"), c("Trajectories", "Curve"))
 })
 

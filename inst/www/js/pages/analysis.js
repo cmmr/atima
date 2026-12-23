@@ -580,9 +580,11 @@ export function show(container, id, settings = null, embed = null) {
     const now  = currentPlot();
     const pl   = now && S.plotFor(schema, now.step, now.type);
     // One method's figure may have a text of its own (`describe_by`).
-    const mine = pl && ((pl.describe_by || {})[plotMethod(pl.step)] || pl.describe);
+    // (And one of every level of a split together, `describe_all`.)
+    const all  = !!(pl && pl.split && S.showsLevels(schema, st, pl.step));
+    const mine = pl && ((all && pl.split.describe_all) || (pl.describe_by || {})[plotMethod(pl.step)] || pl.describe);
     // How the levels of a split are shown comes first.
-    const levels = pl && pl.split && S.showsLevels(schema, st, pl.step) ? `${pl.split.describe} ` : '';
+    const levels = all ? `${(splitSaid && splitSaid.by === st.split.by && splitSaid.describe) || pl.split.describe} ` : '';
     // (And what tests of each level do not say of the levels, at the end.)
     const last = levels && schema.split.adjust && S.splitAdjusts(schema, st) ? ` ${schema.split.adjust.note}` : '';
     const text = mine || levels ? fillDescription(levels + (mine || '') + last, wordOf) : '';
@@ -771,9 +773,9 @@ export function show(container, id, settings = null, embed = null) {
       // The figures that show one level at a time (the run says which its
       // result has), and what is not split.
       const single = splitSaid && splitSaid.by === now.by && !now.level
-        ? [...new Set((splitSaid.single || []).filter(p => is.has(p.step)).map(p => plotName(p.step, p.type)))] : [];
-      const whole  = schema.steps.filter(s => (schema.draw || []).includes(s.name) && S.isOn(s, st.on) && S.isUsed(schema, s, st.on) && !is.has(s.name) &&
-        (schema.plots || []).some(p => p.step === s.name)).map(stepTitle);
+        ? [...new Set((splitSaid.single || []).filter(p => is.has(p.step)).map(p => (p.step === schema.result ? plotName(p.step, p.type)
+          : `${plotName(p.step, p.type)} (${stepTitle(schema.steps.find(s => s.name === p.step))})`)))] : [];
+      const whole  = S.wholeSteps(schema, st).map(stepTitle);
       const facts = [
         now.level ? null : single.length ? `${single.length > 1 ? `${single.slice(0, -1).join(', ')} and ${single[single.length - 1]}` : single[0]}: for one level at a time. Choose it here.` : null,
         now.level ? null : failed.length ? `Not analysed: ${failed.slice(0, 4).map(l => `${l.name} (${l.n} sample${l.n === 1 ? '' : 's'})`).join(', ')}${failed.length > 4 ? `, and ${failed.length - 4} more` : ''}. The table of the levels says why.` : null,
@@ -787,10 +789,17 @@ export function show(container, id, settings = null, embed = null) {
         onchange: v => setSplit({ level: v }) }), facts.length ? h('ul.split-facts', facts.map(f => h('li', f))) : null);
 
       if (of.adjust && !now.level && S.splitAdjusts(schema, st)) {
-        const a  = of.adjust, chosen = a.choices.find(c => c.id === (now.adjust || a.default));
-        const el = h('select', { id: 'split-adjust', onchange: e => setSplit({ adjust: e.target.value }) },
+        // What only decides within each level (the run says which): when that is
+        // every test there is no choice.
+        const mine = splitSaid && splitSaid.by === now.by && !now.adjust ? splitSaid : null;
+        const own  = mine ? [].concat(mine.adjust_own || []) : [];
+        const only = own.length > 0 && mine.adjust === 'level';
+        const a  = of.adjust, chosen = a.choices.find(c => c.id === (only ? 'level' : now.adjust || a.default));
+        const el = h('select', { id: 'split-adjust', disabled: only, onchange: e => setSplit({ adjust: e.target.value }) },
           a.choices.map(c => h('option', { value: c.id, selected: c.id === chosen.id }, c.name)));
-        row('adjust', 'split-adjust', of.labels.adjust, a.help, el, h('p.hint.control-hint', chosen.says));
+        row('adjust', 'split-adjust', of.labels.adjust, a.help, el,
+          h('p.hint.control-hint', only ? 'This method adjusts within each level, whatever is asked.'
+            : own.length ? `${chosen.says} Not of ${own.join(' and ')}, which adjust${own.length === 1 ? 's' : ''} within each level.` : chosen.says));
       }
     }
     return h('div.step', { dataset: { step: '.split' } }, h('div.step-head', h('h3', 'Split')), h('div.controls', rows));

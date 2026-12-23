@@ -100,6 +100,7 @@ work_page <- function (ctx, file, out_dir, page, request, state, image, checked 
 #' @noRd
 work_page_run <- function (ctx, file, out_dir, page, def, request, state, image, code_file, data, full = FALSE, second = NULL) {
 
+  asked    <- request
   prep     <- page_preparation(def, state, request[['preparation']])
   cache    <- worker_cache(ctx)
   warnings <- character(0)
@@ -165,7 +166,12 @@ work_page_run <- function (ctx, file, out_dir, page, def, request, state, image,
         call_args[[arg]] <- attr(call_args[[arg]], of[[arg]], exact = TRUE)
         from[[arg]]      <- structure(from[[arg]], of = of[[arg]])
       }
-      in_keys               <- c(in_keys, keys[[from[[arg]]]])
+      # A value for each sample, of a split result (`step(split_value)`).
+      if (arg %in% names(of <- def[['chain']][[name]][['split_value']]) && !is.null(split_info_of(call_args[[arg]]))) {
+        call_args[[arg]] <- eval(str2lang(split_value_code("result", of[[arg]])), list(result = call_args[[arg]]), globalenv())
+        from[[arg]]      <- structure(from[[arg]], column = of[[arg]])
+      }
+      in_keys               <- c(in_keys, keys[[as.character(from[[arg]])]])
       inputs[[name]][[arg]] <- from[[arg]]
     }
     # The second project's table, where the step takes it.
@@ -311,7 +317,7 @@ work_page_run <- function (ctx, file, out_dir, page, def, request, state, image,
   warnings <- c(warnings, fig[['warnings']])
   autos    <- c(autos, auto_reports(def, if (draws) step else "plot", plot[['fn']], fig[['auto']]))
   drew <- fig[['value']]
-  if (draws) results[[step]] <- split_drawn(drew, request[['steps']][[step]][['split']][['level']])
+  if (draws) results[[step]] <- split_drawn(drew, request[['steps']][[step]][['split']][['level']], def[['chain']][[step]][['table']])
 
   # Tables, Methods, code.
   tables <- unlist(recursive = FALSE, lapply(intersect(drawn, names(results)), function (name)
@@ -320,8 +326,10 @@ work_page_run <- function (ctx, file, out_dir, page, def, request, state, image,
   # not analysed.
   said_split <- if (!is.null(request[['split']]))
     split_said(request[['split']], c(if (draws) list(drew), all_levels[intersect(drawn, names(all_levels))]), drawn, titles, request[['steps']],
-               drawn[vapply(plots, function (p) length(p[['types']]) > 0, logical(1))],
-               split_first(plot, request[['steps']][[step]], if (draws) drew else all_levels[[step]]))
+               split_whole(def, drawn, request[['steps']]),
+               split_first(plot, request[['steps']][[step]], if (draws) drew else all_levels[[step]]),
+               lapply(stats::setNames(nm = drawn), function (name) step_box_title(name, def[['chain']][[name]])),
+               !draws && split_shown(request[['steps']][[step]]) && split_one_figure(plot, request[['steps']][[step]]))
   if (!is.null(said_split)) tables <- c(tables, list(table_json(said_split[['step']], said_split[['title']], said_split[['frame']])))
 
   # The contours' fit: how much of the column the surface explains.
@@ -383,6 +391,8 @@ work_page_run <- function (ctx, file, out_dir, page, def, request, state, image,
     warnings    = unique(warnings),
     notes       = notes,
     split       = said_split[['json']],
+    # The steps as they ran, where a split changed one (`split_subjects()`).
+    visit_summary = if (!identical(asked[['steps']], request[['steps']])) visit_settings(page, request, state)[['summary']],
     chosen      = request[['chosen']],
     auto_prep   = if (page_auto_depth(def, state, request[['preparation']]))
       list(label = "Rarefaction depth", value = format(prep[['depth']][['depth']], big.mark = ",", scientific = FALSE)),
@@ -1133,12 +1143,21 @@ draw_page_plot <- function (out_dir, key, result, plot, biom, image, cache = NUL
   if (!is.null(out[['error']])) {
     unlink(path)
     if (isTRUE(out[['input']]))
-      stop(needs_condition(list(list(param = if (isTRUE(out[['arg']] %in% names(plot[['args']]))) out[['arg']], message = out[['error']]))))
+      stop(needs_condition(list(list(param = if (isTRUE(out[['arg']] %in% c(names(plot[['args']]), plot_shown(plot)))) out[['arg']], message = out[['error']]))))
     stop_user("The plot could not be drawn: ", out[['error']])
   }
 
   if (!is.null(cache)) cache_put(cache, vkey, list(value = if (keep) value, warnings = out[['warnings']], auto = out[['auto']]))
   list(file = name, warnings = out[['warnings']], auto = out[['auto']], value = value)
+}
+
+
+#' The controls of a plot of a result: a need of one of them points at it,
+#' given or not (the `group` that a split neutral model's figure asks for).
+#' @noRd
+plot_shown <- function (plot) {
+  if (is.null(plot[['kind']])) return (character(0))
+  names(offered_params(mieco_entry(plot[['fn']])[['kinds']][[plot[['kind']]]][['args']], fn = plot[['fn']]))
 }
 
 

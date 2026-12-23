@@ -991,6 +991,8 @@ plot_schemas <- function (def, wired) {
   splits <- list()   # by plot: the methods whose split result it can show
   takers <- list()   # by plot and argument: the methods whose result's plot takes it
 
+  splitting <- page_splits(def)
+
   for (step in def[['draw']]) {
 
     s <- def[['chain']][[step]]
@@ -999,12 +1001,14 @@ plot_schemas <- function (def, wired) {
       shows <- split_of(s[['fn']][[1]])[['plots']]
       plots[[length(plots) + 1]] <- c(
         list(step = step, type = type, fn = s[['fn']][[1]], kind = NULL, params = list()),
-        if (type %in% names(shows)) list(split = list(shows = shows[[type]], describe = split_describe(shows[[type]]))) )
+        if (type %in% names(shows)) list(split = c(
+          list(shows = shows[[type]], describe = split_describe(shows[[type]], drawn = TRUE)),
+          if (!is.null(split_descriptions[[type]])) list(describe_all = split_descriptions[[type]]) )) )
       next
     }
     every[[step]] <- vapply(step_choices(s), function (ch) ch[['id']], character(1))
 
-    for (returns in step_returns(s)) for (type in union(unlist(returns[['plots']]), names(returns[['split']]))) {
+    for (returns in step_returns(s)) for (type in union(unlist(returns[['plots']]), if (splitting) names(returns[['split']]))) {
       plot_fn <- paste0("plot_", type)
       kinds   <- mieco_entry(plot_fn)[['kinds']]
       kind    <- intersect(unlist(returns[['kind']]), names(kinds))
@@ -1030,9 +1034,15 @@ plot_schemas <- function (def, wired) {
       # The panels' own controls, where the plot shows a split result
       # (`R/split.R`); some plots are only a split result's.
       of     <- kinds[[kind[[1]]]]
-      split  <- if (type %in% names(returns[['split']])) list(
-        shows = returns[['split']][[type]], describe = split_describe(returns[['split']][[type]], of[['split']][['shared_axes']]) )
-      if (!is.null(split)) params <- c(params, present_params(split_controls(of[['split']][['args']], identical(of[['split']][['shared_axes']], "none"))))
+      shared <- own[['shared_axes']] %||% of[['split']][['shared_axes']]
+      split  <- if (splitting && type %in% names(returns[['split']])) c(
+        list(shows = returns[['split']][[type]], describe = split_describe(returns[['split']][[type]], shared)),
+        if (!is.null(split_descriptions[[type]])) list(describe_all = split_descriptions[[type]]) )
+      if (!is.null(split)) {
+        panels <- present_params(split_controls(of[['split']][['args']], identical(shared, "none")))
+        for (arg in intersect(names(panels), names(own))) panels[[arg]][['default']] <- own[[arg]]
+        params <- c(params, panels)
+      }
       key <- paste(step, type)
       if (type %in% unlist(returns[['plots']])) offers[[key]] <- c(offers[[key]], returns[['methods']])
       if (!is.null(split)) splits[[key]] <- c(splits[[key]], returns[['methods']])
@@ -1161,7 +1171,7 @@ page_schema <- function (id, summary, state) {
     preparation_short = page_preparation_short(def, state, sizes = prep_sizes(summary, prep_state)),
     preparation_facts = as.list(page_preparation_facts(def, state, sizes = prep_sizes(summary, prep_state))),
     steps       = said_orders(said_switches(unname(lapply(names(def[['chain']]), function (name) c(
-      step_schema(name, def[['chain']][[name]], ctx, wired, calls[[name]]),
+      split_only_out(step_schema(name, def[['chain']][[name]], ctx, wired, calls[[name]]), def),
       list(unmet = step_unmet(def[['chain']][[name]], state, ctx[['tree']]), split = split_step_schema(def, name)) ))), data), data),
     plots       = said_plot_switches(contours_columns_in(arrows_ranks_in(plots, summary), summary, state)),
     chosen      = chosen,
@@ -1957,7 +1967,8 @@ step_call <- function (step, given, wired, data, ctx, state = list()) {
 
   # A column split by is no covariate from the roles: it has one value in
   # each level (`R/split.R`).
-  wired  <- split_wired(wired, step[['split']])
+  roles  <- wired[['given']]
+  wired  <- split_wired(wired, step[['split']], step[['split_without']])
 
   given  <- renamed_args(given, unique(unlist(lapply(step[['fn']], function (f) names(formals(getExportedValue("mieco", f)))))))
   # The order of the groups' levels is atima's (`R/level-order.R`).
@@ -2173,7 +2184,7 @@ step_call <- function (step, given, wired, data, ctx, state = list()) {
     disabled = disabled,
     withhold = union(withhold, split_only_data(own, split)),
     wired_here = wired_here,
-    split    = split,
+    split    = split_covariate(split, roles, given, method[['choice']][['design']]),
     unavailable = if (!is.null(method) && is.function(step[['unavailable']])) step[['unavailable']](method[['choice']]) )
 }
 

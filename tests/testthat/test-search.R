@@ -78,6 +78,9 @@ test_that("every entry leads to a real page, control and choice", {
     fail(nzchar(e$label) && nzchar(e$page_label) && nzchar(e$area_label), info, "labels")
     if (e$kind == "page" || is.null(page)) next
 
+    # The page's split has a box of its own, no step's.
+    if (identical(e$step, ".split")) { fail(!is.null(page$split) && identical(e$param, "by") && is.null(e$value), info, "no split"); next }
+
     step <- Find(function (s) identical(s$name, e$plot$step %||% e$step), page$steps)
     fail(!is.null(step), info, "no such step")
     if (is.null(step)) next

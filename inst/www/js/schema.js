@@ -340,7 +340,8 @@ export function withSecond(step, borrowed) {
  * The steps that the page's split splits (`R/split.R`), for the settings: of
  * those that are on, each whose function, with the method chosen, can be
  * split or follows a step that is; but not one whose result another of them
- * takes without following it, or has its defaults worked out from.
+ * takes without following it (or taking its values: `values`), or has its
+ * defaults worked out from.
  * @return {Set<string>}  Their names; none without a column to split by.
  */
 export function splitSteps(schema, st) {
@@ -355,7 +356,7 @@ export function splitSteps(schema, st) {
   for (;;) {
     const is = new Set();
     for (const s of on) if (!out.has(s.name) && can(s) && (!s.split.follows || is.has(s.split.follows))) is.add(s.name);
-    const bad = on.flatMap(s => [...Object.values(s.inputs || {}).filter(from => !(s.split && s.split.follows === from)), s.defaults_from].filter(from => is.has(from)));
+    const bad = on.flatMap(s => [...Object.values(s.inputs || {}).filter(from => !(s.split && (s.split.follows === from || s.split.values === from))), s.defaults_from].filter(from => is.has(from)));
     if (!bad.length) return is;
     for (const name of bad) out.add(name);
   }
@@ -376,9 +377,38 @@ export function splitAdjusts(schema, st) {
   });
 }
 
-/** A step with the column it is split by, if it is, for the conditions of its controls that ask. */
+/**
+ * A step with the column it is split by, if it is, for the conditions of its
+ * controls that ask; its controls with the defaults they have then: the
+ * column is not one of the covariates to adjust for, and some take none
+ * (`without`), as the server has them (`split_wired()`).
+ */
 export function withSplit(step, schema, st) {
-  return splitSteps(schema, st).has(step.name) ? { ...step, split_by: st.split.by, split_level: st.split.level || null } : step;
+  if (!splitSteps(schema, st).has(step.name)) return step;
+  const by  = st.split.by, none = step.split.without || [];
+  const own = params => params.map(p => {
+    if (!p.wired) return p;
+    if (none.includes(p.name)) { const { wired_from, ...rest } = p; return { ...rest, default: null }; }
+    const cols = [].concat(p.default ?? []);
+    if (p.name !== 'given' || !cols.includes(by)) return p;
+    const left = cols.filter(c => c !== by);
+    return { ...p, default: left.length ? left : null };
+  });
+  return { ...step, split_by: by, split_level: st.split.level || null, params: own(step.params),
+    methods: step.methods ? Object.fromEntries(Object.entries(step.methods).map(([id, ps]) => [id, own(ps)])) : step.methods };
+}
+
+/**
+ * The results shown that are of all the samples on a page that is split
+ * (`split_whole()`): not those a split step starts from, such as the
+ * diversity of each sample, which is the same either way.
+ * @return {Array<object>}  Their steps.
+ */
+export function wholeSteps(schema, st) {
+  const is = splitSteps(schema, st);
+  if (!is.size) return [];
+  const used = new Set(schema.steps.filter(s => is.has(s.name)).flatMap(s => Object.values(s.inputs || {})));
+  return schema.steps.filter(s => (schema.draw || []).includes(s.name) && isOn(s, st.on) && isUsed(schema, s, st.on) && !is.has(s.name) && !used.has(s.name));
 }
 
 /**

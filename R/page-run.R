@@ -139,7 +139,10 @@ api_page_run <- function (REQ, page, request = list(), image = check_image(list(
       if (!second_kept(REQ, list(run[['second']]))) return (second_gone(REQ, result))
       if (!is.null(result[['needs']])) return (needs_response(REQ, result[['needs']], result[['preparation']], result[['preparation_short']]))
 
-      visit_id <- log_visit(REQ, page, result[['visit']] %||% visit, sent, "ran", workflow = workflow, workflow_step = workflow_step)
+      # (Under the settings asked for, in the words of what ran.)
+      visit    <- result[['visit']] %||% visit
+      if (!is.null(result[['visit_summary']])) visit[['summary']] <- result[['visit_summary']]
+      visit_id <- log_visit(REQ, page, visit, sent, "ran", workflow = workflow, workflow_step = workflow_step)
 
       list(
         image_url   = unbox(paste0(REQ[['SESSION']][['client_temp']], "/", result[['file']])),
@@ -165,7 +168,7 @@ api_page_run <- function (REQ, page, request = list(), image = check_image(list(
         second      = result[['second']],
         filename    = unbox(safe_filename(page_def(page)[['label']], page)),
         visit_id    = if (!is.null(visit_id)) unbox(visit_id),
-        kept        = if (!is.null(kept <- kept_item(REQ, page, (result[['visit']] %||% visit)[['key']]))) unbox(kept) )
+        kept        = if (!is.null(kept <- kept_item(REQ, page, visit[['key']]))) unbox(kept) )
     })
 }
 

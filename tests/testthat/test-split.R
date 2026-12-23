@@ -31,9 +31,15 @@ test_that("a page offers a split exactly where mieco's functions take one", {
     schema <- page_schema(id, summary, state)
     def    <- page_def(id)
     takes  <- vapply(def$chain, function (s) any(vapply(s$fn, function (fn) isTRUE(mieco::mieco_schema(fn)$split$max_columns >= 1), logical(1))), logical(1))
-    # (A step whose result the page's own result is worked out from is not
-    # split: `log-ratios`, whose ratio is of all the samples.)
-    if (!any(takes)) expect_null(schema$split, info = id)
+    # A page has the control when its own result can be split, not when only
+    # something beside it can (or its result is worked out from what could:
+    # `log-ratios`).
+    follows <- fn_split(def$chain[[def$result]]$fn[[1]])$follows
+    if (!takes[[def$result]] && is.null(follows)) expect_null(schema$split, info = id)
+    if (is.null(schema$split)) {
+      expect_false(any(vapply(schema$plots, function (p) isTRUE(p$split_only) || !is.null(p$split), logical(1))), info = id)
+      expect_true(all(vapply(schema$steps, function (s) is.null(s$split), logical(1))), info = id)
+    }
     for (name in unlist(schema$split$steps))
       expect_true(takes[[name]] || !is.null(fn_split(def$chain[[name]]$fn[[1]])$follows), info = paste(id, name))
 
@@ -51,6 +57,11 @@ test_that("a page offers a split exactly where mieco's functions take one", {
       expect_identical(p$split$shows, of$shows)
       own <- Filter(function (a) isTRUE(a$split), p$params)
       expect_setequal(vapply(own, `[[`, "", "name"), vapply(of$args, `[[`, "", "name"))
+      # A figure of every level together says what that figure shows.
+      if (identical(p$split$shows, "combined") && p$type != "forest") {
+        expect_gt(nchar(p$split$describe_all), 200)
+        expect_no_match(p$split$describe_all, "[^ -~]")
+      }
     }
   }
 
@@ -60,7 +71,10 @@ test_that("a page offers a split exactly where mieco's functions take one", {
   expect_true("ord" %in% has("ordination"))
   expect_setequal(has("explains"), c("ord", "fit"))
   expect_identical(has("stacked-bars"), "bars")
-  expect_null(has("reads"))
+  expect_null(has("zeros"))
+  # The page's own result is of all the samples: no control, though the
+  # co-inertia, the cohesion or the test beside it could be split.
+  for (id in c("variables", "network-properties", "tensor-factorization", "log-ratios")) expect_null(has(id), info = id)
 
   # The columns to split by: the categories, then the numbers with few values.
   alpha <- page_schema("alpha", summary, state)$split
@@ -118,8 +132,6 @@ test_that("which steps are split follows what mieco says of their functions, not
   expect_identical(names(split_steps(core, on = c("core", "abundance"))), "abundance")
   expect_identical(split_steps(page_def("explains")), list(ord = list(follows = NULL), fit = list(follows = "ord")))
   expect_length(split_steps(page_def("log-ratios")), 0)
-  # An optional step that would stop it does not, while it is off.
-  expect_identical(check_split(core, list(by = "Site"))$by, "Site")
   expect_error(check_split(page_def("log-ratios"), list(by = "Site")), "cannot be split")
 })
 
@@ -237,7 +249,7 @@ test_that("a column the page uses otherwise is refused where the figure would be
     expect_identical(resp$status, 400L)
     response_json(resp)$error$message
   }
-  expect_match(bad("reads", list(split = by_site)), "cannot be split", fixed = TRUE)
+  expect_match(bad("zeros", list(split = by_site)), "cannot be split", fixed = TRUE)
   expect_match(bad("alpha", list(steps = list(test = list(split = "Body Site")))), "is split with the page", fixed = TRUE)
   expect_match(bad("alpha", list(split = list(by = "Body Site", adjust = "both"))), "adjust", fixed = TRUE)
   expect_match(bad("alpha", list(split = list(by = list("Body Site", "Sex")))), "one column", fixed = TRUE)
@@ -298,6 +310,13 @@ test_that("subjects with one sample in each level are no random effect of a mode
   body <- split_run(op, "alpha", steps = test)
   expect_no_match(body$code, "Person")
   expect_match(unlist(body$split$remarks), "Each Person has at most one sample in each level", fixed = TRUE)
+  # The visit log and the Report say what ran, not what was set aside.
+  request <- list(split = by_site, steps = test)
+  kept    <- response_json(op$post("/api/report/keep", list(page = "alpha", request = request, visit_id = body$visit_id)))
+  item    <- response_json(op$post("/api/report/list", list()))
+  expect_no_match(item$items[[1]]$summary, "Person")
+  expect_no_match(item$visits[[1]]$summary, "Person")
+  expect_true(item$visits[[1]]$kept)
   expect_identical(sum(vapply(body$split$levels, `[[`, TRUE, "tested")), 4L)
   page_check_eval(op, body$code)
   # Where a person has several in a level, the page's model is as it was.
@@ -316,6 +335,14 @@ test_that("subjects with one sample in each level are no random effect of a mode
   expect_identical(split_wired(wired, list(by = "Arm")), wired)
   expect_identical(split_wired(wired, NULL), wired)
   expect_false("given" %in% names(split_wired(structure(list(given = "Site"), from = list()), list(by = "Site"))))
+  expect_null(split_wired(wired, list(by = "Sex"), "groups")$groups)
+
+  # Said, where a model leaves one out.
+  set_roles(op, list(group = "Sex", covariates = list("Body Site", "BMI")))
+  da <- split_run(op, "da-test", steps = list(test = list(test = "da_lm")))
+  expect_match(unlist(da$split$remarks), "Body Site is one of the project's covariates, but it is not adjusted for", fixed = TRUE)
+  expect_match(da$code, "BMI", fixed = TRUE)
+  expect_null(split_run(op, "da-test", steps = list(test = list(test = "da_wilcoxon")))$split$remarks)
 })
 
 
@@ -372,9 +399,16 @@ test_that("the bars of each level, in panels", {
   some <- split_run(op, "stacked-bars", steps = list(bars = list(panels = list("Saliva", "Stool"))))
   expect_match(some$code, "panels = c(\"Saliva\", \"Stool\")", fixed = TRUE)
   one <- split_run(op, "stacked-bars", list(by = "Body Site", level = "Saliva"))
-  expect_length(one$tables[[1]]$columns, 11L)
   meta <- rbiom::hmp50$metadata
-  expect_true(all(unlist(one$tables[[1]]$columns)[-1] %in% meta$.sample[meta$`Body Site` == "Saliva"]))
+  expect_setequal(column_of(one$tables[[1]], "sample"), meta$.sample[meta$`Body Site` == "Saliva"])
+  # A row for each sample, its level first: the panels' bars.
+  expect_identical(unlist(body$tables[[1]]$columns)[1:2], c("Body Site", "sample"))
+  at <- match(column_of(body$tables[[1]], "sample"), meta$.sample)
+  expect_identical(column_of(body$tables[[1]], "Body Site"), as.character(meta$`Body Site`)[at])
+  expect_equal(sum(vapply(body$tables[[1]]$rows[[1]][-(1:2)], as.numeric, 0)), 1, tolerance = 1e-4)
+  # The heat map's blocks, too; without a split the tables are as they were.
+  expect_identical(unlist(split_run(op, "heat-map")$tables[[1]]$columns)[1:2], c("Body Site", "sample"))
+  expect_identical(unlist(page_run(op, "stacked-bars")$tables[[1]]$columns)[[1]], "name")
   # The panels' controls mean nothing without a split, and are left out.
   expect_null(page_run(op, "stacked-bars", list(steps = list(bars = list(max_panels = 3L))))$needs)
 
@@ -382,6 +416,89 @@ test_that("the bars of each level, in panels", {
   heat <- split_run(op, "stacked-bars", steps = list(bars = list(heatmap = TRUE)))$needs[[1]]
   expect_identical(heat[c("step", "param")], list(step = "bars", param = "heatmap"))
   expect_match(heat$message, "can't be drawn in panels")
+})
+
+
+test_that("the scores of each level are tested in each level", {
+
+  op <- local_open_project()
+  set_roles(op, list(group = "Sex"))
+  steps <- function (...) list(score = list(control = "Female"), ...)
+  as_is <- list(depth = list(route = "as_is"))
+  alone <- split_run(op, "dysbiosis", steps = steps(), preparation = as_is)
+  both  <- split_run(op, "dysbiosis", steps = steps(test = TRUE), preparation = as_is, plot = list(step = "test", type = "box"))
+  # Turning the test on does not change the scores.
+  expect_identical(both$tables[[1]], alone$tables[[1]])
+  test <- table_named(both, "Test of Dysbiosis score")
+  expect_identical(unlist(test$columns)[[1]], "Body Site")
+  env  <- page_check_eval(op, both$code)
+  page_check_same_table(test, page_check_table("test", env$test, title = test$title))
+  # As the scores of those samples alone.
+  one <- page_run(op, "dysbiosis", list(steps = steps(), preparation = c(as_is, list(samples = list(`Body Site` = list("Saliva"))))))
+  all <- both$tables[[1]]
+  got <- stats::setNames(column_of(all, "dysbiosis_score"), column_of(all, "sample"))
+  expect_equal(as.numeric(got[column_of(one$tables[[1]], "sample")]), as.numeric(column_of(one$tables[[1]], "dysbiosis_score")))
+})
+
+
+test_that("the pages of curves, models and chance show their levels as they can", {
+
+  op <- local_open_project()
+  set_roles(op, list(group = "Sex"))
+
+  # The study sizes of each level are its own, so their axis is not shared.
+  power <- split_run(op, "power")
+  expect_match(power$code, "shared_axes = \"y\"", fixed = TRUE)
+  curve <- Find(function (p) p$type == "curve", page_schema_of(op, "power")$plots)
+  expect_identical(Find(function (p) p$name == "shared_axes", curve$params)$default, "y")
+
+  # The neutral model is of each level's samples; asked for by group too, its
+  # figure needs one, which the need points at.
+  neutral <- split_run(op, "assembly")
+  expect_no_match(neutral$code, "groups")
+  expect_match(page_run(op, "assembly")$code, "groups = \"Sex\"", fixed = TRUE)
+  groups  <- list(neutral = list(groups = "Sex"))
+  expect_identical(split_run(op, "assembly", steps = groups)$needs[[1]][c("step", "param")], list(step = "plot", param = "group"))
+  expect_null(split_run(op, "assembly", steps = groups, plot = list(step = "neutral", type = "neutral", args = list(group = "Female")))$needs)
+
+  # A forest's curves are one figure; of a number, panels of predictions.
+  forest <- list(rf = list(n_trees = 50L))
+  rf <- split_run(op, "random-forest", list(by = "Sex"), steps = list(rf = list(y = "Body Site", n_trees = 50L)))
+  expect_identical(rf$plot$type, "roc")
+  expect_true("bar" %in% vapply(rf$split$single, `[[`, "", "type"))
+  expect_identical(split_run(op, "random-forest", steps = list(rf = list(y = "Age", n_trees = 50L)))$plot$type, "scatter")
+
+  # A method that adjusts within each level, whatever is asked, says so.
+  signal <- split_run(op, "assembly", steps = list(signal = list(permutations = 99L)), plot = list(step = "signal", type = "correlogram"))
+  expect_identical(signal$split$adjust, "level")
+  expect_identical(unlist(signal$split$adjust_own), "Phylogenetic signal")
+  # Without groups, a bar for each level in one figure, and no panels.
+  set_roles(op, json_empty())
+  nst <- split_run(op, "assembly", steps = list(nst = list(n_draws = 20L)), plot = list(step = "nst", type = "bar"))
+  expect_match(nst$split$describe, "together in this figure", fixed = TRUE)
+  expect_match(neutral$split$describe %||% "none", "none")
+})
+
+
+test_that("the split is found by the names other programs give it", {
+  schemas <- search_schemas()
+  hits <- Filter(function (e) identical(as.character(e$step), ".split"), search_entries(schemas))
+  expect_setequal(vapply(hits, function (e) as.character(e$page), ""), names(Filter(function (s) !is.null(s$split), schemas)))
+  expect_true(all(c("Facet", "Panels") %in% unlist(hits[[1]]$also)))
+  # It leads to the page's box, with nothing chosen (`js/search.js`, `go()`).
+  expect_identical(as.character(hits[[1]]$param), "by")
+  expect_null(hits[[1]]$value)
+})
+
+
+test_that("mieco's word on a step's split is its method's only where the method runs it", {
+  # `alpha_power()`'s test is a setting: its result is a power curve, without
+  # p-values, whatever the test's own split is.
+  expect_identical(names(split_of("alpha_power", "alpha_lm")$plots), "curve")
+  expect_false(split_of("alpha_power", "alpha_lm")$adjust)
+  expect_true(split_of("alpha_test", "alpha_lm")$adjust)
+  expect_true(split_of("dist_ord", "capda")$adjust)
+  expect_false(split_of("dist_ord", "pcoa")$adjust)
 })
 
 
@@ -506,7 +623,7 @@ test_that("the browser knows what a split splits and which figures can show it, 
 
   op <- local_open_project()
   set_roles(op, list(group = "Sex"))
-  js <- split_js(op, c("alpha", "ordination", "explains", "core"))
+  js <- split_js(op, c("alpha", "ordination", "explains", "core", "dysbiosis", "assembly"))
   js$eval("const by = { split: { by: 'Body Site' } }, one = { split: { by: 'Body Site', level: 'Saliva' } };")
   steps <- function (page, st) as.character(js$get(sprintf("[...splitSteps(%s, %s)]", page, st)))
 
@@ -514,8 +631,21 @@ test_that("the browser knows what a split splits and which figures can show it, 
   expect_length(steps("alpha", "{}"), 0)
   expect_setequal(steps("explains", "by"), c("ord", "fit"))
   # An optional step that is off is not one of them.
-  expect_length(steps("core", "by"), 0)
-  expect_identical(steps("core", "{ ...by, on: { test: true } }"), "test")
+  expect_identical(steps("core", "by"), "core")
+  expect_setequal(steps("core", "{ ...by, on: { test: true } }"), c("core", "test"))
+  # The scores of each level are given on to their test as values.
+  expect_setequal(steps("dysbiosis", "{ ...by, on: { test: true } }"), c("score", "test"))
+  # What is of all the samples, and shown; not what a split step starts from.
+  whole <- function (page, st) as.character(js$get(sprintf("wholeSteps(%s, %s).map(s => s.name)", page, st)))
+  expect_length(whole("alpha", "by"), 0)
+  expect_identical(whole("explains", "by"), "select")
+  # Controls show the defaults they have in a split.
+  js$eval("const g = (page, step, name, st) => { const s = withSplit(page.steps.find(x => x.name === step), page, st); return valueOf(s.params.find(p => p.name === name), {}); };")
+  expect_identical(js$get("g(assembly, 'neutral', 'groups', {})"), "Sex")
+  expect_null(js$get("g(assembly, 'neutral', 'groups', by)"))
+  js$eval("const fake = { split: {}, result: 't', draw: ['t'], steps: [{ name: 't', split: { adjust: true }, params: [{ name: 'given', wired: true, default: ['Age', 'Body Site'] }] }] };")
+  expect_identical(js$get("g(fake, 't', 'given', by)"), "Age")
+  expect_length(js$get("g(fake, 't', 'given', {})"), 2)
   # The same as the server's, for the page's defaults.
   for (id in c("alpha", "ordination", "explains")) {
     def <- page_def(id)

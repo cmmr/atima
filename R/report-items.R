@@ -49,6 +49,11 @@ api_report_keep <- function (REQ, page, request, image = check_image(list()), vi
     }
   }
 
+  # The run's words for its settings, which say what ran (`log_visit()`).
+  sql <- owner_sql("SELECT summary FROM page_visits WHERE {owner} = ? AND page = ? AND settings_key = ? AND outcome = 'ran'", owner)
+  ran <- db_query(DB, sql, "RKeep4", list(owner[['id']], page, visit[['key']]))
+  if (is_scalar_character(ran) && !is.na(ran) && nzchar(ran)) visit[['summary']] <- ran
+
   user_id <- session[['user_id']]
   if (length(user_id) != 1 || is.na(user_id)) user_id <- NULL
   pos     <- db_query(DB, owner_sql("SELECT COALESCE(MAX(position), 0) + 1 FROM report_items WHERE {owner} = ?", owner), "RKeep2", list(owner[['id']]))

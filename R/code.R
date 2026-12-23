@@ -72,7 +72,9 @@ page_code <- function (file, calls, history, steps, plot, made = list(), second 
   input <- vars[['mine']]
   var   <- function (v) { v <- unname(as.character(v)); if (identical(v, "counts")) input else if (identical(v, "second")) vars[['theirs']] else v }
   # (An input that is an attribute of a step's result: `step(input_attrs)`.)
-  taken <- function (v) if (is.null(attr(v, "of"))) var(v) else sprintf("attr(%s, %s)", var(v), r_literal(attr(v, "of")))
+  # (One of a split step, as a value for each sample: `step(split_value)`.)
+  taken <- function (v) if (!is.null(attr(v, "column"))) split_value_code(var(v), attr(v, "column"))
+                        else if (is.null(attr(v, "of"))) var(v) else sprintf("attr(%s, %s)", var(v), r_literal(attr(v, "of")))
 
   # Columns made from the roles (`role_edits()`), on the object the steps
   # are given as `data`.

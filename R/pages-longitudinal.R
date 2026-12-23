@@ -120,8 +120,10 @@ list(
     chain  = list(
       dist  = step("beta_div", defaults = list(metric = "bray"), hide = c("pairs", "clust"), title = "Distances"),
       score = step("dysbiosis_score", dm = "dist", title = "Dysbiosis score", labels = list(control = "Control group")),
+      # (Split, the scores are those of each level, by its own controls, and
+      # so are their tests.)
       test  = step("alpha_test", x = "score", optional = TRUE, title = "Test", defaults = list(test = "alpha_kruskal"),
-                   table_by = clme_tables) ),
+                   table_by = clme_tables, split_value = list(x = "dysbiosis_score")) ),
     result = "score",
     draw   = c("score", "test"),
     wired  = list(groups = role("group"), subjects = role("subject"), random = role("subject")),

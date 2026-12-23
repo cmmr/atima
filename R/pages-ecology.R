@@ -32,7 +32,9 @@ list(
     label  = "Assembly",
     needs  = page_needs(data_type = "counts"),
     chain  = list(
-      neutral   = step("neutral_model", title = "Neutral model"),
+      # (Split, a model of each level's samples: the figure shows one group
+      # in each panel, so groups are the user's to ask for.)
+      neutral   = step("neutral_model", title = "Neutral model", split_without = "groups"),
       nst       = step("stochasticity_ratio", optional = TRUE, title = "Stochasticity ratio (NST)",
                        table = c("groups", "pairs", "bootstrap", "comparisons"),
                        slow = paste(
