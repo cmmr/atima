@@ -775,10 +775,11 @@ export function show(container, id, settings = null, embed = null) {
       const whole  = schema.steps.filter(s => (schema.draw || []).includes(s.name) && S.isOn(s, st.on) && S.isUsed(schema, s, st.on) && !is.has(s.name) &&
         (schema.plots || []).some(p => p.step === s.name)).map(stepTitle);
       const facts = [
-        now.level ? null : single.length ? `${single.join(' and ')}: for one level at a time. Choose it here.` : null,
+        now.level ? null : single.length ? `${single.length > 1 ? `${single.slice(0, -1).join(', ')} and ${single[single.length - 1]}` : single[0]}: for one level at a time. Choose it here.` : null,
         now.level ? null : failed.length ? `Not analysed: ${failed.slice(0, 4).map(l => `${l.name} (${l.n} sample${l.n === 1 ? '' : 's'})`).join(', ')}${failed.length > 4 ? `, and ${failed.length - 4} more` : ''}. The table of the levels says why.` : null,
         // The panels left out, which the caption says at the foot of a tall figure.
         left ? `The figure shows the first ${left} of ${levels.length} levels. Choose others under Levels shown, or more under More options.` : null,
+        ...(splitSaid && splitSaid.by === now.by ? [].concat(splitSaid.remarks || []) : []),
         whole.length && is.size ? `Not split, but of all the samples: ${whole.join(', ')}.` : null ].filter(Boolean);
       row('level', 'split-level', of.labels.level, of.level_help, picker({ id: 'split-level', wide: true, value: now.level || null, placeholder: 'All levels', label: of.labels.level,
         options: [{ value: null, label: `All levels${levels.length ? ` (${levels.length})` : ''}` },

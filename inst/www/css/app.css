@@ -768,6 +768,8 @@ dialog.wide:has(.roles-dialog) { width: min(760px, 94vw); }
 /* The panels of a split may make a figure taller than its box, which keeps
    room for its scroll bar so that the figure's width does not change. */
 .figure-box.tall, .figure-box.fitted.tall { overflow: hidden auto; scrollbar-gutter: stable; align-items: safe center; }
+/* A size set by hand may be larger than the box either way. */
+.figure-box.fitted.manual { overflow: auto; }
 img.figure { display: block; max-width: none; margin: auto; }
 img.figure.stale, .figure-box.busy img.figure, .figure-box.old img.figure { opacity: .35; }
 /* The panes under the tabs; a run's overlay covers the one shown. */

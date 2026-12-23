@@ -147,6 +147,8 @@ work_page_run <- function (ctx, file, out_dir, page, def, request, state, image,
 
   for (name in request[['needed']]) {
 
+    # Subjects with one sample in each level of a split are no random effect.
+    request[['steps']][[name]] <- split_subjects(request[['steps']][[name]], biom$metadata)
     s     <- request[['steps']][[name]]
     takes <- names(formals(getExportedValue("mieco", s[['fn']])))
     given <- def[['chain']][[name]][['inputs']]

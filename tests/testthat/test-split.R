@@ -118,6 +118,9 @@ test_that("which steps are split follows what mieco says of their functions, not
   expect_identical(names(split_steps(core, on = c("core", "abundance"))), "abundance")
   expect_identical(split_steps(page_def("explains")), list(ord = list(follows = NULL), fit = list(follows = "ord")))
   expect_length(split_steps(page_def("log-ratios")), 0)
+  # An optional step that would stop it does not, while it is off.
+  expect_identical(check_split(core, list(by = "Site"))$by, "Site")
+  expect_error(check_split(page_def("log-ratios"), list(by = "Site")), "cannot be split")
 })
 
 
@@ -278,6 +281,41 @@ test_that("one level's own result, with every figure it has", {
   # The run says which figures are of one level at a time: a PCoA has none.
   expect_identical(split_run(op, "ordination", steps = pca)$split$single, list(rank))
   expect_null(split_run(op, "ordination")$split$single)
+})
+
+
+test_that("subjects with one sample in each level are no random effect of a model made from the roles", {
+
+  op   <- local_open_project()
+  site <- as.character(rbiom::hmp50$metadata$`Body Site`)
+  file <- withr::local_tempfile(fileext = ".biom")
+  rbiom::write_biom(with_columns(Person = sprintf("P%02d", stats::ave(seq_along(site), site, FUN = seq_along))), file, format = "json")
+  expect_identical(op$upload(file, "people.biom")$status, 200L)
+  set_roles(op, list(group = "Sex", subject = "Person"))
+  test <- list(test = list(test = "alpha_clme", n_bootstraps = 100L))
+
+  # Split by body site, a person has one sample in each: no level could be fitted.
+  body <- split_run(op, "alpha", steps = test)
+  expect_no_match(body$code, "Person")
+  expect_match(unlist(body$split$remarks), "Each Person has at most one sample in each level", fixed = TRUE)
+  expect_identical(sum(vapply(body$split$levels, `[[`, TRUE, "tested")), 4L)
+  page_check_eval(op, body$code)
+  # Where a person has several in a level, the page's model is as it was.
+  meta <- list(Person = c("a", "a", "b", "b"), Site = c("x", "y", "x", "y"), Half = c("x", "x", "y", "y"))
+  step <- function (by) list(args = list(formula = "with"), alone = list(subject = "Person", args = list(formula = "without")), split = list(by = by))
+  expect_identical(split_subjects(step("Site"), meta)$args$formula, "without")
+  expect_identical(split_subjects(step("Half"), meta), step("Half"))
+  # Not of a model of the user's own.
+  own <- split_run(op, "alpha", steps = list(test = list(test = "alpha_clme", formula = "~ Sex + (1 | Person)", n_bootstraps = 100L)))
+  expect_match(own$needs[[1]]$message, "None of the 5 levels")
+
+  # A column split by is not adjusted for as well, when the roles say so.
+  wired <- structure(list(groups = "Arm", given = c("Age", "Site")), from = list(given = 1), only = list())
+  expect_identical(split_wired(wired, list(by = "Site"))$given, "Age")
+  expect_identical(attributes(split_wired(wired, list(by = "Site"))), attributes(wired))
+  expect_identical(split_wired(wired, list(by = "Arm")), wired)
+  expect_identical(split_wired(wired, NULL), wired)
+  expect_false("given" %in% names(split_wired(structure(list(given = "Site"), from = list()), list(by = "Site"))))
 })
 
 
@@ -549,4 +587,8 @@ test_that("the page has one box for its split, and asks for a figure that can gr
   expect_match(page, "figureBox.classList.contains('tall') ? { grow: true } : {}", fixed = TRUE)
   # A run stopped at the time limit says what the split costs.
   expect_match(page, "The analysis is run once in each", fixed = TRUE)
+  # A figure taller than its box scrolls, and so does one of a size set by hand.
+  css <- paste(readLines(system.file("www", "css", "app.css", package = "atima"), warn = FALSE), collapse = "\n")
+  expect_match(css, ".figure-box.fitted.tall { overflow: hidden auto; scrollbar-gutter: stable;", fixed = TRUE)
+  expect_match(css, ".figure-box.fitted.manual { overflow: auto; }", fixed = TRUE)
 })

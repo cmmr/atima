@@ -1955,6 +1955,10 @@ step_call <- function (step, given, wired, data, ctx, state = list()) {
   # project's features says nothing of it.
   if (second_alone(step)) data <- second_data(data, alone = TRUE)
 
+  # A column split by is no covariate from the roles: it has one value in
+  # each level (`R/split.R`).
+  wired  <- split_wired(wired, step[['split']])
+
   given  <- renamed_args(given, unique(unlist(lapply(step[['fn']], function (f) names(formals(getExportedValue("mieco", f)))))))
   # The order of the groups' levels is atima's (`R/level-order.R`).
   order_given <- given[[level_order_param]]
@@ -2183,7 +2187,7 @@ step_call <- function (step, given, wired, data, ctx, state = list()) {
 #' does not show is a malformed request, and is an error; so is a method
 #' that the step's own function cannot run (`step(unavailable)`).
 #'
-#' @return `list(fn, own, args, derive, withhold, order, wired_here, split)`: the function that runs,
+#' @return `list(fn, own, args, derive, withhold, order, wired_here, split, alone)`: the function that runs,
 #'         the function of the method it runs (`NA` or `NULL` where there is
 #'         none), the arguments as mieco reads them, the arguments whose
 #'         default the worker works out from another step's result
@@ -2213,7 +2217,10 @@ check_step <- function (step, given, wired, data, ctx, state = list()) {
     withhold = call[['withhold']],
     order    = call[['order']],
     wired_here = call[['wired_here']],
-    split    = call[['split']] )
+    split    = call[['split']],
+    # Of a split: the call without the subjects from the roles, for levels in
+    # which each has one sample (`split_subjects()`).
+    alone    = split_alone_args(step, call, given, wired, data, ctx, state) )
 }
 
 

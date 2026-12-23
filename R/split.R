@@ -197,7 +197,7 @@ check_split <- function (def, x) {
   by <- x[['by']]
   if (length(by) == 0 || identical(by, "")) return (NULL)
   if (!is_scalar_character(by) || is.na(by)) stop("must split by one column, given by its name")
-  if (length(split_steps(def)) == 0) stop("asks to split a page whose analyses cannot be split")
+  if (all(vapply(names(def[['chain']]), function (name) is.null(split_step_schema(def, name)), logical(1)))) stop("asks to split a page whose analyses cannot be split")
   adjust <- x[['adjust']] %||% "all"
   if (!is_one_of(adjust, c("all", "level"))) stop("has a split whose `adjust` is neither \"all\" nor \"level\"")
   level <- x[['level']]
@@ -225,6 +225,56 @@ split_call <- function (step, fn, own) {
   # A drawing step makes no result to take a level out of: it draws the one.
   if (draws_itself(fn) && !is.null(sp[['level']])) args[['panels']] <- sp[['level']]
   c(sp, of[c("plots", "adjust")], list(args = args, panel_args = of[['args']]))
+}
+
+
+#' The defaults from the roles for a step that is split: the column it is
+#' split by is not one of the covariates to adjust for, having one value in
+#' each level. (As the groups or the subjects it is refused, by mieco.)
+#' @param sp  The step's `split` (`split_def()`).
+#' @noRd
+split_wired <- function (wired, sp) {
+  if (is.null(sp) || !sp[['by']] %in% wired[['given']]) return (wired)
+  left <- setdiff(wired[['given']], sp[['by']])
+  out  <- unclass(wired)
+  out['given'] <- list(left)
+  structure(if (length(left) > 0) out else out[setdiff(names(out), "given")], from = attr(wired, "from"), only = attr(wired, "only"))
+}
+
+
+#' A split step's arguments without the random intercept that the page made
+#' of the project's subjects (`finish_design()`): `list(subject, args)`, or
+#' `NULL` when it made none.
+#' @param call  The step's call with it (`step_call()`).
+#' @noRd
+split_alone_args <- function (step, call, given, wired, data, ctx, state) {
+  subject <- if (!is.null(call[['split']]) && !"formula" %in% names(given) && is.list(call[['args']][['formula']])) call[['args']][['formula']][['random']][['group']]
+  if (is.null(subject)) return (NULL)
+  args <- tryCatch(check_step(step, given, wired_without(wired, "random"), data, ctx, state)[['args']], error = function (e) NULL)
+  if (!is.null(args)) list(subject = subject, args = args)
+}
+
+wired_without <- function (wired, name) structure(unclass(wired)[setdiff(names(wired), name)], from = attr(wired, "from"), only = attr(wired, "only"))
+
+
+#' A split step as it runs: when no level of the split has two samples of one
+#' subject (the subjects' body sites, split by body site), a random
+#' intercept for each subject cannot be fitted, and every level would fail.
+#' The samples of a level are then independent, and the step runs without it.
+#' Only for the model the page made from the roles: the user's own is theirs.
+#' @param s         The checked step.
+#' @param metadata  The prepared object's.
+#' @return The step, with `split$remark`, what was left out, in a sentence.
+#' @noRd
+split_subjects <- function (s, metadata) {
+  subject <- s[['alone']][['subject']]
+  if (is.null(subject)) return (s)
+  x  <- metadata[[subject]]
+  by <- metadata[[s[['split']][['by']]]]
+  if (is.null(x) || is.null(by) || anyDuplicated(data.frame(x, by)[!is.na(x) & !is.na(by), ]) > 0) return (s)
+  s[['args']] <- s[['alone']][['args']]
+  s[['split']][['remark']] <- sprintf("Each %s has at most one sample in each level, so the model has no random intercept for it.", subject)
+  s
 }
 
 
@@ -500,7 +550,8 @@ split_drawn <- function (value, level) {
 #'         json)`: the levels as a table (mieco's part "levels"), and for the
 #'         browser and a tool `list(by, adjust, level, levels, not_split)`:
 #'         `levels`, a list of `list(name, n_samples, tested, reason)`;
-#'         `adjust`, only of p-values; `single`, the figures of one level at
+#'         `adjust`, only of p-values; `remarks`, what the split changed in the
+#'         models (`split_subjects()`); `single`, the figures of one level at
 #'         a time (`split_single()`); `not_split`, the titles of the results
 #'         with a figure that are of all the samples (a table of the metric
 #'         of each sample is the same either way).
@@ -524,6 +575,7 @@ split_said <- function (split, xs, drawn, titles, steps, figures = drawn, first 
       list(levels = lapply(seq_len(nrow(lev)), function (i) c(
         list(name = unbox(as.character(lev[[1]][[i]])), n_samples = unbox(as.integer(lev[['n_samples']][[i]])), tested = unbox(isTRUE(lev[['tested']][[i]]))),
         if (!is.na(lev[['reason']][[i]])) list(reason = unbox(plain_reason(lev[['reason']][[i]]))) ))),
+      if (length(remarks <- unique(unlist(lapply(drawn[is], function (name) steps[[name]][['split']][['remark']])))) > 0) list(remarks = as.character(remarks)),
       if (!is.null(first)) list(first = unbox(as.integer(first))),
       if (is.null(split[['level']]) && length(alone <- split_single(xs)) > 0) list(single = alone),
       if (length(rest <- intersect(drawn[!is], figures)) > 0) list(not_split = as.character(unlist(titles[rest]))) ))
