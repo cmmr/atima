@@ -459,12 +459,13 @@ test_that("the browser reads mieco's conditions as mieco does", {
 
   # mieco's own cases of its conditions (`inst/schema/conditions.json`,
   # from its evaluator), each of the kinds the browser reads (`holds()`);
-  # of those about the data, `ordered` too, from what mieco says of the
-  # data; the others are the server's to judge (`/api/page/resolve`).
+  # of those about the data, `ordered` and `constant_within` too, from what
+  # mieco says of the data; the others are the server's to judge
+  # (`/api/page/resolve`).
   js <- local_js("schema.js")
   js$eval(paste0("const cases = (", read_text(system.file("schema", "conditions.json", package = "mieco")), ").cases;"))
   js$eval("
-    const kinds = ['param', 'is', 'not', 'some', 'none', 'above', 'not_null', 'is_null', 'min', 'max', 'exclusive_min', 'exclusive_max', 'ordered'];
+    const kinds = ['param', 'is', 'not', 'some', 'none', 'above', 'not_null', 'is_null', 'min', 'max', 'exclusive_min', 'exclusive_max', 'ordered', 'constant_within'];
     const ours  = c => c.any ? c.any.every(ours) : Object.keys(c).every(k => kinds.includes(k));
     const mine  = cases.filter(x => ours(x.condition));
     const value = x => n => (x.values && Object.prototype.hasOwnProperty.call(x.values, n) ? x.values[n] : null);
@@ -472,13 +473,26 @@ test_that("the browser reads mieco's conditions as mieco does", {
 
   expect_gte(js$get("mine.length"), 30L)
   expect_setequal(js$get("[...new Set(mine.flatMap(x => x.condition.any ? ['any'] : Object.keys(x.condition)))]"),
-                  c("param", "is", "not", "some", "none", "above", "not_null", "is_null", "min", "max", "exclusive_min", "exclusive_max", "ordered", "any"))
+                  c("param", "is", "not", "some", "none", "above", "not_null", "is_null", "min", "max", "exclusive_min", "exclusive_max", "ordered", "constant_within", "any"))
   expect_identical(js$get("wrong"), list())
   expect_gte(js$get("mine.filter(x => x.condition.ordered).length"), 5L)
+  expect_gte(js$get("mine.filter(x => x.condition.constant_within).length"), 8L)
 
   # In words, where a control has no effect.
   expect_identical(js$get("whenText({ when: [{ param: 'patterns', none: ['tree'] }, { param: 'n_neighbors', above: 'perplexity' }] })"),
                    "Only used when patterns has no tree and n_neighbors is more than perplexity.")
+  expect_match(js$get("whenText({ when: [{ param: 'groups', constant_within: 'plots' }] })"), "groups is the same in all the samples of each of plots", fixed = TRUE)
+
+  # The terms a formula tests, as R writes them out, for `constant_within`.
+  for (f in c("~ a + b", "y ~ a * b", "~ a*b*c - a:b", "~ (a + b)^2", "~ a/b", "~ (a + b)/c", "~ a %in% b", "~ -1 + a", "~ 1", "~ a + (1 | s)",
+              "~ `Body Site` + log(Age + 1):b", "~ s(Age, by = sex, k = 5)", "~ a + a:b + Condition(b)", "~ a:b + b:a", "~ a +", "~ (a")) {
+    vars <- tryCatch({
+      l <- attr(stats::terms(stats::as.formula(f)), "term.labels")
+      vapply(l[!grepl("^Condition", l)], function (x) paste(sort(all.vars(str2lang(x))), collapse = " "), "")
+    }, error = function (e) "none")
+    mine <- js$get(sprintf("(t => (t ? t.map(x => x.sort().join(' ')) : ['none']))(formulaTerms(%s))", jsonlite::toJSON(f, auto_unbox = TRUE)))
+    expect_setequal(tolower(as.character(unlist(mine))), tolower(unname(vars)))
+  }
 })
 
 

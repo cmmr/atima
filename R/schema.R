@@ -1378,6 +1378,9 @@ page_preparation <- function (def, state, override = NULL) {
 #'  * the samples of each level and those without a value (`n`,
 #'    `n_missing`), and a numeric column's distinct values (`n_distinct`):
 #'    when no sample is left out but by this column (`kept_counts()`);
+#'  * the columns that are the same in all the samples of each of a column's
+#'    values (`constant`: each subject's treatment), when every sample is
+#'    kept: among fewer samples, more columns may be;
 #'  * the number of samples: when that is known of the column they are
 #'    chosen by, or no sample is left out;
 #'  * the features and their number: when no sample is left out and the
@@ -1411,7 +1414,11 @@ check_data <- function (summary, state, made = list()) {
     columns[[name]] <- c(
       list(class = class),
       if (!is.null(lev)) list(levels = lev),
-      if (identical(class, f[['class']])) kept_counts(name, f, state, kept) )
+      if (identical(class, f[['class']])) kept_counts(name, f, state, kept),
+      # (Whether a column a page makes is one of them is not known: it is
+      # taken for one, as mieco takes what it is not told of to hold.)
+      if (isTRUE(kept[['known']]) && length(kept[['by']]) == 0 && !is.null(f[['constant']]))
+        list(constant = c(as.character(unlist(f[['constant']])), names(made))) )
   }
   for (name in names(made))
     columns[[name]] <- list(class = "categorical", levels = if (identical(made[[name]][['made']], "flag")) c("FALSE", "TRUE") else made[[name]][['levels']])
@@ -2267,7 +2274,7 @@ step_needs <- function (step, call) {
       list(param = arg, message = NULL, fns = c(call[['fn']], own),
            why = if (arg %in% of_own || (arg == "groups" && design %in% c("groups", "model"))) need_why(step, own))
     else
-      list(param = arg, message = sub("[.]$", "", p[['message']]))
+      list(param = arg, message = plots_words(sub("[.]$", "", p[['message']]), step, c(call[['fn']], own)))
 
     if (!any(vapply(out, function (n) identical(n[c("param", "message")], need[c("param", "message")]), logical(1))))
       out[[length(out) + 1L]] <- need

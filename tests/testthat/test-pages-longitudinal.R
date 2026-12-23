@@ -207,12 +207,56 @@ test_that("Tensor factorization: a test of groups of subjects exchanges whole su
   expect_match(body$code, "plots = \"Subject\"", fixed = TRUE)
   expect_setequal(vapply(r5_run(op, "tensor-factorization", req(test = list(groups = "Arm")))$needs, `[[`, "", "param"), c("subjects", "states"))
 
-  # What changes within the subjects is not theirs to test: mieco would give
-  # a p-value that means nothing.
+  # What changes within the subjects is not theirs to test: mieco refuses it,
+  # at the control, before any worker starts, with what to choose here.
   need <- r5_run(op, "tensor-factorization", req(tensor = list(subjects = "Subject", states = "Day"), test = list(groups = "Day")))$needs[[1]]
   expect_identical(need[c("step", "param")], list(step = "test", param = "groups"))
-  expect_match(need$message, "'Day' changes within 10 of the 10 subjects", fixed = TRUE)
+  expect_match(need$message, "Groups must be the same in all the samples of each of Subjects: \"Day\" changes within \"Subject\". The test exchanges whole subjects, so choose a variable of theirs", fixed = TRUE)
+  resolve <- function (page, request) response_json(op$post("/api/page/resolve", list(page = page, request = request)))$needs
+  ask <- req(tensor = list(subjects = "Subject", states = "Day"), test = list(groups = "Day"))
+  expect_identical(resolve("tensor-factorization", c(ask, list(preparation = list(depth = list(route = "as_is"))))), list(need))
+  # Where only the worker knows (samples are left out), it says the same.
+  ask <- c(ask, list(preparation = list(samples = list(Sex = list("Female")))))
+  expect_length(resolve("tensor-factorization", ask), 0)
+  expect_identical(r5_run(op, "tensor-factorization", ask)$needs[[1]], need)
   # Nor is anything run without the subjects.
   step <- page_def("tensor-factorization")$chain$test
   expect_match(plots_need(step, list(groups = "Arm"), data.frame(Arm = "a"))$message, "none are named", fixed = TRUE)
+})
+
+
+test_that("a test that exchanges whole subjects refuses what changes within them, on every page that has one", {
+
+  op  <- local_r5_project(roles = list(subject = "Subject", time = "Day", group = list("Arm")))
+  run <- function (...) r5_run(op, "group-tests", list(steps = list(test = list(plots = "Subject", permutations = 99L, ...))))
+
+  # The treatment is the subjects'; the time is allowed for, not tested.
+  body <- run()
+  expect_null(body$needs)
+  expect_match(body$code, "plots = \"Subject\"", fixed = TRUE)
+  body <- run(given = "Day")
+  expect_null(body$needs)
+  expect_identical(r5_eval_code(op, body$code)$test$permutation, "whole plots")
+  expect_match(body$methods$text, "exchanged whole plots, keeping together the samples with the same \"Subject\"", fixed = TRUE)
+
+  # Tested, it is refused, with the ways out that this page has.
+  need <- run(groups = "Day")$needs[[1]]
+  expect_identical(need[c("step", "param")], list(step = "test", param = "groups"))
+  expect_match(need$message, "\"Day\" changes within \"Subject\". To test it, choose \"Subject\" under Block by instead of Plots; to only allow for it, put \"Day\" under Adjust for", fixed = TRUE)
+  expect_no_match(need$message, "Split by")
+  expect_null(r5_run(op, "group-tests", list(steps = list(test = list(groups = "Day", strata = "Subject", permutations = 99L))))$needs)
+  need <- run(groups = NA, formula = "~ Arm + Day")$needs[[1]]
+  expect_identical(need$param, "formula")
+  expect_match(need$message, "must test what is the same in all the samples of each of Plots", fixed = TRUE)
+  expect_null(run(groups = NA, formula = "~ Arm + Condition(Day)")$needs)
+
+  # The response curves' own test.
+  prc <- function (treatment) r5_run(op, "response-curves", list(steps = list(prc = list(treatment = treatment, plots = "Subject", permutations = 99L)), preparation = list(depth = list(route = "as_is"))))
+  expect_null(prc("Arm")$needs)
+  need <- prc("Sex")$needs[[1]]
+  expect_identical(need$param, "treatment")
+  expect_match(need$message, "\"Sex\" changes within \"Subject\". Give all the samples of one the same value", fixed = TRUE)
+
+  # Any other message is left as it is.
+  expect_identical(plots_words("`plots` must have at least two levels", page_def("group-tests")$chain$test, "permanova"), "`plots` must have at least two levels")
 })

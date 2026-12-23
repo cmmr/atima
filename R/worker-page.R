@@ -127,13 +127,13 @@ work_page_run <- function (ctx, file, out_dir, page, def, request, state, image,
   # What the steps and the plot are given, as mieco judges data: the main
   # process judged the request by the project's summary (`check_data()`),
   # which does not know every sample the preparation keeps.
-  known <- prepared_data(counts, biom, prep[['rank']])
+  known <- prepared_data(counts, biom, prep[['rank']], request)
 
   # With a second project's table: what is known of it, and what the R code
   # calls the two tables.
   if (!is.null(second)) {
     other       <- prepared[['other']]
-    known_other <- prepared_data(second_table(other), other[['biom']], second[['prep']][['rank']])
+    known_other <- prepared_data(second_table(other), other[['biom']], second[['prep']][['rank']], request)
     vars        <- code_tables(prepared[['calls']], other[['calls']], request[['needed']])
   }
 
@@ -217,7 +217,7 @@ work_page_run <- function (ctx, file, out_dir, page, def, request, state, image,
     if (!is.null(need <- sources_need(def[['chain']][[name]], call_args, biom$metadata)))
       stop(needs_condition(list(need_entry(def, name, need))))
 
-    # A test of whole subjects of a variable that changes within them.
+    # A test of whole subjects, without them.
     if (!is.null(need <- plots_need(def[['chain']][[name]], call_args, biom$metadata)))
       stop(needs_condition(list(need_entry(def, name, need))))
 
@@ -421,11 +421,31 @@ work_page_run <- function (ctx, file, out_dir, page, def, request, state, image,
 #' @param rank    The rank the table was summed to, or `NULL`. With one,
 #'                the ranks that can group its features are the coarser
 #'                ones, as the main process says (`taxonomy_ranks()`).
+#' @param request The checked request. Which columns are the same within each
+#'                value of another (`constant`) is worked out only of those it
+#'                names: of every pair of 150 columns it takes ten seconds with
+#'                5,000 samples, on every run.
 #' @noRd
-prepared_data <- function (counts, biom, rank = NULL) {
-  out <- mieco_data(if (inherits(counts, "rbiom")) counts else unclass_counts(counts), biom)
+prepared_data <- function (counts, biom, rank = NULL, request = NULL) {
+  md    <- biom$metadata
+  names <- setdiff(colnames(md), ".sample")
+  used  <- if (is.null(request)) names else intersect(names, request_columns(request))
+  out   <- mieco_data(if (inherits(counts, "rbiom")) counts else unclass_counts(counts), md[c(".sample", used)])
+  out[['columns']] <- c(out[['columns']],
+    lapply(stats::setNames(nm = setdiff(names, used)), function (name) mieco_data(data = md[c(".sample", name)])[['columns']][[name]]))
   if (!is.null(rank)) out[['ranks']] <- taxonomy_ranks(biom$ranks, rank)
   out
+}
+
+
+#' The texts of a checked request that may name columns: every value of its
+#' steps' and its plot's arguments, the variables of a model among them, and
+#' the column it is split by.
+#' @noRd
+request_columns <- function (request) {
+  texts <- unlist(rapply(c(lapply(unname(request[['steps']]), `[[`, "args"), list(request[['plot']][['args']], request[['split']][['by']])),
+                         as.character, classes = c("character", "factor", "formula"), how = "unlist"), use.names = FALSE)
+  unique(c(texts, unlist(lapply(grep("~", texts, fixed = TRUE, value = TRUE), model_columns))))
 }
 
 
@@ -463,7 +483,7 @@ rejudge_step <- function (def, name, s, call_args, from, known, supplies = chara
   if (length(probs) == 0) return (invisible())
   shown <- c(step_shown(def[['chain']][[name]], s[['fn']], s[['own']]), split_params)
   stop(needs_condition(lapply(probs, function (p) need_entry(def, name, list(
-    param = if (isTRUE(p[['arg']] %in% shown)) p[['arg']], message = sub("[.]$", "", p[['message']]) )))))
+    param = if (isTRUE(p[['arg']] %in% shown)) p[['arg']], message = plots_words(sub("[.]$", "", p[['message']]), def[['chain']][[name]], c(s[['fn']], s[['own']])) )))))
 }
 
 

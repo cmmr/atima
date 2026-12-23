@@ -75,7 +75,7 @@ list(
   # of): shuffling the samples, as if each were a subject of its own, finds
   # differences that are not there (9 times in 10 in a simulation of mieco's).
   # So neither the subjects nor another way to permute is a choice, and a
-  # variable that changes within them is a need (`plots_need()`).
+  # variable that changes within them is a need, which mieco finds.
   `tensor-factorization` = page(
     area   = "longitudinal",
     label  = "Subjects over time",

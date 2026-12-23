@@ -70,12 +70,14 @@ export function chosen(step, values) {
  * one of these), `not_null`, `is_null`, `min` and `max` (a number within
  * them), or `above` (a number more than another argument's: one that has no
  * number, such as "auto", holds); `ordered`, a column
- * that is numeric or whose levels have an order (a factor), as far as
+ * that is numeric or whose levels have an order (a factor), and
+ * `constant_within`, columns (or the terms a formula tests) that are the same
+ * in all the samples of each value of another argument's column, as far as
  * `data` says (what is not known holds). Any other condition about
  * the data (a column's levels, its class, missing values) is the server's
  * to judge, and holds here. A condition `any` (several, any one of which
  * will do) is `holds()`'s.
- * @param {object|null} data  `{columns: {<name>: {class, factor}}}`, as
+ * @param {object|null} data  `{columns: {<name>: {class, factor, constant}}}`, as
  *   mieco describes data (`mieco_data()`).
  * @param {function(string)} value  The other arguments' values, by name.
  */
@@ -94,6 +96,7 @@ export function condHolds(c, v, data = null, value = () => null) {
     const col = ((data && data.columns) || {})[v];
     return !col || col.class === 'numeric' || col.factor !== false;
   }
+  if (c.constant_within !== undefined) return !changesWithin(c, v, data, value(c.constant_within));
   if (c.not_null) return !none;
   if (c.is_null) return none;
   if (c.is !== undefined) return [].concat(c.is).some(x => same(x, v));
@@ -105,6 +108,98 @@ export function condHolds(c, v, data = null, value = () => null) {
     return true;
   }
   return true;
+}
+
+/**
+ * Does what an argument tests change within the values of the column `by`:
+ * one of its columns, or, of a formula, a term whose variables all do
+ * (treatment:time does not, where the treatment stays the same)? As far as
+ * `by`'s `constant` in the data says.
+ */
+function changesWithin(c, v, data, by) {
+  const cols  = (data && data.columns) || {};
+  const known = typeof by === 'string' && cols[by] ? cols[by].constant : null;
+  if (!known || v === null || v === undefined) return false;
+  const changes = x => x !== by && !!cols[x] && !known.includes(x);
+  if (c.param !== 'formula') return [].concat(v).some(changes);
+  return (formulaTerms(v) || []).some(t => t.length > 0 && t.every(changes));
+}
+
+/**
+ * The terms a formula tests, each as the names of its variables, with `*`,
+ * `/`, `^` and `%in%` written out as R does; not those in `Condition()`.
+ * Null for one it cannot read.
+ */
+export function formulaTerms(text) {
+  if (typeof text !== 'string') return null;
+  const tokens = text.replace(/^[^~]*~/, '').match(/`[^`]+`|"[^"]*"|'[^']*'|%in%|[A-Za-z.\u0080-\uffff][\w.\u0080-\uffff]*|[0-9.]+|[<>=!]=|\S/g) || [];
+  let at = 0;
+  const next  = () => tokens[at];
+  const take  = t => { if (tokens[at] !== t) throw new Error(`no ${t}`); at++; };
+  const key   = t => t.map(f => f.text).sort().join(':');
+  const once  = ts => ts.filter((t, i) => ts.findIndex(u => key(u) === key(t)) === i);
+  const join  = (a, b) => [...a, ...b.filter(f => !a.some(g => g.text === f.text))];
+  const cross = (as, bs) => once(as.flatMap(a => bs.map(b => join(a, b))));
+  const isName = t => /^[`A-Za-z.\u0080-\uffff]/.test(t || '') && !/^\.?[0-9]/.test(t);
+
+  // One factor: everything up to the bracket that closes it, its variables
+  // the names in it that are no function's and no argument's.
+  const inside = head => {
+    const from = at, vars = [];
+    for (let depth = 1; depth > 0; at++) {
+      const t = next();
+      if (t === undefined) throw new Error('no )');
+      if (t === '(') depth++;
+      else if (t === ')') depth--;
+      else if (isName(t) && tokens[at + 1] !== '(' && tokens[at + 1] !== '=') vars.push(t.replace(/`/g, ''));
+    }
+    return [[{ text: head + tokens.slice(from - 1, at).join(''), vars, condition: head === 'Condition' }]];
+  };
+  const atom = () => {
+    const t = next();
+    at++;
+    if (t === '(') {
+      // A random effect, `(1 | subject)`, is one factor.
+      let depth = 1, bar = false;
+      for (let i = at; i < tokens.length && depth > 0; i++) {
+        if (tokens[i] === '(') depth++; else if (tokens[i] === ')') depth--; else if (tokens[i] === '|') bar = true;
+      }
+      if (bar) return inside('');
+      const ts = sum();
+      take(')');
+      return ts;
+    }
+    if (/^[0-9.]+$/.test(t || '')) return [];
+    if (!isName(t)) throw new Error('no name');
+    if (next() === '(') { at++; return inside(t); }
+    return [[{ text: t.replace(/`/g, ''), vars: [t.replace(/`/g, '')] }]];
+  };
+  const power = () => {
+    const base = atom();
+    if (next() !== '^') return base;
+    at++;
+    let out = base;
+    for (let n = Math.min(10, Number(tokens[at++])); n > 1; n--) out = once([...out, ...cross(out, base)]);
+    return out;
+  };
+  const chain = (ops, below, make) => () => {
+    // (A sign that starts a sum: `~ -1 + a`.)
+    let out = ops.includes('-') && ops.includes(next()) ? [] : below();
+    while (ops.includes(next())) { const op = tokens[at++]; out = make(op, out, below()); }
+    return out;
+  };
+  const colon = chain([':'], power, (op, a, b) => cross(a, b));
+  const nest  = chain(['%in%'], colon, (op, a, b) => cross(a, b));
+  const star  = chain(['*', '/'], nest, (op, a, b) => once(op === '*' ? [...a, ...b, ...cross(a, b)] : [...a, ...cross([a.reduce(join, [])], b)]));
+  function sum() {
+    return chain(['+', '-'], star, (op, a, b) => (op === '+' ? once([...a, ...b]) : a.filter(t => !b.some(u => key(u) === key(t)))))();
+  }
+
+  try {
+    const ts = sum();
+    if (at < tokens.length) return null;
+    return ts.filter(t => !t.some(f => f.condition)).map(t => [...new Set(t.flatMap(f => f.vars))]);
+  } catch { return null; }
 }
 
 /**
@@ -228,6 +323,7 @@ export function whenText(p) {
     if (c.some !== undefined) return `${c.param} has ${[].concat(c.some).join(' or ')}`;
     if (c.none !== undefined) return `${c.param} has no ${[].concat(c.none).join(' or ')}`;
     if (c.above !== undefined) return `${c.param} is more than ${c.above}`;
+    if (c.constant_within !== undefined) return `${c.param} is the same in all the samples of each of ${c.constant_within}`;
     if (c.is !== undefined) return `${c.param} is ${[].concat(c.is).join(' or ')}`;
     if (c.not !== undefined) return `${c.param} is not ${[].concat(c.not).join(' or ')}`;
     const range = [c.min !== undefined ? `at least ${c.min}` : null, c.max !== undefined ? `at most ${c.max}` : null].filter(Boolean);
