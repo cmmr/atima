@@ -213,11 +213,14 @@ test_that("Taxa and variables correlates the features with metadata columns, and
   expect_match(needs[[1]]$message, "Choose one or more columns under 'Variables' in the Correlations box.", fixed = TRUE)
   # Nor are columns that are not numeric, or not there.
   needs <- r5_run(op, "variables", list(steps = list(cross = list(y = list("Age", "Body Site", "Nope")))))$needs
-  expect_match(needs[[1]]$message, "'Body Site', 'Nope' are not numeric columns of this project's metadata", fixed = TRUE)
+  expect_identical(needs[[1]]$param, "y")
+  expect_match(needs[[1]]$message, "^Variables: `data` has no column \"Nope\"")
+  needs <- r5_run(op, "variables", list(steps = list(cross = list(y = list("Age", "Body Site")))))$needs
+  expect_match(needs[[1]]$message, "Variables must name numeric columns: Body Site is not", fixed = TRUE)
   resolved <- response_json(op$post("/api/page/resolve", list(page = "variables", request = list(steps = list(cross = list(y = list("Nope")))))))
-  expect_match(resolved$needs[[1]]$message, "'Nope' is not a numeric column", fixed = TRUE)
+  expect_match(resolved$needs[[1]]$message, "has no column \"Nope\"", fixed = TRUE)
 
-  # Correlations, and the blocks; HAllA takes the columns by name.
+  # Correlations, and the blocks, each given the columns by name.
   req  <- list(steps = list(cross = list(y = xy), blocks = list(y = xy, alpha = 0.25, fnr = 0.4)), plot = list(step = "blocks"))
   body <- expect_page_works(op, "variables", req)
   expect_identical(body$plot, list(step = "blocks", type = "heatmap"))
@@ -237,29 +240,35 @@ test_that("Taxa and variables correlates the features with metadata columns, and
   expect_null(body$needs)
   expect_match(body$code, "cross_assoc(genera, y = c(\"Age\", \"BMI\"), data = biom)", fixed = TRUE)
   expect_match(body$code, "halla(genera, y = \"Day\", data = biom)", fixed = TRUE)
-  expect_match(body$code, "y = biom$metadata[c(\"Age\", \"BMI\")]", fixed = TRUE)
+  expect_match(body$code, "coin +<- coinertia\\(genera,\\s+y = c\\(\"Age\", \"BMI\"\\)")
   # No block is a result, whose figure says so; the page adds what to try.
   expect_match(unlist(body$warnings), "No cluster of features is associated", fixed = TRUE, all = FALSE)
 })
 
 
-test_that("Taxa and variables: co-inertia of the features and the columns, given as their table", {
+test_that("Taxa and variables: co-inertia of the features and the columns, drawn by group", {
 
   op   <- local_r5_project(roles = list(group = list("Body Site")))
   y    <- list("Age", "BMI", "Latitude")
   req  <- list(steps = list(cross = list(y = y), coin = list(y = y, permutations = 99)), plot = list(step = "coin"))
   body <- expect_page_works(op, "variables", req)
   expect_identical(body$plot, list(step = "coin", type = "scatter"))
-  expect_match(body$code, "y = biom$metadata[c(\"Age\", \"BMI\", \"Latitude\")]", fixed = TRUE)
+  expect_match(body$code, "coin +<- coinertia\\(genera,\\s+y = c\\(\"Age\", \"BMI\", \"Latitude\"\\)")
+  # The samples are colored by the project's groups, and drawn as an
+  # ordination's are: the arrows can be left out.
+  expect_match(body$code, "plot_scatter(coin, groups = \"Body Site\", data = biom)", fixed = TRUE)
+  plots <- Filter(function (p) p$step == "coin", page_schema_of(op, "variables")$plots)
+  args  <- stats::setNames(plots[[1]]$params, vapply(plots[[1]]$params, `[[`, "", "name"))
+  expect_true(all(c("groups", "axes", "target", "ellipses", "hulls", "spiders", "use_colors") %in% names(args)))
+  expect_identical(args$target$label, "Arrows")
+  drawn <- r5_run(op, "variables", utils::modifyList(req, list(plot = list(step = "coin", type = "scatter",
+    args = list(target = FALSE, hulls = TRUE, ellipses = "confidence")))))
+  expect_null(drawn$needs)
+  for (said in c("target = FALSE", "hulls = TRUE", "ellipses = \"confidence\"")) expect_match(drawn$code, said, fixed = TRUE)
   expect_match(body$code, "x_method = \"ca\"", fixed = TRUE)
   titles <- vapply(Filter(function (t) t$step == "coin", body$tables), `[[`, "", "title")
   expect_identical(sub("^.*: ", "", titles), c("axes", "x scores", "y scores", "x loadings", "y loadings", "test"))
   expect_match(body$methods$text, "co-inertia", fixed = TRUE)
-
-  # The metadata's rows are the samples of the counts, in their order, which
-  # is what lets the table go without names.
-  biom <- rbiom::rarefy(rbiom::as_rbiom(r5_stored_file(op)), depth = 1183)
-  expect_identical(as.character(biom$metadata$.sample), colnames(biom$counts))
 
   # The null distribution takes permutations: what to change without them.
   body <- r5_run(op, "variables", utils::modifyList(req, list(plot = list(step = "coin", type = "null"))))

@@ -22,6 +22,7 @@ test_that("the pages say which steps take a second project, and whether they nee
   # second table. Everything else of the page is as it was.
   def <- page_def("variables")
   expect_length(second_def(def, TRUE)$chain$cross$columns, 0L)
+  expect_identical(second_def(def, TRUE)$chain$cross$hide, "y")
   expect_length(second_def(def, FALSE)$chain$cross$second, 0L)
   expect_identical(second_def(def, FALSE)$chain$cross$columns, def$chain$cross$columns)
   expect_identical(second_def(page_def("alpha"), TRUE), page_def("alpha"))
@@ -107,12 +108,32 @@ test_that("features of one name in both tables are told apart, in the result and
 
   body  <- second_run(s$ada, "joint-ordination", s$mets)
   names <- r5_rows(body$tables[[3]])[[1]]
-  same  <- intersect(rbiom::hmp50$otus[1:3], names)
-  expect_true(length(same) > 0)
-  expect_true(all(paste(rbiom::hmp50$otus[1:3], "(Secret metabolites)") %in% names))
+  # mieco adds each table's name, its project's title (`shared_names`).
+  both  <- rbiom::hmp50$otus[1:3]
+  expect_true(all(paste0(both, ":Secret metabolites") %in% names))
+  expect_true(any(paste0(both, ":Ada's gut study") %in% names))
+  expect_false(any(both %in% names))
   expect_identical(anyDuplicated(names), 0L)
-  expect_match(body$code, "colnames(marked)[both] <- paste0(colnames(marked)[both], \" (Secret metabolites)\")", fixed = TRUE)
+  expect_match(body$code, "shared_names = \"suffix\"", fixed = TRUE)
   expect_second_code(s, "joint-ordination", body)
+})
+
+
+test_that("the Methods say how each table was prepared once, whatever the projects are called", {
+
+  s <- local_second(mets_state = '{"confirmed":true,"preparation":{"filter":{"detection":2,"prevalence":0.5}}}')
+  db_update(s$DB, "projects", s$mets, "TSec25", title = "Dr. A. Vol. 2. Metabolites")
+  second_go(s, s$ada, s$gut)
+  said <- function (page) second_run(s$ada, page, s$mets, list(preparation = list(rank = "Genus", filter = list(detection = 1, prevalence = 0.1))))$methods$text
+  n    <- function (text, what) lengths(regmatches(text, gregexpr(what, text, fixed = TRUE)))
+
+  # mieco's own sentences on it (each table's history) are not repeated.
+  text <- said("joint-ordination")
+  expect_identical(c(n(text, "rarefy("), n(text, "filter_features(")), c(1L, 2L))
+  expect_match(text, "The tables were ordinated together by joint robust Aitchison PCA", fixed = TRUE)
+  expect_no_match(text, "for the table", fixed = TRUE)
+  text <- said("variables")
+  expect_identical(c(n(text, "rarefy("), n(text, "count_rollup("), n(text, "filter_features(")), c(1L, 1L, 2L))
 })
 
 
@@ -125,8 +146,8 @@ test_that("Taxa and variables takes a second project's table in place of the met
   req  <- list(steps = list(cross = list(y = list("Age")), blocks = list(alpha = 0.25), coin = list(permutations = 99)))
   body <- second_run(s$ada, "variables", s$mets, req)
   expect_null(body$needs)
-  expect_match(body$code, "cross_assoc(genera, data = biom, y = t(as.matrix(other)))", fixed = TRUE)
-  expect_match(body$code, "halla(genera, alpha = 0.25, data = biom, y = t(as.matrix(other)))", fixed = TRUE)
+  expect_match(body$code, "cross_assoc(genera, data = biom, y = other)", fixed = TRUE)
+  expect_match(body$code, "halla(genera, alpha = 0.25, data = biom, y = other)", fixed = TRUE)
   expect_match(body$code, "y_method = \"pca_scaled\"", fixed = TRUE)
   expect_no_match(body$code, "Age", fixed = TRUE)
   expect_true("M01" %in% r5_rows(body$tables[[1]])[["y"]])
@@ -161,6 +182,11 @@ test_that("Procrustes: the second project's ordination fitted to this one's, and
   expect_second_code(s, "procrustes", body)
   for (type in c("scatter", "null"))
     expect_identical(second_run(s$ada, "procrustes", s$mets, list(plot = list(step = "test", type = type)))$plot, list(step = "test", type = type))
+
+  # The test's scatter plot is an ordination's: colored by the groups, with
+  # hulls, and without the arrows if the user says so.
+  drawn <- second_run(s$ada, "procrustes", s$mets, list(plot = list(step = "test", type = "scatter", args = list(target = FALSE, hulls = TRUE))))
+  for (said in c("groups = \"Body Site\"", "target = FALSE", "hulls = TRUE", "data = biom")) expect_match(drawn$code, said, fixed = TRUE)
 
   # The two tables' distances are two results, though the settings are the
   # same: with one key for both, the fit would be perfect.

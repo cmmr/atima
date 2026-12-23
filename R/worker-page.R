@@ -129,10 +129,8 @@ work_page_run <- function (ctx, file, out_dir, page, def, request, state, image,
   # calls the two tables.
   if (!is.null(second)) {
     other       <- prepared[['other']]
-    known_other <- prepared_data(other[['counts']] %||% other[['biom']], other[['biom']], second[['prep']][['rank']])
+    known_other <- prepared_data(second_table(other), other[['biom']], second[['prep']][['rank']])
     vars        <- code_tables(prepared[['calls']], other[['calls']], request[['needed']])
-    marked      <- second_pair_code(def, request[['needed']], prepared, second, vars)
-    vars[['pair']] <- marked[['name']]
   }
 
   # The steps.
@@ -151,8 +149,7 @@ work_page_run <- function (ctx, file, out_dir, page, def, request, state, image,
     given <- def[['chain']][[name]][['inputs']]
     from  <- given[names(given) %in% takes]
 
-    # A table given as metadata columns, made from them (`column_tables()`).
-    call_args <- column_tables(s[['args']], s[['frames']], biom)
+    call_args <- s[['args']]
     in_keys   <- list(prepared[['key']], request[['made']])
     inputs[[name]] <- list()
 
@@ -321,12 +318,11 @@ work_page_run <- function (ctx, file, out_dir, page, def, request, state, image,
     history  = history,
     made     = made,
     second   = if (!is.null(second)) list(
-      file = second[['code_file']], calls = prepared[['other']][['calls']], vars = vars, lines = marked[['lines']],
+      file = second[['code_file']], calls = prepared[['other']][['calls']], vars = vars,
       history = attr(prepared[['other']][['counts']] %||% prepared[['other']][['biom']]$counts, ".mieco")[['history']] ),
     steps    = lapply(stats::setNames(nm = ran), function (name) list(
       result = results[[name]], inputs = inputs[[name]], args = request[['steps']][[name]][['args']], data = name %in% given_data,
-      tables = borrowed[[name]],
-      frames = request[['steps']][[name]][['args']][as.character(unlist(request[['steps']][[name]][['frames']]))] )),
+      tables = borrowed[[name]] )),
     plot     = list(
       fn = plot[['fn']], step = if (draws) unlist(inputs[[step]])[1] %||% "counts" else step,
       args = plot[['args']][setdiff(names(plot[['args']]), "arrows")],
@@ -408,10 +404,8 @@ rejudge_step <- function (def, name, s, call_args, from, known, supplies = chara
   r_only <- c(vapply(Filter(function (p) isTRUE(p[['r_only']]), params), `[[`, "", "name"), switch_names())
   args   <- c(s[['args']], call_args[intersect(names(call_args), s[['derive']])])
   args   <- args[setdiff(names(args), c(r_only, from))]
-  # A table given as metadata columns (`step_columns()`) is given.
-  tables <- intersect(names(s[['args']]), names(def[['chain']][[name]][['columns']]))
-  r      <- mieco_resolve(s[['fn']], args, known, supplies = union(setdiff(supplies, c(names(args), s[['derive']])), tables),
-                          labels = mieco_labels(c(s[['fn']], s[['own']]), def[['chain']][[name]][['labels']]))
+  r      <- mieco_resolve(s[['fn']], args, known, supplies = setdiff(supplies, c(names(args), s[['derive']])),
+                          labels = step_labels(def[['chain']][[name]], c(s[['fn']], s[['own']])))
   probs  <- Filter(function (p) !isTRUE(p[['arg']] %in% c(from, r_only)), r[['problems']])
   if (length(probs) == 0) return (invisible())
   shown <- step_shown(def[['chain']][[name]], s[['fn']], s[['own']])
@@ -966,17 +960,11 @@ with_group_colors <- function (plot, metadata, step_args, colors) {
 }
 
 
-# Plot arguments whose values are a column of a part of the result that is
-# not its first, where mieco's `choices_in` does not reach: iCAMP's groups,
-# whose bins the heat map shows ("all", and each group of samples).
-choices_in_part <- list(
-  icamp = list(group = c(part = "bins", column = "group")) )
-
-
 #' The choices of plot arguments that are in the result, for the browser's
 #' controls of its plots, by argument: the values of a column of the
 #' result's table (mieco's `choices_in`: simper's pairs, a model's
-#' covariates, the metrics of `alpha_test()`), or the names of one of its
+#' covariates, the metrics of `alpha_test()`) or of another part of it
+#' (`choices_part`: iCAMP's groups, of its bins), or the names of one of its
 #' attributes (`choices_attr`: the settings `da_sensitivity()` varied).
 #' @param types  The result's plot types.
 #' @return A named list of vectors; empty where none of its plots has one.
@@ -984,7 +972,7 @@ choices_in_part <- list(
 result_choices <- function (x, types) {
   kinds <- as.character(unlist(attr(x, ".mieco")[['kind']]))
   out   <- structure(list(), names = character(0))
-  df    <- NULL
+  dfs   <- list()
   for (type in types) {
     entry <- mieco_entry(paste0("plot_", type))[['kinds']]
     kind  <- intersect(kinds, names(entry))
@@ -996,15 +984,12 @@ result_choices <- function (x, types) {
         if (length(got) > 0) out[[a[['name']]]] <- as.character(got)
         next
       }
-      # Values of a part of the result that is not its first.
-      if (!is.null(of <- choices_in_part[[kind[[1]]]][[a[['name']]]])) {
-        part <- tryCatch(as.data.frame(x, part = of[['part']]), error = function (e) NULL)
-        if (!is.null(part[[of[['column']]]])) out[[a[['name']]]] <- unique(as.character(part[[of[['column']]]]))
-        next
-      }
       col <- a[['choices_in']]
       if (is.null(col)) next
-      if (is.null(df)) df <- tryCatch(as.data.frame(x), error = function (e) data.frame())
+      part <- a[['choices_part']] %||% ""   # "" is the result's own table
+      if (is.null(dfs[[paste0(".", part)]]))
+        dfs[[paste0(".", part)]] <- tryCatch(if (nzchar(part)) as.data.frame(x, part = part) else as.data.frame(x), error = function (e) data.frame())
+      df <- dfs[[paste0(".", part)]]
       if (col %in% names(df)) {
         values <- unique(df[[col]][!is.na(df[[col]])])
         out[[a[['name']]]] <- if (is.numeric(values)) values else as.character(values)

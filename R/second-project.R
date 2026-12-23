@@ -210,14 +210,17 @@ second_print <- function (hash, state) {
 
 
 #' A page as it is with, or without, a second project's table: the steps
-#' that take it are given it, and offer no metadata columns in its place
-#' (`step(columns)`); or, without, take no second table.
+#' that take it are given it, and offer no control in its place (the
+#' metadata columns of `step(columns)`); or, without, take no second table.
 #' @param borrowed  Is a second project's table used?
 #' @noRd
 second_def <- function (def, borrowed) {
   def[['chain']] <- lapply(def[['chain']], function (s) {
     if (length(s[['second']]) == 0) return (s)
-    if (borrowed) s[['columns']] <- s[['columns']][setdiff(names(s[['columns']]), names(s[['second']]))]
+    if (borrowed) {
+      s[['columns']] <- s[['columns']][setdiff(names(s[['columns']]), names(s[['second']]))]
+      s[['hide']]    <- union(s[['hide']], names(s[['second']]))
+    }
     else s[['second']] <- list()
     s
   })
@@ -507,40 +510,11 @@ second_methods <- function (mine, prepared, second) {
 }
 
 
-#' A second project's prepared table as a matrix, samples in rows, for an
-#' argument that takes any table of the samples.
+#' A second project's prepared table, as the page's steps are given their
+#' own: the rbiom object, or its table summed to a rank.
 #' @noRd
-second_matrix <- function (other) {
-  other[['counts']] %||% t(as.matrix(other[['biom']]))
-}
+second_table <- function (other) other[['counts']] %||% other[['biom']]
 
-
-#' Both tables, named by their projects, for a function that takes a list
-#' of them: features of one name in both get the second project's after
-#' theirs, as each name may be used once.
-#' @noRd
-second_pair <- function (prepared, second) {
-  mine   <- prepared[['counts']] %||% prepared[['biom']]
-  other  <- prepared[['other']]
-  theirs <- other[['counts']] %||% other[['biom']]
-  same   <- second_same(prepared)
-  if (length(same) > 0) {
-    theirs <- second_matrix(other)
-    both   <- colnames(theirs) %in% same
-    colnames(theirs)[both] <- paste0(colnames(theirs)[both], second_mark(second))
-  }
-  stats::setNames(list(mine, theirs), second_titles(second))
-}
-
-#' The features of one name in both tables.
-#' @noRd
-second_same <- function (prepared) {
-  names_of <- function (p) if (is.null(p[['counts']])) p[['biom']]$otus else colnames(p[['counts']])
-  intersect(names_of(prepared), names_of(prepared[['other']]))
-}
-
-#' @noRd
-second_mark <- function (second) sprintf(" (%s)", second_titles(second)[[2]])
 
 #' What the two tables are called: their projects' titles, told apart.
 #' @noRd
@@ -554,41 +528,25 @@ second_titles <- function (second) {
 
 #' The arguments of a step that a second project's table is given as
 #' (`step(second)`), and how the R code writes them.
-#' @param vars  What the R code calls the tables: `list(mine, theirs,
-#'              pair)`, the page's prepared table, the second's, and the
-#'              second's as it is in a pair (`second_pair_code()`).
+#' A list of both is named by their projects (`second_titles()`).
+#' @param vars  What the R code calls the tables: `list(mine, theirs)`, the
+#'              page's prepared table and the second's (`code_tables()`).
 #' @return `list(args, code)`, both by argument.
 #' @noRd
 second_args <- function (step, prepared, second, vars) {
-  args <- list()
-  code <- list()
+  args   <- list()
+  code   <- list()
+  theirs <- second_table(prepared[['other']])
   for (arg in names(step[['second']])) {
     if (identical(step[['second']][[arg]], "pair")) {
-      args[[arg]] <- second_pair(prepared, second)
-      code[[arg]] <- sprintf("list(%s)", paste(vapply(second_titles(second), r_name, ""), "=", c(vars[['mine']], vars[['pair']]), collapse = ", "))
-    } else if (second_alone(step)) {
-      # The step's own counts: an input, as the prepared table is.
-      args[[arg]] <- prepared[['other']][['counts']] %||% prepared[['other']][['biom']]
+      titles      <- second_titles(second)
+      args[[arg]] <- stats::setNames(list(second_table(prepared), theirs), titles)
+      code[[arg]] <- sprintf("list(%s)", paste(vapply(titles, r_name, ""), "=", c(vars[['mine']], vars[['theirs']]), collapse = ", "))
     } else {
-      args[[arg]] <- second_matrix(prepared[['other']])
-      code[[arg]] <- if (is.null(prepared[['other']][['counts']])) sprintf("t(as.matrix(%s))", vars[['theirs']]) else vars[['theirs']]
+      args[[arg]] <- theirs
+      # The step's own counts are an input, as the prepared table is.
+      if (!second_alone(step)) code[[arg]] <- vars[['theirs']]
     }
   }
   list(args = args, code = code)
-}
-
-
-#' The R code that marks the features both tables have, where a step takes
-#' them as a pair: none when there are none.
-#' @return `list(lines, name)`: the lines, and what the second table is
-#'         called in the pair.
-#' @noRd
-second_pair_code <- function (def, needed, prepared, second, vars) {
-  pairs <- any(vapply(def[['chain']][needed], function (s) "pair" %in% unlist(s[['second']]), logical(1)))
-  if (!pairs || length(second_same(prepared)) == 0) return (list(lines = character(0), name = vars[['theirs']]))
-  has <- if (identical(vars[['mine']], "biom")) "biom$otus" else sprintf("colnames(%s)", vars[['mine']])
-  list(name = "marked", lines = c(
-    sprintf("marked <- %s", if (is.null(prepared[['other']][['counts']])) sprintf("t(as.matrix(%s))", vars[['theirs']]) else vars[['theirs']]),
-    sprintf("both   <- colnames(marked) %%in%% %s", has),
-    sprintf("colnames(marked)[both] <- paste0(colnames(marked)[both], %s)", r_literal(second_mark(second))) ))
 }

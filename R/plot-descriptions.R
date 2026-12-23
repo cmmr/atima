@@ -495,9 +495,9 @@ plot_descriptions <- list(
       "cluster of variables, 1 being the strongest; a dot marks a pair that is significant by itself. No blocks means no",
       "association stood out."),
     `coin/scatter` = paste(
-      "Each arrow is a sample: it starts where the features place it and ends where the variables[ ({coin.y})] do, on",
-      "the axes along which the two tables vary together most. Short arrows mean both tables tell the same story of the",
-      "sample. RV, in the subtitle, is how alike the tables are overall (0 to 1), with its p-value from permutations."),
+      "Each arrow is a sample[, colored by {groups}]: it starts where the features place it and ends where the variables[",
+      "({coin.y})] do, on the axes along which the two tables vary together most. Short arrows mean both tables tell the same",
+      "story of the sample. RV, in the subtitle, is how alike the tables are overall (0 to 1), with its p-value from permutations."),
     `coin/null` = paste(
       "The bars show the RV coefficient, how alike the two tables are, when the samples of one are shuffled at random many",
       "times; the line marks the RV of your data. The p-value is the share of shuffles that reach the line: a line far to the",

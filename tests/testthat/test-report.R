@@ -65,7 +65,7 @@ test_that("a run that fails is in the log with its reason; one that needs settin
   # Keeping only one body site leaves Compare's groups one value: a need,
   # in mieco's words, and no entry.
   one <- J(op$post("/api/page/run", list(page = "alpha", request = c(alpha_req, list(preparation = list(samples = list(`Body Site` = list("Stool"))))))))
-  expect_match(one$needs[[1]]$message, "at least two different values ('Groups' in the Diversity test box)", fixed = TRUE)
+  expect_match(one$needs[[1]]$message, "'Groups' must have at least two different values (in the Diversity test box)", fixed = TRUE)
   expect_identical(nrow(visits_of(op)), 1L)
 
   # Needs: no entry. (Without the guessed groups, the outcome is not set.)
@@ -574,7 +574,7 @@ test_that("the Report keeps iCAMP, corncob, HAllA and co-inertia as any other re
   expect_identical(anyDuplicated(refs), 0L)
 
   # One script makes them all again, and the zip has every table.
-  for (call in c("icamp(", "corncob(", "halla(", "coinertia(", "plot_heatmap(bins)", "plot_volcano(test)", "plot_scatter(coin)"))
+  for (call in c("icamp(", "corncob(", "halla(", "coinertia(", "plot_heatmap(bins)", "plot_volcano(test)", "plot_scatter(coin, groups = \"Body Site\", data = biom)"))
     expect_match(v$code, call, fixed = TRUE)
   z   <- J(op$post("/api/report/download", list(format = "zip")))
   dir <- withr::local_tempdir()

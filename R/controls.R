@@ -97,6 +97,7 @@ control_fn_labels <- list(
   diffusion_map         = list(alpha = "Alpha"),
   log_ratio_features    = list(n = "Features from each end"),
   hill_extrapolation    = list(q = "Orders (q)"),
+  plot_scatter          = list(target = "Arrows"),
   rarefaction_curve     = list(q = "Order (q)") )
 
 
