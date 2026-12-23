@@ -158,11 +158,11 @@ test_that("Tensor factorization: the subjects as points, and their trajectories"
   # Its warnings: samples of one subject at one state, and fewer axes.
   body <- r5_run(op, "tensor-factorization", list(steps = list(tensor = list(subjects = "Arm", n_axes = 5))))
   expect_match(unlist(body$warnings), "share a subject and state with another sample; their counts are averaged", fixed = TRUE, all = FALSE)
-  expect_match(unlist(body$warnings), "only 1 of the first 5 eigenvalues", fixed = TRUE, all = FALSE)
+  expect_match(unlist(body$warnings), "'Components' reduced from 5 to 1: the other axes show no variation", fixed = TRUE, all = FALSE)
 
   need <- r5_run(op, "tensor-factorization", list(steps = list(tensor = list(states = "Subject"))))$needs
   expect_identical(need[[1]]$param, "states")
-  expect_match(need[[1]]$message, "'Subjects' and 'Time or state' must be different columns.", fixed = TRUE)
+  expect_match(need[[1]]$message, "'Subjects' and 'Time or state' must be different columns", fixed = TRUE)
 
   # It needs no role: the controls ask for both columns.
   r5_set_state(op, list(confirmed = TRUE, roles = json_empty()))

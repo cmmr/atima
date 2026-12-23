@@ -313,14 +313,13 @@ work_page_run <- function (ctx, file, out_dir, page, def, request, state, image,
                                if (!is.null(arrows)) list(arrows), if (!is.null(surface)) list(surface)))
   said    <- prep_methods(prep, state, n, def = def, override = request[['preparation']],
                           rarefy_call = if (is.null(second)) methods_step_call(shown, "rarefy"))
-  # The orders of levels that were tested (`R/level-order.R`).
-  orders   <- orders_said(request[['steps']][intersect(drawn, names(results))], biom$metadata)
-  warnings <- c(warnings, orders[['warnings']])
+  # The orders of levels tested that nobody confirmed (`R/level-order.R`).
+  warnings <- c(warnings, orders_unconfirmed(request[['steps']][intersect(drawn, names(results))], biom$metadata))
   # What a result says that its figure does not show (`R/result-notes.R`).
   notes   <- if (draws) character(0) else result_notes(results[[step]], biom$metadata, request[['steps']][[step]][['args']])
   methods <- page_methods(
     results     = shown,
-    preparation = c(if (is.null(second)) said else second_methods(said, prepared, second), orders[['methods']]),
+    preparation = if (is.null(second)) said else second_methods(said, prepared, second),
     figure      = if (draws) sprintf("The figure was drawn with %s.", methods_call(plot[['fn']], plot[['args']])) )
 
   ran  <- setdiff(names(results), names(drawing))

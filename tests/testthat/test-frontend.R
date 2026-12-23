@@ -464,7 +464,7 @@ test_that("the browser reads mieco's conditions as mieco does", {
   js <- local_js("schema.js")
   js$eval(paste0("const cases = (", read_text(system.file("schema", "conditions.json", package = "mieco")), ").cases;"))
   js$eval("
-    const kinds = ['param', 'is', 'not', 'not_null', 'is_null', 'min', 'max', 'exclusive_min', 'exclusive_max', 'ordered'];
+    const kinds = ['param', 'is', 'not', 'some', 'none', 'above', 'not_null', 'is_null', 'min', 'max', 'exclusive_min', 'exclusive_max', 'ordered'];
     const ours  = c => c.any ? c.any.every(ours) : Object.keys(c).every(k => kinds.includes(k));
     const mine  = cases.filter(x => ours(x.condition));
     const value = x => n => (x.values && Object.prototype.hasOwnProperty.call(x.values, n) ? x.values[n] : null);
@@ -472,15 +472,13 @@ test_that("the browser reads mieco's conditions as mieco does", {
 
   expect_gte(js$get("mine.length"), 30L)
   expect_setequal(js$get("[...new Set(mine.flatMap(x => x.condition.any ? ['any'] : Object.keys(x.condition)))]"),
-                  c("param", "is", "not", "not_null", "is_null", "min", "max", "exclusive_min", "exclusive_max", "ordered", "any"))
+                  c("param", "is", "not", "some", "none", "above", "not_null", "is_null", "min", "max", "exclusive_min", "exclusive_max", "ordered", "any"))
   expect_identical(js$get("wrong"), list())
   expect_gte(js$get("mine.filter(x => x.condition.ordered).length"), 5L)
 
-  # atima's own `some` (`control_fn_when`): of several values, one of these.
-  expect_true(js$get("condHolds({ param: 'patterns', some: ['umbrella', 'tree'] }, ['increasing', 'tree'])"))
-  expect_true(js$get("condHolds({ param: 'patterns', some: ['umbrella', 'tree'] }, 'tree')"))
-  expect_false(js$get("condHolds({ param: 'patterns', some: ['umbrella', 'tree'] }, ['increasing', 'decreasing'])"))
-  expect_false(js$get("condHolds({ param: 'patterns', some: ['umbrella', 'tree'] }, null)"))
+  # In words, where a control has no effect.
+  expect_identical(js$get("whenText({ when: [{ param: 'patterns', none: ['tree'] }, { param: 'n_neighbors', above: 'perplexity' }] })"),
+                   "Only used when patterns has no tree and n_neighbors is more than perplexity.")
 })
 
 

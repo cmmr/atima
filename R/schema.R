@@ -987,7 +987,7 @@ plot_schemas <- function (def, wired) {
       # Of the arguments that only some methods' results use, a step of one
       # function has its own function's (no arrows on a Procrustes fit).
       if (is.null(step_selector(s)))
-        params <- Filter(function (p) { of <- p[['methods']] %||% control_fn_methods[[plot_fn]][[p[['name']]]]; is.null(of) || any(s[['fn']] %in% as.character(unlist(of))) }, params)
+        params <- Filter(function (p) { of <- p[['methods']]; is.null(of) || any(s[['fn']] %in% as.character(unlist(of))) }, params)
       # Colours and symbols by the palette button, and switches of them (`R/aesthetics.R`).
       params <- aesthetic_controls(params, kinds[[kind[[1]]]][['args']])
       own    <- page_plot_defaults(def, step, type)
@@ -1037,7 +1037,7 @@ plot_schemas <- function (def, wired) {
       some <- unique(takers[[key]][[name]])
       # Only the results of the methods mieco names use it (its `methods`:
       # an ordination's biplot draws the constraints of a constrained one).
-      only <- plots[[i]][['params']][[j]][['methods']] %||% control_fn_methods[[plots[[i]][['fn']]]][[name]]
+      only <- plots[[i]][['params']][[j]][['methods']]
       if (!is.null(only)) some <- intersect(some, as.character(unlist(only)))
       plots[[i]][['params']][[j]][['methods']] <- NULL
       if (!setequal(some, have)) plots[[i]][['params']][[j]][['methods']] <- as.list(some)
@@ -2069,10 +2069,7 @@ step_call <- function (step, given, wired, data, ctx, state = list()) {
       return (step_call(step, with_order(c(given, stats::setNames(list(other), sel))), wired, data, ctx, state))
   }
 
-  # A control that has an effect only with some values of another, where
-  # mieco only says so in words (`control_fn_when`).
-  resolved <- resolve_own_when(resolved, c(fn, own), args)
-  ordered  <- tests_order(fn, own)
+  ordered <- tests_order(fn, own)
 
   list(
     fn       = fn,

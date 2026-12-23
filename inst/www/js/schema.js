@@ -64,20 +64,29 @@ export function chosen(step, values) {
 
 /**
  * Does one of mieco's conditions hold for a value? `is` (one value, which
- * is one of these), `not` (not one value that is one of these), `not_null`,
- * `is_null`, or `min` and `max` (a number within them); `ordered`, a column
+ * is one of these), `not` (not one value that is one of these), `some` and
+ * `none` (of an argument of several values: at least one of them, or none, is
+ * one of these), `not_null`, `is_null`, `min` and `max` (a number within
+ * them), or `above` (a number more than another argument's: one that has no
+ * number, such as "auto", holds); `ordered`, a column
  * that is numeric or whose levels have an order (a factor), as far as
  * `data` says (what is not known holds). Any other condition about
  * the data (a column's levels, its class, missing values) is the server's
  * to judge, and holds here. A condition `any` (several, any one of which
- * will do) is `holds()`'s. One of atima's own is `some`: of several values,
- * at least one is one of these.
+ * will do) is `holds()`'s.
  * @param {object|null} data  `{columns: {<name>: {class, factor}}}`, as
  *   mieco describes data (`mieco_data()`).
+ * @param {function(string)} value  The other arguments' values, by name.
  */
-export function condHolds(c, v, data = null) {
+export function condHolds(c, v, data = null, value = () => null) {
   const none = v === null || v === undefined;
-  if (c.some !== undefined) return !none && [].concat(v).some(x => [].concat(c.some).some(y => same(x, y)));
+  const any  = of => !none && [].concat(v).some(x => [].concat(of).some(y => same(x, y)));
+  if (c.some !== undefined) return any(c.some);
+  if (c.none !== undefined) return !any(c.none);
+  if (c.above !== undefined) {
+    const o = value(c.above);
+    return typeof v !== 'number' || typeof o !== 'number' || v > o;
+  }
   if (c.ordered) {
     if (none) return true;
     if (Array.isArray(v)) return v.every(x => x === null || typeof x === 'number');
@@ -102,7 +111,7 @@ export function condHolds(c, v, data = null) {
  * the same step (`condHolds()`). All of them must hold.
  */
 export function holds(p, value, data = null) {
-  const one = c => (c.any ? c.any.some(one) : condHolds(c, value(c.param), data));
+  const one = c => (c.any ? c.any.some(one) : condHolds(c, value(c.param), data, value));
   return (p.when || []).every(one);
 }
 
@@ -210,6 +219,8 @@ export function whenText(p) {
     if (c.not_null) return `${c.param} is set`;
     if (c.is_null) return `${c.param} is not set`;
     if (c.some !== undefined) return `${c.param} has ${[].concat(c.some).join(' or ')}`;
+    if (c.none !== undefined) return `${c.param} has no ${[].concat(c.none).join(' or ')}`;
+    if (c.above !== undefined) return `${c.param} is more than ${c.above}`;
     if (c.is !== undefined) return `${c.param} is ${[].concat(c.is).join(' or ')}`;
     if (c.not !== undefined) return `${c.param} is not ${[].concat(c.not).join(' or ')}`;
     const range = [c.min !== undefined ? `at least ${c.min}` : null, c.max !== undefined ? `at most ${c.max}` : null].filter(Boolean);

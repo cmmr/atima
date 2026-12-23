@@ -412,6 +412,6 @@ test_that("Ordination: PHATE and LargeVis, their settings and what they warn of"
 
   need <- on("largevis", perplexity = 10, n_neighbors = 8)$needs[[1]]
   expect_identical(need[c("step", "param", "label")], list(step = "ord", param = "n_neighbors", label = "Neighbors"))
-  expect_match(need$message, "'Neighbors' must be more than 'Perplexity'", fixed = TRUE)
+  expect_match(need$message, "Neighbors must be more than Perplexity", fixed = TRUE)
   expect_match(on("largevis", n_epochs = 50)$code, "<- largevis(dist, n_epochs = 50", fixed = TRUE)
 })
