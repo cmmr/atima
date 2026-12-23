@@ -476,7 +476,9 @@ test_that("jobs stopped at random moments, with every step of the way slowed at 
   began   <- vapply(seq_along(jobs), gated$began, NA)
   expect_identical(which(began & !started), integer(0))
   expect_identical(gated$ended(), character(0))
-  expect_true(any(started) && !all(started))    # it was a race
+  # How many had started when they were stopped is the machine's business: on
+  # a slow runner none may have, on a fast one all. Both outcomes of every
+  # step are forced in the test above, so nothing is asserted about it here.
   expect_length(list.files(storm$claim_dir), 0L)
 
   # The pool still has its two workers, and both do what they are given.
