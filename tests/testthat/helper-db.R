@@ -99,7 +99,9 @@ test_app <- function (REQ, pool = NULL) {
 # test file, it serves every test in the file and is stopped when the file
 # ends. Under devtools::test() the workers load atima from source, as the
 # test process did; under R CMD check they use the installed package.
-local_test_pool <- function (workers = 2L, time_limit = 5, grace = 1, ..., env = parent.frame()) {
+# `step` takes the place of the workers' job_step(), to hold a job up on its
+# way (it is sent to them, so it finds only what its environment has).
+local_test_pool <- function (workers = 2L, time_limit = 5, grace = 1, ..., step = NULL, env = parent.frame()) {
 
   profile <- paste0("atima-test-", random_string(8))
 
@@ -113,6 +115,18 @@ local_test_pool <- function (workers = 2L, time_limit = 5, grace = 1, ..., env =
         pkgload::load_all(path, quiet = TRUE, attach = FALSE, helpers = FALSE, attach_testthat = FALSE)
     }
     environment(init) <- list2env(list(path = pkgload::pkg_path()), parent = baseenv())
+  }
+
+  if (!is.null(step)) {
+    load <- init
+    init <- function () {
+      if (is.function(load)) load()
+      ns <- asNamespace("atima")
+      if (identical(ns$job_step, step)) return ()
+      unlockBinding("job_step", ns)
+      assign("job_step", step, envir = ns)
+    }
+    environment(init) <- list2env(list(load = load, step = step), parent = baseenv())
   }
 
   pool <- pool_start(workers = workers, time_limit = time_limit, grace = grace, init = init, profile = profile, ...)
