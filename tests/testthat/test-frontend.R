@@ -1185,6 +1185,15 @@ test_that("the Metadata, Taxonomy and Tree download their part and take a replac
   expect_identical(fit$get("pageStart(49, 25)"), 25L)
   expect_identical(fit$get("pageStart(0, 9)"), 0L)
 
+  # P-values of which some are only below a bound are aligned and sorted as
+  # the numbers they are; other text is text.
+  expect_true(fit$get("isBounded(['< 0.001', '0.012', null, 1])"))
+  expect_false(fit$get("isBounded(['0.012', '1'])"))
+  expect_false(fit$get("isBounded(['< 0.001', 'umbrella'])"))
+  expect_false(fit$get("isBounded(['< 2 weeks', '0.5'])"))
+  expect_identical(fit$get("['0.012', '< 0.001', '0.001', '0'].sort((a, b) => boundedValue(a) - boundedValue(b))"), c("0", "< 0.001", "0.001", "0.012"))
+  expect_match(tables, "const x = valueOf(a, c), y = valueOf(b, c);", fixed = TRUE)
+
   # Read first, nothing changed; asked when samples, features or columns
   # would go; then sent again to replace.
   expect_match(actions, "if (check) form.append('check', 'true');", fixed = TRUE)

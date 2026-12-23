@@ -168,6 +168,12 @@ test_that("Compare: a trend test of ordered groups asks for their order, and say
   titles <- vapply(Filter(function (t) t$step == "test", body$tables), `[[`, "", "title")
   expect_identical(sub("^.*: ", "", titles), c("tests", "means", "constraints"))
   expect_identical(unlist(body$tables[[1]]$columns), c("metric", "pattern", "w", "p_value"))
+  # A bootstrap p-value of 0 is below its bound, in every table.
+  zero <- r5_run(op, "alpha", on(level_order = list("Mid vagina", "Anterior nares", "Buccal mucosa", "Stool", "Saliva")))$tables
+  expect_identical(r5_rows(zero[[1]])$p_value, "< 0.01")
+  expect_true(all(c("< 0.01", "1") %in% r5_rows(zero[[3]])$p_value))
+  expect_true("< 0.04" %in% r5_rows(zero[[3]])$p_adjusted)
+  expect_false(any(grepl("bound", unlist(lapply(zero, `[[`, "columns")))))
   # The subjects are for this test only: a linear model is what it was.
   expect_no_match(r5_run(op, "alpha", list(steps = list(test = list(test = "alpha_lm"))))$code, "Subject", fixed = TRUE)
 

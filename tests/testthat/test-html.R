@@ -271,6 +271,8 @@ test_that("a table is as wide as its content, and a column of numbers is aligned
 
   # The Report's tables: numbers to the right, with their header.
   expect_identical(report_num_columns(list(list("a", 1.5, NULL), list("b", 2L, NA)), 3L), c(FALSE, TRUE, FALSE))
+  # P-values below a bound are numbers here too.
+  expect_identical(report_num_columns(list(list("< 0.001", "< b"), list("0.02", "1")), 2L), c(TRUE, FALSE))
   expect_match(report_css, "th.num,td.num{text-align:right", fixed = TRUE)
 
   # The app's tables: no wider than their content (they scroll when wider

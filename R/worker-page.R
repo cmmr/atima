@@ -1229,7 +1229,8 @@ result_table <- function (name, x, title = NULL, part = NULL) {
 #' list it returns. Row names that are not row numbers (a count table's
 #' samples, a matrix's) become the first column. The rows of an ordination of
 #' subjects (`ctf()`) are subjects, which mieco's column `sample` holds: it
-#' is called `subject` here.
+#' is called `subject` here. A p-value that is only known to be below a bound
+#' is written so (`bounds_shown()`).
 #' @noRd
 result_frame <- function (x, part = NULL) {
 
@@ -1242,6 +1243,7 @@ result_frame <- function (x, part = NULL) {
   if (is.null(df)) return (data.frame())
   if (identical(attr(x, "method", exact = TRUE), "ctf") && identical(names(df)[1], "sample") && !"subject" %in% names(df)) names(df)[1] <- "subject"
 
+  df <- bounds_shown(df)
   rn <- attr(df, "row.names")
   if (is.character(rn)) {
     id <- if (inherits(x, "mieco")) "sample" else "name"
@@ -1250,6 +1252,33 @@ result_frame <- function (x, part = NULL) {
   rownames(df) <- NULL
   df
 }
+
+
+#' A table's p-values that are 0 as what they are, below a bound: "< 0.001".
+#' mieco says the bound in a column of its own (`p_value_bound` beside
+#' `p_value`: a bootstrap that never reached the statistic says only that
+#' the p-value is below 1 in the number of draws), which is not shown. A
+#' column with such a value is text; one without stays numbers.
+#' @noRd
+bounds_shown <- function (df) {
+  for (bound in grep("_bound$", names(df), value = TRUE)) {
+    name <- sub("_bound$", "", bound)
+    if (!is.numeric(df[[name]]) || !is.numeric(df[[bound]])) next
+    low <- !is.na(df[[name]]) & df[[name]] <= 0
+    if (any(low)) {
+      said <- ifelse(is.na(df[[name]]), NA_character_, format_each(df[[name]]))
+      said[low]  <- paste("<", format_each(df[[bound]][low]))
+      df[[name]] <- said
+    }
+    df[[bound]] <- NULL
+  }
+  df
+}
+
+
+#' Numbers as text, each by itself, to six significant digits.
+#' @noRd
+format_each <- function (x) vapply(x, function (v) format(v, digits = 6, scientific = if (isTRUE(abs(v) >= 1e-5)) FALSE else NA), "")
 
 
 #' A data frame as a table for the browser; see `result_table()`.

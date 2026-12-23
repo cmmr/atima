@@ -58,3 +58,24 @@ test_that("dt_page sorts a column of numbers as numbers", {
   expect_identical(page$recordsFiltered, jsonlite::unbox(2L))
   expect_identical(unname(page$data[, "sample"]), "b")
 })
+
+
+test_that("p-values of 0 that are only below a bound say so, wherever the table goes", {
+
+  df <- data.frame(contrast = c("b - a", "c - b", "d - c"), p_value = c(0, 0.0125, NA), p_value_bound = 0.001, p_adjusted = c(0.002, 0.0125, 1), p_adjusted_bound = 0.002)
+  said <- bounds_shown(df)
+  expect_identical(names(said), c("contrast", "p_value", "p_adjusted"))
+  expect_identical(said$p_value, c("< 0.001", "0.0125", NA))
+  expect_identical(said$p_adjusted, df$p_adjusted)                        # none is 0: numbers still
+  expect_identical(bounds_shown(data.frame(p_value = 0, p_value_bound = 1e-05))$p_value, "< 0.00001")
+  # Without a bound a 0 is a 0; a column that only sounds like one stays.
+  expect_identical(bounds_shown(data.frame(p_value = 0)), data.frame(p_value = 0))
+  expect_identical(bounds_shown(data.frame(upper_bound = 0)), data.frame(upper_bound = 0))
+
+  # `result_frame()` is what the browser, the downloads and the Report table.
+  x <- mieco::alpha_clme(stats::setNames(c(1:4, 11:14, 21:24) + 0.5, letters[1:12]), groups = rep(1:3, each = 4), n_bootstraps = 100)
+  expect_identical(result_frame(x)$p_value, "< 0.01")
+  step <- step("alpha_test", table_by = clme_tables)
+  frames <- step_frames(step, x, "CLME")
+  expect_match(frames[[3]]$df$p_value, "^< 0.01$")
+})
