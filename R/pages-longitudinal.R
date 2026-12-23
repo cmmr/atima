@@ -3,7 +3,8 @@
 #
 # Each needs to know which column holds the subject a sample came from and
 # its time point (the roles `subject` and `time`), or, for the response
-# curves, the time point and the treatment (`group`). The dysbiosis score
+# curves, the time point and the treatment (`group`). Tensor factorization
+# takes both columns from the roles or from its own controls. The dysbiosis score
 # needs neither: it compares every sample with the control group of a
 # case-control study, over time or not.
 #______________________________________________________________________________
@@ -61,6 +62,41 @@ list(
     wired  = list(treatment = role("group"), time = role("time")),
     aspect = 1.4 ),
 
+  # The subjects themselves as points: compositional tensor factorization
+  # (CTF, Martino et al. 2021), which takes the samples as a block of
+  # subjects by taxa by states and tells the differences between the
+  # subjects from the changes over the states. A state is a time point, or
+  # another condition each subject was sampled in (a visit, a body site), so
+  # the page needs no role: the controls ask for both columns. Its results'
+  # rows are subjects, so what is fitted to an ordination of samples
+  # (contours) is not offered, nor a PERMANOVA of its distances between
+  # samples: `permanova()` would shuffle the samples of one subject among the
+  # groups, as if each were a subject of its own, and find differences that
+  # are not there.
+  `tensor-factorization` = page(
+    area   = "longitudinal",
+    label  = "Subjects over time",
+    title  = "Compositional tensor factorization (CTF)",
+    chain  = list(
+      tensor = step("ctf", title = "Tensor factorization",
+                    labels = list(subjects = "Subjects", states = "Time or state", n_axes = "Components"),
+                    tips   = list(
+                      subjects              = "Which subject each sample came from. The points of the scatter plot are the subjects.",
+                      states                = "The time point, visit or body site of each sample: another column than the subjects. Numbers are put in order, categories in the project's order.",
+                      n_axes                = "How many components the model has, 1 to 10.",
+                      max_iters             = "The most times the whole model is refined.",
+                      max_power_iters       = "The most times each random start is refined.",
+                      n_starts              = "How many random starts each component is looked for from.",
+                      tol                   = "The model is settled when its relative error is below this.",
+                      min_sample_count      = "Leave out samples whose total is not above this.",
+                      min_feature_count     = "Leave out features whose total is not above this.",
+                      min_feature_frequency = "Leave out features found in no more than this percentage of the samples."),
+                    table  = c("scores", "axes", "loadings", "state_loadings", "trajectories", "feature_trajectories")) ),
+    result = "tensor",
+    wired  = series,
+    plot_defaults = list(`tensor/curve` = list(axes = 1L)),
+    aspect = 1.25 ),
+
   # How far each sample's community is from those of the control group
   # (Lloyd-Price et al.'s dysbiosis score: the median distance to the
   # controls, leaving out the controls of the sample's own subject), and
@@ -74,7 +110,8 @@ list(
     chain  = list(
       dist  = step("beta_div", defaults = list(metric = "bray"), hide = c("pairs", "clust"), title = "Distances"),
       score = step("dysbiosis_score", dm = "dist", title = "Dysbiosis score", labels = list(control = "Control group")),
-      test  = step("alpha_test", x = "score", optional = TRUE, title = "Test", defaults = list(test = "alpha_kruskal")) ),
+      test  = step("alpha_test", x = "score", optional = TRUE, title = "Test", defaults = list(test = "alpha_kruskal"),
+                   table_by = clme_tables) ),
     result = "score",
     draw   = c("score", "test"),
     wired  = list(groups = role("group"), subjects = role("subject"), random = role("subject")),

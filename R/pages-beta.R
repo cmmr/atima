@@ -18,18 +18,23 @@ pages_beta <- function () {
 # for most methods, which a plot of two does not need.
 ord_defaults <- list(method = "pcoa", n_axes = 2L)
 
+# What mieco's first words on a setting leave out.
+ord_tips <- list(t = "How many steps the random walk takes. More smooth away more: first noise, then real structure.")
+
 list(
 
   # Distances between samples, then an ordination of them (or of the
   # counts themselves, for the methods of `count_ord()`), and optionally a
   # test of whether the groups differ. The figure is the ordination; the
-  # test's result is a table beside the ordination's.
+  # test's result is a table beside the ordination's. DCA is here for the
+  # lengths of its gradients, so the table of its axes comes first (and
+  # `result_notes()` says them above the figure).
   ordination = page(
     area   = "beta",
     label  = "Ordination",
     chain  = list(
       dist = step("beta_div", defaults = list(metric = "bray"), hide = c("pairs", "clust")),
-      ord  = step(c("dist_ord", "count_ord"), dm = "dist", defaults = ord_defaults),
+      ord  = step(c("dist_ord", "count_ord"), dm = "dist", defaults = ord_defaults, tips = ord_tips, table_by = list(dca = c("axes", "scores", "loadings"))),
       test = step("dist_test", dm = "dist", title = "Distance test", optional = TRUE, defaults = list(test = "permanova")) ),
     result = "ord",
     draw   = c("ord", "test"),
@@ -82,7 +87,7 @@ list(
     label  = "What explains it",
     chain  = list(
       dist   = step("beta_div", defaults = list(metric = "bray"), hide = c("pairs", "clust")),
-      ord    = step(c("dist_ord", "count_ord"), dm = "dist", defaults = ord_defaults),
+      ord    = step(c("dist_ord", "count_ord"), dm = "dist", defaults = ord_defaults, tips = ord_tips),
       # Without the counts, no pseudocount: given as NULL, because mieco
       # 34f9bac takes its default "auto" for one given and then asks for the
       # counts (a rule of envfit()'s).

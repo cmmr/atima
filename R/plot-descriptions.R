@@ -46,6 +46,14 @@ describe_alpha_test <- list(
     "inside the band, there may be no trend at all. The band widens where there are few samples, often at the ends, and a",
     "bend there means least.") )
 
+# The box plot of a trend test of ordered groups (`alpha_clme()`).
+describe_alpha_clme <- paste(
+  "Each box shows the diversity[ ({metric})] of the samples in one group[ of {groups}], in the order under Level order. The line",
+  "joins the groups' means as the pattern named in the subtitle allows them: where the means of the samples go against the",
+  "pattern, neighbouring groups are pooled and the line is level. A solid stretch is a step between two groups that is significant",
+  "at 0.05, a dashed one is not. The p-value in the subtitle is of the whole pattern: small means that diversity follows it, not",
+  "that it follows it in a straight line; read the steps only when it is.")
+
 describe_dist_null <- paste(
   "The bars show the test's statistic[ ({test})] when the samples' labels are shuffled at random many times: what it looks",
   "like when there is no real effect. The line marks the statistic of your data. The p-value is the share of shuffles that",
@@ -185,6 +193,7 @@ plot_descriptions <- list(
     `test/forest`  = describe_alpha_test[['forest']],
     `test/scatter` = describe_alpha_test[['scatter']],
     `test/curve`   = describe_alpha_test[['curve']],
+    `test/box@alpha_clme` = describe_alpha_clme,
     `occupancy/occurrence` = paste(
       "Each point is a feature: the share of samples it occurs in (up) against its mean relative abundance (across). The",
       "core, in color, is the features ranked first by occupancy[ (within the groups of {groups})] up to the last that",
@@ -228,7 +237,8 @@ plot_descriptions <- list(
     `test/box`     = describe_alpha_test[['box']],
     `test/forest`  = describe_alpha_test[['forest']],
     `test/scatter` = describe_alpha_test[['scatter']],
-    `test/curve`   = describe_alpha_test[['curve']] ),
+    `test/curve`   = describe_alpha_test[['curve']],
+    `test/box@alpha_clme` = describe_alpha_clme ),
 
   richness = list(
     `curve/curve` = paste(
@@ -252,6 +262,16 @@ plot_descriptions <- list(
       "show which taxa change along the axes; they are fitted afterwards and do not change the ordination.][ The contours",
       "show {contours} as a smooth surface over the map: where its values are high or low. Contours bunched together mark where",
       "it changes fast; widely spaced or few, that it hardly follows the map.]"),
+    `ord/scatter@dca` = paste(
+      "A map of the samples[, colored by {groups},] on axes stretched to units of species turnover (SD): over about 4 units the",
+      "community changes almost completely. How long the axes are is what this method is for: over 4 SD, use a unimodal method (CCA,",
+      "CA); under 3 SD, a linear one (RDA, PCA). To show the samples, prefer NMDS: the detrending can flatten a real gradient and",
+      "leave a triangle or a diamond that is not in the data."),
+    `ord/scatter@phate` = paste(
+      "A map of the samples[, colored by {groups},] made to show trajectories, branches and gradients[ in {metric}]: samples from which",
+      "a random walk among near neighbours spreads alike are close together. Color it by time or another number to see what a path",
+      "follows. The coordinates have no units, and only how far samples are from each other, not where they are, means anything.",
+      "Groups that no neighbours link are placed at an arbitrary distance, which the page warns of."),
     `ord/rank` = paste(
       "The features sorted by their loading on one axis of the ordination[ ({method})]: how strongly, and in which direction,",
       "each one pulls the samples along it. Features at either end drive the separation the axis shows; those near the",
@@ -411,6 +431,21 @@ plot_descriptions <- list(
       "mean with its interval, each subject's path as a faint line, and the overall mean and control limits. Features",
       "with steady trends predict time well; erratic ones do not.") ),
 
+  `tensor-factorization` = list(
+    `tensor/scatter` = paste(
+      "Each point is a subject, not a sample[, one for each value of {subjects}][, colored by {groups} (the value of the subject's",
+      "first sample)]: subjects close together have alike communities, whatever they change to over the states[ of {states}].",
+      "The arrows are the features that set the subjects apart most. The first axis here is not the first component of the",
+      "trajectories: it is the direction in which the subjects differ most, and the components are the model's own."),
+    `tensor/rank` = paste(
+      "The features sorted by their loading on one axis of the plot of the subjects: how strongly, and in which direction, each",
+      "sets the subjects apart along it. Features at opposite ends tend to be abundant in different subjects."),
+    `tensor/curve` = paste(
+      "Each line is a subject over the states[ of {states}][, colored by {groups}]: how it moves along one component of the",
+      "model, chosen under Component. Lines that part ways mean subjects that change differently; a group whose lines rise while",
+      "another's stay level is what to look for. Look at every component: they are not in order of importance, and none is the",
+      "first axis of the plot of the subjects.") ),
+
   `response-curves` = list(
     `prc/prc` = paste(
       "Each treatment's line shows how far its communities moved from the control (the flat line at 0) at each time point.",
@@ -438,7 +473,9 @@ plot_descriptions <- list(
     `test/curve` = paste(
       "Each point is a sample, placed by its dysbiosis score (up) and its value[ of {groups}] (across). The line is the",
       "trend fitted through the samples, which may bend where they call for it, with a band for the range it plausibly lies",
-      "in. If a level line would fit inside the band, there may be no trend at all.") ),
+      "in. If a level line would fit inside the band, there may be no trend at all."),
+    `test/box@alpha_clme` = sub("diversity follows it", "the scores follow it", fixed = TRUE,
+      sub("shows the diversity[ ({metric})] of", "shows the dysbiosis scores of", describe_alpha_clme, fixed = TRUE)) ),
 
   network = list(
     `net/network` = paste(
@@ -670,8 +707,11 @@ plot_descriptions <- list(
 
   `source-tracking` = list(
     `st/bar` = paste(
-      "Each bar is a sample (a sink), divided into the shares of its community estimated to come from each source; grey is",
-      "the share from no known source. Large unknown shares mean the sources listed do not explain the sample well.") ),
+      "Each bar is a sample (a sink), divided into the shares of its community estimated to come from each source;",
+      "grey is the share from no known source. Large unknown shares mean the sources listed do not explain the sample well.",
+      "An unknown source that resembles the known ones is underestimated: what it shares with them is credited to them, so",
+      "read the grey share as the least that came from elsewhere. The method takes each sink to be a mixture of its sources, which a",
+      "community that has changed since it arrived is not.") ),
 
   power = list(
     `power/curve` = paste(
