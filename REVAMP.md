@@ -281,7 +281,7 @@ name.
 | **Planning** | Power | `alpha_power()`, `permanova_power()`, `composition_power()` | |
 
 **Split by** (the notes of 2026-12-23): a page has the control where mieco's
-schema says that its own result can be split. At mieco `0af86a8`: Rarefaction;
+schema says that its own result can be split. At mieco `a35994b`: Rarefaction;
 Stacked bars, Heat map, Core features; Compare, Richness estimates;
 Ordination, Group tests, What explains it, Turnover, Matrix correlation,
 Procrustes; Differential abundance > Test; Volatility, Dysbiosis score; Random
@@ -2740,7 +2740,7 @@ most of the gaps atima had worked around (the list sent to mieco, items
   request (`same_steps()`). `strata`, `formula` and `by` are not offered.
   Shuffling the samples gave 91% false positives in mieco's simulation. A
   variable that changes within the subjects is a need at Groups
-  (`plots_need()`): mieco runs that test, and gives a p-value that means
+  (`plots_need()`; *mieco refuses it itself since `a35994b`*): mieco runs that test, and gives a p-value that means
   nothing (1, for the day of a balanced design). Subjects of a size no other
   has stay where they are, and mieco's warning of it is shown.
   `step(input_attrs = )` gives a step an attribute of another's result, in the
@@ -2755,7 +2755,7 @@ most of the gaps atima had worked around (the list sent to mieco, items
   its `subjects`, for this method alone (`role(only = "rademu")`): the t and
   rank tests have a `subjects` too, and would become paired tests. A plot of a
   covariate that was not tested would be empty, or say that nothing differs:
-  it is a need at Covariate. Its effects are natural-log fold differences from the
+  it is a need at Covariate (*only a volcano is, by mieco, since `a35994b`*). Its effects are natural-log fold differences from the
   typical feature, so its four figures have descriptions of their own
   (`describe_rademu`); the forest's says that the intervals are Wald's and the
   p-values the score tests', so that they can disagree.
@@ -2914,3 +2914,59 @@ most of the gaps atima had worked around (the list sent to mieco, items
   schema does not say which kinds draw one figure without groups, nor,
   but for a note, when `split_adjust = "all"` is refused. `alpha_power()`
   shares an x axis that its own "auto" sizes make useless.
+- **2026-12-23, mieco's fixes round (mieco `a35994b`).** What the two notes on
+  Split by and the one on radEmu had left for mieco. Before any change here,
+  two expectations of one test failed with it: a level's old reason.
+  (1) **What changes within the subjects.** `permanova(plots = )` and
+  `principal_response_curves(plots = )` refuse a tested variable that changes
+  within the plots, and mieco's schema says so as a condition
+  (`constant_within`), read from a new field of each column, `constant`: the
+  other columns that are the same in all the samples of each of its values. The
+  project's summary has it for each field (`constant_fields()`; the summaries in
+  the caches are made again), `check_data()` passes it on when every sample is
+  kept, and the browser's reading of conditions knows it, a formula's terms
+  included (`formulaTerms()`). So *Subjects over time*, *Group tests* and
+  *Ordination* with Plots, and *Response curves* with Plots say it at the
+  control: before a worker starts when every sample is kept, else the worker
+  says it, before the test runs. The sentence is mieco's, and
+  `plots_words()` adds the way out that the page has: a variable of the
+  subjects; Block by, or Adjust for (which mieco puts in `Condition()`); or
+  one treatment for each plot. `plots_need()` is left with the one case that
+  is atima's: no subjects at all.
+  Every pair of columns is compared for `constant`. With 150 columns and 5,000
+  samples that takes ten seconds, so a run asks it only of the columns that the
+  request names (`prepared_data(request)`), and the summary leaves it out of
+  wide metadata (`constant_most`), which the worker then judges.
+  (2) **Now mieco's to say**, and atima's own rules gone: which panels are one
+  figure (`one_figure` of a plot's `split`, for the four kinds that
+  `split_one_figure()` named); that a method adjusts within each level only (the
+  rule on `split_adjust`), which `/api/page/resolve` answers (`split`), so that
+  "P-values adjusted" is disabled with mieco's reason before the run and not
+  after it; the reasons of the levels, in words already; and the axes of power
+  curves (the page's `plot_defaults`). One case of the first is not in the
+  schema: assembly processes and iCAMP with groups, where every level has one
+  group only, are one figure too. The data say so (`constant` again), and
+  `split_one_group` names the two.
+  (3) **radEmu.** The figures of a covariate that was not tested are drawn, and
+  say "not tested, estimates only". A volcano is mieco's error, at Covariate, in
+  which `score_tests_words()` puts what this page can do in place of
+  `score_tests`, an argument it sets itself. A sensitivity analysis of such a
+  covariate is still a need of atima's (`plot_need()`): its figures say "No
+  feature rejected in any run". The covariate drawn when none is chosen, which
+  the control called "None", is "Automatic", as is any choice left to the result.
+  (4) **A need of the figure can be met where it is said.** Its control was not
+  marked, and had no "Show me" (the need's step is `plot`, the box's `.plot`);
+  and opened from an address, it was a text box, since what a result offers was
+  sent only with a figure. The answer now has it (`choices`).
+  (5) **A split neutral model** draws the group chosen in every level that has
+  it, and the reason in the panel of a level that does not. The text above a
+  figure names the groups of the step drawn, where it took the first step's.
+  (6) **For mieco** (`a35994b`). `mieco_data()`'s `constant` is slow for wide
+  metadata (above). The rule on `plots` says "and `split` is not given" to a
+  reader who has no split. `da_sensitivity()`'s figures of a covariate that
+  radEmu did not test do not say so. `plot_neutral(group = )` has no
+  `choices_in`, so that its groups cannot be listed. `one_figure` leaves out the
+  case above. A subtitle of a constrained ordination in a panel breaks after "adj.
+  R-squared =". `envfit()` of every column of a split ordination has the names
+  of forty subjects over each other: left empty, `formula` could leave out a
+  column with one sample in each value.
