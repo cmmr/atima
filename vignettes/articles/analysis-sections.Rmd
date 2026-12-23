@@ -56,7 +56,9 @@ one map made from both tables, with the features of each that shape it
 samples alike (Procrustes, with its permutation test).
 
 **Diff. abundance**: which taxa differ between groups. The tests (Test;
-corncob also tests whether a taxon is more variable in one group),
+corncob also tests whether a taxon is more variable in one group, and
+radEmu how much more each taxon changes than the typical one, with tests
+that hold in small studies but are slow with many taxa),
 which results hold when a test's settings that have no single right value
 are varied (Sensitivity), and
 ratios of taxa, which do not depend on the total (Log ratios).
@@ -65,7 +67,9 @@ ratios of taxa, which do not depend on the total (Log ratios).
 community changes (Volatility), which taxa change most (Feature
 volatility), how groups diverge over time (Response curves), a map of the
 subjects themselves and the path of each over time (Subjects over time,
-by compositional tensor factorization, CTF), and how far
+by compositional tensor factorization, CTF, with a test of whether groups
+of subjects differ, which never takes the samples of one subject for
+separate subjects), and how far
 each sample's community is from those of a control group (Dysbiosis
 score). The volatility pages need the Subject and Time roles; Response
 curves need Time and Sample groups; Subjects over time takes any two

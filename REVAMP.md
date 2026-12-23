@@ -264,7 +264,7 @@ name.
 | **Longitudinal** | Volatility | `volatility()`, `first_differences()`, `first_distances()` | `subject`, `time` |
 | | Feature volatility | `feature_volatility()` | `subject`, `time` |
 | | Response curves | `principal_response_curves()` | `time`, `group` |
-| | Subjects over time ("Compositional tensor factorization (CTF)") | `ctf()` | |
+| | Subjects over time ("Compositional tensor factorization (CTF)") | `ctf()`, `permanova()` | |
 | | Dysbiosis score | `dysbiosis_score()` (+ `alpha_test()`) | |
 | **Associations** | Network | `feature_assoc()` (9 methods) + `assoc_network()` (a threshold, or RMT's), `assoc_rmt()` | |
 | | Pairs | `assoc_pairs()` | |
@@ -2600,7 +2600,8 @@ most of the gaps atima had worked around (the list sent to mieco, items
   (3) **Methods.** `rpca_joint()`'s history now has its tables' names and how
   each was prepared. atima says both already, and says more (the samples
   left out, the matching), so its sentences stay and mieco's on it are left
-  out (`without_tables()`): a project's title can have commas and full stops,
+  out (`without_tables()`; gone since `7b46bb2`, whose sentences
+  quote the names): a project's title can have commas and full stops,
   which mieco's sentences do not quote. mieco's sentence on `filter_features()`
   is left out too, on every page: with a rank and a filter it repeated
   atima's.
@@ -2656,7 +2657,8 @@ most of the gaps atima had worked around (the list sent to mieco, items
   page's controls, since a state can be a visit or a body site: it needs no
   role. The rows of its scores are subjects: mieco's column `sample` is called
   `subject` (`result_frame()`). No contours on its map (they are of samples).
-  **No PERMANOVA of its distances** (`attr(x, "dm")`), which was considered:
+  **No PERMANOVA of its distances** (*there is one since mieco `7b46bb2`: the
+  next note*; `attr(x, "dm")`), which was considered:
   those are between samples, several of each subject, and `permanova()`
   shuffles samples, freely or within strata. Groups of subjects would be
   tested as if every sample were a subject, which finds differences that are
@@ -2672,7 +2674,8 @@ most of the gaps atima had worked around (the list sent to mieco, items
   (`level_orders()`): numbers are in numeric order, an order that is not the
   alphabetical one is the project's (the palette's), and an alphabetical one
   is flagged, at the control, which has a button to confirm it, and in a
-  warning with the result. The Methods say the order tested. An order that
+  warning with the result. The Methods say the order tested (in mieco's
+  sentence since `7b46bb2`). An order that
   leaves out a level, or names one the column does not have, is a need. The
   browser's reading of conditions knows `ordered` (mieco's cases).
   (4) **CLME** in Compare (and wherever `alpha_test()` is): patterns are a
@@ -2680,14 +2683,16 @@ most of the gaps atima had worked around (the list sent to mieco, items
   levels, shown with the patterns that have one (`control_fn_as`,
   `control_fn_when`, whose condition `some` is atima's: mieco's `is` never
   holds for several values); under Statistic, always, why to keep Williams'
-  (`control_fn_hints`). On Compare the subject role is its random intercept
+  (`control_fn_hints`). (*Since `7b46bb2` mieco says the type and the
+  condition: `control_fn_as` and `control_fn_when` are gone.*) On Compare the subject role is its random intercept
   (`step(random = )`): of this test alone, because the page's linear models
   never took it from the role, and kept results would change.
   (5) **DCA** is offered for its gradient lengths: they come first above the
   figure, with what the rule of thumb makes of them, and the table of the axes
   comes first (`step(table_by = )`). Its description and a line under the
   selector say to prefer NMDS for showing samples. The biplot scalings are
-  only offered for the methods mieco takes them for (`control_fn_methods`).
+  only offered for the methods mieco takes them for (mieco's to say since
+  `7b46bb2`; `control_fn_methods` is gone).
   (6) **PHATE and LargeVis**: a line under the selector says what each is for
   (`choice_notes`); in the list LargeVis is "superseded by UMAP". A
   `perplexity` not below `n_neighbors` is mieco's need, at Neighbors.
@@ -2716,3 +2721,62 @@ most of the gaps atima had worked around (the list sent to mieco, items
   The parts listed for one kind of ordination are those of every kind.
   `sourcetracker()`'s error for a source called "Unknown" has no `arg`.
   `permanova()` cannot permute whole subjects.
+- **2026-12-23, radEmu, a test of the subjects over time, and what mieco now
+  says itself (mieco `7b46bb2`).** Before any change here, five expectations
+  in four tests failed with it: three of mieco's old words, CLME's condition
+  given twice, and its new column of bounds.
+  (1) **A test of groups on *Subjects over time***: `permanova()` of the
+  distances between the samples that `ctf()` carries, off until switched on.
+  It always exchanges whole subjects (`plots`), which are the column the model
+  was made of, whatever the role says (`same_as("tensor", "subjects")`): a
+  step's argument that is another step's, neither offered nor taken from a
+  request (`same_steps()`). `strata`, `formula` and `by` are not offered.
+  Shuffling the samples gave 91% false positives in mieco's simulation. A
+  variable that changes within the subjects is a need at Groups
+  (`plots_need()`): mieco runs that test, and gives a p-value that means
+  nothing (1, for the day of a balanced design). Subjects of a size no other
+  has stay where they are, and mieco's warning of it is shown.
+  `step(input_attrs = )` gives a step an attribute of another's result, in the
+  worker and the R code (`attr(tensor, "dm")`).
+  (2) **radEmu** (`rademu()`) in Test, Log ratios and Sensitivity (which
+  varies `constraint_param`, "Median smoothing"). With covariates it is given
+  `score_tests = <the groups>` (`score_tests_groups()`): each test fits the
+  model again, and the covariates are there to be adjusted for. A model of the
+  user's own is tested whole. "Score tests" can be turned off (Wald tests),
+  with what that costs under it, always; on, it says how slow it is, before
+  and while it runs (`slow` of a yes/no: while it is on). The subject role is
+  its `subjects`, for this method alone (`role(only = "rademu")`): the t and
+  rank tests have a `subjects` too, and would become paired tests. A plot of a
+  covariate that was not tested would be empty, or say that nothing differs:
+  it is a need at Covariate. Its effects are natural-log fold differences from the
+  typical feature, so its four figures have descriptions of their own
+  (`describe_rademu`); the forest's says that the intervals are Wald's and the
+  p-values the score tests', so that they can disagree.
+  (3) **A run stopped at the time limit** says what the slow settings in use
+  say of being quicker, on every page: it only said to install atima.
+  (4) **P-values below a bound.** A table with a column `p_value_bound`
+  (CLME's, `p_adjusted_bound` too) shows a 0 as "< 0.001" and not the column
+  of bounds (`bounds_shown()`, in `result_frame()`: so in the browser, the
+  downloads, the Report and the tools' answers). A column with such a value is
+  text in a CSV; the browser aligns and sorts it as numbers (`isBounded()`).
+  (5) **"Arrows"** is offered on the Procrustes fit too: mieco lists `target`
+  for it.
+  (6) **Gone**, because mieco says it: `control_fn_as`, `control_fn_when` and
+  `resolve_own_when()` (`nodes` is of type levels, with a `when`, and is
+  judged before the run); `control_fn_methods` (`scaling`); `without_tables()`
+  (names of tables are quoted, and `split_sentences()` does not cut within
+  quotes); the sentence on the order of the levels tested. atima's words of
+  `nodes` stay (`control_fn_words`). So do its sentences on how the two tables
+  of a joint ordination were prepared: mieco's name the calls, atima's also
+  say how many samples and features each left, and which samples matched.
+  `step_frames()` still leaves out parts that a result does not have: the
+  schema says what a function's results can have, and which one has depends on
+  its arguments. The browser reads mieco's conditions `some`, `none` and
+  `above`.
+  (7) **For mieco** (`7b46bb2`). `permanova(plots = )` does not say when a
+  variable changes within the plots, and `methods_text()` says only the
+  argument, not that subjects were permuted. A plot of a covariate that
+  `rademu(score_tests = <a term>)` did not test says "0 of 69 features
+  differentially abundant" (the volcano is empty). The warning that null fits
+  did not converge says "see the `converged` attribute". The "observed" label
+  of `plot_null()` prints over the subtitle when the line is at the left edge.
