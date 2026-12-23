@@ -43,7 +43,7 @@ needs_condition <- function (needs) {
 #' and those of the method it runs that the wrapper passes on.
 #' @noRd
 step_shown <- function (step, fn, own = NULL) {
-  shown <- names(offered_params(mieco_entry(fn)[['params']], c(step[['hide']], names(step[['fixed']])), keep = names(step[['columns']])))
+  shown <- names(offered_params(mieco_entry(fn)[['params']], c(step[['hide']], names(step[['fixed']]))))
   if (!is.null(own) && !is.na(own) && passes_dots(fn))
     shown <- c(shown, names(offered_params(mieco_entry(own)[['params']], step[['hide']])))
   unique(shown)
@@ -61,14 +61,31 @@ step_box_title <- function (name, step) {
 }
 
 
-# Sentences of mieco's about settings that a page shows under other names,
-# in the page's words, by a part of each that no other has: what
-# corncob's tests of variability need.
-need_words <- c(
-  "tests the coefficients of `phi_formula`" =
-    "Test variability needs a variability model with a column in it. Choose columns under Variability model, or leave it the same as the abundance model, or turn off Test variability",
-  "plots the tests of variability" =
-    "This figure shows the tests of variability, which were not made. Turn on Test variability, under More options of the Differential abundance box, or set Model to abundance" )
+#' A sentence of mieco's with the arguments it names in backticks under the
+#' labels of the page's controls. `mieco_resolve()` writes its messages with
+#' them (`mieco_labels()`); an error of a step or a plot that runs, which
+#' knows no labels, names the arguments ("runs with `variability` turned
+#' on"). Only those that are controls of the page: `data` stays.
+#' @param name  The step's name; for any other (`"plot"`), every step's
+#'              labels are looked through.
+#' @param fns   The functions that may describe the arguments, whose labels
+#'              win.
+#' @noRd
+need_labelled <- function (def, name, msg, fns = NULL) {
+  found <- unique(regmatches(msg, gregexpr("`[A-Za-z_.]+`", msg))[[1]])
+  if (length(found) == 0) return (msg)
+  steps <- if (name %in% names(def[['chain']])) def[['chain']][name] else def[['chain']]
+  known <- function (fn) is_scalar_character(fn) && !is.na(fn) && fn %in% schema_once("mieco_names", names(mieco_schema()))
+  for (tick in found) for (s in steps) {
+    arg <- gsub("`", "", tick)
+    of  <- Filter(function (fn) known(fn) && arg %in% step_shown(s, fn), c(s[['fn']], lapply(step_choices(s), `[[`, "fn"), fns))
+    if (length(of) == 0) next
+    label <- step_labels(s, of)[[arg]]
+    msg   <- gsub(tick, sprintf("'%s'", if (is.list(label)) label[['label']] else label), msg, fixed = TRUE)
+    break
+  }
+  msg
+}
 
 
 #' One need, for the browser: the step and argument, the control's label
@@ -93,8 +110,7 @@ need_entry <- function (def, name, need) {
   label <- if (!is.null(param)) step[['labels']][[param]] %||% param_label(param, fn)
   box   <- if (identical(name, "plot")) "Figure" else step_box_title(name, step)
   msg   <- need[['message']]
-  if (!is.null(msg))
-    for (part in names(need_words)) if (grepl(part, msg, fixed = TRUE)) msg <- need_words[[part]]
+  if (!is.null(msg)) msg <- need_labelled(def, name, msg, need[['fns']])
 
   if (is.null(msg)) {
     why   <- need[['why']]

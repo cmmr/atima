@@ -183,7 +183,7 @@ test_that("Batch effects: percentile normalization of cases against the controls
   needs <- page_run(op, "batch", pn(control = "Stool"))$needs
   expect_length(needs, 1L)
   expect_identical(needs[[1]]$param, "batch")
-  expect_match(needs[[1]]$message, "lower `min_controls`", fixed = TRUE)
+  expect_match(needs[[1]]$message, "lower 'Min controls'", fixed = TRUE)
 
   # Percentiles of each batch's controls: the figure of means, the table,
   # and which features each batch kept.

@@ -102,31 +102,31 @@ list(
   # `halla()`), which finds structure that pairs alone, each corrected for
   # the thousands of tests, miss; and the co-structure of the two tables
   # (co-inertia, `coinertia()`), with its RV coefficient tested by
-  # permutation. HAllA takes the columns by name, with the metadata;
-  # co-inertia takes the table, which the worker makes from them
-  # (`step(columns = list(y = list(frame = TRUE)))`). Co-inertia starts
-  # from the analyses ecologists pair (Doledec and Chessel 1994): a
-  # correspondence analysis of the counts, and a PCA of the standardized
-  # variables, which are in units of their own.
+  # permutation. Co-inertia starts from the analyses ecologists pair
+  # (Doledec and Chessel 1994): a correspondence analysis of the counts, and
+  # a PCA of the standardized variables, which are in units of their own.
+  # Its scatter plot is colored by the groups of the roles, as an
+  # ordination's is.
   variables = page(
     area   = "associations",
     label  = "Taxa and variables",
     chain  = list(
       cross = step("cross_assoc", title = "Correlations",
                    labels = list(y = "Variables", y_norm = "Variables' transform"),
-                   columns = list(y = variable_columns()), second = list(y = "table")),
+                   tips = list(y = variables_tip), columns = list(y = variable_columns()), second = list(y = "table")),
       blocks = step("halla", optional = TRUE, title = "Blocks (HAllA)",
                     labels = list(y = "Variables", y_norm = "Variables' transform", fnr = "False negative rate", max_freq = "Max share of one value"),
-                    columns = list(y = variable_columns(from = "cross")), second = list(y = "table"),
+                    tips = list(y = variables_tip), columns = list(y = variable_columns(from = "cross")), second = list(y = "table"),
                     table = c("blocks", "members", "associations")),
       coin  = step("coinertia", optional = TRUE, title = "Co-inertia",
                    defaults = list(x_method = "ca", y_method = "pca_scaled"),
                    labels = list(y = "Variables", x_method = "Analysis of the counts", y_method = "Analysis of the variables"),
-                   columns = list(y = variable_columns(from = "cross", frame = TRUE)), second = list(y = "table"),
+                   tips = list(y = variables_tip), columns = list(y = variable_columns(from = "cross")), second = list(y = "table"),
                    without = list(x_method = "pcoa", y_method = "pcoa"),
                    table = c("axes", "x_scores", "y_scores", "x_loadings", "y_loadings", "test")) ),
     result = "cross",
     draw   = c("cross", "blocks", "coin"),
+    wired  = list(groups = role("group")),
     aspect = 1.25 ) )
 }
 
@@ -134,11 +134,10 @@ list(
 #' The variables a step of "Taxa and variables" relates the features to:
 #' numeric metadata columns (`step(columns)`).
 #' @param from   The step whose variables it takes until it has its own.
-#' @param frame  Does the function take the table itself, not the columns'
-#'               names with the metadata?
 #' @noRd
-variable_columns <- function (from = NULL, frame = FALSE) {
+variable_columns <- function (from = NULL) {
   c(list(class = "numeric", none = if (is.null(from)) "Choose the variables" else "Same as in Correlations"),
-    if (!is.null(from)) list(from = from),
-    if (frame) list(frame = TRUE))
+    if (!is.null(from)) list(from = from))
 }
+
+variables_tip <- "The numeric columns of the metadata that make the second table, of the same samples."

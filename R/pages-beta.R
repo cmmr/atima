@@ -151,7 +151,8 @@ list(
 
   # One ordination of this project's table and a second project's, of the
   # same samples (taxa and metabolites): Joint-RPCA, with samples that both
-  # tables place together and the features of both as its loadings. The
+  # tables place together and the features of both as its loadings; a
+  # feature that both have takes its project's title after its name. The
   # test samples, held out for the cross-validated error, are chosen by
   # mieco, or named by a column of "train" and "test".
   `joint-ordination` = page(
@@ -159,7 +160,7 @@ list(
     label  = "Joint ordination",
     title  = "Joint ordination of two projects",
     chain  = list(
-      joint = step("rpca_joint", title = "Joint ordination", second = list(counts = "pair"),
+      joint = step("rpca_joint", title = "Joint ordination", second = list(counts = "pair"), fixed = list(shared_names = "suffix"),
                    labels = list(test_samples = "Train/test column", n_test_samples = "Test samples", max_iters = "Iterations",
                                  min_feature_frequency = "Min feature freq."),
                    tips   = list(

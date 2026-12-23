@@ -25,20 +25,17 @@
 #'                 `list(result, inputs, args)`, where `inputs` names, by
 #'                 argument, the step each input came from, or `"counts"`
 #'                 for the prepared table, `args` are the arguments atima
-#'                 gave it, `data` whether it was given the metadata, and
-#'                 `frames` the tables it was given as metadata columns
-#'                 (`column_tables()`), by argument: the columns' names.
+#'                 gave it, and `data` whether it was given the metadata.
 #' @param plot     `list(fn, step, args, data, columns)`: the plot drawn;
 #'                 `step` is the name of what it draws (`"counts"`, the
 #'                 prepared table); `columns` what it is given from the
 #'                 project, by argument (`check_plot()`).
 #' @param second   With a second project's table (`R/second-project.R`):
-#'                 `list(file, calls, vars, lines, history)`: its file's
-#'                 address, its preparation's calls and its table's history,
-#'                 as `file`, `calls` and `history`; what the tables are
-#'                 called (`code_tables()`); and the lines that mark the
-#'                 features both have. A step's `tables` are the arguments
-#'                 it was given that table as, as code.
+#'                 `list(file, calls, vars, history)`: its file's address,
+#'                 its preparation's calls and its table's history, as
+#'                 `file`, `calls` and `history`; and what the tables are
+#'                 called (`code_tables()`). A step's `tables` are the
+#'                 arguments it was given that table as, as code.
 #' @param made     The columns made from the project's roles, as
 #'                 `rbiom::mutate()` makes them (`role_edits()`).
 #' @return A string, with attribute `sections`: `list(head, prep, body)`,
@@ -77,7 +74,6 @@ page_code <- function (file, calls, history, steps, plot, made = list(), second 
   # are given as `data`.
   lines <- character(0)
   if (length(made) > 0) lines <- c(lines, prep_line("rbiom::mutate", edits_code(made)))
-  if (length(second[['lines']]) > 0) lines <- c(lines, "# Features of one name in both tables get the second project's after it.", second[['lines']])
 
   # The steps. Each continues the history of one of its inputs (the base),
   # which is its first argument; the others are named.
@@ -99,10 +95,6 @@ page_code <- function (file, calls, history, steps, plot, made = list(), second 
     fn <- if (length(own) > 0) own[[length(own)]][['fn']]
     if (isTRUE(s[['data']]) && is_scalar_character(fn) && "data" %in% names(formals(getExportedValue("mieco", fn))))
       extra <- c(extra, "data = biom")
-    # A table made from metadata columns (`column_tables()`), as the worker
-    # makes it.
-    for (arg in names(s[['frames']]))
-      extra <- c(extra, sprintf("%s = biom$metadata[%s]", arg, r_literal(as.character(unlist(s[['frames']][[arg]])))))
     # The second project's table, where the step takes it: the first
     # argument of a step whose table it is (a list of both), else named.
     first <- if (!is.null(base)) var(inputs[[base]])

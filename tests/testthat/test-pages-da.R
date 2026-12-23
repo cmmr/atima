@@ -766,10 +766,13 @@ test_that("Test: corncob's two models, of abundance and of variability", {
 
   # What to change, in the page's words.
   needs <- run(phi_formula = "~ 1", variability = TRUE)$needs
-  expect_identical(needs[[1]]$param, "variability")
-  expect_match(needs[[1]]$message, "Choose columns under Variability model, or leave it the same as the abundance model", fixed = TRUE)
+  expect_identical(needs[[1]]$param, "phi_formula")
+  expect_match(needs[[1]]$message, "Variability model can't be \"None: the same in every sample\" when Test variability is TRUE", fixed = TRUE)
   needs <- run(plot = list(type = "volcano", args = list(model = "variability")))$needs
-  expect_match(needs[[1]]$message, "Turn on Test variability", fixed = TRUE)
+  expect_identical(needs[[1]]$param, "model")
+  expect_match(needs[[1]]$message, "no tests of variability to plot", fixed = TRUE)
+  # An argument that mieco names in an error of its own has the control's label.
+  expect_match(needs[[1]]$message, "'Test variability' turned on", fixed = TRUE)
 
   # Its effects are log odds ratios: neither the description nor mieco's
   # axis calls them fold changes alone.

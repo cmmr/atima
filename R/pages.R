@@ -115,12 +115,9 @@ page_areas <- list(
 #'                  column they take, and what choosing none does
 #'                  (`list(formula = list(class = "numeric", none = "Every
 #'                  numeric column"))`, `phylo_signal()`'s variables, which
-#'                  mieco takes as column names too). Or a second table,
-#'                  which only an R caller can give, offered as the columns
-#'                  it is made of: given to mieco by their names, with the
-#'                  metadata (`halla()`'s `y`), or, with `frame = TRUE`, as
-#'                  the data frame of them (`coinertia()`'s `y`, which takes
-#'                  no metadata). With `from`, choosing none is the choice of
+#'                  mieco takes as column names too); or an argument that
+#'                  is columns in mieco too, to say what choosing none does
+#'                  (`halla()`'s `y`). With `from`, choosing none is the choice of
 #'                  another step, by name (`shared_columns()`), which
 #'                  always runs. With `constant`, a model may also be of no
 #'                  columns, `~ 1`, in the words given (`corncob()`'s
