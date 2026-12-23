@@ -49,8 +49,9 @@
 #'         prep_warnings, preparation, data)`; `prep_warnings`, what the
 #'         preparation says (`prepare_table()`), apart from the rest; `data` is the summary, when it was made
 #'         here, and then `visit` too (`visit_settings()`). Or `list(needs,
-#'         preparation, data)` when the controls are not yet enough to make
-#'         the figure (`R/needs.R`).
+#'         choices, preparation, data)` when the controls are not yet enough to
+#'         make the figure (`R/needs.R`); `choices`, what its controls offer of
+#'         the results, when it was only the figure (`needs_response()`).
 #' @noRd
 work_page <- function (ctx, file, out_dir, page, request, state, image, checked = TRUE, code_file = "full.hdf5", full = FALSE, second = NULL) {
 
@@ -72,8 +73,12 @@ work_page <- function (ctx, file, out_dir, page, request, state, image, checked 
 
   # What the controls still need, found by the checks or by mieco when a
   # step or the plot ran (an input error): no figure, and no error.
+  # (`seen`: what the results made before it have to choose from, so that a
+  # need of the figure can be met: the covariates of a model.)
+  seen    <- new.env(parent = emptyenv())
   needing <- function (needs) list(
     needs       = needs,
+    choices     = seen[['choices']],
     preparation = page_preparation_text(def, state, request[['preparation']]),
     preparation_short = page_preparation_short(def, state, request[['preparation']]),
     data        = data )
@@ -84,7 +89,7 @@ work_page <- function (ctx, file, out_dir, page, request, state, image, checked 
   if (!is.null(request[['needs']])) return (needing(request[['needs']]))
 
   out <- tryCatch(
-    expr        = work_page_run(ctx, file, out_dir, page, def, request, state, image, code_file, data, full, second),
+    expr        = work_page_run(ctx, file, out_dir, page, def, request, state, image, code_file, data, full, second, seen),
     atima_needs = function (e) needing(lapply(e[['needs']], function (n)
       # (A drawing step's figure is made of the step's own controls.)
       if (is.null(n[['step']])) need_entry(def, if (draws_itself(def[['chain']][[def[['result']]]][['fn']])) def[['result']] else "plot", n) else n)) )
@@ -98,7 +103,7 @@ work_page <- function (ctx, file, out_dir, page, request, state, image, checked 
 
 #' The run itself, once the request is checked; see `work_page()`.
 #' @noRd
-work_page_run <- function (ctx, file, out_dir, page, def, request, state, image, code_file, data, full = FALSE, second = NULL) {
+work_page_run <- function (ctx, file, out_dir, page, def, request, state, image, code_file, data, full = FALSE, second = NULL, seen = new.env()) {
 
   asked    <- request
   prep     <- page_preparation(def, state, request[['preparation']])
@@ -264,6 +269,8 @@ work_page_run <- function (ctx, file, out_dir, page, def, request, state, image,
     c(list(step = unbox(name), title = unbox(titles[[name]]), types = types),
       if (!name %in% names(drawing)) list(choices = result_choices(results[[name]], types)) )
   })
+
+  seen[['choices']] <- stats::setNames(lapply(plots, function (p) p[['choices']] %||% structure(list(), names = character(0))), drawn)
 
   # The figure: the plot asked for, or the result's own first when the
   # result cannot have it (`result_plot()`). A drawing step's is drawn from
@@ -949,9 +956,10 @@ result_plot <- function (plot, result, fn) {
 #'
 #'  * The null distribution of a co-inertia analysis run without
 #'    permutations (`coinertia(permutations = 0)`).
-#'  * Any plot of a covariate that radEmu did not test, since only the groups
-#'    are (`score_tests_groups()`): a volcano would be empty, and the others
-#'    would say that no feature differs.
+#'  * A sensitivity analysis of a covariate that radEmu did not test, since
+#'    only the groups are (`score_tests_groups()`): its figures would say that
+#'    no feature is significant at any setting. (A figure of radEmu's own says
+#'    that the covariate was not tested, or is refused by mieco.)
 #'
 #' @param shown  The step's controls, so that the control to change is named
 #'               when it is one of them.
@@ -969,7 +977,7 @@ plot_need <- function (plot, result, shown = character(0)) {
       "Use more features: a finer rank, or a looser filter of the taxa, in the Preparation") ))
 
   covariate <- plot[['args']][['covariate']]
-  if (is_scalar_character(covariate) && identical(attr(result, "method", exact = TRUE), "rademu") && is.data.frame(result)) {
+  if (is_scalar_character(covariate) && "da_sensitivity" %in% kinds && identical(attr(result, "method", exact = TRUE), "rademu") && is.data.frame(result)) {
     p <- result[['p_adjusted']][result[['covariate']] == covariate]
     if (length(p) > 0 && all(is.na(p)) && !all(is.na(result[['p_adjusted']])))
       return (list(of = "plot", param = "covariate", message = sprintf(
@@ -1163,7 +1171,7 @@ draw_page_plot <- function (out_dir, key, result, plot, biom, image, cache = NUL
   if (!is.null(out[['error']])) {
     unlink(path)
     if (isTRUE(out[['input']]))
-      stop(needs_condition(list(list(param = if (isTRUE(out[['arg']] %in% c(names(plot[['args']]), plot_shown(plot)))) out[['arg']], message = out[['error']]))))
+      stop(needs_condition(list(list(param = if (isTRUE(out[['arg']] %in% c(names(plot[['args']]), plot_shown(plot)))) out[['arg']], message = score_tests_words(out[['error']])))))
     stop_user("The plot could not be drawn: ", out[['error']])
   }
 

@@ -138,7 +138,7 @@ api_page_run <- function (REQ, page, request = list(), image = check_image(list(
 
       if (!is.null(result[['data']])) memo_set(REQ, result[['data']])
       if (!second_kept(REQ, list(run[['second']]))) return (second_gone(REQ, result))
-      if (!is.null(result[['needs']])) return (needs_response(REQ, result[['needs']], result[['preparation']], result[['preparation_short']]))
+      if (!is.null(result[['needs']])) return (needs_response(REQ, result[['needs']], result[['preparation']], result[['preparation_short']], result[['choices']]))
 
       # (Under the settings asked for, in the words of what ran.)
       visit    <- result[['visit']] %||% visit
@@ -223,13 +223,16 @@ page_job_args <- function (REQ, page, request, image) {
 
 
 #' The answer to a page run whose controls are not yet enough to make its
-#' figure: `list(needs, preparation, preparation_short)`, a 200, which the
-#' usage record does not count as a run.
+#' figure: `list(needs, preparation, preparation_short, choices)`, a 200,
+#' which the usage record does not count as a run. `choices`, by step, is what
+#' the figure's controls offer of the results (`result_choices()`), when only
+#' the figure could not be made.
 #' @noRd
-needs_response <- function (REQ, needs, preparation, short = NULL) {
+needs_response <- function (REQ, needs, preparation, short = NULL, choices = NULL) {
   REQ[['USAGE']] <- NULL
   out <- list(needs = needs_json(needs), preparation = unbox(preparation))
   if (!is.null(short)) out[['preparation_short']] <- unbox(short)
+  if (length(choices) > 0) out[['choices']] <- choices
   out
 }
 

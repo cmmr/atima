@@ -554,7 +554,11 @@ export function show(container, id, settings = null, embed = null) {
     const pl   = now && S.plotFor(schema, now.step, now.type);
     const look = [];
     if (!only && pl) look.push({ box: 'plot', params: pl.params, values: st.plotValues[`${pl.step}/${pl.type}`] || {} });
-    for (const s of schema.steps.map(x => S.withSecond(x, S.borrows(schema, st)))) {
+    // The step drawn first: its groups, and not another's (or none, of a split
+    // that leaves them out).
+    const at    = now && now.step;
+    const steps = schema.steps.map(x => S.withSplit(S.withSecond(x, S.borrows(schema, st)), schema, st));
+    for (const s of [...steps.filter(x => x.name === at), ...steps.filter(x => x.name !== at)]) {
       if ((only && s.name !== only) || !S.isOn(s, st.on)) continue;
       const values = st.values[s.name] || {};
       const ch = S.chosen(s, values);
@@ -566,6 +570,7 @@ export function show(container, id, settings = null, embed = null) {
       const mine = Object.prototype.hasOwnProperty.call(values, p.name);
       let v = S.valueOf(p, values);
       if (!mine && S.isAuto(p)) v = autoValueOf(box, p) ?? (v === 'auto' ? null : v);
+      if (box === at && param === 'groups' && v === null) return null;
       // No value here (the plot's metric left to the result): the next has it.
       if (v === null || v === undefined || (Array.isArray(v) && !v.length)) continue;
       // "none" (no arrows) is no value: the part of the text that names it goes.
@@ -1165,8 +1170,9 @@ export function show(container, id, settings = null, embed = null) {
   // error, a list of what to set, each naming its control, which is marked.
   let needs = [];
 
+  // (A need of the figure, `plot`, is of the plot's own box.)
   function needControl(n) {
-    return aside.querySelector(`.step[data-step="${CSS.escape(n.step)}"] .control[data-param="${CSS.escape(n.param || '')}"]`);
+    return aside.querySelector(`.step[data-step="${CSS.escape(n.step === 'plot' ? '.plot' : n.step)}"] .control[data-param="${CSS.escape(n.param || '')}"]`);
   }
 
   // The needs marked are mieco's for the settings on screen, once it has
@@ -1204,6 +1210,13 @@ export function show(container, id, settings = null, embed = null) {
           el.classList.add('shown');
           setTimeout(() => el.classList.remove('shown'), 1800);
         } }, 'Show me')] : null))));
+  }
+
+  /** What a result has for the figure's controls to offer, said although the figure could not be made. */
+  function sayChoices(choices) {
+    if (!choices || S.same(choices, resultChoices)) return;
+    resultChoices = choices;
+    drawControls();
   }
 
   function showNeeds(list) {
@@ -1248,7 +1261,7 @@ export function show(container, id, settings = null, embed = null) {
       const resp = await call('/api/page/run', { page: id, request: sent, image, ...from },
         { signal: controller.signal });
       if (mine !== seq) return;
-      if (resp.needs && resp.needs.length) { prepNotes = []; resultNotes = []; drawAbout(); saySecond(null); showNeeds(resp.needs); drawPrep(resp.preparation, resp.preparation_short); }
+      if (resp.needs && resp.needs.length) { prepNotes = []; resultNotes = []; drawAbout(); saySecond(null); sayChoices(resp.choices); showNeeds(resp.needs); drawPrep(resp.preparation, resp.preparation_short); }
       else showResult(resp, image, sent);
     }
     catch (err) {

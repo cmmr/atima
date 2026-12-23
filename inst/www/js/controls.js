@@ -88,7 +88,9 @@ function fromResult(p, env, value, emit, id) {
   if (!Array.isArray(listed) || !listed.length) return null;
   const def = S.defaultOf(p);
   if (p.max_n === 1) {
-    const opts = [{ value: def, label: describe(p, def, env), title: p.null ? noDot(p.null) : null }]
+    // Nothing chosen is the result's own choice (the covariate of the groups).
+    const own  = describe(p, def, env);
+    const opts = [{ value: def, label: own === 'None' && p.null ? 'Automatic' : own, title: p.null ? noDot(p.null) : null }]
       .concat(listed.filter(c => !S.same(c, def)).map(c => ({ value: c, label: String(c) })));
     return dropdown(opts, value === UNSET ? def : value, v => emit(S.same(v, def) ? UNSET : v), id);
   }
