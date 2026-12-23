@@ -451,7 +451,8 @@ split_schema <- function (def, summary, data) {
     request = paste(
       "In a request, `split`: {\"by\": a column's name, \"adjust\": \"all\" (the default: p-values are corrected over every level) or",
       "\"level\" (within each), \"level\": one level's name, for its own result with every plot it has}. The steps with a `split` of their",
-      "own run in each level, the others on all the samples; the plots with one can show every level at once.")),
+      "own run in each level, the others on all the samples; the plots with one can show every level at once.",
+      "Leave out the image's height, and it is as tall as its panels need.")),
     if (adjust) list(adjust = list(
       default = "all",
       help    = paste("What the correction for testing many times spans.", split_note),

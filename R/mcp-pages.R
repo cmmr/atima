@@ -123,7 +123,7 @@ mcp_page_tools <- function (project) {
     spec        = arg_tool_image(optional = TRUE),
     description = sprintf(paste(
       "The figure's size in pixels. Left out, it is %i wide, in the page's proportions; with one side given, the other",
-      "follows. Without a height, a figure of many panels is as tall as they need." ), as.integer(mcp_image_width)),
+      "follows." ), as.integer(mcp_image_width)),
     json        = list(
       type       = "object",
       properties = list(
