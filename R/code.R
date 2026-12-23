@@ -18,7 +18,7 @@
 #' @param file     The BIOM file's address, for `rbiom::read_biom()`.
 #' @param calls    The preparation's calls, as the worker made them
 #'                 (`prepare_table()`): `list(select, edits, keep, drop,
-#'                 rarefy, rank, filter)`.
+#'                 only, rarefy, rank, filter)`.
 #' @param history  The prepared table's history (`attr(, ".mieco")$history`
 #'                 of its counts), which is the start of every step's.
 #' @param steps    For each step that ran, in order, by name:
@@ -38,9 +38,10 @@
 #'                 arguments it was given that table as, as code.
 #' @param made     The columns made from the project's roles, as
 #'                 `rbiom::mutate()` makes them (`role_edits()`).
-#' @return A string, with attribute `sections`: `list(head, prep, body)`,
-#'         the lines that read the file, those that prepare the data from
-#'         it, and those of the steps and the figure; a Report's script
+#' @return A string, with attribute `sections`: `list(head, prep, body,
+#'         alters)`, the lines that read the file, those that prepare the
+#'         data from it, those of the steps and the figure, and whether the
+#'         last change a column of the project's; a Report's script
 #'         (`report_code()`) reads the file again and prepares the data
 #'         again only when the next result's preparation differs.
 #' @noRd
@@ -167,7 +168,9 @@ page_code <- function (file, calls, history, steps, plot, made = list(), second 
   body <- c(lines, call_line(plot[['fn']], drawn, args, data = plot[['data']], extra = extra),
             if (!is.null(plot[['contours']])) sprintf("plot_contour(surface, add = TRUE, labcex = %s)", plot[['contours']][['labcex']]))
 
-  sections <- list(head = head, prep = prep, body = body)
+  # A column put in another order (`order_columns()`) is another column for
+  # what comes after it.
+  sections <- list(head = head, prep = prep, body = body, alters = any(vapply(made, function (e) isTRUE(as.list(e)[['ordered']]), logical(1))))
   structure(paste(c(head, prep, "", body), collapse = "\n"), sections = sections)
 }
 
@@ -189,6 +192,8 @@ prep_rows_code <- function (calls, var = "biom") {
     out <- c(out, prep_line("rbiom::subset_samples", c(
       if (!is.null(calls[['keep']])) paste("keep =", r_literal(calls[['keep']])),
       if (!is.null(calls[['drop']])) paste("drop =", r_literal(calls[['drop']])) ), var))
+  if (!is.null(calls[['only']]))
+    out <- c(out, prep_line("rbiom::subset_samples", paste(deparse(calls[['only']], width.cutoff = 500L, backtick = TRUE), collapse = " "), var))
   if (!is.null(r <- calls[['rarefy']]))
     out <- c(out, prep_line("rbiom::rarefy", c(
       paste("depth =", r_literal(as.integer(r[['depth']]))),

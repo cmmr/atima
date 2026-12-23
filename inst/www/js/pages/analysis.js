@@ -23,7 +23,7 @@ import { call, abortJobs } from '../api.js';
 import { notify, showError, spinner, dialog, menu, picker, bugReport, errorText, isFailure } from '../widgets.js';
 import { controlList, controlRow, selector, UNSET } from '../controls.js';
 import { localTable } from '../tables.js';
-import { chooseTable, tableKey } from '../table-fit.js';
+import { chooseTable, tableKey, tableLabels } from '../table-fit.js';
 import { codeBlock, methodsBlock, tableRows } from '../results.js';
 import { prepLine, editPreparation, savePreparation } from '../preparation.js';
 import { followChoice, confirmRole, closeOffer } from '../roles.js';
@@ -140,6 +140,8 @@ export function show(container, id, settings = null, embed = null) {
   // What the preparation says (samples left out by rarefying): shown in the
   // Preparation dialog, not over the figure.
   let prepNotes   = [];
+  // What the result on screen says of itself (`result_notes()`).
+  let resultNotes = [];
   // The plot the server drew last, when the user has not chosen one: a
   // result's own first plot can depend on the result.
   let shown = null;
@@ -576,11 +578,16 @@ export function show(container, id, settings = null, embed = null) {
   function drawAbout() {
     const now  = currentPlot();
     const pl   = now && S.plotFor(schema, now.step, now.type);
-    const text = pl && pl.describe ? fillDescription(pl.describe, wordOf) : '';
+    // One method's figure may have a text of its own (`describe_by`).
+    const mine = pl && ((pl.describe_by || {})[plotMethod(pl.step)] || pl.describe);
+    const text = mine ? fillDescription(mine, wordOf) : '';
     about.hidden = !text;
     if (!text) return;
     const n = aboutNow();
-    aboutText.textContent = text;
+    // First what the result on screen says that its figure does not show
+    // (the gradient lengths of a DCA): in this line, whose height is kept,
+    // so that the figure is not drawn again for it.
+    fill(aboutText, resultNotes.length ? [h('strong.plot-said', resultNotes.join(' ')), ' '] : null, text);
     about.dataset.show = n === 2 ? 'all' : 'line';
     aboutLess.hidden = n !== 2;
     fitAbout();
@@ -1123,7 +1130,7 @@ export function show(container, id, settings = null, embed = null) {
       const resp = await call('/api/page/run', { page: id, request: sent, image, ...from },
         { signal: controller.signal });
       if (mine !== seq) return;
-      if (resp.needs && resp.needs.length) { prepNotes = []; saySecond(null); showNeeds(resp.needs); drawPrep(resp.preparation, resp.preparation_short); }
+      if (resp.needs && resp.needs.length) { prepNotes = []; resultNotes = []; drawAbout(); saySecond(null); showNeeds(resp.needs); drawPrep(resp.preparation, resp.preparation_short); }
       else showResult(resp, image, sent);
     }
     catch (err) {
@@ -1193,6 +1200,7 @@ export function show(container, id, settings = null, embed = null) {
     resultIdle    = idle;
     if (!was || was.step !== shown.step || was.type !== shown.type || fresh) drawControls();
 
+    resultNotes = resp.notes || [];
     lastPlots = (resp.plots || []).flatMap(p => (p.types || []).map(type => ({ step: p.step, type, title: p.title })));
     img.alt = `${plotName(resp.plot.step, resp.plot.type)} of ${(lastPlots.find(p => p.step === resp.plot.step) || {}).title || schema.label}.`;
     drawTabs(lastPlots);
@@ -1222,6 +1230,7 @@ export function show(container, id, settings = null, embed = null) {
     let remembered = null;
     try { remembered = window.localStorage.getItem(TABLE_KEY); } catch { /* none */ }
     let at = chooseTable(tables, remembered, plotStep);
+    const labels = tableLabels(tables);
     const pick = i => {
       at = i;
       try { window.localStorage.setItem(TABLE_KEY, tableKey(tables[i])); } catch { /* not remembered */ }
@@ -1233,7 +1242,7 @@ export function show(container, id, settings = null, embed = null) {
         return h('select.table-choice', { 'aria-label': 'Table', onchange: e => pick(Number(e.target.value)) },
           tables.map((t, i) => h('option', { value: i, selected: i === at }, t.title)));
       return h('div.table-switch', { role: 'group', 'aria-label': 'Table' }, tables.map((t, i) =>
-        h('button', { type: 'button', 'aria-pressed': String(i === at), class: i === at ? 'on' : null, title: t.title, onclick: () => pick(i) }, t.title)));
+        h('button', { type: 'button', 'aria-pressed': String(i === at), class: i === at ? 'on' : null, title: t.title, onclick: () => pick(i) }, labels[i])));
     };
     const show = () => {
       const t = tables[at];

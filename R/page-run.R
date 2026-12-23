@@ -103,7 +103,7 @@ page_schema_json <- function (x) {
 #' @param workflow,workflow_step  The guided workflow and step the run is
 #'                 part of, if any, for the visit log (R7).
 #' @return `list(image_url, image, plot, plots, tables, methods, code,
-#'         warnings, prep_warnings, preparation, second, filename, visit_id,
+#'         warnings, notes, prep_warnings, preparation, second, filename, visit_id,
 #'         kept)` (`second`, of the second project the page borrowed the
 #'         table of, `second_json()`), or
 #'         `list(needs, preparation)` when the controls are not yet enough
@@ -152,6 +152,7 @@ api_page_run <- function (REQ, page, request = list(), image = check_image(list(
         methods     = list(text = unbox(result[['methods']][['text']]), references = as.character(result[['methods']][['references']])),
         code        = unbox(result[['code']]),
         warnings    = as.character(result[['warnings']]),
+        notes       = as.character(result[['notes']]),
         auto        = lapply(result[['auto']], function (a) lapply(a, unbox)),
         chosen      = chosen_json(result[['chosen']]),
         auto_prep   = if (!is.null(result[['auto_prep']])) lapply(result[['auto_prep']], unbox),

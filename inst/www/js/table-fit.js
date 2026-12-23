@@ -50,3 +50,20 @@ export function chooseTable(tables, remembered = null, plotStep = null) {
 
 /** What a table is remembered by: "step|title". */
 export const tableKey = t => `${t.step}|${t.title}`;
+
+/**
+ * What a result's tables are called on the buttons that choose one. The
+ * parts of one result are named after it ("Detrended Correspondence
+ * Analysis: axes", ": scores"), which a button would cut before the part:
+ * where one result has several parts, they are called by the part alone
+ * (the button's tooltip has all of it).
+ */
+export function tableLabels(tables) {
+  const split = t => { const i = String(t.title).lastIndexOf(': '); return i < 0 ? [null, t.title] : [t.title.slice(0, i), t.title.slice(i + 2)]; };
+  const parts = tables.map(split);
+  const count = {};
+  for (const [of] of parts) if (of !== null) count[of] = (count[of] || 0) + 1;
+  const several = Object.keys(count).filter(of => count[of] > 1);
+  if (several.length !== 1) return tables.map(t => t.title);
+  return parts.map(([of, part], i) => (of === several[0] ? part.charAt(0).toUpperCase() + part.slice(1) : tables[i].title));
+}

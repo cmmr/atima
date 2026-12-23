@@ -72,6 +72,7 @@ work_report <- function (ctx, file, out_dir, items, what, tried = NULL, project 
             file     = m[['file']],
             tables   = m[['tables']],
             methods  = list(text = unbox(m[['methods']][['text']])),
+            notes    = as.character(m[['notes']]),
             warnings = as.character(m[['warnings']]) ))
       }),
       methods = methods,
@@ -167,6 +168,7 @@ report_code <- function (made, labels) {
   # open) is a comment, and may be the first.
   out  <- (Find(function (m) !is.null(m[['sections']]), made) %||% list())[['sections']][['head']]
   last <- NULL
+  read <- FALSE   # has the file been read before?
 
   for (i in seq_along(made)) {
     sec <- made[[i]][['sections']]
@@ -176,13 +178,13 @@ report_code <- function (made, labels) {
     }
     out <- c(out, "", sprintf("# %i. %s %s", i, labels[[i]], strrep("-", max(3L, 72L - nchar(labels[[i]]) - nchar(i)))))
     # The preparation changes the object read (`biom <- ...`): another
-    # starts from the file again.
-    if (!identical(sec[['prep']], last)) {
-      again <- !is.null(last)
-      out   <- c(out, "", if (again) utils::tail(sec[['head']], 1), sec[['prep']])
-      last  <- sec[['prep']]
-    }
-    out <- c(out, "", sec[['body']])
+    # starts from the file again, and so does what follows a result that put
+    # a column of it in another order.
+    if (!read || !identical(sec[['prep']], last))
+      out <- c(out, "", if (read) utils::tail(sec[['head']], 1), sec[['prep']])
+    out  <- c(out, "", sec[['body']])
+    last <- if (!isTRUE(sec[['alters']])) sec[['prep']]
+    read <- TRUE
   }
 
   paste(c(out, ""), collapse = "\n")
@@ -231,6 +233,7 @@ report_html <- function (items, made, methods, tried, project, versions, embed =
       if (!is.null(m[['error']])) sprintf('<p class="error">This result could not be made again: %s</p>', e(m[['error']]))
       else paste0(
         figure(m),
+        if (length(m[['notes']]) > 0) sprintf('<p class="note">%s</p>', e(paste(m[['notes']], collapse = " "))) else "",
         if (nzchar(it[['note']] %||% "")) paste0("<p>", e(it[['note']]), "</p>") else "",
         paste(vapply(m[['tables']], table, ""), collapse = "") ),
       sprintf('<p class="settings">Settings: %s</p>', e(it[['summary']])),

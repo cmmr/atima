@@ -45,7 +45,7 @@
 #' @param checked  Were `request` and `image` checked in the main process?
 #'                 They are not when it did not have the project's summary;
 #'                 the worker makes the summary, then the checks.
-#' @return `list(file, image, plots, tables, methods, code, warnings,
+#' @return `list(file, image, plots, tables, methods, code, warnings, notes,
 #'         prep_warnings, preparation, data)`; `prep_warnings`, what the
 #'         preparation says (`prepare_table()`), apart from the rest; `data` is the summary, when it was made
 #'         here, and then `visit` too (`visit_settings()`). Or `list(needs,
@@ -115,6 +115,8 @@ work_page_run <- function (ctx, file, out_dir, page, def, request, state, image,
   } else {
     prepared <- prepare_table(ctx, file, state, prep)
   }
+  # (And those whose levels a step tests in an order the user gave.)
+  request[['made']] <- orders_present(def, request, prepared[['biom']]$metadata)
   made     <- role_edits(request[['made']])
   biom     <- if (length(made) > 0) rbiom_mutate(prepared[['biom']], made) else prepared[['biom']]
   counts   <- prepared[['counts']] %||% biom
@@ -197,6 +199,10 @@ work_page_run <- function (ctx, file, out_dir, page, def, request, state, image,
 
     keys[[name]] <- hash_key("step", list(mieco_schema_hash(), s[['fn']], s[['args']], in_keys))
 
+    # Roles that leave no source or no sink to trace (`R/result-notes.R`).
+    if (!is.null(need <- sources_need(def[['chain']][[name]], call_args, biom$metadata)))
+      stop(needs_condition(list(need_entry(def, name, need))))
+
     # The call judged again with the data it is given: what the settings
     # still need is a need, as the main process would have said, not a
     # failed run.
@@ -217,7 +223,8 @@ work_page_run <- function (ctx, file, out_dir, page, def, request, state, image,
     if (!is.null(out[['error']])) stop_user(sprintf("Step '%s' (%s) failed: %s", name, s[['fn']], out[['error']]))
 
     results[[name]] <- out[["value"]]
-    warnings        <- c(warnings, out[['warnings']])
+    # A warning names arguments as an error does: under the controls' labels.
+    warnings        <- c(warnings, vapply(as.character(out[['warnings']]), function (w) need_labelled(def, name, w, c(s[['fn']], s[['own']])), "", USE.NAMES = FALSE))
     autos           <- c(autos, auto_reports(def, name, s[['fn']], out[['auto']]))
   }
 
@@ -306,9 +313,14 @@ work_page_run <- function (ctx, file, out_dir, page, def, request, state, image,
                                if (!is.null(arrows)) list(arrows), if (!is.null(surface)) list(surface)))
   said    <- prep_methods(prep, state, n, def = def, override = request[['preparation']],
                           rarefy_call = if (is.null(second)) methods_step_call(shown, "rarefy"))
+  # The orders of levels that were tested (`R/level-order.R`).
+  orders   <- orders_said(request[['steps']][intersect(drawn, names(results))], biom$metadata)
+  warnings <- c(warnings, orders[['warnings']])
+  # What a result says that its figure does not show (`R/result-notes.R`).
+  notes   <- if (draws) character(0) else result_notes(results[[step]], biom$metadata, request[['steps']][[step]][['args']])
   methods <- page_methods(
     results     = shown,
-    preparation = if (is.null(second)) said else second_methods(said, prepared, second),
+    preparation = c(if (is.null(second)) said else second_methods(said, prepared, second), orders[['methods']]),
     figure      = if (draws) sprintf("The figure was drawn with %s.", methods_call(plot[['fn']], plot[['args']])) )
 
   ran  <- setdiff(names(results), names(drawing))
@@ -340,6 +352,7 @@ work_page_run <- function (ctx, file, out_dir, page, def, request, state, image,
     code        = as.character(code),
     sections    = attr(code, "sections"),
     warnings    = unique(warnings),
+    notes       = notes,
     chosen      = request[['chosen']],
     auto_prep   = if (page_auto_depth(def, state, request[['preparation']]))
       list(label = "Rarefaction depth", value = format(prep[['depth']][['depth']], big.mark = ",", scientific = FALSE)),
@@ -609,7 +622,7 @@ prep_filter_args <- function (prep) {
 #' (`rbiom::subset_samples()`, `prep_keep_drop()`), which also leaves out
 #' the features none of them has.
 #' @return `list(biom, calls)`; `calls` is `list(select, edits, keep,
-#'         drop)`, for the R code.
+#'         drop, only)`, for the R code.
 #' @noRd
 prepare_samples <- function (biom, state, prep) {
 
@@ -629,10 +642,18 @@ prepare_samples <- function (biom, state, prep) {
           stop_user("The preparation keeps fewer than two samples. Choose other samples to keep.")
         stop_user("The samples could not be chosen: ", plain_message(e))
       })
+  # The samples some roles name, on a page that is about them (`prep_only()`).
+  only <- prep[['only']]
+  if (length(only) > 0) {
+    if (!all(names(only) %in% biom$fields)) stop_user("The columns of the project's sources and sinks are not both among its columns now. Set those roles again.")
+    is_in <- Reduce(`|`, lapply(names(only), function (col) as.character(biom$metadata[[col]]) %in% only[[col]]))
+    if (sum(is_in) < 2) stop_user("The preparation keeps fewer than two of the source and sink samples. Choose other samples to keep.")
+    biom <- eval(call("subset_samples_of", quote(biom), prep_only_call(only)), list(biom = biom, subset_samples_of = rbiom::subset_samples), baseenv())
+  }
   if (biom$n_samples < 2)
     stop_user("The preparation keeps fewer than two samples. Choose other samples to keep.")
 
-  list(biom = biom, calls = list(select = kept, edits = edits, keep = kd[['keep']], drop = kd[['drop']]))
+  list(biom = biom, calls = list(select = kept, edits = edits, keep = kd[['keep']], drop = kd[['drop']], only = if (length(only) > 0) prep_only_call(only)))
 }
 
 
@@ -690,7 +711,8 @@ rbiom_mutate <- function (biom, edits) {
 
 #' The columns a page makes from the project's roles (`role_columns()`),
 #' as `rbiom::mutate()` makes them: a flag, `TRUE` where the role's column
-#' holds one of the role's values; or those values, `NA` elsewhere.
+#' holds one of the role's values; or those values, `NA` elsewhere; and a
+#' column put in order for a step (`order_columns()`), an ordered factor.
 #' @return A named list of calls, for `rbiom_mutate()` and the R code.
 #' @noRd
 role_edits <- function (made) {
@@ -700,6 +722,7 @@ role_edits <- function (made) {
     sym <- as.name(m[['column']])
     lv  <- as.character(unlist(m[['levels']]))
     out[[name]] <- if (identical(m[['made']], "flag")) call("%in%", sym, lv)
+                   else if (identical(m[['made']], "order")) call("factor", sym, levels = lv, ordered = TRUE)
                    else call("factor", call("ifelse", call("%in%", sym, lv), call("as.character", sym), NA), levels = lv)
   }
   out
@@ -1137,7 +1160,7 @@ step_frames <- function (step, x, title, drawing = FALSE) {
 #' `step_frames()`.
 #' @noRd
 step_part_frames <- function (step, x, title, drawing = FALSE) {
-  parts <- step[['table']]
+  parts <- step[['table_by']][[as.character(attr(x, "method", exact = TRUE) %||% "")[1]]] %||% step[['table']]
   if (isFALSE(parts)) return (list())
   if (is.null(parts)) return (list(list(title = title, df = result_frame(x))))
   if (inherits(x, "mieco")) {
@@ -1205,7 +1228,9 @@ result_table <- function (name, x, title = NULL, part = NULL) {
 #' several unless one is named (`result_parts()`). What a drawing step's plot
 #' function returns is not a mieco result: its part is an element of the
 #' list it returns. Row names that are not row numbers (a count table's
-#' samples, a matrix's) become the first column.
+#' samples, a matrix's) become the first column. The rows of an ordination of
+#' subjects (`ctf()`) are subjects, which mieco's column `sample` holds: it
+#' is called `subject` here.
 #' @noRd
 result_frame <- function (x, part = NULL) {
 
@@ -1216,6 +1241,7 @@ result_frame <- function (x, part = NULL) {
     df <- tryCatch(as.data.frame(x, stringsAsFactors = FALSE), error = function (e) NULL)
   }
   if (is.null(df)) return (data.frame())
+  if (identical(attr(x, "method", exact = TRUE), "ctf") && identical(names(df)[1], "sample") && !"subject" %in% names(df)) names(df)[1] <- "subject"
 
   rn <- attr(df, "row.names")
   if (is.character(rn)) {

@@ -574,6 +574,7 @@ tool_run_page <- function (REQ, project, page, request, image = NULL, workflow =
           plots       = out[['plots']],
           image_url   = out[['image_url']],
           warnings    = as.list(c(out[['prep_warnings']], out[['warnings']])),
+          notes       = as.list(out[['notes']]),
           auto        = out[['auto']],
           chosen      = out[['chosen']],
           tables      = mcp_tables(out[['tables']]),

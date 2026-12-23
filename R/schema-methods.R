@@ -107,11 +107,30 @@ model_columns <- function (model) {
 }
 
 
+#' Does a step's method take the project's subjects as a random intercept,
+#' by default? Every method that can, unless the step names those that do
+#' (`step(random)`); and then only of subjects with several samples, as far
+#' as is known (`check_data()`): with one each there is nothing to estimate,
+#' and mieco refuses the model.
+#' @noRd
+takes_subjects <- function (step, method, subject = NULL, data = list()) {
+  if (is.null(step[['random']])) return (TRUE)
+  if (!method %in% step[['random']]) return (FALSE)
+  n <- if (!is.null(subject)) data[['columns']][[subject]][['n']]
+  is.null(n) || any(n > 1)
+}
+
+
 #' The note on a step's model control when the page builds a model from the
 #' roles for some methods.
+#' @param only  The methods it does so for (`step(random)`); `NULL`, every
+#'              one that can.
 #' @noRd
-design_note <- function (wired) {
+design_note <- function (wired, only = NULL) {
   if (is.null(wired[['random']])) return (NULL)
+  if (!is.null(only)) return (sprintf(
+    "For %s, the model is built from the groups, the covariates and a random intercept for each %s, unless you give one.",
+    words_or(vapply(only, choice_short, "")), wired[['random']] ))
   sprintf(
     "For a method that takes random effects, the model is built from the groups, the covariates and a random intercept for each %s, unless you give one.",
     wired[['random']] )

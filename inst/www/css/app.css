@@ -473,6 +473,22 @@ label.inline { display: flex; align-items: center; gap: 7px; font-weight: 400; f
 .plot-controls { background: var(--card); border-left: 1px solid var(--line); padding: 8px 6px 40px 16px; overflow-y: auto; overflow-x: hidden; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
 .plot-controls .hint { margin: 0 4px 4px 0; font-size: 12px; }
 .plot-controls .control-more > .hint { margin: 1px 18px 5px 16px; }
+/* The levels of a column in the order to test (`level_order`, js/controls.js):
+   a row for each, with buttons that move it; marked while the order is the
+   alphabetical one that nobody confirmed. */
+.level-order-box { margin: 1px 18px 6px 16px; }
+.level-order-box.unsure { padding-left: 8px; border-left: 3px solid var(--warn); }
+.level-order-box .hint .link-button { padding: 0; font-size: inherit; }
+.level-order { margin: 0; padding: 0; list-style: none; counter-reset: level; }
+.level-order > li { display: flex; align-items: center; gap: 2px; padding: 1px 0; font-size: 12.5px; cursor: grab; counter-increment: level; }
+.level-order > li::before { content: counter(level) "."; flex: none; min-width: 20px; color: var(--text-soft); }
+.level-order > li.over { box-shadow: inset 0 2px 0 var(--accent); }
+.level-order .level-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.level-move { flex: none; width: 22px; height: 20px; padding: 0; border: 0; border-radius: 3px; background: none; color: var(--text-soft); font-size: 11px; cursor: pointer; }
+.level-move:hover:not(:disabled) { background: var(--line); color: var(--text); }
+.level-move:disabled { opacity: 0.3; cursor: default; }
+/* What the result says of itself, before the figure's description. */
+.plot-said { color: var(--text); font-weight: 600; }
 /* What matched between a page's two projects, under the choice of the second. */
 .second-facts { margin: 2px 18px 6px 16px; padding: 0; list-style: none; font-size: 12px; color: var(--text-soft); overflow-wrap: anywhere; }
 .second-facts li { margin: 0 0 2px; }

@@ -138,6 +138,13 @@ page_areas <- list(
 #'                  table: how its time grows, and what makes it quicker.
 #'                  Its box shows it while the step is on, and so does the
 #'                  figure's box while the result is calculated.
+#' @param random    The methods of the step's selector that take the
+#'                  project's subjects (the page's wired `random`) as a random
+#'                  intercept when the user gives no model
+#'                  (`finish_design()`). By default, every method that can.
+#' @param table_by  Which parts are shown as tables (as `table`) for some of
+#'                  the step's methods, by the method's id: the axes of a
+#'                  `dca()` before its scores.
 #' @param unavailable  A function of a method's registry row that says why
 #'                  the step's function cannot run that method, or `NULL`
 #'                  if it can: such a method is shown, disabled, with the
@@ -164,7 +171,8 @@ page_areas <- list(
 #' @noRd
 step <- function (fn, ..., optional = FALSE, defaults = list(), fixed = list(), hide = character(0), on = FALSE,
                   title = NULL, needs = page_needs(), only = NULL, labels = list(), tips = list(), omit = character(0),
-                  table = NULL, attrs = NULL, columns = list(), without = list(), second = list(), slow = NULL, unavailable = NULL, defaults_from = NULL) {
+                  table = NULL, attrs = NULL, columns = list(), without = list(), second = list(), slow = NULL, random = NULL, table_by = list(),
+                  unavailable = NULL, defaults_from = NULL) {
   stopifnot(is.character(fn), length(fn) >= 1)
   stopifnot(all(fn %in% getNamespaceExports("mieco")))
   stopifnot(is.null(title) || is_scalar_character(title), is.null(only) || is.character(only))
@@ -172,7 +180,8 @@ step <- function (fn, ..., optional = FALSE, defaults = list(), fixed = list(), 
   stopifnot(is.null(attrs) || (is.character(attrs) && !is.null(names(attrs)) && all(nzchar(names(attrs)))))
   stopifnot(is.list(columns), all(vapply(columns, function (x) is_scalar_character(x[['class']]) && is_scalar_character(x[['none']]), logical(1))))
   stopifnot(is.list(without), length(without) == 0 || all(nzchar(names(without))))
-  stopifnot(is.null(slow) || is_scalar_character(slow))
+  stopifnot(is.null(slow) || is_scalar_character(slow), is.null(random) || is.character(random))
+  stopifnot(is.list(table_by), all(vapply(table_by, is.character, logical(1))))
   stopifnot(is.list(second), length(second) == 0 || (all(unlist(second) %in% c("table", "pair")) &&
     all(names(second) %in% names(formals(getExportedValue("mieco", fn[[1]]))))))
   stopifnot(is.null(unavailable) || is.function(unavailable), is.null(defaults_from) || inherits(defaults_from, "page_from_result"))
@@ -202,6 +211,8 @@ step <- function (fn, ..., optional = FALSE, defaults = list(), fixed = list(), 
     without  = without,
     second   = second,
     slow     = slow,
+    random   = random,
+    table_by = table_by,
     unavailable   = unavailable,
     defaults_from = defaults_from ))
 }
@@ -330,10 +341,14 @@ step_unmet <- function (step, state, tree = FALSE) {
 #'                  rarefying.
 #' @param controls  `"keep"` for a page that needs the control samples,
 #'                  which every other page leaves out.
+#' @param only      Roles of a column and some of its values (`source`,
+#'                  `sink`), when the page analyses only the samples they
+#'                  name: once all of them are set (`prep_only()`).
 #' @noRd
-prep_instead <- function (why, depth = NULL, controls = NULL) {
+prep_instead <- function (why, depth = NULL, controls = NULL, only = NULL) {
   stopifnot(is_scalar_character(why), is.null(depth) || identical(depth, "as_is"), is.null(controls) || identical(controls, "keep"))
-  list(why = why, depth = if (!is.null(depth)) list(route = depth), controls = controls)
+  stopifnot(is.null(only) || all(only %in% state_roles_levels))
+  list(why = why, depth = if (!is.null(depth)) list(route = depth), controls = controls, only = only)
 }
 
 
@@ -344,7 +359,8 @@ prep_instead <- function (why, depth = NULL, controls = NULL) {
 #'             are its chain's.
 #' @param title  What the page is called above its controls, where `label`
 #'               (the navigation's, short) does not say enough on its own.
-#' @param plot_defaults  By step: values for the controls of its plots
+#' @param plot_defaults  By step, or by step and plot type
+#'                (`"tensor/curve"`): values for the controls of its plots
 #'                (those of its plot types that have the argument). A
 #'                `role()` for an argument only R can give is the data
 #'                frame of the role's columns (a map's `coords`).
@@ -365,7 +381,7 @@ page <- function (area, label, needs = page_needs(), chain = NULL, result = NULL
       is.list(chain), length(chain) > 0, !is.null(names(chain)), all(nzchar(names(chain))),
       all(vapply(chain, inherits, logical(1), "page_step")),
       is_one_of(result, names(chain)), all(draw %in% names(chain)),
-      is.list(plot_defaults), all(names(plot_defaults) %in% draw) )
+      is.list(plot_defaults), all(sub("/.*$", "", names(plot_defaults)) %in% draw) )
     fns <- unique(unlist(lapply(chain, `[[`, "fn")))
   }
 
@@ -393,6 +409,14 @@ page <- function (area, label, needs = page_needs(), chain = NULL, result = NULL
     # the rank with the most taxa (`auto_rank()`), or "features".
     auto_rank = match.arg(auto_rank, c("most", "features")),
     plot_defaults = plot_defaults )
+}
+
+
+#' A page's own defaults of one plot's controls (`plot_defaults`): the
+#' step's, and the plot type's over them.
+#' @noRd
+page_plot_defaults <- function (def, step, type) {
+  args_over(def[['plot_defaults']][[step]], def[['plot_defaults']][[paste(step, type, sep = "/")]])
 }
 
 

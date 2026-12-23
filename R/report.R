@@ -70,7 +70,9 @@ visit_settings <- function (page, request, state) {
 
   def   <- page_def(page)
   if (isTRUE(request[['tree_rank']])) state <- state_features(state)
-  steps <- lapply(request[['steps']][request[['needed']]], function (s) list(fn = s[['fn']], args = s[['args']]))
+  steps <- lapply(request[['steps']][request[['needed']]], function (s) c(
+    list(fn = s[['fn']], args = s[['args']]),
+    if (identical(s[['order']][['from']], "given")) list(order = s[['order']][['levels']]) ))
   prep  <- page_preparation(def, state, request[['preparation']])
 
   # The second project by its number alone: who may see this project may
@@ -80,7 +82,8 @@ visit_settings <- function (page, request, state) {
 
   summary <- vapply(names(steps), FUN.VALUE = "", function (name) {
     s <- steps[[name]]
-    sprintf("%s: %s", step_box_title(name, def[['chain']][[name]]), methods_call(s[['fn']], s[['args']]))
+    sprintf("%s: %s%s", step_box_title(name, def[['chain']][[name]]), methods_call(s[['fn']], s[['args']]),
+      if (!is.null(s[['order']])) sprintf(", in the order %s", paste(s[['order']], collapse = ", ")) else "")
   })
 
   list(

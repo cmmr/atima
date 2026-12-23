@@ -13,6 +13,10 @@
 #  * `[ ... ]` is a part that is left out, whole, when a value it names has
 #    none: "[, colored by {groups}]".
 #
+# Where one method's figure shows something else than the others' (the line
+# of an order-restricted test over the boxes), it has a text of its own, by
+# "<step>/<type>@<method>".
+#
 # Texts are ASCII (R code is, `R/`), so quotes are straight.
 #______________________________________________________________________________
 
@@ -683,6 +687,16 @@ plot_descriptions <- list(
       "a band of uncertainty; the dashed line is the false alarm rate. The number of samples where the line reaches 0.8 is",
       "the usual target.") )
 )
+
+
+#' The descriptions of a plot that are one method's own, by the method's id,
+#' or `NULL`.
+#' @noRd
+plot_descriptions_by <- function (page, step, type) {
+  texts <- plot_descriptions[[page]]
+  own   <- grep(paste0(step, "/", type, "@"), names(texts), fixed = TRUE, value = TRUE)
+  if (length(own) > 0) stats::setNames(texts[own], sub("^.*@", "", own))
+}
 
 
 #' A plot's description, from `plot_descriptions`, or `NULL`.

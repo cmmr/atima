@@ -201,7 +201,7 @@ offered_params <- function (params, hide = character(0), fn = NULL) {
   # yes/no that atima passes itself (`R/schema-switches.R`).
   params <- lapply(params, function (p) if (is_switch(p)) as_switch(p) else p)
   names(params) <- vapply(params, function (p) p[['name']], character(1))
-  lapply(params, function (p) c(
+  lapply(own_params(params, fn), function (p) c(
     list(name = p[['name']], label = param_label(p[['name']], fn)), p[setdiff(names(p), "name")],
     if (!is.null(fn) && !is.null(control_fn_slow[[fn]][[p[['name']]]])) list(slow = control_fn_slow[[fn]][[p[['name']]]]) ))
 }
@@ -361,7 +361,9 @@ annotate_choice <- function (choice, wrapper, ctx, disabled = NULL) {
     choice,
     list(wrapper = wrapper),
     if (!is.null(disabled)) list(disabled = disabled),
-    if (!is.null(why <- choice_warning(choice, ctx))) list(warn = why) )
+    if (!is.null(why <- choice_warning(choice, ctx))) list(warn = why),
+    # What a method is for, where its name would mislead (`choice_notes`).
+    choice_notes[[as.character(choice[['id']] %||% "")]] )
 }
 
 
@@ -797,6 +799,8 @@ step_params <- function (step, fn, exclude = character(0)) {
   params <- relabel_params(params, step[['labels']])
   for (arg in intersect(names(params), names(step[['tips']]))) params[[arg]][['desc']] <- step[['tips']][[arg]]
   params <- column_params(params, step[['columns']])
+  # The order of the groups, for a function that tests one.
+  if (length(ordered_args(fn)) > 0) params[[level_order_param]] <- level_order_control(fn)
   # The choices that nothing the page gives could satisfy.
   for (arg in intersect(names(params), names(step[['without']])))
     params[[arg]][['choices']] <- Filter(function (ch)
@@ -852,7 +856,7 @@ with_defaults <- function (params, step, wired) {
     params[[arg]][['wired']]   <- TRUE
     params[[arg]][['wired_from']] <- attr(wired, "from")[[arg]]
   }
-  if (!is.null(params[['formula']])) params[['formula']][['wired_note']] <- design_note(wired)
+  if (!is.null(params[['formula']])) params[['formula']][['wired_note']] <- design_note(wired, step[['random']])
   params
 }
 
@@ -978,14 +982,15 @@ plot_schemas <- function (def, wired) {
       if (length(kind) == 0) next
       params <- offered_params(kinds[[kind[[1]]]][['args']], fn = plot_fn)
       # atima's arrows, where the plot takes those `ord_biplot()` makes.
-      if (!is.null(arr <- arrows_arg(kinds[[kind[[1]]]][['args']]))) params <- c(params, arrows_controls(arr), contours_control())
+      # (Contours are of the samples: not of an ordination of subjects.)
+      if (!is.null(arr <- arrows_arg(kinds[[kind[[1]]]][['args']]))) params <- c(params, arrows_controls(arr), if (!"ctf" %in% s[['fn']]) contours_control())
       # Of the arguments that only some methods' results use, a step of one
       # function has its own function's (no arrows on a Procrustes fit).
       if (is.null(step_selector(s)))
-        params <- Filter(function (p) is.null(p[['methods']]) || any(s[['fn']] %in% as.character(unlist(p[['methods']]))), params)
+        params <- Filter(function (p) { of <- p[['methods']] %||% control_fn_methods[[plot_fn]][[p[['name']]]]; is.null(of) || any(s[['fn']] %in% as.character(unlist(of))) }, params)
       # Colours and symbols by the palette button, and switches of them (`R/aesthetics.R`).
       params <- aesthetic_controls(params, kinds[[kind[[1]]]][['args']])
-      own    <- def[['plot_defaults']][[step]]
+      own    <- page_plot_defaults(def, step, type)
       for (arg in intersect(names(params), names(own))) params[[arg]][['default']] <- own[[arg]]
       for (arg in intersect(names(params), names(wired))) {
         params[[arg]][['default']] <- wired[[arg]]
@@ -1032,7 +1037,7 @@ plot_schemas <- function (def, wired) {
       some <- unique(takers[[key]][[name]])
       # Only the results of the methods mieco names use it (its `methods`:
       # an ordination's biplot draws the constraints of a constrained one).
-      only <- plots[[i]][['params']][[j]][['methods']]
+      only <- plots[[i]][['params']][[j]][['methods']] %||% control_fn_methods[[plots[[i]][['fn']]]][[name]]
       if (!is.null(only)) some <- intersect(some, as.character(unlist(only)))
       plots[[i]][['params']][[j]][['methods']] <- NULL
       if (!setequal(some, have)) plots[[i]][['params']][[j]][['methods']] <- as.list(some)
@@ -1086,7 +1091,10 @@ page_schema <- function (id, summary, state) {
   plots <- plot_schemas(def, wired)
   # What each figure is for and how to read it, which the page shows above
   # it with the choices on screen put in (`R/plot-descriptions.R`).
-  for (i in seq_along(plots)) plots[[i]][['describe']] <- plot_description(id, plots[[i]][['step']], plots[[i]][['type']])
+  for (i in seq_along(plots)) {
+    plots[[i]][['describe']]    <- plot_description(id, plots[[i]][['step']], plots[[i]][['type']])
+    plots[[i]][['describe_by']] <- plot_descriptions_by(id, plots[[i]][['step']], plots[[i]][['type']])
+  }
 
   # The columns atima chose for the user with the page's defaults: the
   # steps', and those of the result's first plot.
@@ -1111,9 +1119,9 @@ page_schema <- function (id, summary, state) {
     all_taxa    = if (!is.null(def[['all_taxa']])) unbox(def[['all_taxa']]),
     preparation_short = page_preparation_short(def, state, sizes = prep_sizes(summary, prep_state)),
     preparation_facts = as.list(page_preparation_facts(def, state, sizes = prep_sizes(summary, prep_state))),
-    steps       = said_switches(unname(lapply(names(def[['chain']]), function (name) c(
+    steps       = said_orders(said_switches(unname(lapply(names(def[['chain']]), function (name) c(
       step_schema(name, def[['chain']][[name]], ctx, wired, calls[[name]]),
-      list(unmet = step_unmet(def[['chain']][[name]], state, ctx[['tree']])) ))), data),
+      list(unmet = step_unmet(def[['chain']][[name]], state, ctx[['tree']])) ))), data), data),
     plots       = said_plot_switches(contours_columns_in(arrows_ranks_in(plots, summary), summary, state)),
     chosen      = chosen,
     # Whether a second project's table can, or must, be borrowed
@@ -1280,6 +1288,8 @@ page_preparation <- function (def, state, override = NULL) {
   if (identical(def[['rank']], "features") || (page_rank_auto(state, override) && identical(def[['auto_rank']], "features")))
     prep['rank'] <- list(NULL)
   if (!is.null(def[['prep']][['controls']])) prep[['controls']] <- def[['prep']][['controls']]
+  # A page about the samples some roles name (`prep_only()`).
+  if (!is.null(only <- prep_only(def[['prep']][['only']], state))) prep[['only']] <- only
   # A page that needs the rare taxa never filters them (`def$all_taxa`).
   if (!is.null(def[['all_taxa']])) { prep[['filter']] <- NULL; override[['filter']] <- NULL }
   if (is.null(override)) {
@@ -1324,7 +1334,8 @@ page_preparation <- function (def, state, override = NULL) {
 #'
 #' The project's features at the rank and its number of samples, known or
 #' not, are the attributes `features` and `n_samples`, for the stand-ins of
-#' what the worker works out or takes from another step.
+#' what the worker works out or takes from another step; and what is known
+#' of the order of each column's levels, `orders` (`level_orders()`).
 #' @param made  The columns a page makes from the roles (`role_columns()`):
 #'              a flag is a column of `FALSE` and `TRUE`.
 #' @noRd
@@ -1374,7 +1385,8 @@ check_data <- function (summary, state, made = list()) {
       if (length(n) == 1 && !is.na(n)) list(n_samples = as.integer(n)),
       if (values %in% c("counts", "proportions", "abundances")) list(values = values) ),
     features = features, n_samples = summary[['n_samples']], rank = rank,
-    rank_auto = isTRUE(attr(state, "rank_auto")) )
+    rank_auto = isTRUE(attr(state, "rank_auto")),
+    orders    = level_orders(summary, classes, made) )
 }
 
 
@@ -1393,6 +1405,8 @@ kept_by <- function (summary, state) {
   by      <- names(Filter(function (v) length(v) > 0, prep[['samples']] %||% list()))
   control <- state[['roles']][['control']]
   if (length(control) > 0 && !identical(prep[['controls']], "keep")) by <- union(by, as.character(control[['column']]))
+  # The samples some roles name, of any of their columns: not counted here.
+  if (!is.null(prep[['only']])) by <- union(c(".only", names(prep[['only']])), by)
 
   depth    <- prep[['depth']]
   rarefied <- identical(depth[['route']], "rarefy")
@@ -1520,7 +1534,8 @@ taxonomy_ranks <- function (ranks, rank = ".otu") {
 #'         reads them (defaults from the registry and from the roles filled
 #'         in); the steps to run, in order; the plot `list(step, type, fn,
 #'         kind, args)`; the user's override of the preparation, or `NULL`;
-#'         the columns made from the roles (`role_columns()`); and the
+#'         the columns made from the roles (`role_columns()`) or put in
+#'         order for a step (`order_columns()`); and the
 #'         columns atima chose for the user (`chosen_columns()`). Or, when the
 #'         controls are not yet enough to run the page, `list(needs,
 #'         preparation, made)`: what to set, as `need_entry()` has it.
@@ -1589,7 +1604,7 @@ check_page_request <- function (id, request, summary, state) {
       plot        = plot,
       preparation = preparation,
       second      = x[['second']],
-      made        = made,
+      made        = c(made, order_columns(out[needed])),
       chosen      = chosen ),
     # A rank of atima's choosing gives way to the features themselves where
     # a step needs the tree's tips (UniFrac, Faith's PD, ...): a table summed
@@ -1853,15 +1868,16 @@ args_over <- function (...) {
 #' out, the first the data allow is the default (`usable_default()`).
 #'
 #' @param given  The arguments the user gave.
-#' @return `list(fn, own, sel, id, choice, args, given, shown, fixed,
+#' @return `list(fn, own, sel, id, choice, args, given, shown, order, fixed,
 #'         r_only, stand, derive, resolved, disabled, withhold, wired_here,
 #'         unavailable, dropped)`: the
 #'         function that runs; the function of the method it runs (`NA` or
 #'         `NULL` where there is none); the selector, the method's id and
 #'         registry row; the arguments without the stand-ins (`stand`) that
 #'         mieco was given for what only the worker knows; the arguments
-#'         the page shows as controls; the step's fixed values and those
-#'         of them only R gives; the arguments worked out from another step
+#'         the page shows as controls; for a method that tests one, the
+#'         order of its groups (`step_order()`); the step's fixed values and
+#'         those of them only R gives; the arguments worked out from another step
 #'         (`derive`); `mieco_resolve()`'s answer; why each of the step's
 #'         choices cannot be used (`step_disabled()`); and why the step's
 #'         own function cannot run the method chosen (`step(unavailable)`);
@@ -1878,6 +1894,10 @@ step_call <- function (step, given, wired, data, ctx, state = list()) {
   if (second_alone(step)) data <- second_data(data, alone = TRUE)
 
   given  <- renamed_args(given, unique(unlist(lapply(step[['fn']], function (f) names(formals(getExportedValue("mieco", f)))))))
+  # The order of the groups' levels is atima's (`R/level-order.R`).
+  order_given <- given[[level_order_param]]
+  given[[level_order_param]] <- NULL
+  with_order  <- function (given) { if (length(order_given) > 0) given[[level_order_param]] <- order_given; given }
   # A switch is not mieco's to judge: atima passes it (`check_step()`).
   given  <- given[setdiff(names(given), switch_names())]
   # A model offered as a choice of columns (`step(columns)`) is a model of
@@ -1966,7 +1986,8 @@ step_call <- function (step, given, wired, data, ctx, state = list()) {
     wired_here <- c(wired_here, passed)
 
     # The rest of the design follows the method (`finish_design()`).
-    args <- finish_design(args, method[['choice']], wired, wired_here, given, shown)
+    args <- finish_design(args, method[['choice']], if (takes_subjects(step, method[['id']], wired[['random']], data)) wired else wired[setdiff(names(wired), "random")],
+                          wired_here, given, shown)
 
     # atima's own selector of the function is no argument of it.
     if (fns) args[[sel]] <- NULL
@@ -1978,7 +1999,7 @@ step_call <- function (step, given, wired, data, ctx, state = list()) {
   pool  <- c(if (is_scalar_character(own) && !is.na(own)) mieco_entry(own)[['params']], mieco_entry(fn)[['params']])
   stale <- unoffered(pool, given[setdiff(names(given), step_selector(step))])
   if (length(stale) > 0) {
-    out <- step_call(step, given[setdiff(names(given), stale)], wired, data, ctx, state)
+    out <- step_call(step, with_order(given[setdiff(names(given), stale)]), wired, data, ctx, state)
     out[['dropped']] <- union(stale, out[['dropped']])
     return (out)
   }
@@ -2045,8 +2066,13 @@ step_call <- function (step, given, wired, data, ctx, state = list()) {
   if (!is.null(method) && !fns && !sel %in% names(given) && !is.null(disabled[[method[['id']]]])) {
     other <- usable_default(step, method[['id']], disabled)
     if (!identical(other, method[['id']]))
-      return (step_call(step, c(given, stats::setNames(list(other), sel)), wired, data, ctx, state))
+      return (step_call(step, with_order(c(given, stats::setNames(list(other), sel))), wired, data, ctx, state))
   }
+
+  # A control that has an effect only with some values of another, where
+  # mieco only says so in words (`control_fn_when`).
+  resolved <- resolve_own_when(resolved, c(fn, own), args)
+  ordered  <- tests_order(fn, own)
 
   list(
     fn       = fn,
@@ -2056,7 +2082,8 @@ step_call <- function (step, given, wired, data, ctx, state = list()) {
     choice   = method[['choice']],
     args     = args,
     given    = given,
-    shown    = unique(shown),
+    shown    = unique(c(shown, if (ordered) level_order_param)),
+    order    = if (ordered) step_order(order_given, args, data),
     fixed    = fixed,
     r_only   = r_only,
     stand    = stand,
@@ -2078,7 +2105,7 @@ step_call <- function (step, given, wired, data, ctx, state = list()) {
 #' does not show is a malformed request, and is an error; so is a method
 #' that the step's own function cannot run (`step(unavailable)`).
 #'
-#' @return `list(fn, own, args, derive, withhold, wired_here)`: the function that runs,
+#' @return `list(fn, own, args, derive, withhold, order, wired_here)`: the function that runs,
 #'         the function of the method it runs (`NA` or `NULL` where there is
 #'         none), the arguments as mieco reads them, the arguments whose
 #'         default the worker works out from another step's result
@@ -2106,6 +2133,7 @@ check_step <- function (step, given, wired, data, ctx, state = list()) {
     args     = c(checked, fixed[intersect(names(fixed), call[['r_only']])], switch_args(step, call, given, data)),
     derive   = call[['derive']],
     withhold = call[['withhold']],
+    order    = call[['order']],
     wired_here = call[['wired_here']] )
 }
 
@@ -2147,6 +2175,8 @@ step_needs <- function (step, call) {
     if (!any(vapply(out, function (n) identical(n[c("param", "message")], need[c("param", "message")]), logical(1))))
       out[[length(out) + 1L]] <- need
   }
+
+  if (!is.null(call[['order']][['need']])) out[[length(out) + 1L]] <- call[['order']][['need']]
 
   # A value a rule refuses with the other settings, and a method the data
   # or the settings rule out, are needs of their controls.
@@ -2290,7 +2320,7 @@ check_plot <- function (def, steps, plot, wired, data, state = list(), judged = 
   # A value the control does not offer takes its default (`unoffered()`).
   given <- given[setdiff(names(given), unoffered(kinds[[kind]][['args']], given))]
 
-  own  <- def[['plot_defaults']][[step]]
+  own  <- page_plot_defaults(def, step, type)
   args <- list()
   for (arg in intersect(names(own), offered)) args[[arg]] <- own[[arg]]
 
@@ -2345,7 +2375,7 @@ check_plot <- function (def, steps, plot, wired, data, state = list(), judged = 
     }
   }
   # The contours, on any ordination's scatter plot (`R/contours.R`).
-  contours <- if (!is.null(arr)) contours_resolve(arrows_given, data)
+  contours <- if (!is.null(arr) && contours_params %in% shown) contours_resolve(arrows_given, data)
 
   # Arguments the worker gives columns of the metadata: the data frame of
   # the columns a role stands for, for an argument only R can give (a map's

@@ -199,7 +199,9 @@ const editors = {
 
   choice(p, env, value, emit, id) {
     if (p.from === 'gradients') return gradientPicker(p, value, emit, id);
-    if (p.vary) return severalChoices(p, value, emit, id);
+    // Several choices where mieco takes several and starts with several
+    // (the patterns of an order-restricted test).
+    if (p.vary || (p.max_n !== 1 && Array.isArray(S.defaultOf(p)))) return severalChoices(p, value, emit, id);
     const listed = fromResult(p, env, value, emit, id);
     if (listed) return listed;
     const def = S.defaultOf(p);
@@ -360,6 +362,52 @@ const editors = {
     return { inline: el, below: el.chips };
   },
 
+  // The levels of the column a step tests in their order, lowest first
+  // (`R/level-order.R`): a list to arrange with its buttons, the keyboard
+  // or by dragging. Until the user arranges it, it is the project's order;
+  // an alphabetical one, which nobody chose, asks to be confirmed.
+  level_order(p, env, value, emit, id) {
+    const at  = env.value || (() => null);
+    const col = S.orderColumn(at);
+    if (!col) return h('span.hint', { id }, 'Choose the groups first.');
+    const from   = (p.orders || {})[col];
+    const levels = S.levelsOf(p, env.biom, at).map(String);
+    if (from === 'numeric' || !levels.length) return h('span.hint', { id }, 'In numeric order.');
+    const order = Array.isArray(value) ? value.map(String) : levels;
+    const move  = (i, j) => {
+      if (j < 0 || j >= order.length || i === j) return;
+      const out = [...order];
+      out.splice(j, 0, ...out.splice(i, 1));
+      const to = document.activeElement && document.activeElement.dataset ? document.activeElement.dataset.move : null;
+      emit(out);
+      // The controls are drawn again: the focus follows the level moved.
+      const row = document.querySelectorAll('.level-order > li')[j];
+      const btn = to && row && (row.querySelector(`[data-move="${to}"]:not(:disabled)`) || row.querySelector('[data-move]:not(:disabled)'));
+      if (btn) btn.focus({ preventScroll: true });
+    };
+    let held = null;
+    const list = h('ol.level-order', { id, 'aria-label': `Levels of "${col}", lowest first` }, order.map((l, i) => {
+      const name = l === '' ? '(empty)' : l;
+      const step = (d, ico, say) => h('button.level-move', { type: 'button', dataset: { move: d < 0 ? 'up' : 'down' }, disabled: i + d < 0 || i + d >= order.length,
+        title: say, 'aria-label': `${say}: ${name}`, onclick: () => move(i, i + d) }, icon(ico));
+      const li = h('li', { draggable: 'true',
+        ondragstart: e => { held = i; e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', name); },
+        ondragover: e => { if (held !== null) { e.preventDefault(); li.classList.add('over'); } },
+        ondragleave: () => li.classList.remove('over'),
+        ondrop: e => { e.preventDefault(); li.classList.remove('over'); if (held !== null) move(held, i); held = null; },
+        ondragend: () => { held = null; } },
+        h('span.level-name', { title: name }, name), step(-1, 'arrow-up', 'Move up'), step(1, 'arrow-down', 'Move down'));
+      return li;
+    }));
+    const unsure = value === UNSET && from === 'sorted';
+    return {
+      inline: h('span.hint', value === UNSET ? (unsure ? 'Alphabetical' : 'The project\u2019s') : 'Yours'),
+      below:  h('div.level-order-box', { class: unsure ? 'unsure' : null },
+        unsure ? h('p.hint', 'Nobody has said that this is their order. Put the lowest first, or ',
+          h('button.link-button', { type: 'button', onclick: () => emit([...order]) }, 'confirm it'), '.') : h('p.hint', 'Lowest first.'),
+        list) };
+  },
+
   // A rank of the project's taxonomy coarser than the page's (`env.ranks`).
   rank(p, env, value, emit, id) {
     const def  = S.defaultOf(p);
@@ -454,6 +502,8 @@ export function control(p, { value, set, active = true, why = null, env }) {
   // A value that can take minutes says so (`control_fn_slow`).
   const slow = active ? S.slowValue(p, value) : null;
   if (slow) row.more.append(h('p.hint.step-slow', icon('clock'), ' ', slow));
+  // What must be known before choosing (`control_fn_hints`).
+  if (p.hint) row.more.append(h('p.hint.control-hint', p.hint));
   row.describe();
   if (!active) row.el.classList.add('inactive');
   row.el.dataset.param = p.name;
@@ -502,7 +552,7 @@ function gradientPicker(p, value, emit, id) {
 }
 
 function choiceOption(c, group = null) {
-  return { value: c.id, label: c.name || c.id, short: c.short || null, group,
+  return { value: c.id, label: `${c.name || c.id}${c.says ? ` (${c.says})` : ''}`, short: c.short || null, group,
     desc: c.use_when || c.help || null, disabled: c.disabled || null, warn: c.warn || null,
     // A registry's choice can be starred (by an id the server takes).
     star: typeof c.id === 'string' && /^[A-Za-z0-9_.+-]{1,80}$/.test(c.id) };
@@ -540,6 +590,8 @@ export function selector(p, { value, set, env = null }) {
   else if (choice && choice.warn)
     row.body.append(tip(h('span.control-warn-mark', { tabindex: 0, role: 'img', 'aria-label': choice.warn },
       icon('triangle-exclamation')), choice.warn));
+  // What the method is for, where its name would mislead (`choice_notes`).
+  if (choice && choice.note) row.more.append(h('p.hint.control-hint', choice.note));
   row.describe();
   row.el.classList.add('selector');
   row.el.dataset.param = p.name;

@@ -122,6 +122,33 @@ prep_keep_drop <- function (samples, control = NULL) {
 }
 
 
+#' The samples a page is about, where that is what some roles name (the
+#' sources and the sinks of source tracking): by column, the values that
+#' any of the roles names. `NULL`, for every sample, unless all of the roles
+#' are set: with the sources alone, every other sample is a sink.
+#' @param roles  From `prep_instead(only = )`.
+#' @noRd
+prep_only <- function (roles, state) {
+  if (length(roles) == 0) return (NULL)
+  out <- list()
+  for (r in roles) {
+    value <- state[['roles']][[r]]
+    if (length(value) == 0) return (NULL)
+    col        <- as.character(value[['column']])
+    out[[col]] <- unique(c(out[[col]], as.character(unlist(value[['levels']]))))
+  }
+  out
+}
+
+
+#' The samples of `prep_only()` as `rbiom::subset_samples()`'s expression:
+#' `Env %in% c("Soil", "Skin") | Kind %in% "Sink"`.
+#' @noRd
+prep_only_call <- function (only) {
+  Reduce(function (a, b) call("|", a, b), lapply(names(only), function (col) call("%in%", as.name(col), only[[col]])))
+}
+
+
 #' A number as the conditions write it: as it is, with no exponent.
 #' @noRd
 prep_bound_text <- function (v) format(v, scientific = FALSE, trim = TRUE, drop0trailing = TRUE, digits = 15)
