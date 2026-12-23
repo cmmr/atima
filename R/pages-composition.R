@@ -45,7 +45,7 @@ pages_composition <- function () list(
       core      = step("core_features"),
       abundance = step("core_abundance", title = "Core abundance", fixed = list(groups = NULL), omit = "data"),
       test      = step("alpha_test", x = "abundance", title = "Core abundance between groups", optional = TRUE,
-                       defaults = list(test = "alpha_kruskal")),
+                       defaults = list(test = "alpha_kruskal"), table_by = clme_tables),
       occupancy = step("core_occupancy", optional = TRUE, title = "Abundance-occupancy core", table = c("features", "curve")) ),
     result = "core",
     draw   = c("core", "test", "occupancy"),

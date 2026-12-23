@@ -30,11 +30,18 @@ community (Community types) and three-part compositions (Ternary).
 **Alpha diversity**: how diverse each sample is. Compare richness,
 Shannon and other metrics between groups (Compare, with the groups'
 pairwise comparisons as brackets or as letters over the boxes), and estimate how many
-taxa a sample or group would reach (Richness estimates).
+taxa a sample or group would reach (Richness estimates). Where the groups
+have an order, such as doses or stages, Compare's ordered trend test
+(CLME) asks whether diversity rises, falls or peaks along it: put the
+groups in order under **Level order**, lowest first. Until you do, it
+takes them in alphabetical order, and says so.
 
 **Beta diversity**: how different the samples are from each other. A map
 of the samples (Ordination, with arrows for the taxa that change along
-its axes, or contours of a numeric column such as age or pH), the distances themselves (Distances), tests
+its axes, or contours of a numeric column such as age or pH; PHATE suits
+trajectories, such as samples over time, and DCA says how long the
+gradients are, and so whether a linear or a unimodal method suits the
+counts), the distances themselves (Distances), tests
 of whether groups differ (Group tests, with PERMANOVA), which metadata
 explain the differences (What explains it, with how much each set of
 them explains alone and together: a Venn diagram, or each set's share by
@@ -56,10 +63,13 @@ ratios of taxa, which do not depend on the total (Log ratios).
 
 **Longitudinal**: samples followed over time. How much each subject's
 community changes (Volatility), which taxa change most (Feature
-volatility), how groups diverge over time (Response curves), and how far
+volatility), how groups diverge over time (Response curves), a map of the
+subjects themselves and the path of each over time (Subjects over time,
+by compositional tensor factorization, CTF), and how far
 each sample's community is from those of a control group (Dysbiosis
 score). The volatility pages need the Subject and Time roles; Response
-curves need Time and Sample groups; the Dysbiosis score needs neither,
+curves need Time and Sample groups; Subjects over time takes any two
+columns, the subject and the time, visit or body site; the Dysbiosis score needs neither role,
 only a column of groups, one of which is the controls.
 
 **Associations**: which taxa occur together. A network of the taxa
@@ -90,7 +100,8 @@ of richer ones (Nestedness), where along a measured variable, such as
 pH or age, taxa appear or disappear (Thresholds, with TITAN, which needs
 a numeric column), patterns over space (Spatial, which needs latitude
 and longitude, with how fast communities grow apart with distance) and where the taxa of some samples came from (Source
-tracking, which needs source samples).
+tracking, by SourceTracker or FEAST, which needs the source samples; the
+other samples are the sinks, or those you name as sink samples).
 
 **Planning**: how many samples a study needs (Power), from the effect
 sizes in your data.

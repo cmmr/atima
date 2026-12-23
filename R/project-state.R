@@ -714,7 +714,8 @@ preparation_text <- function (state, summary = NULL, rank = TRUE) {
   if (rank) parts <- c(parts, paste0(if (is.null(prep[['rank']])) "Features as uploaded" else prep[['rank']], auto))
 
   kept <- vapply(names(prep[['samples']]), FUN.VALUE = character(1), function (col) prep_condition_short(col, prep[['samples']][[col]]))
-  parts <- c(parts, if (length(kept)) paste(paste(kept, collapse = ", "), "samples") else "all samples")
+  parts <- c(parts, if (length(kept)) paste(paste(kept, collapse = ", "), "samples") else if (is.null(prep[['only']])) "all samples")
+  if (!is.null(prep[['only']])) parts <- c(parts, "source and sink samples only")
 
   control <- state[['roles']][['control']]
   if (!is.null(control)) parts <- c(parts, if (identical(prep[['controls']], "keep")) "negative controls kept" else "negative controls left out")
@@ -815,6 +816,7 @@ preparation_facts <- function (prep, state, sizes = list(), auto = FALSE, own = 
     if (!is.null(nk)) sprintf("Samples used: %s%s", exact(nk), if (!is.null(sizes[['rarefied']])) ", those the second project has too" else ""),
     if (length(prep[['samples']]) > 0) sprintf("Samples kept where %s",
       paste(vapply(names(prep[['samples']]), function (col) prep_condition_fact(col, prep[['samples']][[col]]), ""), collapse = "; ")),
+    if (!is.null(prep[['only']])) "Only the source and the sink samples, as the project's roles name them",
     if (!is.null(ns)) sprintf("Samples selected by the metadata: %s", if (!is.null(n0) && n0 == ns) sprintf("all %s", exact(ns))
       else paste0(exact(ns), if (!is.null(n0)) sprintf(" of %s (%s left out)", exact(n0), exact(n0 - ns)))),
     if (identical(depth[['route']], "rarefy"))

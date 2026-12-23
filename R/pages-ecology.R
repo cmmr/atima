@@ -142,19 +142,36 @@ list(
     aspect = 1.4 ),
 
   # What share of each sink sample's community comes from each source
-  # environment (SourceTracker). The source samples are those the role
-  # `source` names, by their values of its column; every other sample the
-  # preparation keeps is a sink.
+  # environment: by SourceTracker (a Gibbs sampler, which rarefies the
+  # sources and the sinks), or by FEAST (a maximum-likelihood fit, exact and
+  # quick, which need not rarefy). The source samples are those the role
+  # `source` names, by their values of its column; the sinks are those the
+  # role `sink` names, or, without it, every other sample the preparation
+  # keeps. FEAST starts with each environment's samples pooled, as
+  # SourceTracker always has them: unpooled, each source sample is a source
+  # of its own, with a slice of each bar and a column of the table, and ten
+  # times slower.
   `source-tracking` = page(
     area   = "ecology",
     label  = "Source tracking",
     needs  = page_needs(roles = "source", data_type = "counts"),
     chain  = list(
-      st = step("sourcetracker", fixed = list(sources = role("source", made = "values")), title = "Source tracking") ),
+      st = step(c("sourcetracker", "feast"), fixed = list(sources = role("source", made = "values")), title = "Source tracking",
+                defaults = list(method = "sourcetracker", environments = TRUE),
+                table = c("proportions", "sd", "fit"), tips = feast_tips,
+                slow = paste(
+                  "A few seconds for 200 samples and about 15 for 1,000. FEAST with Pool each source off, and SourceTracker with",
+                  "larger depths or more restarts, can take minutes.")) ),
     result = "st",
     prep   = prep_instead(
-      "SourceTracker rarefies the sources and the sinks itself, so it uses the counts before rarefying. The samples that are not source samples are the sinks.",
-      depth = "as_is" ),
+      "Source tracking uses the counts before rarefying: SourceTracker rarefies the sources and the sinks itself, and FEAST has no need to. The sinks are the samples the project's roles name as sinks; without that role, every sample that is not a source.",
+      depth = "as_is", only = c("source", "sink") ),
     aspect = 1.4 ) )
 }
 
+
+# What `feast()`'s settings are, in a sentence each.
+feast_tips <- list(
+  environments = "Pool the samples of each source environment into one source, which is much quicker than one source for each sample.",
+  max_iters    = "The most times the estimates of each sink are refined.",
+  tol          = "The estimates of a sink are settled when refining them raises the log-likelihood by less than this." )

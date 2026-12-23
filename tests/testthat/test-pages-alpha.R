@@ -137,3 +137,88 @@ test_that("Richness estimates need whole-number counts", {
   expect_match(schema$unmet, "whole-number counts")
   expect_identical(op$post("/api/page/run", list(page = "richness", request = list(steps = list(curve = list()))))$status, 400L)
 })
+
+
+test_that("Compare: a trend test of ordered groups asks for their order, and says when nobody gave one", {
+
+  op <- local_r5_project(roles = list(group = list("Body Site"), subject = "Subject"))
+  on <- function (...) list(steps = list(test = c(list(test = "alpha_clme", n_bootstraps = 100), list(...))))
+
+  # Its controls: the level order after the groups, what is known of each
+  # column's order, and mieco's settings.
+  schema <- page_schema_of(op, "alpha")
+  test   <- Filter(function (s) s$name == "test", schema$steps)[[1]]
+  own    <- stats::setNames(test$methods$alpha_clme, vapply(test$methods$alpha_clme, `[[`, "", "name"))
+  expect_true(all(c("level_order", "patterns", "nodes", "statistic", "var_equal", "n_bootstraps", "p_adjust", "conf_level", "seed") %in% names(own)))
+  expect_identical(own$level_order$orders[c("Body Site", "Age")], list(`Body Site` = "sorted", Age = "numeric"))
+  expect_identical(vapply(own[c("level_order", "patterns", "nodes", "statistic", "var_equal")], `[[`, "", "tier"),
+                   c(level_order = "main", patterns = "main", nodes = "main", statistic = "main", var_equal = "more"))
+  expect_identical(own$nodes[c("type", "of")], list(type = "levels", of = "groups"))
+  expect_identical(own$nodes$when, list(list(param = "patterns", some = list("umbrella", "valley", "tree", "tree_decreasing"))))
+  expect_identical(own$statistic$default, "williams")
+  expect_match(own$statistic$hint, "19% of the time at 24 samples", fixed = TRUE)
+  expect_false("level_order" %in% vapply(unlist(test$methods[setdiff(names(test$methods), "alpha_clme")], recursive = FALSE), `[[`, "", "name"))
+
+  # As it opens: the alphabetical order, flagged; the subjects of the roles
+  # as a random intercept.
+  body <- expect_page_works(op, "alpha", on())
+  expect_match(unlist(body$warnings), "tested in alphabetical order (Anterior nares, Buccal mucosa, Mid vagina, Saliva, Stool), which nobody has confirmed", fixed = TRUE, all = FALSE)
+  expect_match(body$code, "(1 | Subject)", fixed = TRUE)
+  expect_no_match(body$code, "rbiom::mutate", fixed = TRUE)
+  titles <- vapply(Filter(function (t) t$step == "test", body$tables), `[[`, "", "title")
+  expect_identical(sub("^.*: ", "", titles), c("tests", "means", "constraints"))
+  expect_identical(unlist(body$tables[[1]]$columns), c("metric", "pattern", "w", "p_value"))
+  # The subjects are for this test only: a linear model is what it was.
+  expect_no_match(r5_run(op, "alpha", list(steps = list(test = list(test = "alpha_lm"))))$code, "Subject", fixed = TRUE)
+
+  step <- page_def("alpha")$chain$test
+  once <- list(columns = list(Subject = list(class = "categorical", n = c(1, 1, 1))))
+  expect_true(takes_subjects(step, "alpha_clme", "Subject"))
+  expect_false(takes_subjects(step, "alpha_clme", "Subject", once))      # one sample each: no intercept to fit
+  expect_false(takes_subjects(step, "alpha_lm", "Subject"))
+  expect_true(takes_subjects(page_def("dysbiosis")$chain$test, "alpha_lm", "Subject", once))
+
+  # An order given: tested in it, said in the Methods, made in the code.
+  o    <- c("Mid vagina", "Anterior nares", "Buccal mucosa", "Stool", "Saliva")
+  body <- expect_page_works(op, "alpha", on(level_order = as.list(o)))
+  expect_length(unlist(body$warnings), 0L)
+  means <- Filter(function (t) endsWith(t$title, ": means"), body$tables)[[1]]
+  expect_identical(r5_rows(means)$group, o)
+  expect_match(body$methods$text, "The levels of Body Site were tested in this order: Mid vagina, Anterior nares, Buccal mucosa, Stool, Saliva.", fixed = TRUE)
+  expect_match(body$code, "factor(`Body Site`, levels = c(\"Mid vagina\", \"Anterior nares\"", fixed = TRUE)
+  expect_match(body$code, "ordered = TRUE", fixed = TRUE)
+  # Confirming the alphabetical order takes the warning away.
+  expect_length(unlist(r5_run(op, "alpha", on(level_order = as.list(sort(o))))$warnings), 0L)
+
+  # Samples left out: their level leaves the test, not the order.
+  few <- r5_run(op, "alpha", c(on(level_order = as.list(o)), list(preparation = list(samples = list(`Body Site` = list("Saliva", "Stool", "Mid vagina"))))))
+  expect_identical(r5_rows(Filter(function (t) endsWith(t$title, ": means"), few$tables)[[1]])$group, c("Mid vagina", "Stool", "Saliva"))
+
+  # Numbers are tested in their order; an umbrella has a node.
+  body <- r5_run(op, "alpha", on(groups = "Day"))
+  expect_match(body$methods$text, "The values of Day were tested in numeric order.", fixed = TRUE)
+  expect_length(unlist(body$warnings), 0L)
+  body <- r5_run(op, "alpha", on(level_order = as.list(o), patterns = list("umbrella"), nodes = list("Buccal mucosa")))
+  expect_match(r5_rows(body$tables[[1]])$pattern, "umbrella (Buccal mucosa)", fixed = TRUE)
+
+  # What is wrong is at its control.
+  need <- function (...) r5_run(op, "alpha", on(...))$needs[[1]]
+  n <- need(level_order = as.list(o[1:4]))
+  expect_identical(n[c("step", "param", "label", "box")], list(step = "test", param = "level_order", label = "Level order", box = "Diversity test"))
+  expect_match(n$message, "leaves out 'Saliva'", fixed = TRUE)
+  expect_match(need(level_order = as.list(c(o, "Skin")))$message, "names 'Skin', which 'Body Site' does not have", fixed = TRUE)
+  expect_identical(need(nodes = list("Stool"))$param, "nodes")
+  expect_identical(need(patterns = list("tree"), nodes = list("Skin"))$param, "nodes")
+
+  # For the browser, a node without a pattern that has one is not in force.
+  said <- response_json(op$post("/api/page/resolve", list(page = "alpha", request = on(patterns = list("increasing"), nodes = list("Stool")))))
+  expect_false(said$steps$test$params$nodes$active)
+  expect_match(said$steps$test$params$nodes$why, "Only used when Patterns has umbrella", fixed = TRUE)
+  expect_length(said$needs, 0L)
+  said <- response_json(op$post("/api/page/resolve", list(page = "alpha", request = on(patterns = list("tree")))))
+  expect_true(said$steps$test$params$nodes$active)
+
+  # Two orders of one column are two results in the visit log.
+  expect_match(visit_settings("alpha", list(needed = "test", steps = list(test = list(fn = "alpha_test", args = list(), order = list(column = "a", from = "given", levels = c("y", "x"))))), list(preparation = list()))$summary,
+               "in the order y, x", fixed = TRUE)
+})

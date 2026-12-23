@@ -104,6 +104,7 @@ export function show(container) {
         it.error
           ? h('p.warning', icon('triangle-exclamation'), ' This result could not be made again: ', it.error)
           : [h('img.report-figure', { src: it.image_url, alt: `${it.caption || it.label}.` }),
+             (it.notes || []).length ? h('p.hint.report-said', it.notes.join(' ')) : null,
              (it.warnings || []).length ? h('div.page-warnings', it.warnings.map(w => h('p', icon('triangle-exclamation'), ' ', w))) : null],
         note);
     });

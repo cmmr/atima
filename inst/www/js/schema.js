@@ -65,13 +65,25 @@ export function chosen(step, values) {
 /**
  * Does one of mieco's conditions hold for a value? `is` (one value, which
  * is one of these), `not` (not one value that is one of these), `not_null`,
- * `is_null`, or `min` and `max` (a number within them). A condition about
+ * `is_null`, or `min` and `max` (a number within them); `ordered`, a column
+ * that is numeric or whose levels have an order (a factor), as far as
+ * `data` says (what is not known holds). Any other condition about
  * the data (a column's levels, its class, missing values) is the server's
  * to judge, and holds here. A condition `any` (several, any one of which
- * will do) is `holds()`'s.
+ * will do) is `holds()`'s. One of atima's own is `some`: of several values,
+ * at least one is one of these.
+ * @param {object|null} data  `{columns: {<name>: {class, factor}}}`, as
+ *   mieco describes data (`mieco_data()`).
  */
-export function condHolds(c, v) {
+export function condHolds(c, v, data = null) {
   const none = v === null || v === undefined;
+  if (c.some !== undefined) return !none && [].concat(v).some(x => [].concat(c.some).some(y => same(x, y)));
+  if (c.ordered) {
+    if (none) return true;
+    if (Array.isArray(v)) return v.every(x => x === null || typeof x === 'number');
+    const col = ((data && data.columns) || {})[v];
+    return !col || col.class === 'numeric' || col.factor !== false;
+  }
   if (c.not_null) return !none;
   if (c.is_null) return none;
   if (c.is !== undefined) return [].concat(c.is).some(x => same(x, v));
@@ -89,8 +101,8 @@ export function condHolds(c, v) {
  * Do a control's conditions hold? Each condition names another control of
  * the same step (`condHolds()`). All of them must hold.
  */
-export function holds(p, value) {
-  const one = c => (c.any ? c.any.some(one) : condHolds(c, value(c.param)));
+export function holds(p, value, data = null) {
+  const one = c => (c.any ? c.any.some(one) : condHolds(c, value(c.param), data));
   return (p.when || []).every(one);
 }
 
@@ -197,6 +209,7 @@ export function whenText(p) {
   const words = c => {
     if (c.not_null) return `${c.param} is set`;
     if (c.is_null) return `${c.param} is not set`;
+    if (c.some !== undefined) return `${c.param} has ${[].concat(c.some).join(' or ')}`;
     if (c.is !== undefined) return `${c.param} is ${[].concat(c.is).join(' or ')}`;
     if (c.not !== undefined) return `${c.param} is not ${[].concat(c.not).join(' or ')}`;
     const range = [c.min !== undefined ? `at least ${c.min}` : null, c.max !== undefined ? `at most ${c.max}` : null].filter(Boolean);
@@ -376,7 +389,8 @@ export function choiceGroups(p) {
     let g = groups.find(x => x.label === label);
     if (!g) groups.push(g = { label, choices: [] });
     g.choices.push({ id: c.id, name: c.name || c.id, short: c.short || c.name || c.id,
-      disabled: c.disabled || null, warn: c.warn || null, help: c.use_when || null });
+      disabled: c.disabled || null, warn: c.warn || null, help: c.use_when || null,
+      ...(c.says ? { says: c.says } : {}), ...(c.note ? { note: c.note } : {}) });
   }
   return groups;
 }
@@ -400,10 +414,22 @@ export function columns(biom, cls = 'any') {
  * @param {function} value  A control's value, by name.
  */
 export function levelsOf(p, biom, value) {
-  const col = p.of ? value(p.of) : null;
+  const col = p.of ? value(p.of) || (p.of === 'groups' ? orderColumn(value) : null) : null;
   if (typeof col !== 'string') return [];
   const f = ((biom && biom.fields) || []).find(x => x.name === col);
   return f && Array.isArray(f.levels) ? f.levels : [];
+}
+
+/**
+ * The column whose levels a step tests in their order (`ordered_column()`
+ * in `R/level-order.R`): its groups; or, of a model the user wrote, the
+ * term named, else the first variable.
+ */
+export function orderColumn(value) {
+  for (const name of ['groups', 'term']) { const v = value(name); if (typeof v === 'string' && v) return v; }
+  const model = value('formula');
+  const first = typeof model === 'string' ? model.replace(/^[^~]*~/, '').match(/`([^`]+)`|[A-Za-z.][A-Za-z0-9._]*/) : null;
+  return first ? first[1] || first[0] : null;
 }
 
 /** A function that gives a control's value by name, among a step's controls in force for the values. */
@@ -475,6 +501,12 @@ export function prune(schema, st, biom) {
       const p = own.find(q => q.name === name);
       if (p ? keep(p, v) : others.some(q => q.name === name && keep(q, v))) out[name] = v;
     }
+    // An order of levels is of one column: it goes when another is chosen.
+    if (Array.isArray(out.level_order)) {
+      const mine2  = stepValue(step, out);
+      const levels = levelsOf({ of: 'groups' }, biom, mine2).map(String);
+      if (out.level_order.length !== levels.length || !out.level_order.every(l => levels.includes(l))) delete out.level_order;
+    }
     values[step.name] = out;
   }
 
@@ -497,11 +529,11 @@ export function prune(schema, st, biom) {
 /**
  * A plot type's name, for its tab: "scatter" -> "Scatter". The rank plot
  * of an ordination (`kind` "ord") ranks its loadings; of other results,
- * their features.
+ * their features. The curves of one (`ctf()`) are its subjects' trajectories.
  */
 export function plotLabel(type, kind = null) {
   const words = {
-    null: 'Null distribution', rank: kind === 'ord' ? 'Loadings' : 'Ranks', scatter: 'Scatter', ma: 'MA',
+    null: 'Null distribution', rank: kind === 'ord' ? 'Loadings' : 'Ranks', ...(kind === 'ord' ? { curve: 'Trajectories' } : {}), scatter: 'Scatter', ma: 'MA',
     prc: 'Response curves', roc: 'ROC', pr: 'Precision-recall', cv: 'Cross-validation' };
   return words[type] || String(type).charAt(0).toUpperCase() + String(type).slice(1).replace(/_/g, ' ');
 }

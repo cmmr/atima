@@ -85,6 +85,14 @@ param_labels <- c(
   lrt         = "Likelihood ratio tests",
   variability = "Test variability",
   gini_tolerance = "Gini tolerance",
+  level_order  = "Level order",
+  environments = "Pool each source",
+  max_power_iters = "Power iterations",
+  min_sample_count      = "Min sample count",
+  min_feature_count     = "Min feature count",
+  min_feature_frequency = "Min feature freq.",
+  negative_sample_rate  = "Negative samples",
+  var_equal    = "Equal variances",
   n_x         = "Features shown",
   n_y         = "Variables shown" )
 
@@ -98,6 +106,7 @@ control_fn_labels <- list(
   log_ratio_features    = list(n = "Features from each end"),
   hill_extrapolation    = list(q = "Orders (q)"),
   plot_scatter          = list(target = "Arrows"),
+  plot_curve            = list(axes = "Component"),
   rarefaction_curve     = list(q = "Order (q)") )
 
 
@@ -159,6 +168,41 @@ control_fn_slow <- list(
     "200 genera, and a large table can take hours. Leave it at 0, or keep fewer taxa (the Preparation's filter), to be",
     "quicker.")) )
 
+# What a control says under itself, always: what a user must know before
+# choosing, which a tooltip would hide.
+control_fn_hints <- list(
+  alpha_clme = list(statistic = paste(
+    "Keep 'williams'. The likelihood ratio type ('lrt'), CLME's own default, finds trends that are not there in small",
+    "samples: 19% of the time at 24 samples, where 5% is meant. It is here to reproduce a CLME analysis.")) )
+
+# A method's own arguments that are on show, in this order, where the
+# others are under "More options": what the method asks.
+control_fn_main <- list(
+  ctf        = "n_axes",
+  plot_curve = "axes",
+  feast      = "environments",
+  alpha_clme = c("patterns", "nodes", "statistic") )
+
+# Arguments whose type a page can offer better than mieco describes it:
+# the nodes of a pattern are levels of the groups, which mieco says only in
+# words (its type is "string").
+control_fn_as <- list(
+  alpha_clme = list(nodes = list(
+    type = "levels", of = "groups", null = "Automatic",
+    desc = "The level where an umbrella peaks, a valley is lowest or a tree starts; with none, every inner level is tried, and a tree starts at the first.")) )
+
+# Conditions on a control that mieco says only in words (its `note`), in
+# the form of mieco's `when`. `some`: the other argument's values, which may
+# be several, have one of these.
+control_fn_when <- list(
+  alpha_clme = list(nodes = list(list(param = "patterns", some = c("umbrella", "valley", "tree", "tree_decreasing")))) )
+
+# The arguments of a plot that only some methods' results take, where mieco
+# lists them for every method and refuses them when it draws: the biplot
+# scalings, which are of the methods that have singular values.
+control_fn_methods <- list(
+  plot_scatter = list(scaling = c("pca", "rpca", "rpca_phylo", "rda", "cca", "ca")) )
+
 # One function's arguments that no page offers: the number of decimal
 # places of an alpha diversity value is for printing in R.
 control_fn_hidden <- list(
@@ -180,6 +224,8 @@ control_fn_hidden <- list(
 #' method needs them (the browser shows those mieco says are `required`,
 #' `page_resolve()`).
 #'
+#' (`show`: a method's own that is on show all the same, `control_fn_main`.)
+#'
 #' @param params  Controls, named by argument (`offered_params()`).
 #' @param sel     The step's selector, if any.
 #' @param method  Are these a method's own controls (`methods` in the schema)?
@@ -189,12 +235,13 @@ present_params <- function (params, sel = NULL, method = FALSE) {
     p    <- params[[name]]
     when <- when_params(p[['when']])
     # A switch is on show, a method's too: it changes what is tested.
-    main <- identical(name, sel) || isTRUE(p[['wired']]) || isTRUE(p[['switch']]) || (!is.null(sel) && sel %in% when) ||
+    main <- identical(name, sel) || isTRUE(p[['wired']]) || isTRUE(p[['switch']]) || !is.null(p[['show']]) || (!is.null(sel) && sel %in% when) ||
       (!method && (name %in% control_main ||
                    (p[['type']] %in% control_data_types && !name %in% control_more) ||
                    (identical(name, "formula") && !"given" %in% names(params))))
     p[['tier']]  <- if (main) "main" else "more"
-    p[['order']] <- if (identical(name, sel)) 0L else if (main) match(name, control_main, nomatch = length(control_main)) else 100L
+    p[['order']] <- if (identical(name, sel)) 0L else if (!is.null(p[['show']])) as.integer(p[['show']]) else if (main) match(name, control_main, nomatch = length(control_main)) else 100L
+    p[['show']]  <- NULL
     p[['tip']]   <- control_tip(p)
     if (is.list(p[['choices']]))
       p[['choices']] <- lapply(p[['choices']], function (ch)
@@ -214,6 +261,45 @@ present_params <- function (params, sel = NULL, method = FALSE) {
 when_params <- function (when) {
   unlist(lapply(when %||% list(), function (c)
     if (!is.null(c[['any']])) when_params(c[['any']]) else as.character(c[['param']] %||% character(0))))
+}
+
+
+#' What this file's tables add to a function's arguments: a hint, a place on
+#' show, another type and conditions (`control_fn_hints`, `control_fn_main`,
+#' `control_fn_as`, `control_fn_when`).
+#' @param params  mieco's descriptions, by argument.
+#' @noRd
+own_params <- function (params, fn) {
+  if (is.null(fn)) return (params)
+  main <- control_fn_main[[fn]]
+  for (name in names(params)) {
+    p <- params[[name]]
+    p[['hint']] <- control_fn_hints[[fn]][[name]]
+    # After the arguments on show wherever they are.
+    if (name %in% main) p[['show']] <- length(control_main) + match(name, main)
+    for (part in names(control_fn_as[[fn]][[name]])) p[[part]] <- control_fn_as[[fn]][[name]][[part]]
+    if (!is.null(control_fn_when[[fn]][[name]])) p[['when']] <- c(p[['when']], control_fn_when[[fn]][[name]])
+    params[[name]] <- p
+  }
+  params
+}
+
+
+#' mieco's answer about a step's arguments, with those that atima's own
+#' conditions (`control_fn_when`) leave without effect marked so.
+#' @param resolved  From `mieco::mieco_resolve()`.
+#' @param fns       The step's function and the method's.
+#' @param args      The arguments given.
+#' @noRd
+resolve_own_when <- function (resolved, fns, args) {
+  for (fn in unique(fns[!is.na(fns)])) for (name in intersect(names(control_fn_when[[fn]]), names(resolved[['params']]))) {
+    unmet <- Filter(function (c) !any(as.character(unlist(args[[c[['param']]]] %||% resolved[['params']][[c[['param']]]][['default']])) %in% c[['some']]),
+                    control_fn_when[[fn]][[name]])
+    if (length(unmet) == 0) next
+    resolved[['params']][[name]][['active']] <- FALSE
+    resolved[['params']][[name]][['why']]    <- sprintf("Only used when %s has %s.", param_label(unmet[[1]][['param']], fn), words_or(unmet[[1]][['some']]))
+  }
+  resolved
 }
 
 
@@ -245,18 +331,32 @@ control_tip <- function (p) {
   text <- sub("covariate's log2 fold changes", "covariate's effects", text, fixed = TRUE)
   text <- sub(", (a|an|one|any) [^,]*\\b(number|numbers|integer)\\b[^,]*$", "", text, perl = TRUE)
   text <- sub(",? such as [^,]*[(\"'][^,]*$", "", text, perl = TRUE)
+  # An emptied box is the default, not `NULL`.
+  text <- sub(",? or NULL( \\([^()]*\\))? not to [^,;]*$", "", text, perl = TRUE)
   text <- trimws(sub("[,;]$", "", text))
   # "The name of an ordination method" -> "Which ordination method to use";
   # "The name of a DA method, that has ..." -> "Which DA method to use, one
   # that has ...".
   text <- sub("^The name of (a|an) ([^,]+), that (.+)$", "Which \\2 to use, one that \\3", text)
   text <- sub("^The name of (a|an) (.+)$", "Which \\2 to use", text)
-  if (nzchar(text)) text <- paste0(toupper(substr(text, 1, 1)), substring(text, 2), ".")
+  if (nzchar(text)) text <- paste0(toupper(substr(text, 1, 1)), substring(text, 2), if (!grepl("[?!]$", text)) ".")
   if (isTRUE(p[['wired']])) text <- trimws(paste(text, wired_tip(p[['wired_from']])))
   # An argument mieco chooses from the data by default ("auto") says how.
-  if (!is.null(p[['auto']])) text <- trimws(paste(text, "Auto:", sub("[.]?$", ".", gsub("`", "", p[['auto']], fixed = TRUE))))
+  if (!is.null(p[['auto']])) text <- trimws(paste(text, "Auto:", sub("[.]?$", ".", auto_tip(p[['auto']]))))
   if (!is.null(p[['wired_note']])) text <- trimws(paste(text, sub("[.]?$", ".", p[['wired_note']])))
   text
+}
+
+
+#' What mieco says of "auto", without what is for an R caller: the word
+#' itself first ('"auto" uses 5'), that a message says the value (the
+#' control does), and where to read more.
+#' @noRd
+auto_tip <- function (text) {
+  text <- gsub("`", "", text, fixed = TRUE)
+  text <- sub("^\"auto\"( \\(the default\\))? ", "", text)
+  text <- gsub(" ?\\(see [^()]*\\)", "", text)
+  gsub(",? and says (which|so|how many)\\b", "", text)
 }
 
 
@@ -276,7 +376,25 @@ wired_tip <- function (from) {
 
 
 #______________________________________________________________________________
-# Short names of choices
+# Short names of choices, and what is said of some
+
+# What a method is for, where its name alone would mislead: after its long
+# name in the open list, and, in full, under the control while it is chosen
+# (`note`).
+choice_notes <- list(
+  dca = list(
+    says = "for gradient lengths",
+    note = paste(
+      "For the lengths of the gradients (above the figure, and in the table of the axes), which say whether a linear or a",
+      "unimodal method suits the counts. To show the samples, prefer NMDS: detrending can hide a gradient and add shapes of its own.")),
+  phate = list(
+    note = paste(
+      "Made for trajectories: color it by time or another numeric column (Groups, under Plot). The coordinates have no",
+      "units, and are small numbers.")),
+  largevis = list(
+    says = "superseded by UMAP",
+    note = "UMAP has superseded LargeVis, and is usually preferable. Use this to compare with earlier work.") )
+
 
 # The short names of mieco's methods, metrics, tests and transforms, by id,
 # where the rule of `choice_short()` does not give the one people use.
@@ -284,7 +402,7 @@ choice_short_names <- c(
   # Ordination
   capda = "CAP", capscale = "Capscale", dbrda = "db-RDA", diffusion_map = "Diffusion map",
   isomap = "Isomap", mds = "MDS", nmds = "NMDS", pacmap = "PaCMAP", pcoa = "PCoA",
-  tsne = "t-SNE", umap = "UMAP", pca = "PCA", rda = "RDA", rpca = "RPCA", ca = "CA",
+  tsne = "t-SNE", umap = "UMAP", phate = "PHATE", largevis = "LargeVis", dca = "DCA", pca = "PCA", rda = "RDA", rpca = "RPCA", ca = "CA",
   cca = "CCA", lda = "LDA", plsda = "PLS-DA", splsda = "sPLS-DA", dpcoa = "DPCoA",
   oplsda = "OPLS-DA", rpca_phylo = "Phylo-RPCA",
   # Tests of distances
@@ -292,7 +410,7 @@ choice_short_names <- c(
   mirkat = "MiRKAT", mantel = "Mantel", mantel_partial = "Partial Mantel",
   # Tests of alpha diversity, and differential abundance
   alpha_cor = "Correlation", alpha_kruskal = "Kruskal-Wallis", alpha_lm = "Linear model",
-  alpha_ttest = "Welch t-test", alpha_wilcoxon = "Wilcoxon",
+  alpha_ttest = "Welch t-test", alpha_wilcoxon = "Wilcoxon", alpha_clme = "Ordered trend (CLME)",
   ancom = "ANCOM", da_lm = "Linear model", da_ttest = "Welch t-test", da_wilcoxon = "Wilcoxon",
   deseq2_lrt = "DESeq2 LRT", dirmult_lm = "DM linear model", dirmult_ttest = "DM t-test",
   edger_exact = "edgeR exact", edger_lrt = "edgeR LRT", indicator_species = "Indicator species",
@@ -303,7 +421,7 @@ choice_short_names <- c(
   rho_p = "Rho", phi_s = "Phi", vlr = "VLR",
   # Other functions atima chooses among
   dmm = "DMM", enterotype = "Enterotypes", valencia = "VALENCIA", log_ratio = "Log ratio",
-  balance = "Balance", mmuphin = "MMUPHin",
+  balance = "Balance", mmuphin = "MMUPHin", sourcetracker = "SourceTracker", feast = "FEAST",
   # Transforms
   percent = "Percent", clr = "CLR", rclr = "rCLR", log = "Log", chisq = "Chi-square",
   css = "CSS", tmm = "TMM", rle = "RLE", rle_poscounts = "RLE (poscounts)", gmpr = "GMPR",

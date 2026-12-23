@@ -25,17 +25,17 @@ step_of  <- function (schema, name) Filter(function (s) s$name == name, schema$s
 param_of <- function (step, name) Filter(function (p) p$name == name, step$params)[[1]]
 
 
-test_that("the registry lists 41 pages in ten areas, with Ordination built", {
+test_that("the registry lists 42 pages in ten areas, with Ordination built", {
 
   reg <- page_registry()
-  expect_length(reg, 41L)
+  expect_length(reg, 42L)
   expect_identical(unique(vapply(reg, `[[`, "", "area")), names(page_areas))
   expect_length(page_areas, 10L)
 
   # Built pages are those with a chain; every page is built.
   expect_true(all(c("ordination", built_alpha_beta, "da-test") %in% built_pages()))
   expect_identical(built_pages(), names(Filter(function (p) !is.null(p$chain), reg)))
-  expect_length(built_pages(), 41L)
+  expect_length(built_pages(), 42L)
 
   # Every page names the mieco functions it calls, and they exist.
   exported <- getNamespaceExports("mieco")

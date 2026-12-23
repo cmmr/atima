@@ -459,20 +459,79 @@ test_that("the browser reads mieco's conditions as mieco does", {
 
   # mieco's own cases of its conditions (`inst/schema/conditions.json`,
   # from its evaluator), each of the kinds the browser reads (`holds()`);
-  # those about the data are the server's to judge (`/api/page/resolve`).
+  # of those about the data, `ordered` too, from what mieco says of the
+  # data; the others are the server's to judge (`/api/page/resolve`).
   js <- local_js("schema.js")
   js$eval(paste0("const cases = (", read_text(system.file("schema", "conditions.json", package = "mieco")), ").cases;"))
   js$eval("
-    const kinds = ['param', 'is', 'not', 'not_null', 'is_null', 'min', 'max', 'exclusive_min', 'exclusive_max'];
+    const kinds = ['param', 'is', 'not', 'not_null', 'is_null', 'min', 'max', 'exclusive_min', 'exclusive_max', 'ordered'];
     const ours  = c => c.any ? c.any.every(ours) : Object.keys(c).every(k => kinds.includes(k));
     const mine  = cases.filter(x => ours(x.condition));
     const value = x => n => (x.values && Object.prototype.hasOwnProperty.call(x.values, n) ? x.values[n] : null);
-    const wrong = mine.filter(x => holds({ when: [x.condition] }, value(x)) !== x.holds).map(x => x.name);")
+    const wrong = mine.filter(x => holds({ when: [x.condition] }, value(x), x.data) !== x.holds).map(x => x.name);")
 
   expect_gte(js$get("mine.length"), 30L)
   expect_setequal(js$get("[...new Set(mine.flatMap(x => x.condition.any ? ['any'] : Object.keys(x.condition)))]"),
-                  c("param", "is", "not", "not_null", "is_null", "min", "max", "exclusive_min", "exclusive_max", "any"))
+                  c("param", "is", "not", "not_null", "is_null", "min", "max", "exclusive_min", "exclusive_max", "ordered", "any"))
   expect_identical(js$get("wrong"), list())
+  expect_gte(js$get("mine.filter(x => x.condition.ordered).length"), 5L)
+
+  # atima's own `some` (`control_fn_when`): of several values, one of these.
+  expect_true(js$get("condHolds({ param: 'patterns', some: ['umbrella', 'tree'] }, ['increasing', 'tree'])"))
+  expect_true(js$get("condHolds({ param: 'patterns', some: ['umbrella', 'tree'] }, 'tree')"))
+  expect_false(js$get("condHolds({ param: 'patterns', some: ['umbrella', 'tree'] }, ['increasing', 'decreasing'])"))
+  expect_false(js$get("condHolds({ param: 'patterns', some: ['umbrella', 'tree'] }, null)"))
+})
+
+
+test_that("the browser arranges the levels of the column whose order is tested", {
+
+  js <- local_js("schema.js")
+  # The column: the groups, else the model's term, else its first variable.
+  js$eval("const v = o => n => (o[n] === undefined ? null : o[n]);")
+  expect_identical(js$get("orderColumn(v({ groups: 'Dose', formula: '~ Age' }))"), "Dose")
+  expect_identical(js$get("orderColumn(v({ term: 'Dose', formula: '~ Age + Dose' }))"), "Dose")
+  expect_identical(js$get("orderColumn(v({ formula: '~ `Body Site` + Age' }))"), "Body Site")
+  expect_null(js$get("orderColumn(v({}))"))
+
+  # An order kept from another column, or that names other levels, goes; one
+  # of this column stays.
+  js$eval("
+    const biom = { fields: [{ name: 'Dose', class: 'categorical', levels: ['high', 'low', 'none'] }, { name: 'Site', class: 'categorical', levels: ['a', 'b'] }] };
+    const test = { name: 'test', selector: 'test',
+      params: [{ name: 'test', type: 'choice', default: 'clme', choices: [{ id: 'clme' }, { id: 'kw' }] }, { name: 'groups', type: 'samples', default: 'Dose' }],
+      methods: { clme: [{ name: 'level_order', type: 'level_order', of: 'groups' }, { name: 'nodes', type: 'levels', of: 'groups' }], kw: [] } };
+    const kept = values => prune({ steps: [test], plots: [] }, { values: { test: values } }, biom).values.test;")
+  expect_identical(js$get("kept({ level_order: ['none', 'low', 'high'] })"), list(level_order = c("none", "low", "high")))
+  expect_identical(js$get("kept({ test: 'kw', level_order: ['none', 'low', 'high'] })")$level_order, c("none", "low", "high"))
+  expect_null(js$get("kept({ groups: 'Site', level_order: ['none', 'low', 'high'] })")$level_order)
+  expect_null(js$get("kept({ level_order: ['none', 'low'] })")$level_order)
+
+  # The control: buttons and dragging; an order nobody gave asks to be
+  # confirmed, and confirming sends it; several patterns are a list to tick.
+  controls <- read_text(www("js", "controls.js"))
+  expect_match(controls, "onclick: () => emit([...order]) }, 'confirm it')", fixed = TRUE)
+  expect_match(controls, "const unsure = value === UNSET && from === 'sorted';", fixed = TRUE)
+  expect_match(controls, "if (p.vary || (p.max_n !== 1 && Array.isArray(S.defaultOf(p)))) return severalChoices(p, value, emit, id);", fixed = TRUE)
+  expect_match(controls, "if (p.hint) row.more.append(h('p.hint.control-hint', p.hint));", fixed = TRUE)
+  expect_match(controls, "if (choice && choice.note) row.more.append(", fixed = TRUE)
+
+  # What a result says of itself comes first in the line over the figure,
+  # which keeps its height (a note of its own would draw every figure twice).
+  analysis <- read_text(www("js", "pages", "analysis.js"))
+  expect_match(analysis, "fill(aboutText, resultNotes.length ? [h('strong.plot-said'", fixed = TRUE)
+  expect_match(analysis, "((pl.describe_by || {})[plotMethod(pl.step)] || pl.describe)", fixed = TRUE)
+  expect_identical(js$get("[plotLabel('curve', 'ord'), plotLabel('curve', 'alpha_gam')]"), c("Trajectories", "Curve"))
+})
+
+
+test_that("the buttons that choose a table name the part, not the result they all share", {
+  fit <- local_js("table-fit.js")
+  fit$eval("const t = (...titles) => titles.map(title => ({ title }));")
+  expect_identical(fit$get("tableLabels(t('DCA of X: axes', 'DCA of X: scores'))"), c("Axes", "Scores"))
+  expect_identical(fit$get("tableLabels(t('CLME: tests', 'CLME: means', 'Shannon'))"), c("Tests", "Means", "Shannon"))
+  expect_identical(fit$get("tableLabels(t('One: a', 'Two'))"), c("One: a", "Two"))
+  expect_identical(fit$get("tableLabels(t('One: a', 'One: b', 'Two: a', 'Two: b'))"), c("One: a", "One: b", "Two: a", "Two: b"))
 })
 
 

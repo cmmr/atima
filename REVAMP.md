@@ -247,9 +247,9 @@ name.
 | | Shared features | `shared_features()` (Venn, UpSet) | `group` |
 | | Community types | `enterotype()`, `dmm()`, `valencia()` | |
 | | Ternary | `plot_ternary()` | a group of 3 levels |
-| **Alpha diversity** | Compare | `alpha_div()` (37 metrics) + `alpha_test()` (5 tests) | |
+| **Alpha diversity** | Compare | `alpha_div()` (37 metrics) + `alpha_test()` (7 tests) | |
 | | Richness estimates | `hill_extrapolation()`, `hill_standardize()`, `species_accumulation()`, `species_pool()` | counts |
-| **Beta diversity** | Ordination | `beta_div()` (60 metrics) + `dist_ord()` (11) or `count_ord()` (11) | |
+| **Beta diversity** | Ordination | `beta_div()` (60 metrics) + `dist_ord()` (13) or `count_ord()` (12) | |
 | | Distances | `beta_div()` + `plot_heatmap()` | |
 | | Group tests | `dist_test()`: PERMANOVA, PERMDISP, ANOSIM, MRPP, MiRKAT | `group` |
 | | What explains it | `envfit()`, `varpart()`, `varpart_hierarchical()`, `forward_select()`, `bioenv()` | numeric or categorical columns |
@@ -264,6 +264,7 @@ name.
 | **Longitudinal** | Volatility | `volatility()`, `first_differences()`, `first_distances()` | `subject`, `time` |
 | | Feature volatility | `feature_volatility()` | `subject`, `time` |
 | | Response curves | `principal_response_curves()` | `time`, `group` |
+| | Subjects over time ("Compositional tensor factorization (CTF)") | `ctf()` | |
 | | Dysbiosis score | `dysbiosis_score()` (+ `alpha_test()`) | |
 | **Associations** | Network | `feature_assoc()` (9 methods) + `assoc_network()` (a threshold, or RMT's), `assoc_rmt()` | |
 | | Pairs | `assoc_pairs()` | |
@@ -276,12 +277,12 @@ name.
 | | Nestedness | `nodf()`, `nodf_test()` | |
 | | Thresholds ("Threshold indicator taxa (TITAN)") | `titan()` | a numeric column |
 | | Spatial | `geo_dist()`, `moran_i()`, `dbmem()`, `mantel_correlogram()`, `distance_decay()` | coordinates |
-| | Source tracking | `sourcetracker()` | `source` / `sink` |
+| | Source tracking | `sourcetracker()`, `feast()` | `source` (and `sink`, if set) |
 | **Planning** | Power | `alpha_power()`, `permanova_power()`, `composition_power()` | |
 
-41 pages (36 in the first build; Thresholds was added on 2026-12-17, the
+42 pages (36 in the first build; Thresholds was added on 2026-12-17, the
 Dysbiosis score on 2026-12-21, Taxa and variables, Joint ordination and
-Procrustes on 2026-12-22). A project has one table of features. The pages
+Procrustes on 2026-12-22, Subjects over time on 2026-12-23). A project has one table of features. The pages
 that relate two of them borrow the table of a second project, matched by
 sample name (the note of 2026-12-22, "a second project's table"). Left for
 later: `diablo()` and its relatives.
@@ -2632,3 +2633,86 @@ most of the gaps atima had worked around (the list sent to mieco, items
   (`methods` is empty), so the Fit's arrows cannot be left out. Long feature
   names (with a table's name after them) are cut off at the right edge of the
   loadings' rank plot.
+- **2026-12-23, FEAST, CTF, ordered groups (CLME), DCA, PHATE and LargeVis
+  (mieco `feast()`, `ctf()`, `alpha_clme()`, `dca()`, `phate()`,
+  `largevis()`; mieco `48270ed`).** With that mieco and no change here, the
+  whole suite passed: the last four came into their selectors by themselves.
+  What follows is what they needed to be used rightly.
+  (1) **Source tracking** has a second method, FEAST, beside SourceTracker
+  (atima's own selector, as Log ratios'); it opens on SourceTracker, so kept
+  results are what they were. The sources are the samples the `source` role
+  names, as before. The `sink` role, which nothing read, now has an effect:
+  once it is set, only the sources and the sinks it names are analysed
+  (`prep_instead(only = )`, `prep_only()`: `rbiom::subset_samples()` in the
+  worker and the R code); without it every other sample is a sink. `Pool each
+  source` (`environments`) is on: without it every source sample is a source
+  of its own, and slow. How many sources and sinks there are is said above
+  the figure. Roles that leave no sink, no source, or a source called
+  "Unknown" are needs in the page's words (`sources_need()`). The figure's
+  description says that an unknown source like the known ones is
+  underestimated.
+  (2) **Subjects over time** (`tensor-factorization`, Longitudinal; 42 pages
+  now): CTF. Its two columns come from the subject and time roles or from the
+  page's controls, since a state can be a visit or a body site: it needs no
+  role. The rows of its scores are subjects: mieco's column `sample` is called
+  `subject` (`result_frame()`). No contours on its map (they are of samples).
+  **No PERMANOVA of its distances** (`attr(x, "dm")`), which was considered:
+  those are between samples, several of each subject, and `permanova()`
+  shuffles samples, freely or within strata. Groups of subjects would be
+  tested as if every sample were a subject, which finds differences that are
+  not there. It needs permutations of whole subjects in mieco first.
+  (3) **The order of a column's levels** (`R/level-order.R`). mieco says which
+  functions need one (a rule that requires a column to be `ordered`), and
+  every such method gets the control *Level order* by itself: the levels of
+  its groups (or of its model's term), lowest first, to arrange by buttons,
+  keyboard or dragging. It is an argument of atima's, `level_order`; the
+  worker and the R code make the column an ordered factor. rbiom keeps every
+  categorical column as a factor, so mieco cannot tell an order someone gave
+  from the alphabetical one every column starts with; atima does
+  (`level_orders()`): numbers are in numeric order, an order that is not the
+  alphabetical one is the project's (the palette's), and an alphabetical one
+  is flagged, at the control, which has a button to confirm it, and in a
+  warning with the result. The Methods say the order tested. An order that
+  leaves out a level, or names one the column does not have, is a need. The
+  browser's reading of conditions knows `ordered` (mieco's cases).
+  (4) **CLME** in Compare (and wherever `alpha_test()` is): patterns are a
+  list to tick; `nodes`, which mieco describes as text, is a choice of the
+  levels, shown with the patterns that have one (`control_fn_as`,
+  `control_fn_when`, whose condition `some` is atima's: mieco's `is` never
+  holds for several values); under Statistic, always, why to keep Williams'
+  (`control_fn_hints`). On Compare the subject role is its random intercept
+  (`step(random = )`): of this test alone, because the page's linear models
+  never took it from the role, and kept results would change.
+  (5) **DCA** is offered for its gradient lengths: they come first above the
+  figure, with what the rule of thumb makes of them, and the table of the axes
+  comes first (`step(table_by = )`). Its description and a line under the
+  selector say to prefer NMDS for showing samples. The biplot scalings are
+  only offered for the methods mieco takes them for (`control_fn_methods`).
+  (6) **PHATE and LargeVis**: a line under the selector says what each is for
+  (`choice_notes`); in the list LargeVis is "superseded by UMAP". A
+  `perplexity` not below `n_neighbors` is mieco's need, at Neighbors.
+  (7) **For every page.** *Notes* (`R/result-notes.R`): what a result says that
+  its figure does not show, in the browser before the figure's description
+  (the line keeps its height, so that the figure is not drawn twice), in a
+  tool's answer and in the Report. A description may be one method's own
+  (`"test/box@alpha_clme"`). Warnings name controls as needs do. The buttons
+  that choose a table name the part, not the title all of them share. A
+  Report's script reads the file again after a result that reordered a
+  column. A tooltip of an "auto" argument no longer repeats `"auto"` or points
+  to R's help.
+  (8) **A new differential abundance test** in mieco's registry (`rademu()`
+  is being written) needs no change here to run: its selector entry, controls,
+  plots, tables, Methods and R code come from its description. What to look
+  at when it comes: a short name (`choice_short_names`), a `slow` word for a
+  setting that costs time (`control_fn_slow`), and `describe_da`, if its
+  effects are neither fold changes nor log odds ratios.
+  (9) **For mieco** (`48270ed`). `mieco_resolve()` does not catch what the
+  functions refuse when they run: `alpha_clme()`'s `nodes` without a pattern
+  that has them, or that are no levels, and `largevis()`'s `perplexity` not
+  below `n_neighbors`. `nodes` has no `when` and is a `string`, not `levels`.
+  `methods_text()` does not say the order of the levels `alpha_clme()` tested.
+  `plot_scatter()`'s `scaling` lists no `methods`, though it is refused for
+  all but six. "Only 1 of the first 5 eigenvalues are > 0" is for an R caller.
+  The parts listed for one kind of ordination are those of every kind.
+  `sourcetracker()`'s error for a source called "Unknown" has no `arg`.
+  `permanova()` cannot permute whole subjects.

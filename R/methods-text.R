@@ -257,8 +257,12 @@ prep_methods <- function (prep, state, n, def = NULL, override = NULL, rarefy_ca
     out <- c(out, sprintf("%s (%s).", only, count))
   else if (!is.null(out_ctl))
     out <- c(out, sprintf("%s%s.", lower_first_inv(out_ctl), if (kept) paste(", leaving", count) else ""))
-  else if (kept)
+  else if (kept && is.null(prep[['only']]))
     out <- c(out, sprintf("%s were kept.", count))
+  if (!is.null(prep[['only']]))
+    out <- c(out, sprintf("%s: %s, the %s.", if (is.null(only) && is.null(out_ctl)) sprintf("Only %s were analysed", count) else "Of those, only some were analysed",
+      paste(vapply(names(prep[['only']]), function (col) sprintf("those whose %s was %s", col, words_or(sprintf("'%s'", prep[['only']][[col]]))), ""), collapse = " or "),
+      words_and(state_role_labels[def[['prep']][['only']]]) ))
 
   if (!is.null(control) && identical(prep[['controls']], "keep"))
     out <- c(out, sprintf("Negative controls were the samples whose %s was %s.",

@@ -1,5 +1,5 @@
 # The pages of the area "Longitudinal": Volatility, Feature volatility,
-# Response curves and Dysbiosis score, on hmp50 with a made-up subject, day
+# Response curves, Tensor factorization and Dysbiosis score, on hmp50 with a made-up subject, day
 # and arm (`r5_biom_file()`).
 
 test_that("the longitudinal pages need a subject and a time, or a time and groups", {
@@ -116,4 +116,55 @@ test_that("Dysbiosis score: each sample's distance to the control group, and a t
   expect_identical(body$plot$step, "test")
   expect_match(body$code, "(1 | Subject)", fixed = TRUE)
   expect_s3_class(r5_eval_code(op, body$code)$test, "mieco")
+})
+
+
+test_that("Tensor factorization: the subjects as points, and their trajectories", {
+
+  op  <- local_r5_project(roles = list(subject = "Subject", time = "Day", group = list("Arm")))
+  sch <- page_schema_of(op, "tensor-factorization")
+  expect_null(sch$unmet)
+  p   <- stats::setNames(sch$steps[[1]]$params, vapply(sch$steps[[1]]$params, `[[`, "", "name"))
+  expect_setequal(names(p), c("subjects", "states", "n_axes", "max_iters", "max_power_iters", "n_starts", "tol",
+                              "min_sample_count", "min_feature_count", "min_feature_frequency"))
+  expect_identical(c(p$subjects$default, p$states$default), c("Subject", "Day"))
+  expect_identical(vapply(p[c("n_axes", "n_starts")], `[[`, "", "tier"), c(n_axes = "main", n_starts = "more"))
+  expect_identical(c(p$n_axes$min, p$n_axes$max), c(1L, 10L))
+  # What is fitted to an ordination of samples is not offered on one of
+  # subjects, nor the scalings mieco refuses it.
+  plots <- stats::setNames(sch$plots, vapply(sch$plots, `[[`, "", "type"))
+  expect_identical(names(plots), c("scatter", "rank", "curve"))
+  expect_false(any(c("contours", "arrows_rank", "scaling") %in% vapply(plots$scatter$params, `[[`, "", "name")))
+  axes <- Filter(function (q) q$name == "axes", plots$curve$params)[[1]]
+  expect_identical(axes[c("label", "default", "tier")], list(label = "Component", default = 1L, tier = "main"))
+
+  body <- expect_page_works(op, "tensor-factorization")
+  expect_identical(body$plot, list(step = "tensor", type = "scatter"))
+  expect_identical(sub("^.*: ", "", vapply(body$tables, `[[`, "", "title")),
+                   c("scores", "axes", "loadings", "state loadings", "trajectories", "feature trajectories"))
+  # A row of the scores is a subject, and is called one.
+  expect_identical(unlist(body$tables[[1]]$columns), c("subject", "PC1", "PC2", "PC3"))
+  expect_identical(body$tables[[1]]$n_rows, 10L)
+  expect_identical(unlist(body$tables[[5]]$columns)[1:3], c("sample", "subject", "state"))
+  expect_match(body$code, "tensor <- ctf(genera, subjects = \"Subject\", states = \"Day\", data = biom)", fixed = TRUE)
+  expect_true(any(grepl("^Martino", body$methods$references)))
+
+  body <- r5_run(op, "tensor-factorization", list(plot = list(step = "tensor", type = "curve", args = list(axes = 2, groups = "Arm"))))
+  expect_match(body$code, "plot_curve(tensor, axes = 2, groups = \"Arm\", data = biom)", fixed = TRUE)
+  # The two cautions of its help page.
+  expect_match(plot_description("tensor-factorization", "tensor", "curve"), "not in order of importance", fixed = TRUE)
+  expect_match(plot_description("tensor-factorization", "tensor", "scatter"), "not the first component of the trajectories", fixed = TRUE)
+
+  # Its warnings: samples of one subject at one state, and fewer axes.
+  body <- r5_run(op, "tensor-factorization", list(steps = list(tensor = list(subjects = "Arm", n_axes = 5))))
+  expect_match(unlist(body$warnings), "share a subject and state with another sample; their counts are averaged", fixed = TRUE, all = FALSE)
+  expect_match(unlist(body$warnings), "only 1 of the first 5 eigenvalues", fixed = TRUE, all = FALSE)
+
+  need <- r5_run(op, "tensor-factorization", list(steps = list(tensor = list(states = "Subject"))))$needs
+  expect_identical(need[[1]]$param, "states")
+  expect_match(need[[1]]$message, "'Subjects' and 'Time or state' must be different columns.", fixed = TRUE)
+
+  # It needs no role: the controls ask for both columns.
+  r5_set_state(op, list(confirmed = TRUE, roles = json_empty()))
+  expect_identical(vapply(r5_run(op, "tensor-factorization")$needs, `[[`, "", "param"), c("subjects", "states"))
 })
