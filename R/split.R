@@ -446,7 +446,12 @@ split_schema <- function (def, summary, data) {
     steps   = as.list(steps),
     labels  = split_box[c("by", "level", "adjust")],
     help    = "Runs the analysis separately in each level of a column (each body site, say) and draws a panel for each, to compare them at a glance.",
-    level_help = "All the levels side by side, or one level's own result, with every figure it has."),
+    level_help = "All the levels side by side, or one level's own result, with every figure it has.",
+    # For an app (`describe_page`), whose tools' own descriptions are short.
+    request = paste(
+      "In a request, `split`: {\"by\": a column's name, \"adjust\": \"all\" (the default: p-values are corrected over every level) or",
+      "\"level\" (within each), \"level\": one level's name, for its own result with every plot it has}. The steps with a `split` of their",
+      "own run in each level, the others on all the samples; the plots with one can show every level at once.")),
     if (adjust) list(adjust = list(
       default = "all",
       help    = paste("What the correction for testing many times spans.", split_note),

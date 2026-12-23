@@ -470,7 +470,10 @@ test_that("an app is told what can be split, and its split is run and refused as
 
   tools   <- response_json(mcp$rpc("tools/list"))$result$tools
   request <- Find(function (t) t$name == "run_page", tools)$inputSchema$properties$request
-  expect_setequal(names(request$properties$split$properties), c("by", "adjust", "level"))
+  expect_identical(request$properties$split$type, "object")
+  # The tools' descriptions are short; how to ask for one is the page's to say.
+  expect_match(request$description, "`split` ({by, adjust, level}), where describe_page gives `split`", fixed = TRUE)
+  for (part in c("by", "adjust", "level")) expect_match(page$split$request, sprintf("\"%s\":", part), fixed = TRUE)
 
   run <- function (split, ...) mcp$call("run_page", list(project = "hmp50", page = "alpha", request = list(split = split), ...))$structuredContent
   out <- run(by_site)

@@ -97,19 +97,16 @@ mcp_page_tools <- function (project) {
   request <- tool_arg(
     spec        = arg_page_request("page"),
     description = paste(
-      "The page's settings, exactly as the browser sends them: `steps`, an object by step name (as describe_page",
-      "lists the steps), each the values of that step's controls by name, including the method (for example",
+      "The page's settings, as the browser sends them: `steps`, an object by step name (describe_page",
+      "lists them), each the values of that step's controls by name, including the method (for example",
       "{\"dist\": {\"metric\": \"bray\"}, \"ord\": {\"method\": \"pcoa\"}}), or true/false to switch an optional",
-      "step on or off; `plot` ({step, type, args}) to choose one of the result's plots and its controls; and",
-      "`preparation` ({samples, rank, depth, filter}) to use another preparation for this page only; and `second`",
+      "step on or off; `plot` ({step, type, args}) to choose a plot and its controls;",
+      "`preparation` ({samples, rank, depth, filter}), another preparation for this page only; `second`",
       "({project: key}), where describe_page gives `second`: another project you can open, with the same sample names, whose",
-      "saved table is analysed with this one's; and `split` ({by, adjust, level}), where describe_page gives `split`: `by`, a",
-      "metadata column, to run the page's analyses separately in each of its levels and draw a panel for each; `adjust`,",
-      "\"all\" (the default: p-values are corrected over every level) or \"level\" (within each); `level`, one level's name, to",
-      "show that level's own result with every plot it has. Anything left out",
-      "takes the page's default, which comes from the project's roles where it can: {} runs the page as it opens.",
-      "A step of a guided workflow",
-      "gives its request ready made (describe_workflow, start_workflow)." ),
+      "saved table is analysed with this one's; and `split` ({by, adjust, level}), where describe_page gives `split`. Anything left out",
+      "takes the page's default, from the project's roles where it can: {} runs the page as it opens.",
+      "A guided workflow's step",
+      "gives its request ready made (describe_workflow)." ),
     json        = list(
       type       = "object",
       properties = list(
@@ -119,22 +116,14 @@ mcp_page_tools <- function (project) {
         second      = list(
           type       = "object",
           properties = list(project = list(type = "string")) ),
-        split       = list(
-          type       = "object",
-          properties = list(
-            by     = list(type = "string"),
-            adjust = list(type = "string", enum = list("all", "level")),
-            level  = list(type = "string") ),
-          required   = list("by"),
-          additionalProperties = FALSE ) ),
+        split       = list(type = "object") ),
       additionalProperties = FALSE ))
 
   image <- tool_arg(
     spec        = arg_tool_image(optional = TRUE),
     description = sprintf(paste(
-      "The figure's size in pixels. Left out, it is %i pixels wide in the page's own proportions; with one side",
-      "given, the other follows the page's proportions. Without a height, a figure with many panels (`split`) is made",
-      "taller, so that they can be read." ), as.integer(mcp_image_width)),
+      "The figure's size in pixels. Left out, it is %i wide, in the page's proportions; with one side given, the other",
+      "follows. Without a height, a figure of many panels is as tall as they need." ), as.integer(mcp_image_width)),
     json        = list(
       type       = "object",
       properties = list(
@@ -201,10 +190,9 @@ mcp_page_tools <- function (project) {
         "Give one analysis page's settings for a project, exactly as the browser gets them: its steps, each with",
         "its controls (type, choices, default, and which choices the project's data rule out with the page's",
         "default settings, with the reason), the notes on when to use each method (`tier`: recommended or not; `use_when`), the plots the result can",
-        "draw, the preparation the page uses and why, for a page that can relate two projects' tables, `second`: which",
-        "steps take the table of a second project and whether one is required; for a page whose analyses can be split by a",
-        "metadata column, `split`: the columns it can be split by, and in each step which methods can (`split`; a step without",
-        "it always runs on all the samples), as each plot says whether it can show every level at once (its `split`); and, if the project cannot use the page at all, why",
+        "draw, the preparation the page uses and why; `second`, for a page that can relate two projects' tables: which steps",
+        "take the second's, and whether one is required; `split`, for one that can run in each level of a metadata column:",
+        "which columns, and how to ask; and, if the project cannot use the page at all, why",
         "(`unmet`). Defaults already come from the project's roles. Read it before run_page: the controls' names",
         "and values are what run_page's `request` takes." ),
       permission  = "viewer",
