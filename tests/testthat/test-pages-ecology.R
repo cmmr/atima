@@ -394,3 +394,69 @@ test_that("Assembly: iCAMP's processes by phylogenetic bin", {
   body <- r5_run(op, "assembly", utils::modifyList(req, list(plot = list(step = "bins", type = "heatmap", args = list(group = "Stool", n_bins = 5)))))
   expect_match(body$code, "plot_heatmap(bins, group = \"Stool\", n_bins = 5)", fixed = TRUE)
 })
+
+
+test_that("Source tracking by FEAST: pooled sources, the fit, and what stops it in the page's words", {
+
+  roles <- list(source = list(column = "Env", levels = list("Saliva", "Buccal mucosa")))
+  op  <- local_r5_project(roles = roles)
+  on  <- function (...) list(steps = list(st = c(list(method = "feast"), list(...))))
+
+  # One page for both methods; SourceTracker is still where it opens.
+  st  <- page_schema_of(op, "source-tracking")$steps[[1]]
+  sel <- st$params[[1]]
+  expect_identical(vapply(sel$choices, `[[`, "", "short"), c("SourceTracker", "FEAST"))
+  expect_identical(sel$default, "sourcetracker")
+  own <- stats::setNames(st$methods$feast, vapply(st$methods$feast, `[[`, "", "name"))
+  expect_setequal(names(own), c("environments", "depth", "max_iters", "tol", "seed"))
+  expect_true(own$environments$default)
+  expect_identical(vapply(own[c("environments", "depth", "max_iters", "tol")], `[[`, "", "tier"),
+                   c(environments = "main", depth = "main", max_iters = "more", tol = "more"))
+  expect_identical(own$seed$when, list(list(param = "depth", not_null = TRUE)))
+  expect_match(st$slow, "can take minutes", fixed = TRUE)
+
+  body <- expect_page_works(op, "source-tracking", on())
+  expect_identical(body$plot, list(step = "st", type = "bar"))
+  expect_identical(sub("^.*: ", "", vapply(body$tables, `[[`, "", "title")), c("proportions", "fit"))
+  expect_identical(unlist(body$tables[[1]]$columns), c("sample", "Saliva", "Buccal mucosa", "Unknown"))
+  expect_true("converged" %in% unlist(body$tables[[2]]$columns))
+  expect_match(body$code, "<- feast(genera, sources = \"source_group\", environments = TRUE, data = biom)", fixed = TRUE)
+  expect_match(body$methods$text, "FEAST", fixed = TRUE)
+  expect_true(any(grepl("^Shenhav", body$methods$references)))
+  expect_identical(unlist(body$notes), "20 source samples (Buccal mucosa: 10, Saliva: 10) and 30 sinks.")
+  expect_match(plot_description("source-tracking", "st", "bar"), "resembles the known ones is underestimated", fixed = TRUE)
+
+  # Each source sample a source; a fit that did not settle is said.
+  body <- r5_run(op, "source-tracking", on(environments = FALSE, max_iters = 10))
+  expect_identical(length(unlist(body$tables[[1]]$columns)), 22L)
+  expect_match(unlist(body$notes)[2], "The estimates of 30 of 30 sinks had not settled", fixed = TRUE)
+
+  # Sinks shallower than the depth are left out, with mieco's warning; a
+  # source shallower than it is a need at Depth.
+  body <- r5_run(op, "source-tracking", on(depth = 1190))
+  expect_match(unlist(body$warnings), "2 sinks have fewer than 'Depth' (1190) reads", fixed = TRUE, all = FALSE)
+  expect_match(unlist(body$notes), "and 28 sinks", fixed = TRUE)
+  need <- r5_run(op, "source-tracking", on(depth = 2000))$needs[[1]]
+  expect_identical(need[c("param", "label")], list(param = "depth", label = "Depth"))
+  expect_match(need$message, "source samples have fewer than 'Depth' (2000) reads", fixed = TRUE)
+
+  # With the sinks named too, the other samples are left out.
+  r5_set_state(op, list(confirmed = TRUE, roles = c(roles, list(sink = list(column = "Env", levels = list("Sink"))))))
+  body <- expect_page_works(op, "source-tracking", on())
+  expect_identical(body$tables[[1]]$n_rows, 10L)
+  expect_match(body$code, "rbiom::subset_samples(biom,\n          Env %in% c(\"Saliva\", \"Buccal mucosa\", \"Sink\"))", fixed = TRUE)
+  expect_match(body$methods$text, "Only 30 of the 50 samples were analysed: those whose Env was 'Saliva', 'Buccal mucosa' or 'Sink'", fixed = TRUE)
+  expect_match(body$preparation, "source and sink samples only", fixed = TRUE)
+  # Of two columns: a source by one, or a sink by the other.
+  r5_set_state(op, list(confirmed = TRUE, roles = c(roles, list(sink = list(column = "Arm", levels = list("treated"))))))
+  body <- expect_page_works(op, "source-tracking", on())
+  expect_match(body$code, "| Arm %in% \"treated\"", fixed = TRUE)
+
+  # Roles that leave nothing to trace.
+  r5_set_state(op, list(confirmed = TRUE, roles = list(source = list(column = "Sex", levels = list("Female", "Male")))))
+  expect_match(r5_run(op, "source-tracking", on())$needs[[1]]$message, "Every sample analysed is a source, so there is no sink to trace.", fixed = TRUE)
+  step <- page_def("source-tracking")$chain$st
+  expect_match(sources_need(step, list(), data.frame(source_group = c("Unknown", NA)))$message, "called 'Unknown'", fixed = TRUE)
+  expect_match(sources_need(step, list(), data.frame(source_group = c(NA, NA)))$message, "None of the samples analysed is a source", fixed = TRUE)
+  expect_null(sources_need(step, list(), data.frame(source_group = c("a", NA))))
+})

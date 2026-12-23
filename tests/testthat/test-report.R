@@ -584,3 +584,53 @@ test_that("the Report keeps iCAMP, corncob, HAllA and co-inertia as any other re
   files <- zip::zip_list(file.path(op$temp, basename(z$download_url)))$filename
   expect_true(any(grepl("^tables/03-taxa-and-variables-.*members", files)))
 })
+
+
+test_that("the Report keeps CTF, CLME, FEAST and DCA as any other result", {
+
+  op   <- local_r5_project(roles = list(group = list("Body Site"), subject = "Subject", time = "Day",
+                                        source = list(column = "Env", levels = list("Saliva", "Buccal mucosa"))))
+  o    <- list("Mid vagina", "Anterior nares", "Buccal mucosa", "Stool", "Saliva")
+  reqs <- list(
+    alpha                  = list(steps = list(test = list(test = "alpha_clme", n_bootstraps = 50, level_order = o))),
+    `tensor-factorization` = list(plot = list(step = "tensor", type = "curve")),
+    `source-tracking`      = list(steps = list(st = list(method = "feast"))),
+    ordination             = list(steps = list(ord = list(method = "dca"))) )
+  for (page in names(reqs)) {
+    r <- J(op$post("/api/page/run", list(page = page, request = reqs[[page]])))
+    expect_null(r$needs, info = page)
+    J(op$post("/api/report/keep", list(page = page, request = reqs[[page]], visit_id = r$visit_id)))
+  }
+
+  v <- J(op$post("/api/report/view", list()))
+  expect_identical(vapply(v$items, `[[`, "", "page"), names(reqs))
+  for (it in v$items) expect_true(file.exists(file.path(op$temp, basename(it$image_url))), info = it$page)
+  # The order is among the settings, and what the results say of themselves
+  # is with them.
+  expect_match(v$items[[1]]$summary, "in the order Mid vagina, Anterior nares", fixed = TRUE)
+  expect_match(unlist(v$items[[4]]$notes), "^Gradient lengths: ")
+  refs <- unlist(v$methods$references)
+  for (who in c("^Jelsema", "^Martino", "^Shenhav", "^Hill, M")) expect_true(any(grepl(who, refs)), info = who)
+
+  # Another order is another result, not the same one kept again.
+  other <- list(steps = list(test = list(test = "alpha_clme", n_bootstraps = 50, level_order = rev(o))))
+  r <- J(op$post("/api/page/run", list(page = "alpha", request = other)))
+  expect_null(r$kept)
+
+  # What follows a result that put a column in another order starts from the
+  # file again, though its preparation is the same.
+  J(op$post("/api/report/keep", list(page = "alpha", request = other, visit_id = r$visit_id)))
+  code <- strsplit(J(op$post("/api/report/view", list()))$code, "\n")[[1]]
+  expect_identical(sum(grepl("rbiom::read_biom(", code, fixed = TRUE)), 5L)
+  two  <- report_code(rep(list(list(sections = list(head = c("library(mieco)", "", "biom <- read()"), prep = "prep()", body = "a()", alters = TRUE))), 2), c("A", "B"))
+  expect_identical(lengths(regmatches(two, gregexpr("biom <- read()", two, fixed = TRUE))), 2L)
+  same <- report_code(rep(list(list(sections = list(head = c("library(mieco)", "", "biom <- read()"), prep = "prep()", body = "a()", alters = FALSE))), 2), c("A", "B"))
+  expect_identical(lengths(regmatches(same, gregexpr("biom <- read()", same, fixed = TRUE))), 1L)
+
+  for (call in c("alpha_clme(", "ctf(", "feast(", "dca(", "plot_curve(tensor, axes = 1, groups", "ordered = TRUE")) expect_match(v$code, call, fixed = TRUE)
+  env  <- r5_eval_code(op, v$code)
+  expect_true(all(c("test", "tensor", "st", "ord") %in% ls(env)))
+  h    <- J(op$post("/api/report/download", list(format = "html")))
+  html <- paste(readLines(file.path(op$temp, basename(h$download_url)), warn = FALSE), collapse = "\n")
+  expect_match(html, "<p class=\"note\">Gradient lengths: ", fixed = TRUE)
+})

@@ -350,3 +350,68 @@ test_that("a transform a metric refuses is ruled out with mieco's reason, and a 
   expect_identical(x$needs[[1]]$param, "norm")
   expect_match(x$needs[[1]]$message, "Aitchison", fixed = TRUE)
 })
+
+
+test_that("Ordination: DCA is a gradient-length aid", {
+
+  op  <- local_open_project()
+  set_roles(op, list(group = "Body Site"))
+  sch <- page_schema_of(op, "ordination")
+  ord <- Filter(function (s) s$name == "ord", sch$steps)[[1]]
+  sel <- Filter(function (p) p$name == "method", ord$params)[[1]]
+  of  <- function (id) Filter(function (ch) ch$id == id, sel$choices)[[1]]
+  expect_identical(of("dca")[c("short", "says")], list(short = "DCA", says = "for gradient lengths"))
+  expect_match(of("dca")$note, "prefer NMDS", fixed = TRUE)
+  expect_null(of("nmds")$note)
+  # The biplot scalings are of the methods mieco takes them for.
+  scatter <- Filter(function (p) p$type == "scatter" && p$step == "ord", sch$plots)[[1]]
+  scaling <- Filter(function (p) p$name == "scaling", scatter$params)[[1]]
+  expect_setequal(unlist(scaling$methods), c("pca", "rpca", "rpca_phylo", "rda", "cca", "ca"))
+  expect_match(scatter$describe_by$dca, "over 4 SD, use a unimodal method", fixed = TRUE)
+
+  body <- page_run(op, "ordination", list(steps = list(ord = list(method = "dca"))))
+  expect_identical(sub("^.*: ", "", vapply(body$tables, `[[`, "", "title")), c("axes", "scores", "loadings"))
+  expect_true("length" %in% unlist(body$tables[[1]]$columns))
+  expect_match(unlist(body$notes), "^Gradient lengths: DCA1 [0-9.]+ SD and DCA2 [0-9.]+ SD\\. The longest, [0-9.]+ SD, is over 4 SD: .*\\(CCA, CA\\)")
+  expect_match(body$code, "<- dca(biom, n_axes = 2)", fixed = TRUE)
+  # An ordination of another method keeps its one table, and says nothing.
+  body <- page_run(op, "ordination")
+  expect_length(body$tables, 1L)
+  expect_length(body$notes, 0L)
+
+  # The rule of thumb, of the longest axis.
+  expect_match(gradient_note(c(DCA1 = 2.5, DCA2 = 1)), "under 3 SD: .*\\(RDA, PCA\\)")
+  expect_match(gradient_note(c(DCA1 = 3.5, DCA2 = 1)), "between 3 and 4 SD")
+  expect_match(gradient_note(c(DCA1 = NA, DCA2 = 4.2)), "^Gradient lengths: DCA2 4\\.20 SD\\. .* over 4 SD")
+  expect_match(gradient_note(c(DCA1 = 30), 0), "not units of species turnover", fixed = TRUE)
+  expect_identical(gradient_note(c(DCA1 = NA)), character(0))
+})
+
+
+test_that("Ordination: PHATE and LargeVis, their settings and what they warn of", {
+
+  op  <- local_open_project()
+  set_roles(op, list(group = "Body Site"))
+  on  <- function (method, ...) page_run(op, "ordination", list(steps = list(ord = list(method = method, ...))))
+  ord <- Filter(function (s) s$name == "ord", page_schema_of(op, "ordination")$steps)[[1]]
+  own <- function (id) stats::setNames(ord$methods[[id]], vapply(ord$methods[[id]], `[[`, "", "name"))
+  sel <- Filter(function (p) p$name == "method", ord$params)[[1]]
+  expect_match(Filter(function (ch) ch$id == "phate", sel$choices)[[1]]$note, "color it by time or another numeric column", fixed = TRUE)
+  expect_identical(Filter(function (ch) ch$id == "largevis", sel$choices)[[1]]$says, "superseded by UMAP")
+
+  p <- own("phate")
+  expect_false("seed" %in% names(p))
+  expect_identical(c(p$t$default, p$n_neighbors$default), c("auto", "auto"))
+  expect_identical(p$t$label, "Diffusion time")
+  expect_identical(p$n_neighbors$tip, "Which neighbour's distance sets how far each sample's kernel reaches. Auto: uses 5, or n - 2 when that is smaller.")
+
+  body <- on("phate")
+  expect_true(all(c("t", "n_neighbors") %in% vapply(body$auto, `[[`, "", "arg")))
+  body <- on("phate", n_neighbors = 1, decay = 200)
+  expect_match(unlist(body$warnings), "connected components; how far apart they are placed is arbitrary. Increase 'Neighbors'", fixed = TRUE, all = FALSE)
+
+  need <- on("largevis", perplexity = 10, n_neighbors = 8)$needs[[1]]
+  expect_identical(need[c("step", "param", "label")], list(step = "ord", param = "n_neighbors", label = "Neighbors"))
+  expect_match(need$message, "'Neighbors' must be more than 'Perplexity'", fixed = TRUE)
+  expect_match(on("largevis", n_epochs = 50)$code, "<- largevis(dist, n_epochs = 50", fixed = TRUE)
+})

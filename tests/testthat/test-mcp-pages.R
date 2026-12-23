@@ -432,6 +432,49 @@ test_that("iCAMP, corncob, HAllA and co-inertia are tools' pages like the others
 })
 
 
+test_that("CTF, CLME, FEAST, DCA, PHATE and LargeVis are tools' pages like the others", {
+
+  mcp <- local_mcp()
+  run <- function (page, request) mcp$call("run_page", list(project = "hmp50", page = page, request = request))
+
+  # The page asks for the columns no role gives; the demo project has no
+  # subjects, so the sexes stand in for them.
+  needs <- run("tensor-factorization", list())$structuredContent$needs
+  expect_identical(vapply(needs, `[[`, "", "param"), c("subjects", "states"))
+  out <- run("tensor-factorization", list(steps = list(tensor = list(subjects = "Sex", states = "Body Site", n_axes = 2)), plot = list(step = "tensor", type = "curve")))
+  expect_false(out$isError)
+  expect_identical(out$content[[1]]$type, "image")
+  expect_match(out$structuredContent$code, "tensor <- ctf(genera,\n              subjects = \"Sex\",\n              states = \"Body Site\",", fixed = TRUE)
+
+  # The order of the groups is a list of their names.
+  o   <- list("Stool", "Saliva", "Buccal mucosa", "Anterior nares", "Mid vagina")
+  req <- function (...) list(steps = list(test = c(list(test = "alpha_clme", groups = "Body Site", n_bootstraps = 50), list(...))))
+  test <- Filter(function (s) s$name == "test", mcp$call("describe_page", list(project = "hmp50", page = "alpha"))$structuredContent$page$steps)[[1]]
+  p    <- Filter(function (p) p$name == "level_order", test$methods$alpha_clme)[[1]]
+  expect_match(p$desc, "A list of the names of all the column's levels", fixed = TRUE)
+  expect_identical(p$orders$`Body Site`, "sorted")
+  out <- run("alpha", req())$structuredContent
+  expect_match(unlist(out$warnings), "which nobody has confirmed as their order", fixed = TRUE, all = FALSE)
+  out <- run("alpha", req(level_order = o))$structuredContent
+  expect_no_match(paste(unlist(out$warnings), collapse = " "), "nobody has confirmed", fixed = TRUE)
+  expect_match(out$code, "levels = c(\"Stool\", \"Saliva\"", fixed = TRUE)
+  expect_identical(run("alpha", req(level_order = o[1:2]))$structuredContent$needs[[1]]$param, "level_order")
+
+  # What a result says of itself comes with it.
+  out <- run("ordination", list(steps = list(ord = list(method = "dca"))))$structuredContent
+  expect_match(unlist(out$notes), "^Gradient lengths: ")
+  for (method in c("phate", "largevis"))
+    expect_match(run("ordination", list(steps = list(ord = list(method = method))))$structuredContent$code, paste0("<- ", method, "(dist"), fixed = TRUE)
+
+  # FEAST needs the role that names the sources, as SourceTracker does.
+  expect_match(mcp$call("describe_page", list(project = "hmp50", page = "source-tracking"))$structuredContent$page$unmet, "source samples", fixed = TRUE)
+  mcp$call("set_project_state", list(project = "hmp50", state = list(confirmed = TRUE, roles = list(
+    source = list(column = "Body Site", levels = list("Saliva", "Buccal mucosa")) ))))
+  out <- run("source-tracking", list(steps = list(st = list(method = "feast"))))$structuredContent
+  expect_match(unlist(out$notes), "20 source samples (Buccal mucosa: 10, Saliva: 10) and 30 sinks.", fixed = TRUE)
+})
+
+
 test_that("a page run is noted in the caller's working copy, which Save writes into the project", {
 
   mcp <- local_mcp()

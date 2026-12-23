@@ -21,7 +21,15 @@ test_that("every plot of every page has a description, and every description is 
     def   <- page_def(id)
     plots <- plot_schemas(def, wired_defaults(def$wired, state))
     keys  <- vapply(plots, function (p) paste(p$step, p$type, sep = "/"), "")
-    expect_setequal(names(plot_descriptions[[id]]), keys)
+    # (One method's own, by "<step>/<type>@<method>", is of a method that can
+    # draw it.)
+    texts <- names(plot_descriptions[[id]])
+    own   <- grepl("@", texts, fixed = TRUE)
+    expect_setequal(texts[!own], keys)
+    for (key in texts[own]) {
+      p <- plots[[match(sub("@.*$", "", key), keys)]]
+      expect_true(sub("^.*@", "", key) %in% (unlist(p$methods) %||% vapply(step_choices(def$chain[[p$step]]), `[[`, "", "id")), info = paste(id, key))
+    }
 
     # A placeholder names a control of the plot or of a step of the page
     # (or the preparation's rank); brackets are balanced, not nested.
@@ -32,7 +40,7 @@ test_that("every plot of every page has a description, and every description is 
         took <- unlist(lapply(fns[!is.na(fns) & fns %in% names(mieco::mieco_schema())], function (f) vapply(mieco_entry(f)$params, `[[`, "", "name")))
         c(took, paste0(s, ".", took), step_selector(step))
       }))))
-    for (key in keys) {
+    for (key in texts) {
       text <- plot_descriptions[[id]][[key]]
       info <- paste(id, key)
       expect_true(is.character(text) && length(text) == 1 && nchar(text) > 80, info = info)
