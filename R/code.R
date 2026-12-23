@@ -25,7 +25,8 @@
 #'                 `list(result, inputs, args)`, where `inputs` names, by
 #'                 argument, the step each input came from, or `"counts"`
 #'                 for the prepared table, `args` are the arguments atima
-#'                 gave it, and `data` whether it was given the metadata.
+#'                 gave it, and `data` whether it was given the metadata;
+#'                 `level`, the one level of a split result that is shown.
 #' @param plot     `list(fn, step, args, data, columns)`: the plot drawn;
 #'                 `step` is the name of what it draws (`"counts"`, the
 #'                 prepared table); `columns` what it is given from the
@@ -149,6 +150,9 @@ page_code <- function (file, calls, history, steps, plot, made = list(), second 
     p     <- plan[[name]]
     lines <- c(lines, history_lines(p[['own']], p[['input']], name, extra = p[['extra']], width = width))
   }
+  # One level of a split, taken out of the result (`split_views()`).
+  for (name in names(plan)) if (!is.null(level <- steps[[name]][['level']]))
+    lines <- c(lines, sprintf("%s <- split_level(%s, %s)", format(name, width = width), name, r_literal(level)))
   if (length(groups) > 0) lines <- c(lines, if (length(lines) > 0) "",
     vapply(names(groups), function (g) sprintf("%s <- %s", format(g, width = width), groups[[g]]), ""))
   # Arrows fitted to the ordination (`R/arrows.R`): its table, summed to

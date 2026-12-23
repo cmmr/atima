@@ -753,6 +753,11 @@ step_schema <- function (name, step, ctx, wired, call = NULL) {
     methods  = methods )
   out[['title']] <- step[['title']]
   out[['slow']]  <- step[['slow']]
+  # The step whose result some of its defaults are worked out from.
+  out[['defaults_from']] <- step[['defaults_from']][['step']]
+  # The controls only a split has: a drawing step's panels (`R/split.R`).
+  if (draws_itself(step[['fn']]))
+    out[['params']] <- c(out[['params']], unname(present_params(split_controls(split_of(step[['fn']][[1]])[['args']]))))
   # The arguments a second project's table is given as, in place of their
   # controls while one is chosen.
   if (length(step[['second']]) > 0) out[['second']] <- as.list(names(step[['second']]))
@@ -813,6 +818,9 @@ step_params <- function (step, fn, exclude = character(0)) {
   params <- relabel_params(params, step[['labels']])
   for (arg in intersect(names(params), names(step[['tips']]))) params[[arg]][['desc']] <- step[['tips']][[arg]]
   params <- column_params(params, step[['columns']])
+  # What a function adjusts only over the levels of the split it follows.
+  if (!is.null(fn_split(fn)[['follows']]) && !is.null(params[['p_adjust']]))
+    params[['p_adjust']][['when']] <- c(params[['p_adjust']][['when']], list(list(param = "split", not_null = TRUE)))
   # The order of the groups, for a function that tests one.
   if (length(ordered_args(fn)) > 0) params[[level_order_param]] <- level_order_control(fn)
   # The choices that nothing the page gives could satisfy.
@@ -907,7 +915,9 @@ has_returns <- function (fn) {
 #' atima's choice of function, each function's. Each carries `methods`, the
 #' ids of the step's methods whose result it describes (`NULL` for a step
 #' without a selector).
-#' @return A list of mieco `returns` descriptions.
+#' @return A list of mieco `returns` descriptions, each with `split`: how each
+#'         of its plots shows a split result, by type (`split_of()`), which may
+#'         name one that only a split result has.
 #' @noRd
 step_returns <- function (step) {
 
@@ -921,13 +931,13 @@ step_returns <- function (step) {
     mine <- Filter(function (ch) identical(ch[['wrapper']], fn), choices)
     if (!is.null(sel) && length(mine) == 0) next
     if (fn_selected(step) || !returns_method(fn)) {
-      out <- c(out, list(c(mieco_entry(fn)[['returns']], list(methods = if (!is.null(sel)) ids(mine)))))
+      out <- c(out, list(c(mieco_entry(fn)[['returns']], list(methods = if (!is.null(sel)) ids(mine), split = split_of(fn)[['plots']]))))
       next
     }
     fns <- unique(unlist(lapply(Filter(function (ch) has_returns(ch[['fn']]), mine), function (ch) ch[['fn']])))
     if (isTRUE(first[['choice']][['fn']] %in% fns)) fns <- unique(c(first[['choice']][['fn']], fns))
     for (f in fns)
-      out <- c(out, list(c(mieco_entry(f)[['returns']], list(methods = ids(Filter(function (ch) identical(ch[['fn']], f), mine))))))
+      out <- c(out, list(c(mieco_entry(f)[['returns']], list(methods = ids(Filter(function (ch) identical(ch[['fn']], f), mine)), split = split_of(fn, f)[['plots']]))))
     rest <- Filter(function (ch) !has_returns(ch[['fn']]), mine)
     if (length(rest) > 0) out <- c(out, list(c(mieco_entry(fn)[['returns']], list(methods = ids(rest)))))
   }
@@ -978,18 +988,23 @@ plot_schemas <- function (def, wired) {
   plots  <- list()
   every  <- list()   # by step: the ids of its methods
   offers <- list()   # by plot: the methods whose result has it
+  splits <- list()   # by plot: the methods whose split result it can show
   takers <- list()   # by plot and argument: the methods whose result's plot takes it
 
   for (step in def[['draw']]) {
 
     s <- def[['chain']][[step]]
     if (draws_itself(s[['fn']])) {
-      plots[[length(plots) + 1]] <- list(step = step, type = sub("^plot_", "", s[['fn']][[1]]), fn = s[['fn']][[1]], kind = NULL, params = list())
+      type  <- sub("^plot_", "", s[['fn']][[1]])
+      shows <- split_of(s[['fn']][[1]])[['plots']]
+      plots[[length(plots) + 1]] <- c(
+        list(step = step, type = type, fn = s[['fn']][[1]], kind = NULL, params = list()),
+        if (type %in% names(shows)) list(split = list(shows = shows[[type]], describe = split_describe(shows[[type]]))) )
       next
     }
     every[[step]] <- vapply(step_choices(s), function (ch) ch[['id']], character(1))
 
-    for (returns in step_returns(s)) for (type in unlist(returns[['plots']])) {
+    for (returns in step_returns(s)) for (type in union(unlist(returns[['plots']]), names(returns[['split']]))) {
       plot_fn <- paste0("plot_", type)
       kinds   <- mieco_entry(plot_fn)[['kinds']]
       kind    <- intersect(unlist(returns[['kind']]), names(kinds))
@@ -1012,8 +1027,15 @@ plot_schemas <- function (def, wired) {
         params[[arg]][['wired_from']] <- attr(wired, "from")[[arg]]
       }
       params <- present_params(params)
+      # The panels' own controls, where the plot shows a split result
+      # (`R/split.R`); some plots are only a split result's.
+      of     <- kinds[[kind[[1]]]]
+      split  <- if (type %in% names(returns[['split']])) list(
+        shows = returns[['split']][[type]], describe = split_describe(returns[['split']][[type]], of[['split']][['shared_axes']]) )
+      if (!is.null(split)) params <- c(params, present_params(split_controls(of[['split']][['args']], identical(of[['split']][['shared_axes']], "none"))))
       key <- paste(step, type)
-      offers[[key]] <- c(offers[[key]], returns[['methods']])
+      if (type %in% unlist(returns[['plots']])) offers[[key]] <- c(offers[[key]], returns[['methods']])
+      if (!is.null(split)) splits[[key]] <- c(splits[[key]], returns[['methods']])
       for (arg in names(params)) takers[[key]][[arg]] <- c(takers[[key]][[arg]], returns[['methods']])
       have <- vapply(plots, function (p) paste(p[['step']], p[['type']]), character(1))
       if (key %in% have) {
@@ -1035,15 +1057,20 @@ plot_schemas <- function (def, wired) {
           plots[[i]][['params']][[j]] <- one
         }
         plots[[i]][['params']] <- c(plots[[i]][['params']], unname(params[setdiff(names(params), known)]))
+        plots[[i]][['split']]  <- plots[[i]][['split']] %||% split
         next
       }
-      plots[[length(plots) + 1]] <- list(step = step, type = type, fn = plot_fn, kind = kind[[1]], params = unname(params))
+      plots[[length(plots) + 1]] <- c(
+        list(step = step, type = type, fn = plot_fn, kind = kind[[1]], params = unname(params)),
+        if (!is.null(split)) list(split = split),
+        if (isTRUE(of[['split_only']])) list(split_only = TRUE) )
     }
   }
 
   for (i in seq_along(plots)) {
     key  <- paste(plots[[i]][['step']], plots[[i]][['type']])
-    have <- unique(offers[[key]])
+    if (!is.null(plots[[i]][['split']]) && !setequal(splits[[key]], every[[plots[[i]][['step']]]])) plots[[i]][['split']][['methods']] <- as.list(unique(splits[[key]]))
+    have <- unique(if (isTRUE(plots[[i]][['split_only']])) splits[[key]] else offers[[key]])
     if (length(have) == 0) next
     if (!setequal(have, every[[plots[[i]][['step']]]])) plots[[i]][['methods']] <- as.list(have)
     for (j in seq_along(plots[[i]][['params']])) {
@@ -1135,9 +1162,11 @@ page_schema <- function (id, summary, state) {
     preparation_facts = as.list(page_preparation_facts(def, state, sizes = prep_sizes(summary, prep_state))),
     steps       = said_orders(said_switches(unname(lapply(names(def[['chain']]), function (name) c(
       step_schema(name, def[['chain']][[name]], ctx, wired, calls[[name]]),
-      list(unmet = step_unmet(def[['chain']][[name]], state, ctx[['tree']])) ))), data), data),
+      list(unmet = step_unmet(def[['chain']][[name]], state, ctx[['tree']]), split = split_step_schema(def, name)) ))), data), data),
     plots       = said_plot_switches(contours_columns_in(arrows_ranks_in(plots, summary), summary, state)),
     chosen      = chosen,
+    # What the page can be split by, and how (`R/split.R`).
+    split       = split_schema(def, summary, data),
     # Whether a second project's table can, or must, be borrowed
     # (`R/second-project.R`).
     second      = if (!is.null(second)) list(steps = as.list(second[['steps']]), required = second[['required']], help = second_help(second)),
@@ -1533,14 +1562,16 @@ taxonomy_ranks <- function (ranks, rank = ".otu") {
 #'
 #' @param id       The page's id.
 #' @param request  `list(steps = list(<step> = <args> | NULL), plot =
-#'                 list(step, type, args), preparation, second)`. A step's args name its
+#'                 list(step, type, args), preparation, second, split)`. A step's args name its
 #'                 arguments as mieco does, the method among them; an
 #'                 optional step that is `NULL`, `FALSE` or left out is not
 #'                 run, unless the page switches it on when it opens (its
 #'                 `on`) and the request leaves it out. `plot` and `preparation` may be left out: the
 #'                 result's default plot, and the shared preparation.
 #'                 `second` names a second project to borrow the table of
-#'                 (`R/second-project.R`), on a page that takes one.
+#'                 (`R/second-project.R`), on a page that takes one; `split`,
+#'                 a column to run its analyses within each level of
+#'                 (`R/split.R`).
 #' @param summary  The project's summary.
 #' @param state    The project's state in force.
 #' @return `list(steps, needed, plot, preparation, made, chosen)`: for each
@@ -1593,8 +1624,10 @@ check_page_request <- function (id, request, summary, state) {
   for (name in needed)
     if (is.null(out[[name]])) out[[name]] <- check_one(name, list())
 
+  if (length(needs) == 0 && !is.null(none <- split_none_need(x[['split']], out[needed])))
+    needs <- list(need_entry(def, def[['result']], none))
   if (length(needs) > 0)
-    return (list(needs = needs_no_metadata(needs, data), preparation = preparation, made = made))
+    return (list(needs = needs_once(needs_no_metadata(needs, data)), preparation = preparation, made = made))
 
   plot <- tryCatch(
     expr = check_plot(def, out[needed], request[['plot']], wired, data, state),
@@ -1618,6 +1651,7 @@ check_page_request <- function (id, request, summary, state) {
       plot        = plot,
       preparation = preparation,
       second      = x[['second']],
+      split       = x[['split']],
       made        = c(made, order_columns(out[needed])),
       chosen      = chosen ),
     # A rank of atima's choosing gives way to the features themselves where
@@ -1662,7 +1696,7 @@ request_needs_tree <- function (steps) {
 #' The parts of a page request that every check of it reads, the request's
 #' shape checked: the page, the steps' arguments, the preparation, and what
 #' the project's data say (`check_data()`).
-#' @return `list(def, second, steps, preparation, prep_state, ctx, wired,
+#' @return `list(def, second, split, steps, preparation, prep_state, ctx, wired,
 #'         made, plot, data, tree)`.
 #' @noRd
 page_request_setup <- function (id, request, summary, state) {
@@ -1676,7 +1710,7 @@ page_request_setup <- function (id, request, summary, state) {
   if (is.null(request)) request <- list()
   if (!is.list(request) || is.data.frame(request) || (length(request) > 0 && is.null(names(request))))
     stop("must be a set of named parts")
-  unknown <- setdiff(names(request), c("steps", "plot", "preparation", "second"))
+  unknown <- setdiff(names(request), c("steps", "plot", "preparation", "second", "split"))
   if (length(unknown) > 0) stop("has an unknown part '", log_truncate(unknown[[1]], 40L), "'")
 
   # With a second project's table, or where the page needs one, the steps
@@ -1715,10 +1749,15 @@ page_request_setup <- function (id, request, summary, state) {
   if (borrowed) data <- second_data(data)
   wired      <- wired_defaults(def[['wired']], state)
   def        <- same_steps(def, steps, wired)
+  # The steps that the page's split splits, of those that are on.
+  split      <- check_split(def, request[['split']])
+  on         <- Filter(function (name) !is.null(request_step_args(def[['chain']][[name]], name, steps[[name]])), names(def[['chain']]))
+  def        <- split_def(def, split, on)
 
   list(
     def         = def,
     second      = second,
+    split       = split,
     steps       = steps,
     preparation = preparation,
     prep_state  = prep_state,
@@ -1844,7 +1883,10 @@ page_resolve <- function (id, request, summary, state) {
     }
   }
 
-  list(steps = out, plot = plot, needs = needs_no_metadata(needs, x[['data']]))
+  if (length(needs) == 0 && !is.null(none <- split_none_need(x[['split']], calls[intersect(needed, names(calls))])))
+    needs <- list(need_entry(def, def[['result']], none))
+
+  list(steps = out, plot = plot, needs = needs_once(needs_no_metadata(needs, x[['data']])))
 }
 
 
@@ -1889,7 +1931,7 @@ args_over <- function (...) {
 #' @param given  The arguments the user gave.
 #' @return `list(fn, own, sel, id, choice, args, given, shown, order, fixed,
 #'         r_only, stand, derive, resolved, disabled, withhold, wired_here,
-#'         unavailable, dropped)`: the
+#'         unavailable, dropped, split)`: the
 #'         function that runs; the function of the method it runs (`NA` or
 #'         `NULL` where there is none); the selector, the method's id and
 #'         registry row; the arguments without the stand-ins (`stand`) that
@@ -1901,7 +1943,8 @@ args_over <- function (...) {
 #'         choices cannot be used (`step_disabled()`); and why the step's
 #'         own function cannot run the method chosen (`step(unavailable)`);
 #'         and the controls whose value given was not one they offer, left
-#'         out (`unoffered()`).
+#'         out (`unoffered()`); and how the page's split splits it
+#'         (`split_call()`), or `NULL`.
 #' @noRd
 step_call <- function (step, given, wired, data, ctx, state = list()) {
 
@@ -1936,6 +1979,7 @@ step_call <- function (step, given, wired, data, ctx, state = list()) {
     if ((is.list(v) && is.null(names(v))) || (is.character(v) && !any(grepl("~", v, fixed = TRUE))))
       given[arg] <- list(if (length(v) > 0) list(terms = as.character(unlist(v))))
   }
+  if (any(split_params %in% names(given))) stop("is split with the page, not in a step: give the request's `split` (`by`, a column's name)")
   hidden <- intersect(names(given), c(page_hidden, step[['hide']], names(step[['fixed']])))
   if (length(hidden) > 0) stop("`", hidden[[1]], "` is not an argument this page offers")
 
@@ -2029,6 +2073,15 @@ step_call <- function (step, given, wired, data, ctx, state = list()) {
     return (out)
   }
 
+  # The page's split (`R/split.R`): its arguments, as fixed ones; the
+  # controls that only a split gives an effect are left out without it.
+  split <- split_call(step, fn, own)
+  quiet <- split_idle(fn, own, split)
+  fixed <- c(fixed, split[['args']])
+  shown <- c(shown, setdiff(split_arg_names(split[['panel_args']]), quiet))
+  given <- given[setdiff(names(given), quiet)]
+  args  <- args[setdiff(names(args), quiet)]
+
   # Values atima always passes; those from the roles are the project's
   # columns. mieco does not take the arguments only an R caller can give,
   # so those are passed as they are.
@@ -2070,6 +2123,7 @@ step_call <- function (step, given, wired, data, ctx, state = list()) {
   }
 
   resolved <- judge(args)
+  for (arg in intersect(quiet, names(resolved[['params']]))) resolved[['params']][[arg]] <- list(active = FALSE, why = "Only used with Split by.")
 
   # A default that has no effect with the other arguments is left out; but
   # not the groups of a model built from them (`finish_design()`), which
@@ -2081,6 +2135,7 @@ step_call <- function (step, given, wired, data, ctx, state = list()) {
   if (length(drop) > 0) {
     args     <- args[setdiff(names(args), drop)]
     resolved <- judge(args)
+    for (arg in intersect(quiet, names(resolved[['params']]))) resolved[['params']][[arg]] <- list(active = FALSE, why = "Only used with Split by.")
   }
 
   wired_here <- intersect(wired_here, names(args))
@@ -2112,8 +2167,9 @@ step_call <- function (step, given, wired, data, ctx, state = list()) {
     derive   = derive,
     resolved = resolved,
     disabled = disabled,
-    withhold = withhold,
+    withhold = union(withhold, split_only_data(own, split)),
     wired_here = wired_here,
+    split    = split,
     unavailable = if (!is.null(method) && is.function(step[['unavailable']])) step[['unavailable']](method[['choice']]) )
 }
 
@@ -2127,7 +2183,7 @@ step_call <- function (step, given, wired, data, ctx, state = list()) {
 #' does not show is a malformed request, and is an error; so is a method
 #' that the step's own function cannot run (`step(unavailable)`).
 #'
-#' @return `list(fn, own, args, derive, withhold, order, wired_here)`: the function that runs,
+#' @return `list(fn, own, args, derive, withhold, order, wired_here, split)`: the function that runs,
 #'         the function of the method it runs (`NA` or `NULL` where there is
 #'         none), the arguments as mieco reads them, the arguments whose
 #'         default the worker works out from another step's result
@@ -2156,7 +2212,8 @@ check_step <- function (step, given, wired, data, ctx, state = list()) {
     derive   = call[['derive']],
     withhold = call[['withhold']],
     order    = call[['order']],
-    wired_here = call[['wired_here']] )
+    wired_here = call[['wired_here']],
+    split    = call[['split']] )
 }
 
 
@@ -2296,6 +2353,18 @@ check_plot <- function (def, steps, plot, wired, data, state = list(), judged = 
 
   returns <- checked_returns(def[['chain']][[step]], steps[[step]])
   types   <- unlist(returns[['plots']])
+  # Every level of a split at once: the figures that can show it, which take
+  # the panels' arguments too (`R/split.R`).
+  levels  <- split_shown(steps[[step]])
+  if (levels) {
+    plain <- types
+    types <- names(steps[[step]][['split']][['plots']])
+    need  <- split_plot_need(plot[['type']], types, plain, unlist(returns[['kind']]))
+    if (!is.null(need)) {
+      if (judged) return (list(step = step, type = plot[['type']] %||% plain[[1]], needs = list(need)))
+      stop(needs_condition(list(need)))
+    }
+  }
   type    <- plot[['type']] %||% types[[1]]
   chosen  <- !is.null(plot[['type']])
   note    <- NULL
@@ -2304,7 +2373,7 @@ check_plot <- function (def, steps, plot, wired, data, state = list(), judged = 
 
   # A plot that another method's result has, but not this one's: this
   # result's first plot.
-  others <- unlist(lapply(step_returns(def[['chain']][[step]]), function (r) unlist(r[['plots']])))
+  others <- unlist(lapply(step_returns(def[['chain']][[step]]), function (r) c(unlist(r[['plots']]), names(r[['split']]))))
   if (!is_one_of(type, types) && is_one_of(type, others)) {
     note   <- sprintf("This result has no %s plot, so it is drawn as %s.", type, types[[1]])
     type   <- types[[1]]
@@ -2316,7 +2385,9 @@ check_plot <- function (def, steps, plot, wired, data, state = list(), judged = 
   plot_fn <- paste0("plot_", type)
   kinds   <- mieco_entry(plot_fn)[['kinds']]
   kind    <- intersect(unlist(returns[['kind']]), names(kinds))[[1]]
-  offered <- names(offered_params(kinds[[kind]][['args']]))
+  offered <- c(names(offered_params(kinds[[kind]][['args']])), if (levels) split_arg_names(kinds[[kind]][['split']][['args']]))
+  # mieco knows a split result by its last kind.
+  as_kind <- if (levels) c(kind, "split") else kind
 
   # Arguments the plots of other methods' results take, but not this one.
   shown <- unlist(lapply(Filter(function (p) p[['step']] == step && p[['type']] == type, plot_schemas(def, wired)),
@@ -2360,12 +2431,12 @@ check_plot <- function (def, steps, plot, wired, data, state = list(), judged = 
 
   # A default that has no effect with the other arguments is left out, as
   # for a step (`step_call()`).
-  labels   <- mieco_labels(plot_fn, params = kinds[[kind]][['args']])
-  resolved <- mieco_resolve(plot_fn, args, data, kind, labels = labels)
+  labels   <- mieco_labels(plot_fn, params = c(kinds[[kind]][['args']], if (levels) kinds[[kind]][['split']][['args']]))
+  resolved <- mieco_resolve(plot_fn, args, data, as_kind, labels = labels)
   idle     <- intersect(defaulted, names(Filter(function (p) isFALSE(p[['active']]), resolved[['params']])))
   if (length(idle) > 0) {
     args     <- args[setdiff(names(args), idle)]
-    resolved <- mieco_resolve(plot_fn, args, data, kind, labels = labels)
+    resolved <- mieco_resolve(plot_fn, args, data, as_kind, labels = labels)
   }
 
   # Each problem is a need; one with an argument the page does not offer
@@ -2500,6 +2571,8 @@ check_image <- function (args) {
     out[[key]] <- as.numeric(v)
   }
 
+  if (!isTRUE(out[['grow']]) && !isFALSE(out[['grow']])) stop("has an image setting 'grow' that is not true or false")
+
   if (any(c(out[['width']], out[['height']]) < image_pixels[[1]] | c(out[['width']], out[['height']]) > image_pixels[[2]]))
     stop("asks for an image that is not between ", image_pixels[[1]], " and ", image_pixels[[2]], " pixels on each side")
   # A ratio of 600 / 96 is a 600 dpi download.
@@ -2518,7 +2591,9 @@ image_formats  <- c("png", "svg", "pdf", "tiff")
 zip_formats    <- c("png", "svg", "pdf")
 # `zoom`: the text's size, the device's dots per inch over 96 (2 doubles
 # it against the same pixels: the plot is drawn at half the inches).
-image_defaults <- list(format = "png", width = 720, height = 576, ratio = 1, zoom = 1)
+# `grow`: may the figure be made taller than asked, for the panels of a
+# split to be read (`split_grow()`)?
+image_defaults <- list(format = "png", width = 720, height = 576, ratio = 1, zoom = 1, grow = FALSE)
 image_pixels   <- c(150, 4000)
 # The most pixels a PNG or TIFF may have: 7,000 by 7,000 or so.
 image_max_pixels <- 50e6

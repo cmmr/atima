@@ -150,7 +150,9 @@ report_make <- function (ctx, file, out_dir, item, code_file, full = FALSE, form
       res <- work_page(ctx, file, out_dir, item[['page']], item[['request']], state, image, checked = FALSE, code_file = code_file, full = full, second = item[['second']])
       if (!is.null(res[['needs']])) list(error = paste(vapply(res[['needs']], `[[`, "", "message"), collapse = " "))
       # A report says what the preparation left out with each result.
-      else c(res[setdiff(names(res), c("warnings", "prep_warnings"))], list(warnings = c(res[['prep_warnings']], res[['warnings']])))
+      # And what separate tests of the levels of a split do not say.
+      else c(res[setdiff(names(res), c("warnings", "prep_warnings", "notes"))],
+             list(warnings = c(res[['prep_warnings']], res[['warnings']]), notes = c(res[['notes']], res[['split']][['note']])))
     },
     error = function (e) list(error = plain_message(e)) )
 }

@@ -19,7 +19,8 @@ test_that("every plot of every page has a description, and every description is 
 
   for (id in built_pages()) {
     def   <- page_def(id)
-    plots <- plot_schemas(def, wired_defaults(def$wired, state))
+    # (A plot that only a split result has is described by its split.)
+    plots <- Filter(function (p) !isTRUE(p$split_only), plot_schemas(def, wired_defaults(def$wired, state)))
     keys  <- vapply(plots, function (p) paste(p$step, p$type, sep = "/"), "")
     # (One method's own, by "<step>/<type>@<method>", is of a method that can
     # draw it.)

@@ -78,7 +78,11 @@ visit_settings <- function (page, request, state) {
   # The second project by its number alone: who may see this project may
   # not be able to see that one (`R/second-project.R`).
   second   <- request[['second']][['project']]
-  settings <- c(list(page = page, steps = steps, preparation = prep), if (!is.null(second)) list(second = second))
+  # The one level of a split that is shown; the split itself is among the
+  # steps' arguments.
+  split    <- request[['split']]
+  settings <- c(list(page = page, steps = steps, preparation = prep), if (!is.null(second)) list(second = second),
+                if (!is.null(split[['level']])) list(split = split[c("by", "level")]))
 
   summary <- vapply(names(steps), FUN.VALUE = "", function (name) {
     s <- steps[[name]]
@@ -89,7 +93,8 @@ visit_settings <- function (page, request, state) {
   list(
     key      = hash_key("visit", settings),
     settings = settings_json(settings),
-    summary  = log_truncate(paste(c(if (!is.null(second)) "With the table of a second project", summary), collapse = "; "), 1000L) )
+    summary  = log_truncate(paste(c(if (!is.null(second)) "With the table of a second project",
+      if (!is.null(split[['level']])) sprintf("The level '%s' of '%s'", split[['level']], split[['by']]), summary), collapse = "; "), 1000L) )
 }
 
 

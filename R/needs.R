@@ -85,7 +85,7 @@ need_labelled <- function (def, name, msg, fns = NULL) {
     msg   <- gsub(tick, sprintf("'%s'", if (is.list(label)) label[['label']] else label), msg, fixed = TRUE)
     break
   }
-  msg
+  gsub("`split`", sprintf("'%s'", split_box[['by']]), msg, fixed = TRUE)
 }
 
 
@@ -105,6 +105,9 @@ need_entry <- function (def, name, need) {
 
   step  <- def[['chain']][[name]]
   param <- need[['param']]
+  # A need about the page's split is of its own box (`R/split.R`).
+  if (isTRUE(param %in% c(split_params, "level")))
+    return (split_need_entry(need, need_labelled(def, name, need[['message']], need[['fns']])))
   # The control's label is the one of the function that has it: the
   # method's own (MaAsLin 2's `norm` is its "Normalization").
   fn    <- Find(function (f) is_scalar_character(f) && !is.na(f), rev(need[['fns']]))

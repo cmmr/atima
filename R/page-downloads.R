@@ -141,7 +141,7 @@ work_page_download <- function (ctx, file, out_dir, page, request, state, image,
     }
     write_text(methods_plain(res[['methods']]), file.path(dir, "methods.txt"))
     write_text(res[['code']], file.path(dir, paste0(base, ".R")))
-    write_text(page_readme(def, project, res, image, versions, frames, base), file.path(dir, "README.txt"))
+    write_text(page_readme(def, project, res, res[['image']], versions, frames, base), file.path(dir, "README.txt"))
   }
 
   name <- paste0(tag, "-", base, if (what == "zip") "" else "-tables", ".zip")

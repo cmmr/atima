@@ -58,7 +58,7 @@ api_report_keep <- function (REQ, page, request, image = check_image(list()), vi
     stats::setNames(list(owner[['id']]), owner[['col']]),
     list(position = as.integer(pos), page = page, settings_key = visit[['key']],
     summary = visit[['summary']], request = settings_json(attr(request, "sent") %||% list()),
-    image = settings_json(image[c("width", "height", "ratio")]), state = session[['state']] %||% "{}",
+    image = settings_json(image[c("width", "height", "ratio", if (isTRUE(image[['grow']])) "grow")]), state = session[['state']] %||% "{}",
     user_id = user_id, who = as.character(session[['full_name']] %||% ""),
     workflow = workflow, workflow_step = workflow_step,
     made_from = if (!is.null(summary)) kept_fingerprint(DB, session[['bf_id']], session[['state']], summary[['detected']], opened[['second']][['print']]) )))

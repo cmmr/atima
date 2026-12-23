@@ -69,8 +69,10 @@ tool_image <- function (image, page) {
   aspect <- page_def(page)[['aspect']] %||% 1.25
   width  <- image[['width']]  %||% if (!is.null(image[['height']])) round(image[['height']] * aspect) else mcp_image_width
   height <- image[['height']] %||% round(width / aspect)
+  # Without a height of the caller's, the panels of a split may need more.
+  grow   <- is.null(image[['height']])
   tryCatch(
-    expr  = check_image(list(format = "png", width = width, height = height, ratio = 1)),
+    expr  = check_image(list(format = "png", width = width, height = height, ratio = 1, grow = grow)),
     error = function (e) stop_arg("image", e) )
 }
 
@@ -101,7 +103,10 @@ mcp_page_tools <- function (project) {
       "step on or off; `plot` ({step, type, args}) to choose one of the result's plots and its controls; and",
       "`preparation` ({samples, rank, depth, filter}) to use another preparation for this page only; and `second`",
       "({project: key}), where describe_page gives `second`: another project you can open, with the same sample names, whose",
-      "saved table is analysed with this one's. Anything left out",
+      "saved table is analysed with this one's; and `split` ({by, adjust, level}), where describe_page gives `split`: `by`, a",
+      "metadata column, to run the page's analyses separately in each of its levels and draw a panel for each; `adjust`,",
+      "\"all\" (the default: p-values are corrected over every level) or \"level\" (within each); `level`, one level's name, to",
+      "show that level's own result with every plot it has. Anything left out",
       "takes the page's default, which comes from the project's roles where it can: {} runs the page as it opens.",
       "A step of a guided workflow",
       "gives its request ready made (describe_workflow, start_workflow)." ),
@@ -113,14 +118,23 @@ mcp_page_tools <- function (project) {
         preparation = list(type = "object"),
         second      = list(
           type       = "object",
-          properties = list(project = list(type = "string")) ) ),
+          properties = list(project = list(type = "string")) ),
+        split       = list(
+          type       = "object",
+          properties = list(
+            by     = list(type = "string"),
+            adjust = list(type = "string", enum = list("all", "level")),
+            level  = list(type = "string") ),
+          required   = list("by"),
+          additionalProperties = FALSE ) ),
       additionalProperties = FALSE ))
 
   image <- tool_arg(
     spec        = arg_tool_image(optional = TRUE),
     description = sprintf(paste(
       "The figure's size in pixels. Left out, it is %i pixels wide in the page's own proportions; with one side",
-      "given, the other follows the page's proportions." ), as.integer(mcp_image_width)),
+      "given, the other follows the page's proportions. Without a height, a figure with many panels (`split`) is made",
+      "taller, so that they can be read." ), as.integer(mcp_image_width)),
     json        = list(
       type       = "object",
       properties = list(
@@ -188,7 +202,9 @@ mcp_page_tools <- function (project) {
         "its controls (type, choices, default, and which choices the project's data rule out with the page's",
         "default settings, with the reason), the notes on when to use each method (`tier`: recommended or not; `use_when`), the plots the result can",
         "draw, the preparation the page uses and why, for a page that can relate two projects' tables, `second`: which",
-        "steps take the table of a second project and whether one is required; and, if the project cannot use the page at all, why",
+        "steps take the table of a second project and whether one is required; for a page whose analyses can be split by a",
+        "metadata column, `split`: the columns it can be split by, and in each step which methods can (`split`; a step without",
+        "it always runs on all the samples), as each plot says whether it can show every level at once (its `split`); and, if the project cannot use the page at all, why",
         "(`unmet`). Defaults already come from the project's roles. Read it before run_page: the controls' names",
         "and values are what run_page's `request` takes." ),
       permission  = "viewer",
@@ -570,6 +586,7 @@ tool_run_page <- function (REQ, project, page, request, image = NULL, workflow =
           label       = page_def(page)[['label']],
           preparation = out[['preparation']],
           second      = second_for_tool(REQ, out[['second']]),
+          split       = out[['split']],
           plot        = out[['plot']],
           plots       = out[['plots']],
           image_url   = out[['image_url']],
