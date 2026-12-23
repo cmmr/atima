@@ -31,6 +31,11 @@ download format, for one) when you come back.
 ![A figure set to a size by hand, with the size bar under it and the download menu open.](images/figure-tools.jpg)
 
 
+A figure with a panel for each level of a column
+([Split by](analysis-sections.html#the-same-analysis-in-each-body-site-sex-or-time-point))
+is made taller than the box when it has many panels, so that each can be
+read, and the box scrolls. A size you set is kept as it is.
+
 ## Downloading a figure
 
 The download button above the figure downloads it at once, at the size

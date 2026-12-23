@@ -280,6 +280,13 @@ name.
 | | Source tracking | `sourcetracker()`, `feast()` | `source` (and `sink`, if set) |
 | **Planning** | Power | `alpha_power()`, `permanova_power()`, `composition_power()` | |
 
+**Split by** (the note of 2026-12-23, "Split by"): a page has the control
+where mieco's schema says that one of its functions takes `split`. At mieco
+`a5f9495`: Compare, Ordination, What explains it, Stacked bars, Core features
+(its test) and the Dysbiosis score (its test). From mieco `0739d34`, with no
+change here: Group tests, Matrix correlation, the Distance test of Ordination,
+Subjects over time (its test) and Differential abundance > Test.
+
 42 pages (36 in the first build; Thresholds was added on 2026-12-17, the
 Dysbiosis score on 2026-12-21, Taxa and variables, Joint ordination and
 Procrustes on 2026-12-22, Subjects over time on 2026-12-23). A project has one table of features. The pages
@@ -2780,3 +2787,82 @@ most of the gaps atima had worked around (the list sent to mieco, items
   differentially abundant" (the volcano is empty). The warning that null fits
   did not converge says "see the `converged` attribute". The "observed" label
   of `plot_null()` prints over the subtitle when the line is at the left edge.
+- **2026-12-23, Split by (mieco `a5f9495`).** A page's analyses run within each
+  level of a metadata column and drawn as a panel for each: "a visualization
+  feature, to enable a user to visually skim a collection of related plots to
+  identify different trends among them" (Daniel). mieco's `split`
+  (`?mieco_split`, its `plans/facets.md`); atima's side is `R/split.R`.
+  Before any change, five expectations in four tests failed with that
+  mieco: the R code of an unsplit ordination said `data = biom`, which only
+  a split needs (`split_only_data()` keeps it back).
+  (1) **One control for the page**, not one for each step: a box "Split"
+  above the steps, "Split by" with "None" as its default. The question a
+  split asks ("the same, in each body site") is of the whole page: an
+  ordination and its test split by different columns would be one figure and
+  another study's table, and the user would set the same column twice. It is no
+  role: roles set defaults on every page quietly, and a split changes what the
+  page asks. It is the part `split` of a request, `{by, adjust, level}`; `f` in
+  the address and in a workflow's progress. Without it a page, its request, its
+  cache keys and its Report entries are what they were.
+  (2) **mieco's schema decides everything.** A step is split when its function,
+  and the method it runs, has `split` in `mieco_schema()`; one that `follows`
+  (`envfit()`) is when its input is. A figure is offered for a split when the
+  function's `split$plots` names it, and one that only a split has
+  (`split_only`) only then; its panels' arguments are `split$args`. So a function
+  that gains `split` is split here with no change, tried with mieco `0739d34`
+  (the distance tests and differential abundance): Group tests opens on its new
+  chart of the levels, Test on volcano panels. Not split: a step whose result
+  another takes without following it, or works its defaults out from (the
+  ranking behind Log ratios). A result with a figure that is not split is
+  said to be of all the samples.
+  (3) **What is refused, and where.** The arguments of the split are among
+  the step's fixed ones (`split_call()`), so mieco judges them with the rest:
+  the groups' column, or the subjects', is a need at Split by, before any
+  worker starts; more than one level for two samples, or no level that can be
+  tested, is one after. A figure asked for that cannot show every level (a
+  bookmark's, an app's) is a need that names the figures that can.
+  (4) **"Show": all the levels, or one**, whose own result
+  (`split_level()`) has every figure, loadings and forests too. It is in the
+  same box, because it changes the tables and the Methods as well as the
+  figure. "Levels shown" (`panels`), in the figure's own controls, only
+  picks panels.
+  (5) **The adjustment** ("P-values adjusted: across all levels, within each
+  level") is shown when a split step has p-values, with a line on what the
+  choice means. That separate tests do not compare the levels is said in
+  its tooltip, at the end of the figure's description, in a tool's answer and in the
+  Report. Only "within each level" is passed on: a few methods cannot adjust
+  over the levels, and refuse to be told to.
+  (6) **The figure's size.** The browser sends its box's size with `grow`, and
+  the worker, which knows how many panels there are, makes the figure as
+  tall as they need (`split_grow()`, `split_panel`): 235 by 215 pixels
+  for a panel that shares its axes, 230 by 255 for one with its own. The
+  answer has the size made; the box scrolls, and always keeps room for its
+  scroll bar while a page is split, so that the figure is not drawn again
+  for it. A size set by hand is kept (and one larger than
+  the box scrolls again: the box of a figure that had been drawn cut it off).
+  Downloads, the Report (which stores
+  `grow`) and a tool's image without a height are made the same way.
+  (7) **Models made from the roles.** Split by body site, each subject has one
+  sample in each level: the random intercept that `finish_design()` makes of
+  the subject role cannot be fitted, and every level failed. The worker, which
+  has the samples, then runs the step without it, and the box says so
+  (`split_subjects()`). A split column among the covariates of the roles is
+  not adjusted for (`split_wired()`).
+  (8) **Tables** are mieco's: the split column first, `reason` last; a table
+  "Levels of <column>" after them (mieco's part `levels`) says how many samples
+  each has and why one was not analysed. The table of Stacked bars has a column
+  per sample, and does not say its level.
+  (9) **Guided workflows** are as they were. A split would fit after the main
+  comparison of *compare-groups*, as an optional question ("Is there a column,
+  such as body site, to look at separately?") whose answer is the `split` of
+  its alpha, ordination and composition steps; and in *repeated-measures*, by time.
+  (10) **For mieco** (`a5f9495`, `0739d34`). A level's reason names arguments
+  ("x must have at least two samples", "groups must have", "dm must
+  have"). `mieco_resolve()` does not find a split with more than one level
+  for two samples, which only the run does. `p_adjust` of a function that
+  follows a split has no condition, only a note. The value of
+  `plot_composition()` has each sample's level but no table with it, and its
+  `split` no `shared_axes`. LEfSe, ANCOM and the like have no figure of a split
+  at all, so their page has a message in place of the tables too, until one
+  level is chosen. New descriptions to write when `0739d34` or later is taken:
+  the distance tests' "dotchart" has only the general sentence on splits.

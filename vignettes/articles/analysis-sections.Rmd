@@ -113,3 +113,34 @@ sizes in your data.
 A page your project cannot use yet is greyed in the sidebar; hover over
 it to see what it needs (a tree, a role such as Subject or Time, or
 counts rather than relative abundances).
+
+## The same analysis in each body site, sex or time point
+
+Pages whose analysis can be split have a box **Split** at the top of their
+controls: among them Compare, Ordination, What explains it, Stacked bars,
+and the tests of Core features and of the Dysbiosis score. Choose a column
+under **Split by**, such as the body site, and the analysis is run on the
+samples of each of its levels by themselves. The figure has a panel for
+each level, so that you can skim them for different trends, and the tables
+have the level in their first column. A level that cannot be analysed, with
+too few samples or only one of the groups, has a panel too, which says why.
+
+- **Show** takes one level out: its own result, with every figure it has.
+  Some figures, such as an ordination's loadings, are of one level at a
+  time.
+- **P-values adjusted** says what the correction for testing many times
+  spans: every level together (the default), or each level by itself, as if
+  each were a study of its own.
+- **Levels shown**, among the figure's own controls, picks the panels. Twelve
+  are drawn at most, unless you ask for more. A figure with many panels is
+  taller than its box, which then scrolls; a size you set yourself is kept.
+
+An ordination's panels have axes of their own: compare how well the groups
+separate, not where the samples lie. And tests of each level do not compare
+the levels. A p-value that is small in the gut and not in the mouth does not
+show that the two differ: for that, choose the linear model under Test and
+give it the interaction, `~ Diet * Site`, without a split.
+
+The column must be one that the analysis does not use otherwise: not its
+groups, nor its subjects. To compare the samples within each subject or
+batch in one test of all of them, that is **Block by**, not a split.
