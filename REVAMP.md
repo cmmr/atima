@@ -2421,7 +2421,7 @@ most of the gaps atima had worked around (the list sent to mieco, items
   (which threshold applies to which is mieco's `when`), its other settings
   under More options, `taxa_dm` hidden. Bars first, the heat map of one
   group's bins (`group`, chosen from the groups the result has:
-  `choices_in_part`, as mieco gives the argument no `choices_in`); all five
+  mieco's `choices_in` and `choices_part` since 2026-12-23); all five
   parts as tables. `slow` says how its time grows and what makes it
   quicker.
   (2) **corncob** came with mieco's registry as a method of Test, Log
@@ -2438,14 +2438,14 @@ most of the gaps atima had worked around (the list sent to mieco, items
   say so, and the volcano's description and the Covariate control's tooltip
   no longer speak of fold changes only. mieco's two sentences about tests
   of variability that were not or cannot be made are said in the page's
-  words (`need_words`).
+  words (*since 2026-12-23 they are mieco's own, with the controls' labels*).
   (3) **Taxa and variables** (`variables`, Associations; 39 pages now): the
   features against the samples' numeric metadata columns, the one second
   table a project has. Correlations (`cross_assoc()`, which no page had),
   Blocks (HAllA; optional) and Co-inertia (optional). Blocks and
   co-inertia take the Correlations' variables until they are given their
   own (`from`, `shared_columns()`); none at all, or a column that is not
-  numeric, is a need (`column_needs()`). No role gives the variables: a
+  numeric, is a need (mieco's to say since 2026-12-23). No role gives the variables: a
   choice on a page is offered to its role, and the covariates are what the
   models of differential abundance adjust for. HAllA finding no block is a
   result, drawn as mieco draws it, with a note of what to try. Co-inertia
@@ -2459,7 +2459,8 @@ most of the gaps atima had worked around (the list sent to mieco, items
   the function takes them (`cross_assoc()`, `halla()`), or, with `frame =
   TRUE`, the data frame the worker makes of them (`coinertia()`, which has
   no `data`), written `y = biom$metadata[c("Age", "BMI")]` in the R code.
-  mieco judges the call with the table as supplied. The prepared table is
+  mieco judges the call with the table as supplied. *Gone on 2026-12-23:
+  mieco takes `y` as columns in all three.* The prepared table is
   given to the argument mieco describes as the counts when it is not called
   `counts` (`counts_arg()`: `x`).
   (5) **Not built: several tables of features in one project** (a second
@@ -2546,8 +2547,9 @@ most of the gaps atima had worked around (the list sent to mieco, items
   something changed.
   (7) **The pages.** *Joint ordination* and *Procrustes*, in Beta
   diversity with the other ordinations; both need a second project.
-  Features of one name in both tables get the second project's title after
-  them (`rpca_joint()` takes each name once). The Procrustes page makes
+  Features of one name in both tables each get their project's title after
+  them (`rpca_joint(shared_names = "suffix")`, since 2026-12-23; before, atima
+  renamed the second's). The Procrustes page makes
   distances of each table, with a metric each, and fits the second
   project's PCoA to this one's; PROTEST is on. *Taxa and variables* takes a
   second project in place of the metadata, for its three steps at once.
@@ -2573,3 +2575,60 @@ most of the gaps atima had worked around (the list sent to mieco, items
   but not as `y` (`t(as.matrix(other))` in the R code). `rpca_joint()`
   stops at a feature name that two tables share; an argument to prefix them
   would save the caller three lines.
+- **2026-12-23, second tables by name, and an ordination's controls on
+  co-inertia and PROTEST (mieco `4f7a8c1`).**
+  (1) **`y` is an ordinary choice of columns.** mieco describes the second
+  table of `cross_assoc()`, `halla()` and `coinertia()` as numeric columns of
+  the metadata, no longer as an argument only R can give, so *Taxa and
+  variables* passes it as any other argument: mieco judges the columns named
+  and says when there are none. `step(columns)` of it only says what choosing
+  none does (`none`, `from`). Gone: `frame = TRUE`, `step_columns()`,
+  `step_frame_args()`, `column_tables()`, `column_needs()`, a step's
+  `frames`, and `offered_params(keep = )`. The R code writes `coinertia(genera, y = c("Age",
+  "BMI"), data = biom)`. A step whose columns are another's until it has its
+  own does not ask for them: that step does (`step_needs()`).
+  (2) **A second project's table** is given to those three as the page's own
+  is, as the rbiom object or the table summed to a rank (`second_table()`),
+  and `y = other` in the R code; `second_def()` hides the control it stands
+  for. In *Joint ordination*, features of one name in both tables are mieco's
+  to tell apart (`shared_names = "suffix"`, always given): each takes its
+  project's title, `Prevotella:Gut study` and `Prevotella:Metabolites`, where
+  atima renamed the second project's alone. The numbers are the same. Gone:
+  `second_pair()`, `second_same()`, `second_mark()`, `second_matrix()`,
+  `second_pair_code()` and the script's lines that marked them.
+  (3) **Methods.** `rpca_joint()`'s history now has its tables' names and how
+  each was prepared. atima says both already, and says more (the samples
+  left out, the matching), so its sentences stay and mieco's on it are left
+  out (`without_tables()`): a project's title can have commas and full stops,
+  which mieco's sentences do not quote. mieco's sentence on `filter_features()`
+  is left out too, on every page: with a rank and a filter it repeated
+  atima's.
+  (4) **Color by group, ellipses, hulls** and the other controls of an
+  ordination on the scatter plots of co-inertia and PROTEST, with "Arrows"
+  (`target`) to leave the arrows out. The groups are the roles' (*Taxa and
+  variables* has `wired` groups now, which only this plot takes). These plots
+  take neither the taxa's arrows nor contours.
+  (5) **mieco's words for corncob's variability.** `need_words` is gone. A
+  variability model of no columns with the test of variability is refused
+  before the run, at the Variability model, which is called by the page's
+  words for it (`step_labels()`). An error raised while a step or a plot runs
+  names arguments in backticks; those that are controls of the page now have
+  the control's label, on every page (`need_labelled()`: "with 'Test
+  variability' turned on", "lower 'Min controls'").
+  (6) `choices_in_part` is gone: iCAMP's groups are where mieco says
+  (`choices_part`).
+  (7) New methods in mieco's registries are offered without a change here, as
+  always: the order-restricted trend test (CLME) in Alpha diversity's Test
+  and PHATE among the ordinations. Pages of their own for the other new
+  functions (`feast()`, `ctf()`, `dca()`) are a later step.
+  (8) **For mieco** (`4f7a8c1`). Refusing a column that is not numeric or
+  not there, `mieco_resolve(labels = )` ends with "It may also be: values,
+  table, counts", which a form cannot give, and says "`data` has no column".
+  The message of a plot of tests that were not made says "when corncob()
+  runs with `variability` turned on", with no labels at that point.
+  `methods_text()` does not quote the names of a list's tables. The captions
+  of co-inertia's scatter plot say "from x to those from y". The `target` of
+  `plot_scatter()` is listed for a PROTEST but not for a `procrustes()` result
+  (`methods` is empty), so the Fit's arrows cannot be left out. Long feature
+  names (with a table's name after them) are cut off at the right edge of the
+  loadings' rank plot.
