@@ -24,19 +24,33 @@
 # `cpus` is expected to keep that many cores busy for the whole call, and
 # to start no threads beyond them.
 #
-# Stopping a job (because it was superseded, cancelled or ran out of time)
-# first interrupts it. Compiled code may ignore an interrupt, so each job
-# keeps a marker file holding its process id for as long as it runs. If the
-# marker is still there after a grace period, that worker process is ended
-# and a new one is started in its place.
+# Whether a job starts is settled once, by a claim. Each job that is handed
+# to a worker has the path of a directory that does not exist yet
+# (`j$claim`); making a directory either succeeds or finds it there, as one
+# act of the file system, so of two processes that try, one wins. The worker
+# tries just before it does the job's work, the pool when it stops the job
+# (`job_stop()`). The invariant:
 #
-# mirai can also lose a cancellation: a job stopped in the instant after it
-# was handed to a worker is reported as cancelled, while the worker goes on
-# to run it in full. Its marker is not there yet, so the pool would take
-# that worker for free, and the next job would wait behind the one that was
-# stopped. So a stopped job also gets a stop file, which the worker looks
-# for when it starts a job (`worker_run()`): a job that finds one does no
-# work.
+#  * A worker does a job's work only after it has claimed the job, and a
+#    claim is never given back while the job could still reach a worker. So a
+#    job the pool has claimed never starts, however late the worker comes to
+#    it, and whatever becomes of any message between the two.
+#  * A job the worker has claimed has started, and has a marker file with the
+#    worker's process id from before the claim until its work is over. So the
+#    pool, having lost the claim, knows that the job runs or has run, which
+#    process runs it, and when it is over.
+#  * The worker of a stopped job is given another only when it answered (it
+#    found the job claimed), when the marker is gone, or when the process was
+#    ended.
+#
+# Stopping a job (because it was superseded, cancelled or ran out of time)
+# is therefore one of two things. If the pool wins the claim there is nothing
+# to stop. If not, the job is interrupted; compiled code may ignore that, and
+# mirai promises no more than to try, so if the marker is still there after a
+# grace period, that worker process is ended and a new one is started in its
+# place. Nothing here depends on mirai saying that a job was cancelled: it
+# drops a cancellation that comes before the task has reached its dispatcher,
+# and a worker drops one that comes before it starts to evaluate the task.
 #______________________________________________________________________________
 
 
@@ -130,7 +144,7 @@ job_value <- function (outcome) {
 
 #______________________________________________________________________________
 # What a worker process is asked to evaluate. Kept as quoted code because it
-# runs there, with `libs`, `init`, `fn`, `args`, `marker` and `stop` supplied by
+# runs there, with `libs`, `init`, `fn`, `args`, `marker` and `claim` supplied by
 # mirai. `libs` is the main process's library search path: a worker is a new
 # R process and would not otherwise know of a library that was added after R
 # started (by `.libPaths()`, renv and the like).
@@ -143,7 +157,7 @@ worker_load_expr <- quote({
 worker_job_expr <- quote({
   .libPaths(libs)
   if (is.function(init)) init()
-  (get("worker_run", envir = asNamespace("atima"), mode = "function"))(fn, args, marker, stop)
+  (get("worker_run", envir = asNamespace("atima"), mode = "function"))(fn, args, marker, claim)
 })
 
 
@@ -197,7 +211,6 @@ pool_start <- function (
   pool$busy       <- 0L              # workers that may be running something
   pool$held       <- list()          # the jobs those workers have, by id
   pool$used       <- 0L              # cores reserved for those jobs: the sum of their grants
-  pool$waiting   <- 0L              # of those workers, interrupted and not yet seen to stop
   pool$next_id    <- 0L
   # The most cores reserved and jobs waiting since usage monitoring last
   # looked (`usage_sample()`), which resets them.
@@ -205,11 +218,11 @@ pool_start <- function (
   pool$peak_queue <- 0L
   pool$stopped    <- FALSE
   pool$marker_dir <- tempfile("atima_jobs_")
-  pool$stop_dir   <- tempfile("atima_stops_")
+  pool$claim_dir  <- tempfile("atima_claims_")
   pool$worker_dir <- tempfile("atima_workers_")   # the workers' temporary files
 
   dir.create(pool$marker_dir)
-  dir.create(pool$stop_dir)
+  dir.create(pool$claim_dir)
   dir.create(pool$worker_dir)
 
   with_worker_dir(pool, mirai::daemons(pool$workers, dispatcher = TRUE, .compute = profile))
@@ -243,8 +256,10 @@ pool_stop <- function (pool) {
 
   stopping <- http_condition(503L, "The server is shutting down.")
 
+  # A job handed over and not started never does, nor does one that finds
+  # the directory of the claims gone.
   for (j in pool$jobs) {
-    if (!is.null(j$mirai)) try(silent = TRUE, mirai::stop_mirai(j$mirai))
+    if (!is.null(j$mirai) && !job_claim(j$claim)) try(silent = TRUE, mirai::stop_mirai(j$mirai))
     job_settle(pool, j, error = stopping)
   }
 
@@ -263,7 +278,7 @@ pool_stop <- function (pool) {
     if (!dir.exists(pool$worker_dir) || Sys.time() > deadline) break
     Sys.sleep(0.1)
   }
-  unlink(c(pool$marker_dir, pool$stop_dir), recursive = TRUE)
+  unlink(c(pool$marker_dir, pool$claim_dir), recursive = TRUE)
 
   log_event("info", "pool_stop")
 
@@ -350,7 +365,7 @@ pool_submit <- function (pool, fn, args, session_id = NULL, key = NULL, time_lim
   j$state      <- "queued"
   j$queued_at  <- Sys.time()
   j$marker     <- file.path(pool$marker_dir, j$id)
-  j$stop       <- file.path(pool$stop_dir, j$id)
+  j$claim      <- file.path(pool$claim_dir, j$id)
 
   promise <- promises::promise(function (resolve, reject) {
     j$resolve <- resolve
@@ -369,16 +384,16 @@ pool_submit <- function (pool, fn, args, session_id = NULL, key = NULL, time_lim
 
 
 #______________________________________________________________________________
-#' How many jobs a user has waiting or running. A running job that has been
-#' told to stop (replaced or cancelled) no longer counts, although its worker
-#' may need a moment to be free again.
+#' How many jobs a user has waiting or running. A job that was stopped
+#' (replaced or cancelled) is not among the pool's `jobs` any more, although
+#' its worker may need a moment to be free again.
 #' @noRd
 pool_user_jobs <- function (pool, user_id) {
 
   if (is.null(user_id)) return (0L)
 
   sum(vapply(pool$jobs, FUN.VALUE = logical(1), function (j) {
-    identical(j$user_id, user_id) && is.null(j$reason) }))
+    identical(j$user_id, user_id) }))
 }
 
 
@@ -397,7 +412,7 @@ pool_place <- function (pool, key) {
 
   for (j in pool$jobs) {
 
-    if (!identical(j$key, key) || !is.null(j$reason)) next
+    if (!identical(j$key, key)) next
 
     if (identical(j$state, "queued"))
       return (list(state = "queued", place = match(j$id, pool$queue), waiting = length(pool$queue)))
@@ -438,10 +453,7 @@ pool_cancel <- function (pool, j, reason) {
     job_settle(pool, j, error = reason)
 
   } else if (identical(j$state, "running")) {
-    # The mirai now resolves as cancelled, which takes it to job_done().
-    j$reason <- reason
-    job_stop_file(pool, j)
-    mirai::stop_mirai(j$mirai)
+    job_stop(pool, j, reason)
   }
 
   invisible(NULL)
@@ -449,22 +461,64 @@ pool_cancel <- function (pool, j, reason) {
 
 
 #______________________________________________________________________________
-#' Leave a stop file for a job that is being stopped while it has a worker,
-#' before the worker is told: should the cancellation be lost, the worker
-#' finds the file when it starts the job and does no work (`worker_run()`).
-#'
-#' A job can only find its file in the moment after it was stopped, so the
-#' files of jobs stopped more than an hour ago are removed here.
+#' Claim a job: for the worker, to do its work, or for the pool, so that no
+#' worker does. The first to claim it has it, for good: making a directory
+#' is one act of the file system, which fails if it is there. It also fails
+#' where it cannot be made, as in a pool that was stopped, and then the job
+#' is not this process's either.
+#' @param claim  The path of the job's claim.
+#' @return Is it this process's?
 #' @noRd
-job_stop_file <- function (pool, j) {
+job_claim <- function (claim) {
+  dir.create(claim, showWarnings = FALSE)
+}
 
-  file.create(j$stop)
 
-  old <- list.files(pool$stop_dir, full.names = TRUE)
-  old <- old[difftime(Sys.time(), file.mtime(old), units = "hours") > 1]
-  unlink(old)
+#______________________________________________________________________________
+#' The steps by which a job goes to a worker, or is stopped on its way. It
+#' does nothing; tests put delays here, in either process, to try every
+#' order of the two (`test-jobs.R`).
+#' @param step  In the worker (`worker_run()`): `"received"`, `"marked"`,
+#'              `"claimed"`, `"worked"`. In the pool (`job_stop()`):
+#'              `"stopping"`, `"stopped"`.
+#' @noRd
+job_step <- function (step) invisible(NULL)
+
+
+#______________________________________________________________________________
+#' Stop a job that was handed to a worker. Its promise is rejected with
+#' `reason` now; its worker is given another job when it is free.
+#'
+#' If the pool claims the job, it has not started and never will: the worker
+#' says so when it comes to it (`job_done()`), and is not interrupted, which
+#' could only hit what it does next. If the worker has claimed it, the job is
+#' interrupted, and its worker waited for (`worker_await()`).
+#' @noRd
+job_stop <- function (pool, j, reason) {
+
+  job_step("stopping")
+  j$started <- !job_claim(j$claim)
+  job_step("stopped")
+
+  job_settle(pool, j, error = reason)
+
+  if (j$started) {
+    mirai::stop_mirai(j$mirai)
+    worker_await(pool, j)
+  }
 
   invisible(NULL)
+}
+
+
+#' Stop a job that has run for as long as it may.
+#' @noRd
+job_timeout <- function (pool, j) {
+  if (isTRUE(pool$stopped) || !identical(j$state, "running")) return (invisible(NULL))
+  log_event("warn", "job_timeout", fn = j$fn, seconds = j$time_limit)
+  job_stop(pool, j, http_condition(504L, paste(c(
+    sprintf("That took longer than the %i seconds allowed, and was stopped.", as.integer(j$time_limit)),
+    pool$timeout_note ), collapse = " ")))
 }
 
 
@@ -518,8 +572,7 @@ pool_dispatch <- function (pool) {
 
     j$mirai <- mirai::mirai(
       .expr    = worker_job_expr,
-      .args    = list(libs = .libPaths(), init = pool$init, fn = j$fn, args = j$args, marker = j$marker, stop = j$stop),
-      .timeout = if (is.finite(j$time_limit)) as.integer(j$time_limit * 1000),
+      .args    = list(libs = .libPaths(), init = pool$init, fn = j$fn, args = j$args, marker = j$marker, claim = j$claim),
       .compute = pool$profile )
 
     local({
@@ -528,6 +581,13 @@ pool_dispatch <- function (pool) {
         promise     = j$mirai,
         onFulfilled = function (value) interruptible(job_done(pool, j)),
         onRejected  = function (error) interruptible(job_done(pool, j)) )
+
+      # The time limit is the pool's own, not mirai's, which interrupts the
+      # worker before the pool hears of it. A result that is there, and was
+      # only not seen to yet, was in time.
+      if (is.finite(j$time_limit))
+        j$timer <- later::later(delay = j$time_limit, func = function () interruptible(
+          if (mirai::unresolved(j$mirai)) job_timeout(pool, j) ))
     })
   }
 
@@ -547,24 +607,41 @@ pool_account <- function (pool) {
 
 
 #______________________________________________________________________________
-#' A running job's mirai has resolved: with a value, an error, a timeout, a
-#' cancellation, or the loss of its worker.
+#' A job's mirai has resolved: with a value, an error, or the loss of its
+#' worker; or, for a job the pool interrupted, as cancelled.
 #' @noRd
 job_done <- function (pool, j) {
 
-  if (isTRUE(pool$stopped) || !identical(j$state, "running")) return (invisible(NULL))
+  if (isTRUE(pool$stopped) || is.null(pool$held[[j$id]])) return (invisible(NULL))
 
   data <- j$mirai$data
-  code <- if (mirai::is_error_value(data) && !mirai::is_mirai_error(data)) as.integer(data) else 0L
 
-  if (code == 0L && !mirai::is_error_value(data) && !is.null(j$reason)) {
-    # Told to stop, but mirai did not hear of it: the worker answered, that
-    # it did no work (`worker_run()`) or with a result just finished. The
-    # job ends as stopped all the same.
-    job_settle(pool, j, error = j$reason)
+  # An R error in the worker, or an interrupt that was not the pool's.
+  threw <- mirai::is_mirai_error(data) || mirai::is_mirai_interrupt(data)
+  code  <- if (mirai::is_error_value(data) && !threw) as.integer(data) else 0L
+  lost  <- !code %in% c(0L, 20L)   # 19: the worker process died or disconnected
+
+  if (identical(j$state, "settled")) {
+    # Stopped (`job_stop()`), and its promise rejected. A worker that
+    # answered is free. That mirai calls the job cancelled (20) says nothing
+    # of the worker, which `worker_await()` sees to.
+    if (lost) worker_gone(pool, j)
+    else if (code == 0L) worker_released(pool, j)
+
+  } else if (threw) {
+    # An error that was not meant for the user. mirai lists the stack
+    # innermost first; it is kept in the order of `sys.calls()`, innermost
+    # last, as the error report expects of a stack.
+    job_settle(pool, j, error = structure(
+      class = c("atima_worker_error", "error", "condition"),
+      list(
+        message = paste0("Worker error in ", j$fn, "()."),
+        call    = NULL,
+        detail  = if (mirai::is_mirai_error(data)) paste(as.character(data), collapse = " ") else "It was interrupted.",
+        stack   = if (mirai::is_mirai_error(data)) rev(data$stack.trace) )))
     worker_released(pool, j)
 
-  } else if (code == 0L && !mirai::is_error_value(data)) {
+  } else if (code == 0L) {
     # How long the job waited for a worker and how long it ran, in
     # milliseconds, for whoever answers the request to pass on.
     data[['timing']] <- c(
@@ -573,33 +650,7 @@ job_done <- function (pool, j) {
     job_settle(pool, j, value = data)
     worker_released(pool, j)
 
-  } else if (mirai::is_mirai_error(data)) {
-    # An R error in the worker that was not meant for the user. mirai lists
-    # the stack innermost first; it is kept in the order of `sys.calls()`,
-    # innermost last, as the error report expects of a stack.
-    job_settle(pool, j, error = structure(
-      class = c("atima_worker_error", "error", "condition"),
-      list(
-        message = paste0("Worker error in ", j$fn, "()."),
-        call    = NULL,
-        detail  = paste(as.character(data), collapse = " "),
-        stack   = rev(data$stack.trace) )))
-    worker_released(pool, j)
-
-  } else if (code == 5L) {
-    job_stop_file(pool, j)
-    log_event("warn", "job_timeout", fn = j$fn, seconds = j$time_limit)
-    job_settle(pool, j, error = http_condition(504L, paste(c(sprintf(
-      "That took longer than the %i seconds allowed, and was stopped.", as.integer(j$time_limit) ),
-      pool$timeout_note ), collapse = " ")))
-    worker_await(pool, j)
-
-  } else if (code == 20L) {
-    job_settle(pool, j, error = j$reason %||% http_condition(409L, "This request was cancelled."))
-    worker_await(pool, j)
-
   } else {
-    # 19: the worker process died or disconnected.
     log_event("error", "worker_lost", fn = j$fn, code = code)
     job_settle(pool, j, error = structure(
       class = c("atima_worker_error", "error", "condition"),
@@ -634,8 +685,13 @@ job_settle <- function (pool, j, value = NULL, error = NULL) {
 #' The worker that ran a job is free again: give back the cores reserved
 #' for the job and start the next queued job. Until then they stay
 #' reserved, also for a job that was told to stop and has not stopped yet.
+#' Once for a job, however its end was found out. No worker can come to the
+#' job any more, so its claim is removed.
 #' @noRd
 worker_released <- function (pool, j) {
+  if (is.null(pool$held[[j$id]])) return (invisible(NULL))
+  if (!is.null(j$timer)) j$timer()
+  unlink(j$claim, recursive = TRUE)
   pool$busy <- max(0L, pool$busy - 1L)
   pool$held[[j$id]] <- NULL
   j$cpus    <- 0L
@@ -647,54 +703,42 @@ worker_released <- function (pool, j) {
 #______________________________________________________________________________
 #' Wait for an interrupted job to stop, then free its worker.
 #'
-#' The job has stopped when its marker file is gone and the dispatcher no
-#' longer counts it as executing. (The marker alone is not enough: a job
-#' interrupted in the instant before it writes its marker has none.) If the
-#' marker outlives the grace period, end that worker process and start
-#' another; but only once it was ended. A marker that names no process is
-#' being written or was just removed, by a worker that was slow to start the
-#' job and finds its stop file: it lives, and one more beside it would be a
-#' worker too many.
+#' The worker has claimed the job, so its marker was there before, and the
+#' job is over when it is gone. If it outlives the grace period, end that
+#' worker process and start another.
 #' @noRd
 worker_await <- function (pool, j) {
 
-  deadline     <- Sys.time() + pool$grace
-  pool$waiting <- pool$waiting + 1L
-
-  release <- function () {
-    pool$waiting <- pool$waiting - 1L
-    worker_released(pool, j)
-  }
+  deadline <- Sys.time() + pool$grace
+  again    <- function (delay) later::later(function () interruptible(check()), delay)
 
   check <- function () {
 
-    if (isTRUE(pool$stopped)) return (invisible(NULL))
+    # Seen to already: the worker answered after all, or was lost.
+    if (isTRUE(pool$stopped) || is.null(pool$held[[j$id]])) return (invisible(NULL))
 
-    if (!file.exists(j$marker) && !pool_overcommitted(pool)) {
-      release()
+    if (!file.exists(j$marker)) {
+      worker_released(pool, j)
 
     } else if (Sys.time() < deadline) {
-      later::later(function () interruptible(check()), 0.1)
-
-    } else if (file.exists(j$marker)) {
-      pid <- worker_kill(j$marker)
-      if (is.na(pid)) return (later::later(function () interruptible(check()), 0.1))
-      log_event("warn", "worker_killed", fn = j$fn, pid = pid)
-      pool$waiting <- pool$waiting - 1L
-      worker_gone(pool, j)
+      again(0.1)
 
     } else {
-      release()
+      # No process is named if the marker was removed just now.
+      pid <- worker_kill(j$marker)
+      if (is.na(pid)) return (again(0.1))
+      log_event("warn", "worker_killed", fn = j$fn, pid = pid)
+      worker_gone(pool, j)
     }
   }
 
-  check()
+  again(0)
 }
 
 
 #' End the worker process that a job's marker file names.
-#' @return Its process id, or `NA` if the file (gone or not yet written)
-#'         names none, and so none was ended.
+#' @return Its process id, or `NA` if the file is gone (or names none), and
+#'         so none was ended.
 #' @noRd
 worker_kill <- function (marker) {
   pid <- tryCatch(suppressWarnings(as.integer(readLines(marker, n = 1L, warn = FALSE))[1]), error = function (e) NA_integer_)
@@ -707,32 +751,12 @@ worker_kill <- function (marker) {
 
 
 #______________________________________________________________________________
-#' Is the dispatcher still executing a job that this pool has given up on?
-#'
-#' The dispatcher's count of tasks covers the jobs the pool believes are
-#' running plus any interrupted ones that have not stopped yet. If it is no
-#' more than the former plus all but one of the latter, one of those the
-#' pool is waiting for has certainly stopped.
-#' @noRd
-pool_overcommitted <- function (pool) {
-
-  counts <- tryCatch(
-    expr  = mirai::status(.compute = pool$profile)[['mirai']],
-    error = function (e) NULL )
-
-  if (is.null(counts)) return (FALSE)
-
-  running <- sum(vapply(pool$jobs, function (j) identical(j$state, "running"), logical(1)))
-
-  sum(counts[c("awaiting", "executing")]) > running + pool$waiting - 1L
-}
-
-
-#______________________________________________________________________________
 #' The worker that was running a job has died or been ended. Start another
 #' worker, free the slot.
 #' @noRd
 worker_gone <- function (pool, j) {
+
+  if (is.null(pool$held[[j$id]])) return (invisible(NULL))
 
   unlink(j$marker)
 

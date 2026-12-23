@@ -209,10 +209,7 @@ test_that("a queued job that is superseded never starts", {
   ran <- withr::local_tempfile()
 
   busy   <- list(submit(sleep_30, session_id = 5L), submit(sleep_30, session_id = 5L))
-  # Both running (each has written its marker) before they are cancelled:
-  # a job cancelled in the instant between being handed to a worker and
-  # starting there may not hear the interrupt, and would keep its worker
-  # for the rest of this file.
+  # Both running (each has written its marker) before they are cancelled.
   expect_true(wait_until(function () length(list.files(pool$marker_dir)) == 2L))
   queued <- submit(bquote(writeLines("ran", .(ran))), key = "k")
   expect_length(pool$queue, 1L)
@@ -285,40 +282,207 @@ test_that("all of a session's jobs can be cancelled at once", {
 })
 
 
+# Jobs that say when they begin, and end only once a gate is open: opened
+# when every worker is free, a job that is still at it anywhere ends then,
+# and is found out. No job can have ended before it was stopped, however long
+# this process took to stop it.
+local_gated <- function (env = parent.frame()) {
+  dir  <- withr::local_tempdir(.local_envir = env)
+  gate <- file.path(dir, "gate")
+  list(
+    expr  = function (i) bquote({
+      file.create(.(file.path(dir, paste0("began-", i))))
+      while (!file.exists(.(gate))) Sys.sleep(0.01)
+      file.create(.(file.path(dir, paste0("ended-", i)))) }),
+    began = function (i) file.exists(file.path(dir, paste0("began-", i))),
+    open  = function () { file.create(gate); Sys.sleep(1) },
+    ended = function () list.files(dir, pattern = "^ended") )
+}
+
+# Submit a gated job, stop it after `delay`, and return the pool's record of it.
+submit_stopped <- function (pool, gated, i, delay = 0) {
+  promise <- quiet(pool_submit(pool, "eval", list(expr = gated$expr(i)), session_id = 9L, time_limit = 60))
+  j       <- pool$jobs[[as.character(pool$next_id)]]
+  Sys.sleep(delay)
+  expect_identical(pool_cancel_session(pool, 9L), 1L)
+  expect_identical(error_of(promise)$status, 409L)
+  j
+}
+
+free <- function (pool, ...) wait_until(function () pool$busy == 0L && length(pool$held) == 0L, ...)
+
+
+test_that("of the worker and the pool, one claims a job, never both", {
+
+  # Two processes go through the same claims as fast as they can, from
+  # opposite ends of each block so that they meet in it.
+  dir   <- withr::local_tempdir()
+  ready <- file.path(dir, "ready")
+  paths <- file.path(dir, 1:3000)
+  blocks <- split(paths, rep(1:300, each = 10))
+  theirs <- submit(bquote({
+    file.create(.(ready))
+    unlist(lapply(.(unname(blocks)), function (b) rev(vapply(rev(b), asNamespace("atima")$job_claim, NA)))) }))
+  expect_true(wait_until(function () file.exists(ready)))
+  ours   <- unlist(lapply(unname(blocks), function (b) vapply(b, job_claim, NA)))
+  theirs <- value_of(theirs)
+  expect_true(all(xor(ours, theirs)))
+
+  # Once claimed, always; and there is none in a pool that is gone.
+  expect_false(job_claim(paths[[1]]))
+  expect_false(job_claim(file.path(dir, "gone", "1")))
+  expect_silent(job_claim(paths[[1]]))
+})
+
+
 test_that("a job stopped as it is handed to a worker does no work there", {
 
-  # mirai may report such a job as cancelled while its worker goes on to
-  # start it, or not hear of the cancellation at all. The stop file the pool
-  # leaves tells the worker not to run it, so the worker is free at once, as
-  # the pool believes, and the job's promise is rejected as cancelled either
-  # way. Many tries: the moment is short.
-  ran    <- withr::local_tempdir()
-  before <- list.files(pool$stop_dir)
-  for (i in 1:20) {
-    jobs <- lapply(1:2, function (k) submit(session_id = 9L, bquote({
-      Sys.sleep(1)
-      writeLines("ran", .(file.path(ran, paste0(i, "-", k)))) })))
-    expect_identical(pool_cancel_session(pool, 9L), 2L)
-    for (j in jobs) expect_identical(error_of(j)$status, 409L)
-    expect_true(pool_idle())
+  gated <- local_gated()
+  jobs  <- list()
+  for (i in 1:40) {
+    jobs[[i]] <- submit_stopped(pool, gated, i, delay = sample(c(0, 0, 0.001, 0.002, 0.005), 1))
+    if (i %% 2 == 0) expect_true(pool_idle())
   }
-  Sys.sleep(1.5)
-  expect_length(list.files(ran), 0L)
+  gated$open()
 
-  # The worker's side: a job that finds its stop file does nothing, and
-  # leaves no marker.
-  marker <- withr::local_tempfile()
-  stop   <- withr::local_tempfile(lines = "")
-  out    <- worker_run("eval", list(expr = bquote(writeLines("ran", .(marker)))), marker, stop)
-  expect_identical(out$error$status, 409L)
-  expect_false(file.exists(marker))
+  # A job the pool claimed never began; one the worker had claimed began, or
+  # was about to, and was stopped at it.
+  expect_identical(Filter(function (i) gated$began(i) && !isTRUE(jobs[[i]]$started), seq_along(jobs)), integer(0))
+  expect_identical(gated$ended(), character(0))
 
-  # The pool left a stop file for each job it stopped. It keeps them for an
-  # hour, much longer than a job takes to be handed over.
-  expect_length(setdiff(list.files(pool$stop_dir), before), 40L)
-  Sys.setFileTime(list.files(pool$stop_dir, full.names = TRUE), Sys.time() - 2 * 3600)
-  job_stop_file(pool, list(stop = file.path(pool$stop_dir, "new")))
-  expect_identical(list.files(pool$stop_dir), "new")
+  # Nothing is left of the hand-overs.
+  expect_length(list.files(pool$claim_dir), 0L)
+  expect_length(list.files(pool$marker_dir), 0L)
+
+  # The worker's side: a job that is claimed already is not run, and leaves
+  # no marker; one that is not is claimed, run, and leaves none either.
+  dir <- withr::local_tempdir()
+  at  <- function (x) file.path(dir, x)
+  run <- function (claim) worker_run("eval", list(expr = bquote({ file.create(.(at("ran"))); readLines(.(at("marker"))) })), at("marker"), claim)
+  expect_true(job_claim(at("claim")))
+  expect_identical(run(at("claim"))$error$status, 409L)
+  expect_identical(list.files(dir), "claim")
+  expect_identical(run(at("other"))$value, as.character(Sys.getpid()))
+  expect_setequal(list.files(dir), c("claim", "other", "ran"))
+})
+
+
+test_that("wherever a job is on its way to a worker when it is stopped, it does not begin, or it is ended", {
+
+  # A worker that says which step it has come to and waits there while a
+  # file holds it: every order of the two sides, not just the likely ones.
+  dir  <- withr::local_tempdir()
+  step <- function (step) {
+    file.create(file.path(dir, paste0("at-", step)))
+    while (file.exists(file.path(dir, paste0("hold-", step)))) Sys.sleep(0.01)
+  }
+  environment(step) <- list2env(list(dir = dir), parent = baseenv())
+  held  <- local_test_pool(workers = 1L, time_limit = 60, grace = 0.5, step = step)
+  hold  <- function (step) { unlink(list.files(dir, pattern = "^at-", full.names = TRUE)); file.create(file.path(dir, paste0("hold-", step))) }
+  let   <- function (step) unlink(file.path(dir, paste0("hold-", step)))
+  there <- function (step) wait_until(function () file.exists(file.path(dir, paste0("at-", step))))
+  gated <- local_gated()
+  put   <- function (i, ...) quiet(pool_submit(held, "eval", list(expr = gated$expr(i)), session_id = 9L, ...))
+  last  <- function () held$jobs[[as.character(held$next_id)]]
+  pid   <- function () { x <- await(quiet(pool_submit(held, "eval", list(expr = quote(Sys.getpid())))))$value$value; expect_true(free(held)); x }
+  first <- pid()
+
+  # Not claimed yet: the pool has it. The caller is told at once; the worker
+  # is not given another job until it has come to this one and left it.
+  for (s in c("received", "marked")) {
+    hold(s)
+    promise <- put(s)
+    j       <- last()
+    expect_true(there(s))
+    pool_cancel_session(held, 9L)
+    expect_false(j$started, info = s)
+    expect_identical(error_of(promise)$status, 409L)
+    expect_false(free(held, seconds = 1))       # past the grace period, too
+    let(s)
+    expect_true(free(held))
+    expect_false(gated$began(s), info = s)
+  }
+
+  # The same for a job that ran out of time on its way.
+  hold("marked")
+  promise <- put("late", time_limit = 0.5)
+  expect_true(there("marked"))
+  expect_identical(error_of(promise)$status, 504L)
+  let("marked")
+  expect_true(free(held))
+  expect_false(gated$began("late"))
+  expect_identical(pid(), first)                # nor was it ended for any of it
+
+  # Claimed, and its work not begun, begun, or done with: interrupted.
+  for (s in c("claimed", "began", "worked")) {
+    if (s != "began") hold(s)
+    promise <- if (s == "worked") quiet(pool_submit(held, "eval", list(expr = 1), session_id = 9L)) else put(s)
+    j       <- last()
+    expect_true(if (s == "began") wait_until(function () gated$began(s)) else there(s))
+    pool_cancel_session(held, 9L)
+    expect_true(j$started, info = s)
+    expect_identical(error_of(promise)$status, 409L)
+    expect_true(free(held))
+    let(s)
+  }
+  expect_false(gated$began("claimed"))
+
+  # No word of it reaches the worker (mirai drops a cancellation that comes
+  # too early): the pool ends the process, and counts on no answer.
+  before <- pid()
+  local({
+    local_mocked_bindings(stop_mirai = function (x) FALSE, .package = "mirai")
+    promise <- put("unheard")
+    j       <- last()
+    expect_true(wait_until(function () gated$began("unheard")))
+    pool_cancel_session(held, 9L)
+    expect_true(j$started)
+    expect_identical(error_of(promise)$status, 409L)
+    expect_true(free(held))
+  })
+  expect_false(identical(pid(), before))
+
+  # Nor does a job begin in a pool that is stopped while it is on its way.
+  hold("marked")
+  promise <- put("shutdown")
+  expect_true(there("marked"))
+  pool_stop(held)
+  expect_identical(error_of(promise)$status, 503L)
+  let("marked")
+  gated$open()
+  expect_false(gated$began("shutdown"))
+  expect_identical(gated$ended(), character(0))
+})
+
+
+test_that("jobs stopped at random moments, with every step of the way slowed at random, never do what was stopped", {
+
+  pause <- function (step) Sys.sleep(sample(c(0, 0, 0.001, 0.003, 0.01, 0.03), 1L))
+  environment(pause) <- baseenv()
+  storm <- local_test_pool(workers = 2L, time_limit = 60, grace = 2, step = pause)
+  local_mocked_bindings(job_step = pause)
+  gated <- local_gated()
+
+  jobs <- list()
+  for (i in 1:150) {
+    jobs[[i]] <- submit_stopped(storm, gated, i, delay = sample(c(0, 0, 0.002, 0.005, 0.01, 0.02, 0.05), 1))
+    if (i %% 5 == 0) expect_true(free(storm))
+  }
+  expect_true(free(storm))
+  gated$open()
+
+  # (One stopped while it was still queued has no worker to have started it.)
+  started <- vapply(jobs, function (j) isTRUE(j$started), NA)
+  began   <- vapply(seq_along(jobs), gated$began, NA)
+  expect_identical(which(began & !started), integer(0))
+  expect_identical(gated$ended(), character(0))
+  expect_true(any(started) && !all(started))    # it was a race
+  expect_length(list.files(storm$claim_dir), 0L)
+
+  # The pool still has its two workers, and both do what they are given.
+  expect_identical(mirai::status(.compute = storm$profile)$connections, 2L)
+  both <- lapply(1:4, function (i) quiet(pool_submit(storm, "eval", list(expr = quote({ Sys.sleep(0.3); Sys.getpid() })))))
+  expect_length(unique(vapply(both, value_of, 1L)), 2L)
 })
 
 
@@ -456,21 +620,8 @@ test_that("a job that ignores the interrupt has its worker ended and replaced", 
   events <- vapply(readLines(log_file), function (line) jsonlite::fromJSON(line)$event, "")
   expect_true("worker_killed" %in% events)
 
-  # A marker that is empty (being written) or gone names no process: none is
-  # ended, and so none is replaced.
-  expect_identical(worker_kill(withr::local_tempfile(lines = character(0))), NA_integer_)
+  # A marker that is gone names no process: none is ended.
   expect_identical(worker_kill(withr::local_tempfile()), NA_integer_)
-  at_marker <- withr::local_tempfile(lines = character(0))
-  slow <- list2env(list(id = "slow", fn = "eval", marker = at_marker, cpus = 1L))
-  pool$busy <- 1L
-  local({
-    local_mocked_bindings(worker_gone = function (...) stop("a worker was replaced that was not ended"))
-    worker_await(pool, slow)
-    expect_false(wait_until(function () pool$busy == 0L, seconds = 1.5))   # past the grace period
-    unlink(at_marker)
-    expect_true(pool_idle())
-  })
-  expect_identical(connections(), 2L)
 
   # The same for a job that ignores its time limit.
   err <- error_of(submit(deaf_30, time_limit = pool$time_limit))
@@ -556,7 +707,7 @@ test_that("pool_call waits for a job, and stopping the pool ends everything", {
   expect_identical(error_of(queued)$status, 503L)
   expect_identical(error_of(pool_submit(other, "eval", list(expr = 1)))$status, 503L)
   expect_false(dir.exists(other$marker_dir))
-  expect_false(dir.exists(other$stop_dir))
+  expect_false(dir.exists(other$claim_dir))
   expect_false(dir.exists(other$worker_dir))
   expect_identical(pool_stop(other), NULL)
 })

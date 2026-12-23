@@ -26,24 +26,28 @@
 #'                runs. It lets the main process see when an interrupted
 #'                job has really stopped, and which process to end if it
 #'                has not.
-#' @param stop    A file the pool leaves for a job it has stopped
-#'                (`job_stop_file()`). A job that finds it when it starts
-#'                was stopped as it was handed over, and does no work.
+#' @param claim   The path of the job's claim (`job_claim()`; the head of
+#'                `R/jobs.R` has the whole of it). No work is done on a job
+#'                that this process could not claim: the pool has stopped it.
 #' @return `list(value = <result>)`, or
 #'         `list(error = list(status, message, detail, code))` for an error
 #'         meant for the user. Any other error is left to propagate.
 #' @noRd
-worker_run <- function (fn, args, marker = NULL, stop = NULL) {
+worker_run <- function (fn, args, marker = NULL, claim = NULL) {
 
+  job_step("received")
+
+  # The marker comes first, so that a job this process has claimed has one,
+  # with the process's id in it, for as long as its work goes on.
   if (!is.null(marker)) {
+    on.exit({ job_step("worked"); unlink(marker) }, add = TRUE)
     writeLines(as.character(Sys.getpid()), marker)
-    on.exit(unlink(marker), add = TRUE)
   }
+  job_step("marked")
 
-  # Looked for once the marker is written: the pool sees the marker of a job
-  # stopped from now on, and a job stopped before it finds the file.
-  if (!is.null(stop) && file.exists(stop))
+  if (!is.null(claim) && !job_claim(claim))
     return (list(error = list(status = 409L, message = "This request was cancelled.")))
+  job_step("claimed")
 
   withCallingHandlers(
     expr = tryCatch(
