@@ -252,6 +252,8 @@ mieco_labels_of <- function (fns, labels = list(), params = NULL) {
     name  <- p[['name']]
     label <- labels[[name]] %||% param_label(name, fn)
     words <- p[['choices']]
+    # (The page's own box: `R/split.R`.)
+    if (identical(name, "split_adjust")) return (list(label = label, choices = split_scopes))
     if (identical(p[['type']], "choice") && length(words) > 0 && all(vapply(words, function (w) is_scalar_character(w), logical(1)))) {
       words <- as.character(unlist(words))
       return (list(label = label, choices = stats::setNames(words, words)))
@@ -1832,7 +1834,7 @@ request_step_args <- function (step, name, given) {
 #' browser leaves it out of a run (`stepArgs()` in `js/schema.js`).
 #'
 #' @param id, request, summary, state  As for `check_page_request()`.
-#' @return `list(steps, plot, needs)`: `steps`, by name, for each step that
+#' @return `list(steps, plot, needs, split)`: `steps`, by name, for each step that
 #'         is on, `list(method, params, choices)`: the method that runs
 #'         (`NULL` without a selector), each control's `list(active, why,
 #'         required)` by argument, and by control, then by choice, why it
@@ -1841,7 +1843,9 @@ request_step_args <- function (step, name, given) {
 #'         other settings (`ruled_choices()`); `plot`, `list(step, type,
 #'         params, choices)` for the plot asked for (or the result's
 #'         default), or `NULL`; `needs`, what the settings still need, as a run answers
-#'         it (`need_entry()`), for the steps the page runs.
+#'         it (`need_entry()`), for the steps the page runs; `split`, of a
+#'         page that is split, the tests it shows that adjust within each level
+#'         whatever is asked (`split_own_adjust()`), or `NULL`.
 #' @noRd
 page_resolve <- function (id, request, summary, state) {
 
@@ -1903,7 +1907,8 @@ page_resolve <- function (id, request, summary, state) {
   if (length(needs) == 0 && !is.null(none <- split_none_need(x[['split']], calls[intersect(needed, names(calls))])))
     needs <- list(need_entry(def, def[['result']], none))
 
-  list(steps = out, plot = plot, needs = needs_once(needs_no_metadata(needs, x[['data']])))
+  list(steps = out, plot = plot, needs = needs_once(needs_no_metadata(needs, x[['data']])),
+       split = split_own_adjust(def, calls[intersect(intersect(needed, names(calls)), def[['draw']])]))
 }
 
 
@@ -2191,7 +2196,7 @@ step_call <- function (step, given, wired, data, ctx, state = list()) {
     disabled = disabled,
     withhold = union(withhold, split_only_data(own, split)),
     wired_here = wired_here,
-    split    = split_covariate(split, roles, given, method[['choice']][['design']]),
+    split    = split_ruled(split_covariate(split, roles, given, method[['choice']][['design']]), resolved),
     unavailable = if (!is.null(method) && is.function(step[['unavailable']])) step[['unavailable']](method[['choice']]) )
 }
 

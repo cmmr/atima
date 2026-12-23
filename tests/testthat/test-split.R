@@ -153,7 +153,7 @@ test_that("Compare, split by body site: a panel for each, one table, and why one
   expect_identical(t$n_rows, 5L)
   why <- column_of(t, "reason")
   expect_identical(sum(!is.na(why)), 1L)
-  expect_match(why[[which(!is.na(why))]], "at least two different values")
+  expect_identical(why[[which(!is.na(why))]], "'Sex' is 'Female' in all of its samples, so there is nothing to compare.")
   expect_true("p_adjusted" %in% unlist(t$columns))
 
   # The levels, as a table and for the controls.
@@ -164,8 +164,7 @@ test_that("Compare, split by body site: a panel for each, one table, and why one
   expect_match(body$split$note, "does not show that the two differ", fixed = TRUE)
   of <- stats::setNames(body$split$levels, vapply(body$split$levels, `[[`, "", "name"))
   expect_false(of$`Mid vagina`$tested)
-  expect_match(of$`Mid vagina`$reason, "at least two")
-  expect_no_match(of$`Mid vagina`$reason, "`", fixed = TRUE)
+  expect_identical(of$`Mid vagina`$reason, why[[which(!is.na(why))]])
   expect_identical(of$Saliva[c("n_samples", "tested")], list(n_samples = 10L, tested = TRUE))
   # The diversity of each sample is a table without a figure: nothing to say.
   expect_null(body$split$not_split)
@@ -446,11 +445,12 @@ test_that("the pages of curves, models and chance show their levels as they can"
   op <- local_open_project()
   set_roles(op, list(group = "Sex"))
 
-  # The study sizes of each level are its own, so their axis is not shared.
+  # The study sizes of each level are its own, so their axis is not shared:
+  # mieco's default, which the page's words follow.
   power <- split_run(op, "power")
-  expect_match(power$code, "shared_axes = \"y\"", fixed = TRUE)
+  expect_no_match(power$code, "shared_axes")
   curve <- Find(function (p) p$type == "curve", page_schema_of(op, "power")$plots)
-  expect_identical(Find(function (p) p$name == "shared_axes", curve$params)$default, "y")
+  expect_match(curve$split$describe, "on the same y axis, each with an x axis of its own", fixed = TRUE)
 
   # The neutral model is of each level's samples; asked for by group too, its
   # figure needs one, which the need points at.
@@ -458,8 +458,12 @@ test_that("the pages of curves, models and chance show their levels as they can"
   expect_no_match(neutral$code, "groups")
   expect_match(page_run(op, "assembly")$code, "groups = \"Sex\"", fixed = TRUE)
   groups  <- list(neutral = list(groups = "Sex"))
-  expect_identical(split_run(op, "assembly", steps = groups)$needs[[1]][c("step", "param")], list(step = "plot", param = "group"))
-  expect_null(split_run(op, "assembly", steps = groups, plot = list(step = "neutral", type = "neutral", args = list(group = "Female")))$needs)
+  need <- split_run(op, "assembly", steps = groups)$needs[[1]]
+  expect_identical(need[c("step", "param")], list(step = "plot", param = "group"))
+  expect_match(need$message, "Each panel shows one group: choose it in 'Group', one of 'Female', 'Male'", fixed = TRUE)
+  # (One level has no men: its panel says so, and the others are drawn.)
+  for (group in c("Female", "Male"))
+    expect_null(split_run(op, "assembly", steps = groups, plot = list(step = "neutral", type = "neutral", args = list(group = group)))$needs)
 
   # A forest's curves are one figure; of a number, panels of predictions.
   forest <- list(rf = list(n_trees = 50L))
@@ -472,11 +476,45 @@ test_that("the pages of curves, models and chance show their levels as they can"
   signal <- split_run(op, "assembly", steps = list(signal = list(permutations = 99L)), plot = list(step = "signal", type = "correlogram"))
   expect_identical(signal$split$adjust, "level")
   expect_identical(unlist(signal$split$adjust_own), "Phylogenetic signal")
+  # mieco's rule says so before the run, for the controls to say.
+  own <- function (page, steps, split = by_site) response_json(op$post("/api/page/resolve", list(page = page, request = list(split = split, steps = steps))))$split
+  said <- own("assembly", list(signal = list(permutations = 99L)))
+  expect_identical(said[c("boxes", "every")], list(boxes = list("Phylogenetic signal"), every = TRUE))
+  expect_identical(said$why[[1]], "P-values adjusted can't be across all levels when Split by is given and Progressive is TRUE: each class is then adjusted with the nearer classes of its level.")
+  expect_null(own("assembly", list(signal = list(progressive = FALSE))))
+  expect_null(own("alpha", list()))
+  # ANCOM counts, and has no p-values to adjust over the levels.
+  expect_null(own("da-test", list(test = list(test = "ancom"))))
+  expect_null(own("da-test", list(test = list(test = "da_lm"))))
   # Without groups, a bar for each level in one figure, and no panels.
   set_roles(op, json_empty())
   nst <- split_run(op, "assembly", steps = list(nst = list(n_draws = 20L)), plot = list(step = "nst", type = "bar"))
   expect_match(nst$split$describe, "together in this figure", fixed = TRUE)
   expect_match(neutral$split$describe %||% "none", "none")
+})
+
+
+test_that("when panels are one figure is mieco's to say, and the data's where every level has one group", {
+
+  summary <- biom_summary(rbiom::hmp50)
+  plot <- function (fn, kind, ...) list(fn = fn, kind = kind, args = list(...))
+  s    <- function (...) list(args = list(...), split = list(by = "Cage"))
+  one  <- function (kind, fn = "plot_bar", ...) split_one_figure(plot(fn, kind, ...), s())
+  # The kinds are those that mieco's schema names, whatever they are.
+  for (fn in grep("^plot_", names(mieco::mieco_schema()), value = TRUE)) for (kind in names(k <- mieco::mieco_schema(fn)$kinds)) {
+    expect_identical(split_one_figure(plot(fn, kind), s()), !is.null(k[[kind]]$split$one_figure), info = paste(fn, kind))
+    expect_false(split_one_figure(plot(fn, kind), s(groups = "Diet")), info = paste(fn, kind))
+    expect_false(split_one_figure(plot(fn, kind, shared_axes = "y"), s()))
+  }
+  expect_true(one("stochasticity_ratio"))
+  # Groups of which each level has one are a bar each: only the data say so.
+  known <- list(columns = list(Cage = list(constant = "Diet")))
+  expect_true(split_one_figure(plot("plot_bar", "icamp"), s(groups = "Diet"), known))
+  expect_false(split_one_figure(plot("plot_bar", "icamp"), s(groups = "Sex"), known))
+  expect_false(split_one_figure(plot("plot_bar", "stochasticity_ratio"), s(groups = "Diet"), known))
+  # A condition of a kind it does not read is not taken to hold.
+  expect_false(split_condition(list(param = "groups", min_levels = 2), list(groups = "Diet")))
+  expect_true(split_condition(list(param = "x", is = "a"), list(x = "a")) && !split_condition(list(param = "x", not = "a"), list(x = "a")))
 })
 
 

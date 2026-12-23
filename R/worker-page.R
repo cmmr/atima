@@ -328,8 +328,8 @@ work_page_run <- function (ctx, file, out_dir, page, def, request, state, image,
     split_said(request[['split']], c(if (draws) list(drew), all_levels[intersect(drawn, names(all_levels))]), drawn, titles, request[['steps']],
                split_whole(def, drawn, request[['steps']]),
                split_first(plot, request[['steps']][[step]], if (draws) drew else all_levels[[step]]),
-               lapply(stats::setNames(nm = drawn), function (name) step_box_title(name, def[['chain']][[name]])),
-               !draws && split_shown(request[['steps']][[step]]) && split_one_figure(plot, request[['steps']][[step]]))
+               split_own_adjust(def, request[['steps']][drawn]),
+               !draws && split_shown(request[['steps']][[step]]) && split_one_figure(plot, request[['steps']][[step]], known))
   if (!is.null(said_split)) tables <- c(tables, list(table_json(said_split[['step']], said_split[['title']], said_split[['frame']])))
 
   # The contours' fit: how much of the column the surface explains.

@@ -40,6 +40,9 @@
 # control of a step (`control_hidden`).
 split_params <- c("split", "split_adjust")
 
+# What the p-values of a split are adjusted over: mieco's words and the page's.
+split_scopes <- c(all = "across all levels", level = "within each level")
+
 # What the browser's box and the needs call the page's split.
 split_box <- list(step = ".split", box = "Split", by = "Split by", level = "Show", adjust = "P-values adjusted")
 
@@ -236,11 +239,42 @@ split_call <- function (step, fn, own) {
   if (is.null(of)) return (NULL)
   args <- if (is.null(of[['follows']])) list(split = sp[['by']]) else list()
   # Only the user's choice is given: a few methods cannot adjust over the
-  # levels, and choose for themselves when nothing is asked of them.
+  # levels (`split_ruled()`), and choose for themselves when nothing is asked
+  # of them.
   if (of[['adjust']] && identical(sp[['scope']], "level")) args[['split_adjust']] <- "level"
   # A drawing step makes no result to take a level out of: it draws the one.
   if (draws_itself(fn) && !is.null(sp[['level']])) args[['panels']] <- sp[['level']]
   c(sp, of[c("plots", "adjust")], list(args = args, panel_args = of[['args']]))
+}
+
+
+#' A step's split, with why its p-values cannot be adjusted over all the
+#' levels (`own_adjust`), where mieco's rules say so of the call (ANCOM's
+#' count, a correlogram while Progressive is on): it adjusts within each,
+#' whatever the page asks.
+#' @param split     From `split_call()`.
+#' @param resolved  `mieco_resolve()`'s answer.
+#' @noRd
+split_ruled <- function (split, resolved) {
+  if (isTRUE(split[['adjust']])) split[['own_adjust']] <- resolved[['choices']][['split_adjust']][['all']]
+  split
+}
+
+
+#' The steps whose p-values are adjusted within each level whatever is asked
+#' (`split_ruled()`): `list(boxes, every, why)`, what their boxes are called,
+#' whether every step with p-values to adjust is one, and mieco's reasons;
+#' `NULL` for none.
+#' @param steps  The steps to look at, by name: `step_call()`'s or checked.
+#' @noRd
+split_own_adjust <- function (def, steps) {
+  adjusts <- Filter(function (s) isTRUE(s[['split']][['adjust']]), steps)
+  own     <- Filter(function (s) !is.null(s[['split']][['own_adjust']]), adjusts)
+  if (length(own) == 0) return (NULL)
+  list(
+    boxes = vapply(names(own), function (name) step_box_title(name, def[['chain']][[name]]), "", USE.NAMES = FALSE),
+    every = length(own) == length(adjusts),
+    why   = unique(vapply(own, function (s) s[['split']][['own_adjust']], "", USE.NAMES = FALSE)) )
 }
 
 
@@ -360,7 +394,7 @@ split_need_entry <- function (need, message) {
   key   <- c(split = "by", split_adjust = "adjust", level = "level")[[need[['param']]]]
   label <- split_box[[key]]
   # (A level's own error names an argument of mieco's.)
-  message <- plain_reason(sub("[.]?$", ".", gsub("`level`", sprintf("'%s'", split_box[['level']]), message, fixed = TRUE)))
+  message <- gsub("`", "", sub("[.]?$", ".", gsub("`level`", sprintf("'%s'", split_box[['level']]), message, fixed = TRUE)), fixed = TRUE)
   if (grepl("both use", message, fixed = TRUE))
     message <- paste(message, "Choose another column to split by, or none.")
   list(step = split_box[['step']], param = key, label = label, box = split_box[['box']], message = message)
@@ -514,8 +548,8 @@ split_schema <- function (def, summary, data) {
       default = "all",
       help    = paste("What the correction for testing many times spans.", split_note),
       choices = list(
-        list(id = "all",   name = "across all levels", says = "Corrects for the tests of every level together: fewer false findings in the figure as a whole."),
-        list(id = "level", name = "within each level", says = "Corrects each level by itself, as a study of its own: the more levels, the more false findings among them.") ),
+        list(id = "all",   name = split_scopes[['all']], says = "Corrects for the tests of every level together: fewer false findings in the figure as a whole."),
+        list(id = "level", name = split_scopes[['level']], says = "Corrects each level by itself, as a study of its own: the more levels, the more false findings among them.") ),
       note = split_note)) )
 }
 
@@ -650,7 +684,8 @@ split_whole <- function (def, drawn, steps) {
 #' @param whole   The steps shown that are of all the samples (`split_whole()`).
 #' @param first   How many levels the figure draws, the first ones, when it
 #'                leaves some out that the user did not (`split_first()`).
-#' @param boxes   What the steps' boxes are called.
+#' @param own     The steps shown that adjust within each level whatever is
+#'                asked (`split_own_adjust()`), or `NULL`.
 #' @param one_figure  Is the figure one with every level in it, where its
 #'                description says panels (`split_one_figure()`)?
 #' @return `NULL` when nothing was split; else `list(step, title, frame,
@@ -664,32 +699,27 @@ split_whole <- function (def, drawn, steps) {
 #'         a time (`split_single()`); `not_split`, the titles of the results
 #'         that are of all the samples (`split_whole()`).
 #' @noRd
-split_said <- function (split, xs, drawn, titles, steps, whole = character(0), first = NULL, boxes = titles, one_figure = FALSE) {
+split_said <- function (split, xs, drawn, titles, steps, whole = character(0), first = NULL, own = NULL, one_figure = FALSE) {
   info <- Find(Negate(is.null), lapply(unname(xs), split_info_of))
   if (is.null(info)) return (NULL)
   lev     <- info[['levels']]
   is      <- vapply(drawn, function (name) !is.null(steps[[name]][['split']]), logical(1))
   adjusts <- any(vapply(drawn[is], function (name) isTRUE(steps[[name]][['split']][['adjust']]), logical(1)))
-  # The steps whose method decides within each level, whatever is asked
-  # (ANCOM's count, a correlogram's progressive adjustment): mieco's record
-  # says how each was adjusted.
-  own     <- if (adjusts && is.null(split[['level']]) && identical(split[['scope']], "all"))
-    Filter(function (name) identical(split_info_of(xs[[name]])[['adjust']], "level"), intersect(drawn[is], names(xs)))
-  every   <- length(own) > 0 && setequal(own, Filter(function (name) !is.null(split_info_of(xs[[name]])[['adjust']]), intersect(drawn[is], names(xs))))
+  # (One level's own result is adjusted within it.)
+  within  <- !is.null(split[['level']]) || isTRUE(own[['every']])
   list(
     step  = drawn[is][[1]],
     title = sprintf("Levels of %s", split[['by']]),
     frame = lev,
     json  = c(
       list(by = unbox(split[['by']]), label = unbox(if (is.null(split[['level']])) split[['by']] else sprintf("%s: %s", split[['by']], split[['level']]))),
-      # (One level's own result is adjusted within it.)
-      if (adjusts) list(adjust = unbox(if (is.null(split[['level']]) && !every) split[['scope']] else "level")),
-      if (length(own) > 0) list(adjust_own = as.character(unlist(boxes[own]))),
+      if (adjusts) list(adjust = unbox(if (within) "level" else split[['scope']])),
+      if (is.null(split[['level']]) && identical(split[['scope']], "all") && !is.null(own)) list(adjust_own = own[['boxes']]),
       if (!is.null(split[['level']])) list(level = unbox(split[['level']]))
       else if (adjusts) list(note = unbox(split_note)),
       list(levels = lapply(seq_len(nrow(lev)), function (i) c(
         list(name = unbox(as.character(lev[[1]][[i]])), n_samples = unbox(as.integer(lev[['n_samples']][[i]])), tested = unbox(isTRUE(lev[['tested']][[i]]))),
-        if (!is.na(lev[['reason']][[i]])) list(reason = unbox(plain_reason(lev[['reason']][[i]]))) ))),
+        if (!is.na(lev[['reason']][[i]])) list(reason = unbox(as.character(lev[['reason']][[i]]))) ))),
       if (length(remarks <- unique(unlist(lapply(drawn[is], function (name) steps[[name]][['split']][['remarks']])))) > 0) list(remarks = as.character(remarks)),
       if (!is.null(first)) list(first = unbox(as.integer(first))),
       if (one_figure) list(describe = unbox(split_describe("combined"))),
@@ -727,12 +757,6 @@ split_autos <- function (autos, sp) {
 }
 
 
-# A level's reason in the words of the page: mieco names the argument.
-plain_reason <- function (x) {
-  gsub("`([A-Za-z_.]+)`", "\\1", as.character(x))
-}
-
-
 #' The figure's size for a page run: `split_grow()` for the panels drawn, or
 #' the size asked for when the figure shows no split.
 #' @param plot   The checked plot.
@@ -750,7 +774,7 @@ split_image <- function (image, plot, x, s, known, draws = FALSE) {
     info <- list(levels = data.frame(level = seq_len(if (k > 0) k else of[['n_distinct']] %||% 0)))
   }
   shows <- unname(s[['split']][['plots']][plot[['type']]])
-  if (split_one_figure(plot, s)) shows <- "combined"
+  if (split_one_figure(plot, s, known)) shows <- "combined"
   if (is.null(info) || length(shows) == 0 || is.na(shows)) return (image)
   shared <- plot[['args']][['shared_axes']] %||% (if (!draws) mieco_entry(plot[['fn']])[['kinds']][[plot[['kind']]]][['split']][['shared_axes']])
   split_grow(image, shows, split_count(plot, info, shows, x), identical(shared, "both"))
@@ -782,14 +806,36 @@ split_grow <- function (image, shows, n, shared = TRUE) {
 }
 
 
-#' Is a figure that mieco lists as panels one figure all the same, with the
-#' levels in it? Of these kinds, whose panels would have one bar each, it is
-#' without groups (mieco's `plans/facets.md`, decision 46), which its schema
-#' does not say.
+#' Is a figure of panels one figure all the same, with the levels in it, as
+#' its panels would have one bar each? mieco's conditions on the call say when
+#' (`one_figure`), unless the user chose which axes the panels share.
+#'
+#' Those of the kinds in `split_one_group` leave out one case: groups of
+#' which every level has one (the diets of a study split by its cages) are
+#' one bar each too, which only the data can say.
+#' @param known  From `prepared_data()`, for the case above.
 #' @noRd
-split_one_figure <- function (plot, s) {
-  isTRUE(plot[['kind']] %in% c("stochasticity_ratio", "assembly", "icamp", "core_features")) &&
-    is.null(s[['args']][['groups']]) && is.null(plot[['args']][['shared_axes']])
+split_one_figure <- function (plot, s, known = NULL) {
+  when <- if (!is.null(plot[['kind']])) mieco_entry(plot[['fn']])[['kinds']][[plot[['kind']]]][['split']][['one_figure']]
+  if (is.null(when) || !is.null(plot[['args']][['shared_axes']])) return (FALSE)
+  if (all(vapply(when, split_condition, logical(1), args = s[['args']]))) return (TRUE)
+  groups <- s[['args']][['groups']]
+  plot[['kind']] %in% split_one_group && is_scalar_character(groups) &&
+    groups %in% known[['columns']][[s[['split']][['by']]]][['constant']]
+}
+
+split_one_group <- c("assembly", "icamp")
+
+
+# Does one of mieco's conditions on an argument hold for a call? Of the kinds
+# that `one_figure` has; of another kind, not as far as is known here.
+split_condition <- function (c, args) {
+  v <- args[[c[['param']]]]
+  if (isTRUE(c[['is_null']]))  return (is.null(v))
+  if (isTRUE(c[['not_null']])) return (!is.null(v))
+  if (!is.null(c[['is']]))     return (length(v) == 1 && v %in% unlist(c[['is']]))
+  if (!is.null(c[['not']]))    return (!(length(v) == 1 && v %in% unlist(c[['not']])))
+  FALSE
 }
 
 

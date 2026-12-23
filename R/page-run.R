@@ -45,7 +45,7 @@ api_page_schema <- function (REQ, page) {
 #' in the main process, from the project's summary, with no stored file
 #' read and no job.
 #' @param request  From `arg_page_resolve()`.
-#' @return `list(steps, plot, needs)`: `steps`, by step that is on, each
+#' @return `list(steps, plot, needs, split)`: `steps`, by step that is on, each
 #'         `list(method, params, choices)`, `params` by argument each
 #'         `list(active, why, required)`, `choices` by argument, then by
 #'         choice, the reason it cannot be used or `null`; `plot`,
@@ -64,7 +64,8 @@ api_page_resolve <- function (REQ, page, request) {
     plot  = if (!is.null(p <- request[['plot']])) list(
       step = unbox(p[['step']]), type = unbox(p[['type']]), params = named(page_schema_json(p[['params']])),
       choices = choices(p[['choices']]) ),
-    needs = needs_json(request[['needs']]) )
+    needs = needs_json(request[['needs']]),
+    split = if (!is.null(o <- request[['split']])) list(boxes = o[['boxes']], every = unbox(o[['every']]), why = o[['why']]) )
 }
 
 

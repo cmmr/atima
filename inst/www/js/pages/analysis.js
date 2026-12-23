@@ -789,16 +789,17 @@ export function show(container, id, settings = null, embed = null) {
         onchange: v => setSplit({ level: v }) }), facts.length ? h('ul.split-facts', facts.map(f => h('li', f))) : null);
 
       if (of.adjust && !now.level && S.splitAdjusts(schema, st)) {
-        // What only decides within each level (the run says which): when that is
-        // every test there is no choice.
-        const mine = splitSaid && splitSaid.by === now.by && !now.adjust ? splitSaid : null;
-        const own  = mine ? [].concat(mine.adjust_own || []) : [];
-        const only = own.length > 0 && mine.adjust === 'level';
+        // What only decides within each level (mieco's rules say which, with
+        // the other settings): when that is every test there is no choice.
+        const ruled = (said() || {}).split || {};
+        const own   = [].concat(ruled.boxes || []);
+        const only  = own.length > 0 && !!ruled.every;
+        const why   = [].concat(ruled.why || []).join(' ');
         const a  = of.adjust, chosen = a.choices.find(c => c.id === (only ? 'level' : now.adjust || a.default));
-        const el = h('select', { id: 'split-adjust', disabled: only, onchange: e => setSplit({ adjust: e.target.value }) },
+        const el = h('select', { id: 'split-adjust', disabled: only, title: only ? why : null, onchange: e => setSplit({ adjust: e.target.value }) },
           a.choices.map(c => h('option', { value: c.id, selected: c.id === chosen.id }, c.name)));
         row('adjust', 'split-adjust', of.labels.adjust, a.help, el,
-          h('p.hint.control-hint', only ? 'This method adjusts within each level, whatever is asked.'
+          h('p.hint.control-hint', only ? why
             : own.length ? `${chosen.says} Not of ${own.join(' and ')}, which adjust${own.length === 1 ? 's' : ''} within each level.` : chosen.says));
       }
     }
