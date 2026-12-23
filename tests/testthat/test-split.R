@@ -409,6 +409,9 @@ test_that("a figure with many panels is made taller, unless its size was set", {
   # Never past what a figure may be.
   image <- check_image(list(width = 800, height = 500, grow = TRUE))
   expect_identical(split_grow(image, "panels", 400L)$height, image_pixels[[2]])
+  # Two to a row at the least, but in a very narrow figure.
+  high <- function (width) split_grow(check_image(list(width = width, height = 300, grow = TRUE)), "panels", 12L, shared = FALSE)$height
+  expect_lt(high(500), 0.6 * high(400))
   big <- check_image(list(width = 2000, height = 600, ratio = 6.25, grow = TRUE))
   expect_lte(prod(unlist(split_grow(big, "panels", 100L)[c("width", "height")])) * 6.25^2, image_max_pixels)
   expect_gt(split_grow(image, "combined", 40L)$height, 1000)

@@ -51,7 +51,7 @@ split_numeric_max <- 30L
 # the axes' titles and the legend take beside them: smaller, and its text
 # shrinks until it is hard to read. A panel that has axes of its own, or names
 # under it, takes more. And a row of a chart of all the levels.
-split_panel <- list(width = 235, height = 215, own_width = 230, own_height = 255, around_w = 90, around_h = 105, row = 24, around_rows = 170)
+split_panel <- list(width = 235, height = 215, own_width = 230, own_height = 255, around_w = 90, around_h = 105, narrow = 420, row = 24, around_rows = 170)
 
 
 #______________________________________________________________________________
@@ -653,7 +653,9 @@ split_grow <- function (image, shows, n, shared = TRUE) {
   zoom <- image[['zoom']] %||% 1
   need <- if (identical(shows, "panels")) {
     width <- if (shared) p[['width']] else p[['own_width']]
-    cols  <- max(1, min(n, floor((image[['width']] - p[['around_w']] * zoom) / (width * zoom))))
+    cols  <- floor((image[['width']] - p[['around_w']] * zoom) / (width * zoom))
+    # In a narrow window two to a row, smaller, are easier to compare than one.
+    cols  <- max(1, min(n, if (image[['width']] >= p[['narrow']] * zoom) max(2, cols) else cols))
     ceiling(n / cols) * (if (shared) p[['height']] else p[['own_height']]) + p[['around_h']]
   } else n * p[['row']] + p[['around_rows']]
   # Within what a figure may be, on a side and in all.
