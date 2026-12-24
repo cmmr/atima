@@ -87,7 +87,7 @@ test_that("numbers in a JSON response are not rounded", {
   body <- list(stats_table = data.frame(p_val = c(3.2e-07, 0.04567891), n = c(20L, 19L)), min = unbox(0.123456789))
   json <- response(body)$body
 
-  expect_identical(fromJSON(json)$stats_table$p_val, c(3.2e-07, 0.04567891))
-  expect_identical(fromJSON(json)$stats_table$n, c(20L, 19L))
-  expect_identical(fromJSON(json)$min, 0.123456789)
+  expect_identical(jsonlite::fromJSON(json)$stats_table$p_val, c(3.2e-07, 0.04567891))
+  expect_identical(jsonlite::fromJSON(json)$stats_table$n, c(20L, 19L))
+  expect_identical(jsonlite::fromJSON(json)$min, 0.123456789)
 })

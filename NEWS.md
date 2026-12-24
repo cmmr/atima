@@ -12,14 +12,24 @@
   text that mieco could read as a model is refused. Whoever runs a shared
   server should upgrade at once, and read "Security" in the article "Running
   a shared server" for what to do after.
-- Some models that used to run are refused: comparisons (`I(Age > 40)`),
-  `ifelse()`, `cut()` and any other function that is not on the list. The
-  message at the control says what can be used.
+- Some models that used to run are refused: `ifelse()`, `cut()` and any other
+  function that is not on the list, and models too large to fit in the time a
+  page has. The message at the control says what can be used. Comparisons
+  go inside `I()`: `I(Age > 40)`, `I(Site %in% c("gut", "skin"))`.
+- **A request's body is only ever read as JSON.** A body that was the path of a
+  file, or an address, was opened by the server: anyone could have it
+  request an address of its own network, without a session.
+- A model can be given as its parts with `interactions` and `splines`, by an
+  app or a script, and with the line ends of Windows.
+- A kept result whose stored settings no longer suit the project says so in
+  the Report, instead of being made with others.
 - A metadata column whose name has a backtick, a backslash or a `~` is left out
   of the analyses, with a message in the preparation.
 - What a job started is ended with it: when it is done, stopped or out of
   time, and when the server stops.
-- Worker processes no longer get the server's environment variables.
+- Worker processes no longer get the server's environment variables, and the
+  server ends only processes that it started itself.
 - The description in an uploaded BIOM file is reduced to plain formatting
   when it is imported, as one typed in the browser was.
 - `deploy/compose.yaml` limits how many processes the container can have.
+- A download is never given a name that Windows keeps for a device (`con.csv`).

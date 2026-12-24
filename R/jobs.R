@@ -52,13 +52,21 @@
 # drops a cancellation that comes before the task has reached its dispatcher,
 # and a worker drops one that comes before it starts to evaluate the task.
 #
-# A job takes with it what it started. Each worker is launched with an
-# environment variable of its own (`worker_launch()`), which every process
-# that it starts has too, in whatever process group or session and whoever
-# its parent is by then. So the processes of one worker can be found
-# (`ps::ps_find_tree()`): those still there when a job's work is over are
-# ended by the worker (`worker_run()`), and those of a worker that is ended
-# or lost, with it (`worker_kill()`, `worker_gone()`).
+# A job takes with it what it started (`worker_started()`). Each worker is
+# launched with an environment variable of its own (`worker_launch()`), its
+# mark, which the processes that it starts have too; on Linux it also leads a
+# session of its own, and the processes it is the ancestor of are known. What
+# is found in any of these ways when a job's work is over is ended by the
+# worker (`worker_run()`), and with a worker that is ended or lost, by the
+# pool. A process that has left all three, with an environment that was cleared
+# and a session of its own and no parent left, is not found: only a cgroup or
+# a container for each worker would hold it.
+#
+# The pool ends processes that it launched itself, and no others. It knows each
+# worker by the process it found under the mark it made (`worker_known()`:
+# process id and start time). A marker file says only that a job is still
+# running, and which of the pool's own workers has it (`job_worker()`): it is
+# written by a worker, and could say anything.
 #______________________________________________________________________________
 
 
@@ -229,6 +237,7 @@ pool_start <- function (
   pool$marker_dir <- tempfile("atima_jobs_")
   pool$claim_dir  <- tempfile("atima_claims_")
   pool$worker_dir <- tempfile("atima_workers_")   # the workers' temporary files
+  pool$launched   <- list()                       # the workers, by mark (`worker_launch()`)
 
   dir.create(pool$marker_dir)
   dir.create(pool$claim_dir)
@@ -245,6 +254,9 @@ pool_start <- function (
     }
     Sys.sleep(0.05)
   }
+  found <- vapply(names(pool$launched), function (mark) !is.null(worker_known(pool, mark)[["handle"]]), logical(1))
+  if (!all(found)) log_event("warn", "worker_tree_unsupported",
+    message = "The worker processes cannot be found by their mark: what a job starts, and a worker that does not stop, may not be ended.")
 
   # Load atima (and with it mieco and rbiom) in every worker now, so that the first request does
   # not pay for it, and so that a broken installation stops the server here.
@@ -290,7 +302,7 @@ pool_stop <- function (pool) {
   # it. Then remove what they left behind; Windows deletes no file that a
   # process still has open, so try until the last of them is gone.
   Sys.sleep(0.5)
-  for (marker in list.files(pool$marker_dir, full.names = TRUE)) worker_kill(marker)
+  for (mark in names(pool$launched)) worker_end(pool, mark)
 
   deadline <- Sys.time() + 5
   repeat {
@@ -312,16 +324,168 @@ worker_patience <- 120
 
 #______________________________________________________________________________
 #' Start a worker process, with its own mark, its temporary files in the
-#' pool's directory, and of the server's environment only what R needs.
+#' pool's directory, and of the server's environment only what R needs; on
+#' Linux as the leader of a session of its own, by `setsid` where it is there.
 #'
 #' The mark (`ATIMA_WORKER`, and a variable it names, which is what
 #' `ps::ps_find_tree()` looks for) is how the processes that the worker
-#' starts are told from others.
+#' starts are told from others, and how the pool knows the worker.
 #' @noRd
 worker_launch <- function (pool) {
   # As `ps::ps_mark_tree()` makes one, without using R's random numbers.
-  mark <- paste0("PS", toupper(paste(as.character(openssl::rand_bytes(8)), collapse = "")), "_", as.integer(Sys.time()))
-  with_worker_dir(pool, with_worker_env(mark, mirai::launch_local(1L, .compute = pool$profile)))
+  mark   <- paste0("PS", toupper(paste(as.character(openssl::rand_bytes(8)), collapse = "")), "_", as.integer(Sys.time()))
+  setsid <- if (dir.exists("/proc/self")) unname(Sys.which("setsid")) else ""
+  with_worker_dir(pool, with_worker_env(mark, {
+    if (nzchar(setsid)) mirai::launch_remote(1L, .compute = pool$profile, remote = mirai::remote_config(
+      command = setsid, args = ".", rscript = shQuote(file.path(R.home("bin"), "Rscript")) ))
+    else mirai::launch_local(1L, .compute = pool$profile)
+  }))
+  pool$launched[[mark]] <- list(mark = mark, handle = NULL, pid = NA_integer_, session = FALSE)
+  invisible(mark)
+}
+
+
+#' A worker that the pool launched: its process, found by its mark the first
+#' time it is asked for once it is there. The first process with the mark is
+#' the worker, since it started the others.
+#' @return `list(mark, handle, pid, session)`, `handle` `NULL` while there is no
+#'         process, `session` whether it leads a session; or `NULL` for a mark
+#'         that is not one of this pool's.
+#' @noRd
+worker_known <- function (pool, mark) {
+  w <- if (is_scalar_character(mark) && !is.na(mark)) pool$launched[[mark]]
+  if (is.null(w) || !is.null(w[["handle"]])) return (w)
+  procs <- tryCatch(ps::ps_find_tree(mark), error = function (e) list())
+  at    <- vapply(procs, function (p) tryCatch(as.numeric(ps::ps_create_time(p)), error = function (e) Inf), 1)
+  if (!any(is.finite(at))) return (w)
+  first <- procs[[which.min(at)]]
+  pid   <- ps::ps_pid(first)
+  if (pid == Sys.getpid()) return (w)
+  t <- proc_table()
+  w[["handle"]]  <- first
+  w[["pid"]]     <- pid
+  w[["session"]] <- isTRUE(t[["session"]][match(pid, t[["pid"]])] == pid)
+  pool$launched[[mark]] <- w
+  w
+}
+
+
+#' Every process there is, with its parent and its session, on Linux;
+#' `NULL` elsewhere. The dead that nobody asked after are left out.
+#' @noRd
+proc_table <- function () {
+  pids <- if (dir.exists("/proc/self")) list.files("/proc", pattern = "^[0-9]+$")
+  if (length(pids) == 0) return (NULL)
+  stat <- vapply(pids, function (p) tryCatch(suppressWarnings(readLines(file.path("/proc", p, "stat"), n = 1L, warn = FALSE))[1], error = function (e) NA_character_), "")
+  # After the program's name, which is in brackets and can hold anything.
+  rest <- strsplit(sub("^.*[)] ", "", stat), " ", fixed = TRUE)
+  at   <- function (i) vapply(rest, function (x) x[i], "")
+  out  <- data.frame(pid = as.integer(pids), state = at(1), parent = suppressWarnings(as.integer(at(2))), session = suppressWarnings(as.integer(at(4))))
+  out[!is.na(stat) & !out[["state"]] %in% c("Z", "X"), , drop = FALSE]
+}
+
+
+#' The processes a worker started, by its mark, its session, and descent.
+#' @param pid      The worker's process id.
+#' @param session  Does it lead a session?
+#' @return Process ids; never the worker's own, nor this process's.
+#' @noRd
+worker_started <- function (mark, pid, session = FALSE) {
+  marked <- if (is_worker_mark(mark)) vapply(ps::ps_find_tree(mark), ps::ps_pid, 1L)
+  t      <- proc_table()
+  if (is.null(t)) {
+    own <- if (!is.na(pid)) tryCatch(vapply(ps::ps_children(ps::ps_handle(pid), recursive = TRUE), ps::ps_pid, 1L), error = function (e) integer(0))
+  } else {
+    own <- if (session) t[["pid"]][which(t[["session"]] == pid)]
+    of  <- pid[!is.na(pid)]
+    kin <- integer(0)
+    while (length(of) > 0) {
+      of  <- setdiff(t[["pid"]][t[["parent"]] %in% of], c(kin, pid))
+      kin <- c(kin, of)
+    }
+    own <- c(own, kin)
+    marked <- intersect(marked, t[["pid"]])
+  }
+  setdiff(as.integer(c(marked, own)), c(pid, Sys.getpid()))
+}
+
+is_worker_mark <- function (mark) is_scalar_character(mark) && !is.na(mark) && grepl("^PS[0-9A-Z]+_[0-9]+$", mark)
+
+
+#' End processes. What cannot be ended, for another reason than that it is
+#' gone, is said: `failed`, an attribute of the answer.
+#' @param procs  Process ids, or `ps` handles, which know when their process
+#'               started, so that another one of the same id is let be.
+#' @return How many were ended.
+#' @noRd
+procs_end <- function (procs) {
+  n <- 0L; failed <- character(0)
+  for (p in procs) tryCatch({
+      h <- if (inherits(p, "ps_handle")) p else ps::ps_handle(p)
+      if (ps::ps_pid(h) != Sys.getpid() && ps::ps_is_running(h)) {
+        if (.Platform$OS.type == "windows") ps::ps_kill(h) else ps::ps_send_signal(h, tools::SIGKILL)
+        n <- n + 1L
+      }
+    },
+    no_such_process = function (e) NULL, zombie_process = function (e) NULL,
+    error = function (e) failed <<- c(failed, conditionMessage(e)))
+  structure(n, failed = if (length(failed) > 0) unique(failed))
+}
+
+
+#' End every process a worker started, those that they start meanwhile too.
+#' @return How many, with `failed` as `procs_end()` has it.
+#' @noRd
+worker_end_tree <- function (mark, pid = NA_integer_, session = FALSE) {
+  n <- 0L; failed <- NULL
+  for (i in 1:5) {
+    pids <- tryCatch(worker_started(mark, pid, session), error = function (e) { failed <<- c(failed, conditionMessage(e)); integer(0) })
+    if (length(pids) == 0) break
+    done   <- procs_end(pids)
+    n      <- n + as.integer(done)
+    failed <- c(failed, attr(done, "failed"))
+    if (done == 0) break
+    Sys.sleep(0.01)
+  }
+  structure(n, failed = unique(failed))
+}
+
+
+#' In a worker, when a job's work is over: end what the job started. A worker
+#' has no log, so what went wrong is left beside the job's marker for the pool
+#' to find (`worker_released()`).
+#' @noRd
+worker_end_started <- function (mark, marker) {
+  if (!is_worker_mark(mark)) return (invisible(0L))
+  me  <- Sys.getpid()
+  t   <- proc_table()
+  out <- worker_end_tree(mark, me, isTRUE(t[["session"]][match(me, t[["pid"]])] == me))
+  if (!is.null(attr(out, "failed"))) try(silent = TRUE, writeLines(attr(out, "failed"), paste0(marker, ".failed")))
+  invisible(out)
+}
+
+
+#' End one of the pool's workers and all that it started, and forget it.
+#' @return Its process id, whether it was still there or not; `NA` if no
+#'         process of it was ever found.
+#' @noRd
+worker_end <- function (pool, mark) {
+  w <- worker_known(pool, mark)
+  if (is.null(w)) return (NA_integer_)
+  # Found first: once the worker is gone, its children have another parent.
+  kin   <- tryCatch(lapply(worker_started(mark, w[["pid"]], w[["session"]]), function (p) tryCatch(ps::ps_handle(p), error = function (e) NULL)), error = function (e) list())
+  own   <- procs_end(w["handle"][!is.null(w[["handle"]])])
+  kin   <- procs_end(Filter(Negate(is.null), kin))
+  rest  <- worker_end_tree(mark, w[["pid"]], w[["session"]])
+  log_tree_failed(c(attr(own, "failed"), attr(kin, "failed"), attr(rest, "failed")))
+  pool$launched[[mark]] <- NULL
+  w[["pid"]]
+}
+
+
+#' @noRd
+log_tree_failed <- function (failed) {
+  if (length(failed) > 0) log_event("warn", "worker_tree_failed", message = log_truncate(paste(unique(failed), collapse = "; "), 500L))
 }
 
 
@@ -344,19 +508,37 @@ with_worker_env <- function (mark, code) {
 }
 
 
-#' Which environment variables a worker is given: a list of what R, its
-#' packages and the libraries under them read. Anything else is the
-#' server's.
+# The environment variables a worker is given, by name: what R, its packages
+# and the libraries under them read. Anything else is the server's. (Not
+# `LD_PRELOAD`: nothing atima needs is loaded so, and it would load a library
+# into every worker. A server that replaces its memory allocator that way
+# does it for its own process only.)
+worker_env_names <- c(
+  "PATH", "HOME", "USER", "LOGNAME", "SHELL", "TERM", "PWD", "TMPDIR", "TMP", "TEMP", "DISPLAY",
+  "LANG", "LANGUAGE", "LC_ALL", "LC_ADDRESS", "LC_COLLATE", "LC_CTYPE", "LC_IDENTIFICATION", "LC_MEASUREMENT", "LC_MESSAGES",
+  "LC_MONETARY", "LC_NAME", "LC_NUMERIC", "LC_PAPER", "LC_TELEPHONE", "LC_TIME", "TZ", "TZDIR",
+  "LD_LIBRARY_PATH", "DYLD_LIBRARY_PATH", "DYLD_FALLBACK_LIBRARY_PATH", "R_LD_LIBRARY_PATH",
+  # R: where it is, its libraries and settings, and what its own start-up sets.
+  "R_HOME", "R_ARCH", "R_LIBS", "R_LIBS_USER", "R_LIBS_SITE", "R_DOC_DIR", "R_INCLUDE_DIR", "R_SHARE_DIR", "R_SESSION_TMPDIR",
+  "R_ENVIRON", "R_ENVIRON_USER", "R_PROFILE", "R_PROFILE_USER", "R_DEFAULT_PACKAGES", "R_PLATFORM", "R_STRIP_SHARED_LIB",
+  "R_STRIP_STATIC_LIB", "R_SYSTEM_ABI", "R_PAPERSIZE", "R_PAPERSIZE_USER", "R_BROWSER", "R_PDFVIEWER", "R_PRINTCMD", "R_RD4PDF", "R_TEXI2DVICMD",
+  "R_UNZIPCMD", "R_ZIPCMD", "R_BZIPCMD", "R_GZIPCMD", "R_COMPILE_PKGS", "R_ENABLE_JIT", "R_MAX_NUM_DLLS", "R_MAX_VSIZE", "R_COVR", "R_TESTS",
+  "EDITOR", "PAGER", "MC_CORES", "NOT_CRAN", "TESTTHAT", "TESTTHAT_PKG", "TESTTHAT_IS_CHECKING", "TESTTHAT_IS_SNAPSHOT",
+  # Threads.
+  "OMP_NUM_THREADS", "OMP_THREAD_LIMIT", "OMP_DYNAMIC", "OMP_PROC_BIND", "OMP_PLACES", "OMP_WAIT_POLICY", "OPENBLAS_NUM_THREADS",
+  "GOTO_NUM_THREADS", "MKL_NUM_THREADS", "BLIS_NUM_THREADS", "VECLIB_MAXIMUM_THREADS", "RCPP_PARALLEL_NUM_THREADS",
+  # Fonts, and pandoc.
+  "FONTCONFIG_FILE", "FONTCONFIG_PATH", "XDG_CACHE_HOME", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_DATA_DIRS", "RSTUDIO_PANDOC",
+  # Windows.
+  "SYSTEMROOT", "SYSTEMDRIVE", "WINDIR", "COMSPEC", "PATHEXT", "OS", "USERPROFILE", "USERNAME", "HOMEDRIVE", "HOMEPATH", "APPDATA",
+  "LOCALAPPDATA", "PROGRAMDATA", "PROGRAMFILES", "PROGRAMFILES(X86)", "PROGRAMW6432", "COMMONPROGRAMFILES", "ALLUSERSPROFILE", "PUBLIC",
+  "NUMBER_OF_PROCESSORS", "PROCESSOR_ARCHITECTURE", "R_USER",
+  # The worker's own (`worker_launch()`).
+  "ATIMA_WORKER" )
+
+#' Is a variable one a worker is given? The worker's mark is a name too.
 #' @noRd
-worker_env_kept <- function (names) {
-  plain <- c("PATH", "HOME", "USER", "LOGNAME", "SHELL", "LANG", "LANGUAGE", "TZ", "TZDIR", "TERM", "TMPDIR", "TMP", "TEMP", "PWD",
-             "LD_LIBRARY_PATH", "LD_PRELOAD", "DISPLAY", "MC_CORES", "EDITOR", "PAGER", "NOT_CRAN", "ATIMA_WORKER",
-             # Windows
-             "SYSTEMROOT", "SYSTEMDRIVE", "WINDIR", "COMSPEC", "PATHEXT", "OS", "USERPROFILE", "USERNAME", "HOMEDRIVE", "HOMEPATH",
-             "APPDATA", "LOCALAPPDATA", "PROGRAMDATA", "ALLUSERSPROFILE", "PUBLIC", "NUMBER_OF_PROCESSORS")
-  begin <- "^(LC_|R_|_R_|TESTTHAT|DYLD_|FONTCONFIG_|XDG_|OMP_|KMP_|GOMP_|OPENBLAS_|GOTO_|MKL_|BLIS_|VECLIB_|PANDOC|RSTUDIO_PANDOC$|PROGRAMFILES|PROCESSOR_|RTOOLS|PS[0-9a-z]+_[0-9]+$)"
-  toupper(names) %in% plain | grepl(begin, names, ignore.case = TRUE)
-}
+worker_env_kept <- function (names) toupper(names) %in% worker_env_names | grepl("^PS[0-9A-Z]+_[0-9]+$", names)
 
 
 #' In a worker: leave out the variables that R read from a file of its own
@@ -367,23 +549,6 @@ worker_env_clean <- function () {
   names <- names(Sys.getenv())
   Sys.unsetenv(names[!worker_env_kept(names)])
   invisible(NULL)
-}
-
-
-#' End the processes that have a worker's mark, but not this one.
-#' @param mark  From `worker_launch()`; none, and none is ended.
-#' @return How many there were.
-#' @noRd
-worker_end_tree <- function (mark) {
-  if (!is_scalar_character(mark) || is.na(mark) || !grepl("^PS[0-9a-z]+_[0-9]+$", mark, ignore.case = TRUE)) return (0L)
-  n <- 0L
-  # One of them may have started another meanwhile.
-  for (i in 1:5) {
-    ended <- tryCatch(ps::ps_kill_tree(mark), error = function (e) integer(0))
-    n     <- n + length(ended)
-    if (length(ended) == 0) break
-  }
-  n
 }
 
 
@@ -676,6 +841,8 @@ pool_dispatch <- function (pool) {
       .args    = list(libs = .libPaths(), init = pool$init, fn = j$fn, args = j$args, marker = j$marker, claim = j$claim),
       .compute = pool$profile )
 
+    job_watch(pool, j)
+
     local({
       j <- j
       promises::then(
@@ -793,6 +960,11 @@ worker_released <- function (pool, j) {
   if (is.null(pool$held[[j$id]])) return (invisible(NULL))
   if (!is.null(j$timer)) j$timer()
   unlink(j$claim, recursive = TRUE)
+  failed <- paste0(j$marker, ".failed")
+  if (file.exists(failed)) {
+    log_tree_failed(tryCatch(readLines(failed, warn = FALSE), error = function (e) NULL))
+    unlink(failed)
+  }
   pool$busy <- max(0L, pool$busy - 1L)
   pool$held[[j$id]] <- NULL
   j$cpus    <- 0L
@@ -825,11 +997,11 @@ worker_await <- function (pool, j) {
       again(0.1)
 
     } else {
-      # No process is named if the marker was removed just now.
-      pid <- worker_kill(j$marker)
-      if (is.na(pid)) return (again(0.1))
-      log_event("warn", "worker_killed", fn = j$fn, pid = pid)
-      worker_gone(pool, j)
+      pids <- worker_kill(pool, j)
+      # Not known yet which worker it is, or the job ended just now.
+      if (length(pids) == 0) return (again(0.1))
+      for (pid in pids) log_event("warn", "worker_killed", fn = j$fn, pid = pid)
+      worker_gone(pool, j, length(pids))
     }
   }
 
@@ -837,37 +1009,93 @@ worker_await <- function (pool, j) {
 }
 
 
-#' End the worker process that a job's marker file names, and every process
-#' it started.
-#' @return Its process id, or `NA` if the file is gone (or names none), and
-#'         so none was ended.
+#' Which of the pool's workers has a job: the mark in the job's marker file,
+#' if it is of a worker that the pool launched and that has no other job.
+#' The first answer stays, since the worker writes the file before it does
+#' the job's work, and the job could write it again (`job_watch()`).
+#' @return A mark, or `NULL` when it is not known.
 #' @noRd
-worker_kill <- function (marker) {
-  text <- tryCatch(suppressWarnings(readLines(marker, n = 2L, warn = FALSE)), error = function (e) character(0))
-  pid  <- suppressWarnings(as.integer(text[1]))
-  if (is.na(pid)) return (NA_integer_)
-  # SIGKILL is not defined on Windows, where any signal ends the process.
-  signal <- if (is.na(tools::SIGKILL)) tools::SIGTERM else tools::SIGKILL
-  tools::pskill(pid, signal)
-  worker_end_tree(text[2])
-  pid
+job_worker <- function (pool, j) {
+  if (!is.null(j$worker)) return (j$worker)
+  mark <- tryCatch(suppressWarnings(readLines(j$marker, n = 2L, warn = FALSE))[2], error = function (e) NULL)
+  if (!is_worker_mark(mark) || is.null(worker_known(pool, mark))) return (NULL)
+  if (mark %in% unlist(lapply(pool$held, function (o) o$worker))) return (NULL)
+  j$worker <- mark
+}
+
+
+#' Look, from when a job is handed over, for which worker takes it.
+#' @noRd
+job_watch <- function (pool, j) {
+  since <- Sys.time()
+  look  <- function () {
+    if (isTRUE(pool$stopped) || is.null(pool$held[[j$id]]) || !is.null(job_worker(pool, j))) return (invisible(NULL))
+    later::later(function () interruptible(look()), if (Sys.time() - since < 2) 0.02 else 0.5)
+  }
+  later::later(function () interruptible(look()), 0.02)
+}
+
+
+#' End the worker that has a job which does not stop, and every process it
+#' started.
+#'
+#' When the job's marker names none of the pool's workers, a job has written
+#' over it, and then the worker is one of those that no other job is known
+#' to have: all of them are ended. The others are idle and are replaced.
+#' @return The process ids (`NA` for one that is not known); none if the
+#'         marker is gone, or if another job's worker is not known yet either.
+#' @noRd
+worker_kill <- function (pool, j) {
+  if (!file.exists(j$marker)) return (integer(0))
+  marks <- job_worker(pool, j)
+  if (is.null(marks)) {
+    others <- pool$held[setdiff(names(pool$held), j$id)]
+    if (any(vapply(others, function (o) is.null(job_worker(pool, o)), logical(1)))) return (integer(0))
+    marks <- setdiff(names(pool$launched), unlist(lapply(others, function (o) o$worker)))
+  }
+  pids <- as.integer(vapply(marks, function (mark) worker_end(pool, mark), 1L))
+  if (length(pids) > 0) pids else NA_integer_
 }
 
 
 #______________________________________________________________________________
 #' The worker that was running a job has died or been ended. Start another
 #' worker, free the slot.
+#' @param n  How many were ended (`worker_kill()`).
 #' @noRd
-worker_gone <- function (pool, j) {
+worker_gone <- function (pool, j, n = 1L) {
 
   if (is.null(pool$held[[j$id]])) return (invisible(NULL))
 
-  # What it had started, where it was not ended with it (a worker that died).
-  worker_end_tree(tryCatch(suppressWarnings(readLines(j$marker, n = 2L, warn = FALSE))[2], error = function (e) NULL))
+  # What a worker that died had started: now, or once it is quite gone.
+  workers_prune(pool)
+  later::later(function () interruptible(workers_prune(pool)), 1)
   unlink(j$marker)
 
-  worker_replace(pool)
+  for (i in seq_len(n)) worker_replace(pool)
   worker_released(pool, j)
+}
+
+
+#' Forget the workers that died, and end what they had started.
+#' @noRd
+workers_prune <- function (pool) {
+  if (isTRUE(pool$stopped)) return (invisible(NULL))
+  # (Dead, but its parent has not asked after it: "zombie".)
+  dead <- function (h) tryCatch(!ps::ps_is_running(h) || ps::ps_status(h) == "zombie", error = function (e) TRUE)
+  for (w in pool$launched) if (!is.null(w[["handle"]]) && dead(w[["handle"]])) worker_end(pool, w[["mark"]])
+  invisible(NULL)
+}
+
+
+#' Look for a new worker's process, until it is there: before it has a job,
+#' which could start others with its mark.
+#' @noRd
+worker_look <- function (pool, mark, until = Sys.time() + worker_patience) {
+  later::later(function () interruptible({
+    w <- if (!isTRUE(pool$stopped)) worker_known(pool, mark)
+    if (!is.null(w) && is.null(w[["handle"]]) && Sys.time() < until) worker_look(pool, mark, until)
+  }), 0.1)
 }
 
 
@@ -877,7 +1105,7 @@ worker_gone <- function (pool, j) {
 worker_replace <- function (pool) {
   if (isTRUE(pool$stopped)) return (invisible(NULL))
   tryCatch(
-    expr  = worker_launch(pool),
+    expr  = worker_look(pool, worker_launch(pool)),
     error = function (e) log_event("error", "worker_replace_failed", message = conditionMessage(e)) )
   invisible(NULL)
 }

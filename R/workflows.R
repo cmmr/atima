@@ -109,7 +109,7 @@ workflows_load <- function (dir = system.file("workflows", package = "atima")) {
 workflow_read <- function (file) {
   id <- sub("\\.json$", "", basename(file))
   wf <- tryCatch(
-    expr  = jsonlite::fromJSON(file, simplifyVector = FALSE),
+    expr  = json_read(paste(readLines(file, warn = FALSE, encoding = "UTF-8"), collapse = "\n"), vectors = FALSE),
     error = function (e) stop(sprintf("Workflow file '%s' is not valid JSON: %s", basename(file), conditionMessage(e)), call. = FALSE) )
   workflow_check(wf, id)
 }
@@ -126,7 +126,7 @@ workflow_get <- function (id) {
 #______________________________________________________________________________
 #' Check a workflow against the page registry and each page's controls.
 #'
-#' @param wf       The workflow, as read from JSON (`simplifyVector = FALSE`).
+#' @param wf       The workflow, as read from JSON (`json_read(vectors = FALSE)`).
 #' @param file_id  The name of its file, which its id must be.
 #' @return The workflow, with defaults filled in. Stops with a message that
 #'         names the workflow, the place and the problem.
@@ -612,7 +612,7 @@ workflow_answers_check <- function (wf, answers, summary, state) {
 #' A state as `check_state()` takes it: what the browser would send.
 #' @noRd
 state_plain <- function (state) {
-  fromJSON(state_json(state), simplifyVector = TRUE, simplifyDataFrame = FALSE, simplifyMatrix = FALSE)
+  json_read(state_json(state))
 }
 
 
@@ -667,7 +667,7 @@ workflow_resolve <- function (wf, summary, state, answers = NULL) {
     step[['settings']] <- workflow_settings(made[['request']], def)
 
     # The request as the page sends it, through JSON as the router reads it.
-    sent    <- fromJSON(as.character(toJSON(page_schema_json(made[['request']]), null = "null", digits = NA)))
+    sent    <- json_read(as.character(toJSON(page_schema_json(made[['request']]), null = "null", digits = NA)))
     checked <- tryCatch(check_page_request(s[['page']], sent, summary, state), error = function (e) e)
     if (inherits(checked, "error")) {
       step[['status']]  <- "error"
@@ -929,7 +929,7 @@ workflow_run <- function (DB, owner, workflow) {
 #' A run's row as a list, its JSON parsed.
 #' @noRd
 workflow_run_row <- function (r) {
-  parse <- function (x) tryCatch(fromJSON(x, simplifyVector = FALSE), error = function (e) list())
+  parse <- function (x) tryCatch(json_read(x, vectors = FALSE), error = function (e) list())
   list(
     run_id   = r$run_id, workflow = r$workflow, answers = parse(r$answers), step = as.integer(r$step),
     settings = parse(r$settings), started_utc = r$started_utc, updated_utc = r$updated_utc,
@@ -1157,7 +1157,7 @@ api_workflow_progress <- function (REQ, workflow, step, settings = NULL, of = NU
   if (isTRUE(reset)) all[[as.character(of)]] <- NULL
   if (!is.null(settings)) {
     # As the page keeps them, so that a list of one stays a list.
-    settings <- tryCatch(fromJSON(settings, simplifyVector = FALSE), error = function (e) NA)
+    settings <- tryCatch(json_read(settings, vectors = FALSE), error = function (e) NA)
     if (!is.list(settings) || (length(settings) > 0 && is.null(names(settings))) || length(setdiff(names(settings), c("v", "o", "p", "q", "r", "b", "f"))))
       stop_user("Argument 'settings' must be a page's settings: v, o, p, q, r, b and f, as JSON.")
     all[[as.character(of)]] <- if (length(settings)) settings else structure(list(), names = character(0))

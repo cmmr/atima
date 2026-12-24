@@ -95,6 +95,24 @@ test_app <- function (REQ, pool = NULL) {
 }
 
 
+# atima's `job_function()`, which takes a job's name for one of its `work_*()`
+# functions only, and three names of the tests' own: "eval", an expression to
+# run, "list", its arguments as they came, and "store_file".
+names_to_job <- function (real) {
+  out <- function (fn) {
+    if (identical(fn, "eval")) return (eval)
+    if (identical(fn, "list")) return (list)
+    if (identical(fn, "store_file")) return (get("store_file", envir = asNamespace("atima")))
+    real(fn)
+  }
+  environment(out) <- list2env(list(real = real), parent = baseenv())
+  structure(out, tests = TRUE)
+}
+environment(names_to_job) <- baseenv()   # it is sent to the workers
+
+test_job_function <- function () names_to_job(get("job_function", envir = asNamespace("atima")))
+
+
 # A worker pool with a compute profile of its own. Called at the top of a
 # test file, it serves every test in the file and is stopped when the file
 # ends. Under devtools::test() the workers load atima from source, as the
@@ -116,6 +134,20 @@ local_test_pool <- function (workers = 2L, time_limit = 5, grace = 1, ..., step 
     }
     environment(init) <- list2env(list(path = pkgload::pkg_path()), parent = baseenv())
   }
+
+  # The tests' own jobs, in the workers too.
+  local({
+    load <- init
+    init <<- function () {
+      if (is.function(load)) load()
+      ns <- asNamespace("atima")
+      if (!is.null(attr(ns$job_function, "tests"))) return ()
+      made <- names_to_job(ns$job_function)
+      unlockBinding("job_function", ns)
+      assign("job_function", made, envir = ns)
+    }
+    environment(init) <<- list2env(list(load = load, names_to_job = names_to_job), parent = baseenv())
+  })
 
   if (!is.null(step)) {
     load <- init

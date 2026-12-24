@@ -28,7 +28,6 @@ importFrom(httpuv,
 importFrom(jsonlite,
   base64_dec,
   base64_enc,
-  fromJSON,
   toJSON,
   unbox
 )
@@ -37,8 +36,6 @@ importFrom(methods,
   is
 )
 importFrom(mieco,
-  count_rollup,
-  filter_features,
   methods_text,
   mieco_data,
   mieco_resolve,

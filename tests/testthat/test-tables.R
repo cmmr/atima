@@ -23,7 +23,7 @@ test_that("dt_page pages, searches and sorts", {
 
   # DataTables sends `order` as an array of objects, which arrives as a
   # data frame; a single object arrives as a list.
-  page <- dt_page(df, length = 3L, order = data.frame(column = 0L, dir = "desc"))
+  page <- dt_page(df, length = 3L, order = list(list(column = 0L, dir = "desc")))
   expect_identical(page$data[, "sample"], c("S25", "S24", "S23"))
   page <- dt_page(df, length = 3L, order = list(column = 0L, dir = "desc"))
   expect_identical(page$data[, "sample"], c("S25", "S24", "S23"))
@@ -50,7 +50,7 @@ test_that("dt_page sorts a column of numbers as numbers", {
   expect_identical(page$data[, "sample"], c("b", "c", "a", "e", "d"))
 
   # Two sort columns: the first decides, the second breaks its ties.
-  page <- dt_page(df, order = data.frame(column = c(2L, 0L), dir = c("asc", "desc")))
+  page <- dt_page(df, order = list(list(column = 2L, dir = "asc"), list(column = 0L, dir = "desc")))
   expect_identical(page$data[, "sample"], c("c", "a", "d", "e", "b"))
 
   # Searching, then sorting, then paging.

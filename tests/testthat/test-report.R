@@ -169,6 +169,8 @@ test_that("a page's downloads: the figure's parts as files, safe names, and a zi
 
   expect_identical(safe_filename("Log ratios: été / 2"), "log-ratios-ete-2")
   expect_identical(safe_filename("../..", "alpha"), "alpha")
+  for (name in c("CON", "nul.", "Com1", "lpt9 ")) expect_match(safe_filename(name), "^atima-", info = name)
+  expect_identical(safe_filename("Contents"), "contents")
 })
 
 

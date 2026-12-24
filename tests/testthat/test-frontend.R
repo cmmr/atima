@@ -232,7 +232,7 @@ test_that("the licence of every vendored library is recorded", {
 
 test_that("the navigation lists the ten areas and their pages, with short labels", {
 
-  overview <- fromJSON(toJSON(api_schema(list()), auto_unbox = TRUE), simplifyVector = FALSE)
+  overview <- jsonlite::fromJSON(toJSON(api_schema(list()), auto_unbox = TRUE), simplifyVector = FALSE)
 
   # The ten areas, in the registry's order, each with its pages: every page
   # is listed, built or not, and its link is "#/page/<id>".

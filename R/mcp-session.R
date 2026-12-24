@@ -406,7 +406,7 @@ mcp_carried_add <- function (DB, grant_id, held) {
 
   before <- db_query(DB, "SELECT carried FROM app_grants WHERE grant_id = ?", "MCarr1", list(grant_id))
   if (!is.null(before) && !is.na(before)) {
-    before <- fromJSON(before, simplifyVector = FALSE)
+    before <- json_read(before, vectors = FALSE)
     held   <- list(
       projects       = c(before[['projects']], held[['projects']]),
       working_copies = c(before[['working_copies']], held[['working_copies']]),
@@ -432,7 +432,7 @@ tool_signed_in_result <- function (REQ, out) {
 
   db_update(DB, "app_grants", grant_id, "TSIn2", carried = NULL)
 
-  held <- fromJSON(carried, simplifyVector = FALSE)
+  held <- json_read(carried, vectors = FALSE)
   name <- db_query(DB, "SELECT full_name FROM users WHERE user_id = ?", "TSIn3", list(REQ[['CALLER']][['user_id']]))
 
   replaced <- held[['replaced']] %||% list()

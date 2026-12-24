@@ -949,8 +949,9 @@ request_args <- function (request) {
 
     content_type <- request[['CONTENT_TYPE']] %||% ""
 
+    # (`parse_http()` reads JSON with `fromJSON()`: see `json_read()`.)
     args <- tryCatch(
-      expr  = parse_http(body, content_type),
+      expr  = if (grepl("(text|application)/json", content_type)) json_read(rawToChar(body)) else parse_http(body, content_type),
       error = function (e) stop_user("The request body could not be read.") )
 
     if (grepl("multipart/form-data", content_type, fixed = TRUE))

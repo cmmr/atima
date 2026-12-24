@@ -153,7 +153,7 @@ second_open <- function (REQ, page, request) {
   sql <- "SELECT title, bf_id, state, access_key, public_key, meta_colnames FROM projects WHERE project_id = ?"
   row <- db_query(DB, sql, "SOpen1", list(as.integer(id)), req1 = TRUE)
   key <- if (is.na(row[['public_key']])) row[['access_key']] else row[['public_key']]
-  meta <- as.character(unlist(fromJSON(row[['meta_colnames']])))
+  meta <- as.character(unlist(json_read(row[['meta_colnames']])))
 
   list(second = list(
     project_id = as.integer(id),
@@ -355,7 +355,7 @@ prepare_pair <- function (ctx, file, state, prep, second) {
 #' @param features  As for `second_preparation()`.
 #' @noRd
 second_ready <- function (ctx, second, features = FALSE) {
-  state <- state_effective(state_parse(second[['state']]), cached_summary(ctx, second[['file']])[['detected']])
+  state <- state_replayed(state_parse(second[['state']]), cached_summary(ctx, second[['file']]))
   if (features) state <- state_features(state)
   second[['in_force']] <- state
   second[['prep']]     <- second_preparation(state)

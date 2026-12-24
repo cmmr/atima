@@ -247,7 +247,7 @@ test_that("presets resolve to recommended methods the data can use: counts or pr
   # Every step of every workflow, resolved for a project, is what the page
   # takes: checked as the page checks a request.
   for (s in steps) if (s$status == "ready") {
-    sent <- fromJSON(as.character(toJSON(page_schema_json(s$request), null = "null", digits = NA)))
+    sent <- json_read(as.character(toJSON(page_schema_json(s$request), null = "null", digits = NA)))
     expect_null(check_page_request(s$page, sent, x$summary, x$state)$needs, info = s$title)
   }
 })

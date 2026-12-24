@@ -109,7 +109,7 @@ prefs_of <- function (DB, user_id) {
   rows <- db_query(DB, "SELECT key, value FROM user_prefs WHERE user_id = ? ORDER BY key", "Pref1", list(user_id), simplify = FALSE)
   for (i in seq_len(nrow(rows))) {
     key <- rows[i, 'key']
-    v   <- tryCatch(pref_check(key, fromJSON(rows[i, 'value'], simplifyVector = TRUE, simplifyDataFrame = FALSE, simplifyMatrix = FALSE)),
+    v   <- tryCatch(pref_check(key, json_read(rows[i, 'value'])),
                     error = function (e) NULL)
     if (!is.null(v)) out[[key]] <- v
   }

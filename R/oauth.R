@@ -343,7 +343,7 @@ oauth_client_read <- function (client_id, body) {
 
   refuse <- function (why) stop_user("This app cannot connect: its client metadata document ", why, ".")
 
-  doc <- tryCatch(fromJSON(body, simplifyVector = FALSE), error = function (e) NULL)
+  doc <- tryCatch(json_read(body, vectors = FALSE), error = function (e) NULL)
 
   if (!is.list(doc) || is.null(names(doc)))      refuse("is not a JSON object")
   if (!identical(doc[['client_id']], client_id)) refuse("names a different client_id")

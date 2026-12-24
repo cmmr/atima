@@ -28,6 +28,10 @@
 
 level_order_param <- "level_order"
 
+# Said with the result when an order was given to a method that tests none:
+# only an app or an old address does that, since the page has no control then.
+level_order_idle <- "The order of the levels that was given had no effect: this method does not test one."
+
 
 #' The arguments of a mieco function that name a column whose levels must
 #' be in order: those its rules require to be `ordered`.

@@ -60,7 +60,7 @@ work_page <- function (ctx, file, out_dir, page, request, state, image, checked 
   data <- NULL
   if (!checked) {
     data    <- cached_summary(ctx, file)
-    state   <- state_effective(state, data[['detected']])
+    state   <- state_replayed(state, data)
     request <- tryCatch(check_page_request(page, request, data, state), error = function (e) stop_arg("request", e))
     image   <- tryCatch(check_image(image), error = function (e) stop_arg("image", e))
   }
@@ -241,7 +241,7 @@ work_page_run <- function (ctx, file, out_dir, page, def, request, state, image,
 
     call_args <- with_cpus(ctx, getExportedValue("mieco", s[['fn']]), call_args)
     out <- refused_in(def, name, with_cache(cache, keys[[name]], run_captured(function ()
-      mieco_call(s[['fn']], call_args, names(biom$metadata), made = c(setdiff(names(call_args), names(s[['args']])), s[['derive']])))))
+      mieco_call(s[['fn']], call_args, columns_known(biom$metadata), made = c(setdiff(names(call_args), names(s[['args']])), s[['derive']])))))
     if (isTRUE(out[['input']])) {
       shown <- c(step_shown(def[['chain']][[name]], s[['fn']], s[['own']]), split_params)
       stop(needs_condition(list(need_entry(def, name, list(param = if (isTRUE(out[['arg']] %in% shown)) out[['arg']], message = out[['error']])))))
@@ -280,6 +280,7 @@ work_page_run <- function (ctx, file, out_dir, page, def, request, state, image,
   # its input, and what the plot function returns is its result.
   plot     <- request[['plot']]
   step     <- plot[['step']] %||% def[['result']]
+  warnings <- c(warnings, unlist(lapply(request[['steps']], `[[`, "note"), use.names = FALSE))
   draws    <- step %in% names(drawing)
   image    <- split_image(image, plot, results[[step]], request[['steps']][[step]], known, draws)
   warnings <- c(warnings, plot[['note']])
@@ -629,7 +630,7 @@ prepare_features <- function (ctx, rows, prep) {
   if (any(grepl("~", prep[['rank']], fixed = TRUE)))
     stop_user("The taxonomy's rank '", log_truncate(prep[['rank']], 60L), "' has a ~ in its name and cannot be used. Rename that column of the taxonomy, or choose another rank.")
   counts <- if (!is.null(prep[['rank']]))
-    count_rollup(biom, prep[['rank']], cpus = as.integer(ctx[['cpus']]))
+    mieco_call("count_rollup", list(biom, feature_groups = prep[['rank']], cpus = as.integer(ctx[['cpus']])), character(0))
 
   # The taxa found in enough samples: of the table at the rank, or of the
   # rbiom object, whose taxonomy and tree follow its features.
@@ -637,7 +638,7 @@ prepare_features <- function (ctx, rows, prep) {
   filter <- if (prep_filters(prep)) prep_filter_args(prep)
   if (!is.null(filter)) {
     # mieco warns when none is left, which is said below.
-    kept <- suppressWarnings(do.call(filter_features, c(list(if (is.null(counts)) biom else counts), filter, list(value = "names", cpus = as.integer(ctx[['cpus']])))))
+    kept <- suppressWarnings(mieco_call("filter_features", c(list(if (is.null(counts)) biom else counts), filter, list(value = "names", cpus = as.integer(ctx[['cpus']]))), character(0)))
     if (length(kept) < 2)
       stop_user(sprintf("The filter keeps %s. Choose a looser one in the preparation.", if (length(kept) == 0) "no taxa" else "only one taxon"))
     if (is.null(counts)) {
@@ -645,7 +646,7 @@ prepare_features <- function (ctx, rows, prep) {
       biom   <- eval(quote(rbiom::subset_taxa(biom, .otu %in% kept)))
       empty  <- before - sum(Matrix::colSums(biom$counts) > 0)
     } else {
-      counts <- do.call(filter_features, c(list(counts), filter, list(cpus = as.integer(ctx[['cpus']]))))
+      counts <- mieco_call("filter_features", c(list(counts), filter, list(cpus = as.integer(ctx[['cpus']]))), character(0))
       empty  <- sum(Matrix_row_sums(counts) <= 0)
     }
     # A sample with nothing left has no composition to compare.
@@ -1158,7 +1159,7 @@ draw_page_plot <- function (out_dir, key, result, plot, biom, image, cache = NUL
 
   value <- NULL
   out   <- run_captured(function () draw_figure(path, image, function () {
-    value <<- mieco_call(plot[['fn']], args, names(biom$metadata), made = c("data", "arrows", names(plot[['columns']])))
+    value <<- mieco_call(plot[['fn']], args, columns_known(biom$metadata), made = c("data", "arrows", names(plot[['columns']])))
     if (!is.null(surface)) mieco::plot_contour(surface, add = TRUE, labcex = plot[['contours']][['labcex']])
     invisible(NULL)
   }))
@@ -1431,7 +1432,7 @@ table_rows_json <- function (df) {
 #' @noRd
 table_row_list <- function (t) {
   rows <- t[['rows']]
-  if (is.character(rows) && length(rows) == 1) return (fromJSON(rows, simplifyVector = FALSE))
+  if (is.character(rows) && length(rows) == 1) return (json_read(rows, vectors = FALSE))
   rows
 }
 
@@ -1460,7 +1461,7 @@ table_rows_sent <- function (df) {
 page_contours <- function (cache, key, biom, ord, contours) {
   ckey <- hash_key("contours", list(key, contours[['y']]))
   if (!is.null(cache) && !is.null(kept <- cache_get(cache, ckey))) return (list(value = kept))
-  out <- run_captured(function () mieco_call("ord_surface", list(ord, y = contours[['y']], data = biom), names(biom$metadata)))
+  out <- run_captured(function () mieco_call("ord_surface", list(ord, y = contours[['y']], data = biom), columns_known(biom$metadata)))
   if (!is.null(out[['error']])) return (list(error = out[['error']]))
   if (!is.null(cache)) cache_put(cache, ckey, out[['value']])
   list(value = out[['value']])
@@ -1477,8 +1478,8 @@ page_contours <- function (cache, key, biom, ord, contours) {
 #' @noRd
 page_arrows <- function (cache, key, biom, ord, arrows) {
   make <- function () {
-    tab <- if (identical(arrows[['rank']], ".otu")) biom else mieco_call("count_rollup", list(biom, feature_groups = arrows[['rank']]))
-    mieco_call("ord_biplot", list(ord, tab, norm = arrows[['norm']]))
+    tab <- if (identical(arrows[['rank']], ".otu")) biom else mieco_call("count_rollup", list(biom, feature_groups = arrows[['rank']]), character(0))
+    mieco_call("ord_biplot", list(ord, tab, norm = arrows[['norm']]), character(0))
   }
   ckey <- hash_key("arrows", list(key, arrows[c("rank", "norm")]))
   if (!is.null(cache) && !is.null(kept <- cache_get(cache, ckey))) return (list(value = kept))

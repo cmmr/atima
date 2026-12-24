@@ -23,9 +23,10 @@
 #' @param fn      The name of a function in this package.
 #' @param args    Its arguments.
 #' @param marker  A file to hold this process's id for as long as the job
-#'                runs, and on a second line its mark (`worker_launch()`). It lets the main process see when an interrupted
-#'                job has really stopped, and which process to end if it
-#'                has not.
+#'                runs, and on a second line its mark (`worker_launch()`). It
+#'                lets the main process see when an interrupted job has
+#'                really stopped, and which of its workers has it
+#'                (`job_worker()`).
 #' @param claim   The path of the job's claim (`job_claim()`; the head of
 #'                `R/jobs.R` has the whole of it). No work is done on a job
 #'                that this process could not claim: the pool has stopped it.
@@ -42,7 +43,7 @@ worker_run <- function (fn, args, marker = NULL, claim = NULL) {
   if (!is.null(marker)) {
     mark <- Sys.getenv("ATIMA_WORKER")
     # Processes that the job started and that are still there go with it.
-    on.exit({ job_step("worked"); worker_end_tree(mark); unlink(marker) }, add = TRUE)
+    on.exit({ job_step("worked"); worker_end_started(mark, marker); unlink(marker) }, add = TRUE)
     writeLines(c(as.character(Sys.getpid()), if (nzchar(mark)) mark), marker)
   }
   job_step("marked")
@@ -53,13 +54,24 @@ worker_run <- function (fn, args, marker = NULL, claim = NULL) {
 
   withCallingHandlers(
     expr = tryCatch(
-      expr = list(value = do.call(get(fn, envir = asNamespace("atima"), mode = "function"), args)),
+      expr = list(value = do.call(job_function(fn), args)),
       atima_http_error = function (e) list(error = list(
         status  = e[['status']],
         message = conditionMessage(e),
         detail  = e[['detail']],
         code    = e[['code']] ))),
     error = worker_error_worded )
+}
+
+
+#' The function a job names: one of atima's own that do a worker's work,
+#' `work_*()`, and nothing that R would find elsewhere by the name.
+#' @noRd
+job_function <- function (fn) {
+  ns <- asNamespace("atima")
+  if (!is_scalar_character(fn) || !startsWith(fn, "work_") || !exists(fn, envir = ns, mode = "function", inherits = FALSE))
+    stop("There is no job '", log_truncate(as.character(fn), 40L), "'.")
+  get(fn, envir = ns, mode = "function", inherits = FALSE)
 }
 
 
@@ -185,7 +197,7 @@ read_levels <- function (biom, path) {
     error = function (e) NULL )
   if (!is_scalar_character(json) || is.na(json)) return (biom)
 
-  kept <- tryCatch(fromJSON(json, simplifyVector = FALSE), error = function (e) NULL)
+  kept <- tryCatch(json_read(json, vectors = FALSE), error = function (e) NULL)
   if (!is.list(kept) || is.null(names(kept))) return (biom)
 
   md <- biom$metadata

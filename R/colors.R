@@ -168,7 +168,7 @@ read_colors <- function (path) {
     error = function (e) NULL )
   if (!is_scalar_character(json) || is.na(json)) return (list())
 
-  x <- tryCatch(fromJSON(json, simplifyVector = FALSE), error = function (e) NULL)
+  x <- tryCatch(json_read(json, vectors = FALSE), error = function (e) NULL)
   if (!is.list(x) || is.null(names(x))) return (list())
 
   x <- x[nzchar(names(x)) & !duplicated(names(x))]

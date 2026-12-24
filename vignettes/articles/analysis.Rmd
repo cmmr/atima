@@ -61,17 +61,27 @@ A model can use these, and nothing else:
 - random effects in brackets: `(1 | subject)`, `(day | subject)`,
   `(day || subject)`;
 - `Condition()`, for what to adjust for;
-- `log()`, `log2()`, `log10()`, `log1p()`, `exp()`, `sqrt()`, `abs()`,
-  `sin()`, `cos()` and `scale()` of a column, and `I()` around arithmetic
-  (`+ - * / ^`) of columns and numbers, such as `I(age^2)`;
+- `log()`, `log2()`, `log10()`, `log1p()`, `exp()`, `expm1()`, `sqrt()`,
+  `abs()`, `sign()`, `sin()`, `cos()`, `tanh()`, `round()`, `floor()`,
+  `ceiling()` and `scale()` of a column, and `I()` around arithmetic
+  (`+ - * / ^ %% %/%`) of columns and numbers, such as `I(age^2)` or
+  `sin(2 * pi * day / 365)`;
+- comparisons inside `I()`, with `<`, `>`, `<=`, `>=`, `==`, `!=`, `%in%`, `&` and
+  `!`: `I(age > 40)`, `I(site == "gut")`, `I(site %in% c("gut", "skin"))`; and in
+  `factor()`, to name the two sides:
+  `factor(age > 40, labels = c("younger", "older"))`;
 - `poly()`, `splines::ns()` and `splines::bs()` for curves, and `s()`,
   `te()`, `ti()` and `t2()` where the method is a generalized additive model;
-- `factor()`, `ordered()`, `as.factor()`, `as.numeric()`, `relevel()`,
-  `interaction()`, `cbind()` and `offset()`.
+- `factor()`, `ordered()`, `as.factor()`, `as.numeric()`, `as.integer()`,
+  `as.character()`, `droplevels()`, `relevel()`, `interaction()`, `cbind()` and
+  `offset()`.
 
 Anything else is refused, with a message under the control that says which
-part it is. To compare groups made with a condition ("older than 40"), add
-such a column to your metadata table and upload it again.
+part it is. For anything a model cannot say (three age groups, "younger than
+20 or older than 60"), add a column to your metadata table and upload it again.
+
+A model can also be too large: the smooth terms may have 400 coefficients in
+all (`te(a, b, k = 20)` has 20 times 20), and the message says to lower `k`.
 
 A column whose name has a backtick, a backslash or a `~` in it is left out
 of the analyses, and the preparation says so: give it another name in the

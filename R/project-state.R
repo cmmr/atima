@@ -196,6 +196,29 @@ state_effective <- function (stored, detected) {
 }
 
 
+#' A state that was stored, in force again: a kept result's, or the project's
+#' own when a worker makes the checks. What is stored was checked when it
+#' was given (`check_state()`), but by the rules and against the data of
+#' then, so it is checked again. A role of a column that is ignored now is left
+#' out, as `state_effective()` does; anything else that does not suit the
+#' project stops: another state would give another result under the same
+#' name.
+#' @param stored  From `state_parse()`.
+#' @noRd
+state_replayed <- function (stored, summary) {
+  if (length(stored) > 0) {
+    x <- stored
+    if (is.list(x) && is.list(x[['columns']])) x[['columns']] <- columns_usable(x[['columns']])
+    if (is.list(x) && is.list(x[['roles']])) x[['roles']] <- roles_not_ignored(
+      x[['roles']], utils::modifyList(columns_usable(plain_detected(summary[['detected']])[['columns']] %||% list()), as.list(x[['columns']])))
+    tryCatch(check_state(x, summary), error = function (e)
+      stop_user("The project's settings that go with this no longer suit it: the state ", plain_message(e), "."))
+    stored <- x
+  }
+  state_effective(stored, summary[['detected']])
+}
+
+
 #' The columns' classes with those that no analysis can be given
 #' (`column_unsafe()`) ignored, whatever class the project says they have.
 #' @noRd
@@ -308,7 +331,7 @@ state_keep_default_depth <- function (state, before, detected) {
 state_parse <- function (json) {
   if (!is_scalar_character(json) || is.na(json) || !nzchar(json)) return (list())
   tryCatch(
-    expr  = fromJSON(json, simplifyVector = TRUE, simplifyDataFrame = FALSE, simplifyMatrix = FALSE),
+    expr  = json_read(json),
     error = function (e) list() )
 }
 
