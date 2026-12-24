@@ -107,8 +107,13 @@ need_entry <- function (def, name, need) {
   step  <- def[['chain']][[name]]
   param <- need[['param']]
   # A need about the page's split is of its own box (`R/split.R`).
-  if (isTRUE(param %in% c(split_params, "level")))
-    return (split_need_entry(need, need_labelled(def, name, need[['message']], need[['fns']])))
+  if (isTRUE(param %in% c(split_params, "level"))) {
+    out <- split_need_entry(need, need_labelled(def, name, need[['message']], need[['fns']]))
+    # (What only a step beside the page's own needs is no fault of the page's.)
+    if (isTRUE(step[['optional']]))
+      out[['message']] <- sprintf("%s This is of the box '%s': turn it off to split the rest.", out[['message']], step_box_title(name, step))
+    return (out)
+  }
   # The control's label is the one of the function that has it: the
   # method's own (MaAsLin 2's `norm` is its "Normalization").
   fn    <- Find(function (f) is_scalar_character(f) && !is.na(f), rev(need[['fns']]))

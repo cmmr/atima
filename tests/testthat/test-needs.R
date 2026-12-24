@@ -238,23 +238,17 @@ test_that("a need of the figure points at the figure's own box, with the result'
 })
 
 
-test_that("what is the same within each value of a column is known of every project, and quickly of wide ones", {
+test_that("what is the same within each value of a column is known of every project, wide ones too", {
 
   md <- data.frame(.sample = letters[1:8], Subject = rep(c("P1", "P2"), each = 4), Day = rep(1:4, 2), Arm = rep(c("a", "b"), each = 4), Weight = 1:8 + 0.5)
-  expect_identical(constant_fields(md)$Subject, "Arm")
-  expect_identical(constant_fields(md)$Day, character(0))
-  expect_null(constant_fields(md)$Weight)   # a measurement
-  # Not worked out of every pair of very many columns.
-  local_mocked_bindings(constant_most = 10)
-  expect_null(constant_fields(md))
+  biom <- rbiom::as_rbiom(list(counts = matrix(1:16, 2, dimnames = list(c("t1", "t2"), md$.sample)), metadata = md))
+  of   <- stats::setNames(lapply(biom_summary(biom)$fields, `[[`, "constant"), names(md))
+  expect_identical(of$Subject, "Arm")
+  expect_identical(of$Day, character(0))
+  expect_null(of$Weight)   # a measurement
 
-  # The worker looks at the columns that the request names, of any kind.
-  request <- list(steps = list(test = list(args = list(groups = "Arm", formula = "~ `Body Site` + log(Age)", given = c("Sex", "BMI"), permutations = 99L))),
-                  plot = list(args = list(groups = "Day")), split = list(by = "Site"))
-  expect_true(all(c("Arm", "Body Site", "Age", "Sex", "BMI", "Day", "Site") %in% request_columns(request)))
-  known <- prepared_data(rbiom::hmp50, rbiom::hmp50, request = list(steps = list(test = list(args = list(groups = "Sex")))))
-  every <- prepared_data(rbiom::hmp50, rbiom::hmp50)
-  expect_setequal(names(known$columns), names(every$columns))
-  expect_identical(known$columns$Age[c("class", "n_distinct")], every$columns$Age[c("class", "n_distinct")])
-  expect_identical(known[c("n_samples", "features", "tree")], every[c("n_samples", "features", "tree")])
+  # The worker knows it of every column, whichever a request names.
+  known <- prepared_data(rbiom::hmp50, rbiom::hmp50)
+  expect_setequal(names(known$columns), setdiff(names(rbiom::hmp50$metadata), ".sample"))
+  expect_identical(known$columns$`Body Site`$constant, character(0))
 })

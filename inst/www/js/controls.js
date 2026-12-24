@@ -80,19 +80,24 @@ function autoText(p, env) {
 
 // Choices that are in the result drawn, once a run has said what they are
 // (`env.choices`): the values of a column of its table (mieco's
-// `choices_in`) or the names of one of its attributes (`choices_attr`, the
-// settings a sensitivity analysis varied). One, or several where mieco
-// takes several. `null` until then, and the control is the plain one.
+// `choices_in`), its columns (`choices_not`) or the names of one of its
+// attributes (`choices_attr`, the settings a sensitivity analysis varied).
+// One, or several where mieco takes several. `null` until then, and the
+// control is the plain one.
 function fromResult(p, env, value, emit, id) {
-  const listed = (p.choices_in || p.choices_attr) && env.choices ? env.choices[p.name] : null;
+  const listed = (p.choices_in || p.choices_not || p.choices_attr) && env.choices ? env.choices[p.name] : null;
   if (!Array.isArray(listed) || !listed.length) return null;
   const def = S.defaultOf(p);
   if (p.max_n === 1) {
-    // Nothing chosen is the result's own choice (the covariate of the groups).
+    // Nothing chosen is the result's own choice (the covariate of the groups);
+    // or, where it must be chosen, asks for one.
     const own  = describe(p, def, env);
-    const opts = [{ value: def, label: own === 'None' && p.null ? 'Automatic' : own, title: p.null ? noDot(p.null) : null }]
+    const opts = [{ value: def, label: own !== 'None' ? own : p.null ? 'Automatic' : p.required ? 'Choose one\u2026' : own, title: p.null ? noDot(p.null) : null }]
       .concat(listed.filter(c => !S.same(c, def)).map(c => ({ value: c, label: String(c) })));
-    return dropdown(opts, value === UNSET ? def : value, v => emit(S.same(v, def) ? UNSET : v), id);
+    const now  = value === UNSET ? def : value;
+    const set  = v => emit(S.same(v, def) ? UNSET : v);
+    // (A long list, of features, is one to search in.)
+    return opts.length > 30 ? picker({ id, options: opts, value: now, onchange: set }) : dropdown(opts, now, set, id);
   }
   const el = picker({
     id, multiple: true, placeholder: p.null ? noDot(p.null) : 'None',
@@ -133,8 +138,11 @@ function describe(p, v, env = null) {
   if (v === false) return 'No';
   if (Array.isArray(v)) return v.join(', ');
   const c = (p.choices || []).find(x => S.choiceId(x) === v);
-  return c && typeof c === 'object' ? (c.short || c.name) : String(v);
+  return c && typeof c === 'object' ? (c.short || c.name) : wordFor(p, v);
 }
+
+/** What a choice of plain words is called: atima's word for it (`word_labels`, `R/controls.R`), else mieco's. */
+const wordFor = (p, v) => (p.word_labels || {})[v] || String(v);
 
 /** A number box: empty is the default. */
 function numberBox(p, value, emit, id, integer, env = null) {
@@ -226,7 +234,7 @@ const editors = {
     }
     // A plain list of words, which may also take a yes/no (`spiders`).
     // "auto" among the words (t-SNE's gradient) reads as the others do.
-    const opts = (p.choices || []).map(c => ({ value: c, label: c === 'auto' && p.auto ? autoText(p, env) : String(c),
+    const opts = (p.choices || []).map(c => ({ value: c, label: c === 'auto' && p.auto ? autoText(p, env) : wordFor(p, c),
       disabled: !!ruled(c), title: ruled(c) ? `Not available: ${ruled(c)}` : null }));
     if (!opts.some(o => S.same(o.value, def)))
       opts.unshift({ value: def, label: describe(p, def, env), title: p.auto ? noDot(p.auto) : p.null ? noDot(p.null) : null });
@@ -332,16 +340,18 @@ const editors = {
     // numeric column). A model of no columns (`constant`) is an option of
     // its own, sent as its formula, and lets go of the columns; choosing a
     // column lets go of it.
-    const CONSTANT = p.constant ? p.constant.value : null;
-    const none1 = p.constant ? [p.constant] : [];
-    const was   = Array.isArray(value) ? value : (value === null ? [] : p.constant && value === CONSTANT ? [CONSTANT] : def);
+    // (So is a model given as a formula, by an app or an address.)
+    const typed = typeof value === 'string' && value.startsWith('~') && !(p.constant && value === p.constant.value) ? { value, label: value } : null;
+    const none1 = [typed, p.constant].filter(Boolean);
+    const was   = Array.isArray(value) ? value : (value === null ? [] : none1.some(x => x.value === value) ? [value] : def);
     const el = picker({
       id, multiple: true, placeholder: p.none || 'None',
       options: none1.concat(cols.map(c => ({ value: c.name, label: c.name, note: c.cls }))),
       value: was,
       onchange: v => {
-        if (v.includes(CONSTANT) && !was.includes(CONSTANT)) return emit(CONSTANT);
-        const of = v.filter(x => x !== CONSTANT);
+        const model = v.find(x => none1.some(n => n.value === x) && !was.includes(x));
+        if (model !== undefined) return emit(model);
+        const of = v.filter(x => !none1.some(n => n.value === x));
         emit(S.same(of, def) ? UNSET : (of.length ? of : (def.length ? null : UNSET)));
       } });
     return { inline: el, below: el.chips };
@@ -349,6 +359,9 @@ const editors = {
 
   // Features, at the page's rank.
   features(p, env, value, emit, id) {
+    // (Those of the result drawn, where a plot's argument picks among them.)
+    const listed = fromResult(p, env, value, emit, id);
+    if (listed) return listed;
     const el = picker({
       id, multiple: true, placeholder: p.placeholder || 'None',
       options: (env.features || []).map(f => ({ value: f, label: f })),
@@ -515,6 +528,9 @@ export function control(p, { value, set, active = true, why = null, env }) {
   // A value that can take minutes says so (`control_fn_slow`).
   const slow = active ? S.slowValue(p, value === UNSET ? S.defaultOf(p) : value) : null;
   if (slow) row.more.append(h('p.hint.step-slow', icon('clock'), ' ', slow));
+  // What it takes while nothing is chosen (the columns a model stands for).
+  const takes = value === UNSET && active ? S.takesText(p.takes, env.leftOut) : null;
+  if (takes) row.more.append(h('p.hint.control-hint', takes));
   // What must be known before choosing (`control_fn_hints`).
   if (p.hint) row.more.append(h('p.hint.control-hint', p.hint));
   row.describe();

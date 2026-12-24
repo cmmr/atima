@@ -239,7 +239,7 @@ test_that("a column the page uses otherwise is refused where the figure would be
   op$post("/api/project/state", list(state = list(confirmed = TRUE, columns = list(Tube = "categorical"))))
   many <- split_run(op, "alpha", list(by = "Tube"), steps = list(test = list(groups = "Sex")))
   expect_identical(many$needs[[1]]$param, "by")
-  expect_match(many$needs[[1]]$message, "fewer than two samples each", fixed = TRUE)
+  expect_match(many$needs[[1]]$message, "must have at least two samples in each level, on average: \"Tube\" has 49 different values among 49 samples", fixed = TRUE)
 
   # What is no split is an error: of a page that takes none, in a step, or
   # of a shape no app should send.
@@ -400,21 +400,24 @@ test_that("the bars of each level, in panels", {
   one <- split_run(op, "stacked-bars", list(by = "Body Site", level = "Saliva"))
   meta <- rbiom::hmp50$metadata
   expect_setequal(column_of(one$tables[[1]], "sample"), meta$.sample[meta$`Body Site` == "Saliva"])
-  # A row for each sample, its level first: the panels' bars.
-  expect_identical(unlist(body$tables[[1]]$columns)[1:2], c("Body Site", "sample"))
+  # A row for each sample and segment, the sample's level first.
+  expect_identical(unlist(body$tables[[1]]$columns), c("Body Site", "sample", "group", "feature", "proportion"))
   at <- match(column_of(body$tables[[1]], "sample"), meta$.sample)
   expect_identical(column_of(body$tables[[1]], "Body Site"), as.character(meta$`Body Site`)[at])
-  expect_equal(sum(vapply(body$tables[[1]]$rows[[1]][-(1:2)], as.numeric, 0)), 1, tolerance = 1e-4)
-  # The heat map's blocks, too; without a split the tables are as they were.
+  first <- column_of(body$tables[[1]], "sample") == column_of(body$tables[[1]], "sample")[[1]]
+  expect_equal(sum(as.numeric(column_of(body$tables[[1]], "proportion")[first])), 1, tolerance = 1e-4)
+  expect_identical(unique(column_of(one$tables[[1]], "Body Site")), "Saliva")
+  # The heat map's blocks have a row for each sample; without a split its
+  # table is as it was.
   expect_identical(unlist(split_run(op, "heat-map")$tables[[1]]$columns)[1:2], c("Body Site", "sample"))
-  expect_identical(unlist(page_run(op, "stacked-bars")$tables[[1]]$columns)[[1]], "name")
+  expect_identical(unlist(page_run(op, "heat-map")$tables[[1]]$columns)[[1]], "name")
   # The panels' controls mean nothing without a split, and are left out.
   expect_null(page_run(op, "stacked-bars", list(steps = list(bars = list(max_panels = 3L))))$needs)
 
   # mieco's error for what cannot be in panels, at its control.
   heat <- split_run(op, "stacked-bars", steps = list(bars = list(heatmap = TRUE)))$needs[[1]]
   expect_identical(heat[c("step", "param")], list(step = "bars", param = "heatmap"))
-  expect_match(heat$message, "can't be drawn in panels")
+  expect_match(heat$message, "the heatmap is of one plot, not of panels", fixed = TRUE)
 })
 
 
@@ -494,7 +497,7 @@ test_that("the pages of curves, models and chance show their levels as they can"
 })
 
 
-test_that("when panels are one figure is mieco's to say, and the data's where every level has one group", {
+test_that("when panels are one figure is mieco's to say", {
 
   summary <- biom_summary(rbiom::hmp50)
   plot <- function (fn, kind, ...) list(fn = fn, kind = kind, args = list(...))
@@ -507,11 +510,8 @@ test_that("when panels are one figure is mieco's to say, and the data's where ev
     expect_false(split_one_figure(plot(fn, kind, shared_axes = "y"), s()))
   }
   expect_true(one("stochasticity_ratio"))
-  # Groups of which each level has one are a bar each: only the data say so.
-  known <- list(columns = list(Cage = list(constant = "Diet")))
-  expect_true(split_one_figure(plot("plot_bar", "icamp"), s(groups = "Diet"), known))
-  expect_false(split_one_figure(plot("plot_bar", "icamp"), s(groups = "Sex"), known))
-  expect_false(split_one_figure(plot("plot_bar", "stochasticity_ratio"), s(groups = "Diet"), known))
+  # With groups there are panels, also where every level has one group.
+  expect_false(split_one_figure(plot("plot_bar", "icamp"), s(groups = "Diet")))
   # A condition of a kind it does not read is not taken to hold.
   expect_false(split_condition(list(param = "groups", min_levels = 2), list(groups = "Diet")))
   expect_true(split_condition(list(param = "x", is = "a"), list(x = "a")) && !split_condition(list(param = "x", not = "a"), list(x = "a")))
@@ -765,4 +765,42 @@ test_that("the page has one box for its split, and asks for a figure that can gr
   css <- paste(readLines(system.file("www", "css", "app.css", package = "atima"), warn = FALSE), collapse = "\n")
   expect_match(css, ".figure-box.fitted.tall { overflow: hidden auto; scrollbar-gutter: stable;", fixed = TRUE)
   expect_match(css, ".figure-box.fitted.manual { overflow: auto; }", fixed = TRUE)
+})
+
+
+test_that("the levels that will have no result are said before the run, and a split that no level can do is a need of it", {
+
+  # 24 samples: two sites of ten, one of three and one of one; the arm is of the site.
+  biom <- rbiom::hmp50
+  ids  <- biom$metadata$.sample[1:24]
+  md   <- data.frame(.sample = ids, Site = rep(c("Gut", "Skin", "Nose", "Ear"), c(10, 10, 3, 1)), Arm = rep(c("a", "b"), 12), Clinic = rep(c("p", "q"), c(10, 14)))
+  file <- withr::local_tempfile(fileext = ".biom")
+  rbiom::write_biom(rbiom::as_rbiom(list(counts = biom$counts[, ids], metadata = tibble::as_tibble(md))), file, format = "json")
+  op   <- local_open_project()
+  expect_identical(op$upload(file, "sites.biom")$status, 200L)
+  op$post("/api/project/state", list(state = list(confirmed = TRUE, roles = list(group = list("Arm")), preparation = list(depth = list(route = "as_is")))))
+  say  <- function (page, by, ...) response_json(op$post("/api/page/resolve", list(page = page, request = list(split = list(by = by), steps = list(...)))))
+
+  notes <- say("group-tests", "Site", disp = FALSE)$notes
+  expect_length(notes, 1L)
+  expect_identical(notes[[1]]$boxes, list("Distance test"))
+  expect_true(notes[[1]]$main)
+  expect_identical(vapply(notes[[1]]$levels, `[[`, "", "name"), "Ear")
+  expect_match(notes[[1]]$levels[[1]]$why, "It has one sample, and at least 3 are needed", fixed = TRUE)
+  # Two steps that say the same are one note.
+  expect_identical(say("group-tests", "Site")$notes[[1]]$boxes, list("Distance test", "Spread"))
+  expect_length(say("group-tests", "Clinic")$notes, 0L)
+  expect_length(response_json(op$post("/api/page/resolve", list(page = "group-tests")))$notes, 0L)
+
+  # The groups have one value in each level: no level can be tested.
+  need <- say("group-tests", "Site", test = list(groups = "Clinic"), disp = FALSE)$needs[[1]]
+  expect_identical(need[c("step", "param", "box")], list(step = ".split", param = "by", box = "Split"))
+  expect_match(need$message, "leaves nothing to compare: \"Clinic\" has one value in each level of \"Site\"|leaves no level of \"Site\" that can be analysed")
+  expect_no_match(need$message, "`|turn it off")
+  # (Said once, when the step beside it says the same.)
+  expect_length(say("group-tests", "Site", test = list(groups = "Clinic"), disp = list(groups = "Clinic"))$needs, 1L)
+  # Of a step beside the page's own, it says which.
+  test <- say("ordination", "Site", test = list(groups = "Clinic"))$needs[[1]]
+  expect_match(test$message, "This is of the box 'Distance test': turn it off to split the rest.", fixed = TRUE)
+  expect_identical(split_run(op, "group-tests", list(by = "Site"), steps = list(test = list(groups = "Clinic"), disp = FALSE))$needs[[1]]$param, "by")
 })

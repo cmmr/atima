@@ -28,17 +28,26 @@ function word(v) {
 
 const NAME = /\{([.A-Za-z_][.\w]*)\}/g;
 
+/** A part's condition: `name=value` or `name!=value`, several joined by `&`, before a question mark. */
+const WHEN = /^((?:[A-Za-z_]\w*!?=[^?&=\s]*&?)+)\?/;
+
 /**
  * The description with the choices put in. `{name}` is a control's value
  * (`value(name)`, null for none); a part in `[...]` is left out whole when
- * a value it names has none. Spaces and punctuation are tidied where a part
+ * a value it names has none, or when its condition does not hold
+ * (`[layout=proportional? ...]`). Spaces and punctuation are tidied where a part
  * was left out.
  * @param {string} text
  * @param {function} value  A value by name: words, a list of them, or null.
+ * @param {function} [raw]  The value a control sends, by name, for the conditions.
  */
-export function fillDescription(text, value) {
+export function fillDescription(text, value, raw = () => null) {
   const get = name => { try { return word(value(name)); } catch { return null; } };
-  let out = String(text || '').replace(/\[([^[\]]*)\]/g, (_, part) => {
+  const met = one => { const [, name, not, v] = one.match(/^(\w+)(!?)=(.*)$/); return (String(raw(name)) === v) === !not; };
+  let out = String(text || '').replace(/\[([^[\]]*)\]/g, (_, whole) => {
+    const when = whole.match(WHEN);
+    if (when && !when[1].split('&').every(met)) return '';
+    const part  = when ? whole.slice(when[0].length) : whole;
     const names = [...part.matchAll(NAME)].map(m => m[1]);
     if (names.some(n => get(n) === null)) return '';
     return part.replace(NAME, (__, n) => get(n));

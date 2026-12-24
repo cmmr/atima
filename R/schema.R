@@ -256,7 +256,8 @@ mieco_labels_of <- function (fns, labels = list(), params = NULL) {
     if (identical(name, "split_adjust")) return (list(label = label, choices = split_scopes))
     if (identical(p[['type']], "choice") && length(words) > 0 && all(vapply(words, function (w) is_scalar_character(w), logical(1)))) {
       words <- as.character(unlist(words))
-      return (list(label = label, choices = stats::setNames(words, words)))
+      named <- control_fn_words[[fn]][[name]][['word_labels']]
+      return (list(label = label, choices = vapply(stats::setNames(nm = words), function (w) named[[w]] %||% w, "")))
     }
     label
   }
@@ -1837,7 +1838,8 @@ request_step_args <- function (step, name, given) {
 #' @return `list(steps, plot, needs, split)`: `steps`, by name, for each step that
 #'         is on, `list(method, params, choices)`: the method that runs
 #'         (`NULL` without a selector), each control's `list(active, why,
-#'         required)` by argument, and by control, then by choice, why it
+#'         required, takes)` by argument (`takes`, of a model not given that
+#'         stands for columns: which, `columns_taken()`), and by control, then by choice, why it
 #'         cannot be used: every choice of the selector (`NULL` if it can
 #'         be), and of the other controls those a rule refuses with the
 #'         other settings (`ruled_choices()`); `plot`, `list(step, type,
@@ -1845,7 +1847,8 @@ request_step_args <- function (step, name, given) {
 #'         default), or `NULL`; `needs`, what the settings still need, as a run answers
 #'         it (`need_entry()`), for the steps the page runs; `split`, of a
 #'         page that is split, the tests it shows that adjust within each level
-#'         whatever is asked (`split_own_adjust()`), or `NULL`.
+#'         whatever is asked (`split_own_adjust()`), or `NULL`; `notes`, what the
+#'         data say of settings that can run (`split_notes()`).
 #' @noRd
 page_resolve <- function (id, request, summary, state) {
 
@@ -1854,8 +1857,9 @@ page_resolve <- function (id, request, summary, state) {
   out   <- list()
   calls <- list()
   needs <- list()
-  state_of <- function (params) lapply(params, function (p)
-    list(active = isTRUE(p[['active']]), why = p[['why']], required = isTRUE(p[['required']])))
+  state_of <- function (params, by = NULL) lapply(params, function (p) c(
+    list(active = isTRUE(p[['active']]), why = p[['why']], required = isTRUE(p[['required']])),
+    list(takes = columns_taken(p[['default_columns']], by))))
 
   for (name in names(def[['chain']])) {
 
@@ -1877,7 +1881,7 @@ page_resolve <- function (id, request, summary, state) {
     sel <- step_selector(step)
     out[[name]] <- list(
       method  = call[['id']],
-      params  = state_of(call[['resolved']][['params']][intersect(names(call[['resolved']][['params']]), call[['shown']])]),
+      params  = state_of(call[['resolved']][['params']][intersect(names(call[['resolved']][['params']]), call[['shown']])], call[['split']][['by']]),
       choices = c(
         if (!is.null(sel)) stats::setNames(list(call[['disabled']]), sel),
         ruled_choices(call[['resolved']][['choices']], setdiff(call[['shown']], sel)) ) )
@@ -1908,7 +1912,24 @@ page_resolve <- function (id, request, summary, state) {
     needs <- list(need_entry(def, def[['result']], none))
 
   list(steps = out, plot = plot, needs = needs_once(needs_no_metadata(needs, x[['data']])),
-       split = split_own_adjust(def, calls[intersect(intersect(needed, names(calls)), def[['draw']])]))
+       split = split_own_adjust(def, calls[intersect(intersect(needed, names(calls)), def[['draw']])]),
+       notes = split_notes(def, calls[intersect(needed, names(calls))]))
+}
+
+
+#' The columns that a model stands for when none is given (mieco's
+#' `default_columns`: every one that can say something about the samples), and
+#' why it leaves the others out, for the control to say.
+#' @param x   `list(columns, left_out)`, from `mieco_resolve()`; or `NULL`.
+#' @param by  The column the step is split by, which has one value in each level.
+#' @return `list(columns, left_out)`, `left_out` a list of `list(name, why)`; or `NULL`.
+#' @noRd
+columns_taken <- function (x, by = NULL) {
+  if (is.null(x)) return (NULL)
+  left <- as.list(x[['left_out']])
+  if (!is.null(by) && by %in% x[['columns']]) left[[by]] <- "one value in each level"
+  list(columns  = as.list(setdiff(as.character(x[['columns']]), names(left))),
+       left_out = unname(lapply(names(left), function (n) list(name = n, why = left[[n]]))))
 }
 
 
@@ -2481,6 +2502,8 @@ check_plot <- function (def, steps, plot, wired, data, state = list(), judged = 
     needs[[length(needs) + 1L]] <- list(param = arg, message = sub("[.]$", "", p[['message']]))
   }
   needs <- ruled_needs(needs, resolved[['choices']], args_over(args, resolved[['args']]), offered)
+  # (Each names the function, for its control's label.)
+  needs <- lapply(needs, function (n) c(n, list(fns = plot_fn)))
   if (judged) return (list(step = step, type = type, fn = plot_fn, kind = kind, resolved = resolved, needs = needs))
   if (length(needs) > 0) stop(needs_condition(needs))
   args <- resolved[['args']]

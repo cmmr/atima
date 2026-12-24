@@ -113,6 +113,58 @@ test_that("What explains it: variables fitted onto an ordination, forward select
 })
 
 
+test_that("What explains it fits the columns that can say something, or those chosen", {
+
+  op  <- local_r5_project(roles = list(subject = "Subject", group = list("Arm")))
+  fit <- Filter(function (s) s$name == "fit", page_schema_of(op, "explains")$steps)[[1]]
+  p   <- Filter(function (p) p$name == "formula", fit$params)[[1]]
+  expect_identical(p[c("label", "type", "class", "none", "tier")], list(label = "Variables fitted", type = "columns", class = "any", none = "Automatic", tier = "main"))
+
+  # What it takes by itself, and why not the others, as mieco says before the run.
+  said <- function (request) response_json(op$post("/api/page/resolve", list(page = "explains", request = request)))$steps
+  takes <- said(json_empty())$fit$params$formula$takes
+  expect_true(all(c("Sex", "Age", "Arm") %in% unlist(takes$columns)))
+  expect_false(is.null(said(json_empty())$select$params$formula$takes))     # the candidates of the forward selection, too
+  # The column it is split by has one value in each level.
+  split <- said(list(split = list(by = "Sex")))$fit$params$formula$takes
+  expect_false("Sex" %in% unlist(split$columns))
+  expect_true("Sex" %in% vapply(split$left_out, `[[`, "", "name"))
+  # With a choice there is nothing to say.
+  expect_null(said(list(steps = list(fit = list(formula = list("Age")))))$fit$params$formula$takes)
+
+  run  <- function (...) page_run(op, "explains", list(steps = list(select = FALSE, fit = list(...))))
+  body <- run(formula = list("Age", "Body Site"))
+  expect_match(body$code, "envfit(ord, formula = \"~ Age + `Body Site`\", data = biom)", fixed = TRUE)
+  expect_setequal(vapply(body$tables[[1]]$rows, `[[`, "", 1), c("Age", "Body Site"))
+  # A formula, as an app may give it, with a transformation.
+  expect_match(run(formula = "~ log(Age)")$code, "formula = \"~log(Age)\"", fixed = TRUE)
+})
+
+
+test_that("the columns that a function left out by itself are said: at the control, above the figure and to an app", {
+
+  md   <- data.frame(Tube = paste0("T", 1:20), Kind = "gut", Arm = rep(c("a", "b"), 10), pH = 1:20 / 3)
+  set.seed(1)
+  m    <- matrix(rpois(20 * 30, 20), 20, dimnames = list(NULL, paste0("f", 1:30)))
+  x    <- suppressMessages(mieco::envfit(mieco::pcoa(mieco::bray(m)), md))
+  left <- columns_left_out(x)
+  expect_setequal(names(left), c("Tube", "Kind"))
+  expect_match(left_out_note(left), "Tube (fewer than 2 samples per category)", fixed = TRUE)
+  expect_match(result_notes(x), "^Left out: .*Kind \\(one value\\)")
+  expect_null(columns_left_out(suppressMessages(mieco::envfit(mieco::pcoa(mieco::bray(m)), md, formula = "pH"))))
+  many <- stats::setNames(rep("one value", 9), letters[1:9])
+  expect_identical(left_out_note(many), "Left out: a, b, c, d and 5 more (one value).")
+
+  # A split result: what its levels left out, and in how many of them.
+  md$Kind <- rep(c("gut", "skin"), each = 10); md$Half <- c(rep("x", 10), rep(c("x", "y"), 5))
+  s    <- suppressMessages(mieco::envfit(mieco::pcoa(mieco::bray(m), split = "Kind", data = md), md))
+  left <- columns_left_out(s)
+  expect_false("Kind" %in% names(left))
+  expect_identical(left[["Half"]], "one value, in 1 of 2 levels")
+  expect_identical(left[["Tube"]], "fewer than 2 samples per category")
+})
+
+
 test_that("What explains it: each set's individual importance, by hierarchical partitioning", {
 
   op  <- local_r5_project()   # hmp50, with a made-up day (a fifth column)

@@ -45,9 +45,9 @@ api_page_schema <- function (REQ, page) {
 #' in the main process, from the project's summary, with no stored file
 #' read and no job.
 #' @param request  From `arg_page_resolve()`.
-#' @return `list(steps, plot, needs, split)`: `steps`, by step that is on, each
+#' @return `list(steps, plot, needs, split, notes)`: `steps`, by step that is on, each
 #'         `list(method, params, choices)`, `params` by argument each
-#'         `list(active, why, required)`, `choices` by argument, then by
+#'         `list(active, why, required, takes)`, `choices` by argument, then by
 #'         choice, the reason it cannot be used or `null`; `plot`,
 #'         `list(step, type, params, choices)` or `null`; `needs`, as
 #'         `/api/page/run` gives them.
@@ -65,7 +65,10 @@ api_page_resolve <- function (REQ, page, request) {
       step = unbox(p[['step']]), type = unbox(p[['type']]), params = named(page_schema_json(p[['params']])),
       choices = choices(p[['choices']]) ),
     needs = needs_json(request[['needs']]),
-    split = if (!is.null(o <- request[['split']])) list(boxes = o[['boxes']], every = unbox(o[['every']]), why = o[['why']]) )
+    split = if (!is.null(o <- request[['split']])) list(boxes = o[['boxes']], every = unbox(o[['every']]), why = o[['why']]),
+    # The levels of the split that will have no result (`split_notes()`).
+    notes = lapply(request[['notes']], function (n) list(
+      boxes = as.character(n[['boxes']]), main = unbox(n[['main']]), levels = lapply(n[['levels']], function (l) lapply(l, unbox)) )) )
 }
 
 
@@ -104,7 +107,7 @@ page_schema_json <- function (x) {
 #' @param workflow,workflow_step  The guided workflow and step the run is
 #'                 part of, if any, for the visit log (R7).
 #' @return `list(image_url, image, plot, plots, tables, methods, code,
-#'         warnings, notes, split, prep_warnings, preparation, second, filename, visit_id,
+#'         warnings, notes, left_out, split, prep_warnings, preparation, second, filename, visit_id,
 #'         kept)` (`second`, of the second project the page borrowed the
 #'         table of, `second_json()`; `split`, of the levels the page was
 #'         split into, `split_said()`), or
@@ -158,6 +161,8 @@ api_page_run <- function (REQ, page, request = list(), image = check_image(list(
         code        = unbox(result[['code']]),
         warnings    = as.character(result[['warnings']]),
         notes       = as.character(result[['notes']]),
+        # The columns that a step left out of those it takes by itself.
+        left_out    = lapply(result[['left_out']], function (x) lapply(names(x), function (n) list(name = unbox(n), why = unbox(x[[n]])))),
         split       = result[['split']],
         auto        = lapply(result[['auto']], function (a) lapply(a, unbox)),
         chosen      = chosen_json(result[['chosen']]),

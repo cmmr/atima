@@ -24,7 +24,9 @@ controls).
 **Composition**: what the samples are made of. The most abundant taxa per
 sample or group (Stacked bars, Heat map), taxa found in most samples
 (Core features, with the abundance-occupancy core: the most widespread
-taxa that make most of the differences between samples), taxa that groups share (Shared features), types of
+taxa that make most of the differences between samples), taxa that groups
+share (Shared features, whose Venn diagram can have [areas in
+proportion](#venn-diagrams-with-areas-in-proportion)), types of
 community (Community types) and three-part compositions (Ternary).
 
 **Alpha diversity**: how diverse each sample is. Compare richness,
@@ -45,7 +47,10 @@ counts), the distances themselves (Distances), tests
 of whether groups differ (Group tests, with PERMANOVA), which metadata
 explain the differences (What explains it, with how much each set of
 them explains alone and together: a Venn diagram, or each set's share by
-hierarchical partitioning), how much of a difference
+hierarchical partitioning; the variables fitted onto the map are those you
+choose, or every column that can say something about the samples: the page
+says which it takes and why it leaves the others out, such as a name for each
+sample), how much of a difference
 comes from taxa replacing each other and how much from one community
 being a subset of another (Turnover), which taxa drive a
 difference (What drives it) and whether two distance matrices agree
@@ -116,6 +121,25 @@ A page your project cannot use yet is greyed in the sidebar; hover over
 it to see what it needs (a tree, a role such as Subject or Time, or
 counts rather than relative abundances).
 
+## Venn diagrams with areas in proportion
+
+A Venn diagram (Shared features, and Variation partitioning under What
+explains it) draws every region about the same size, whatever its number.
+Under **Region sizes**, choose "in proportion" to have each region's area
+follow its value, as eulerr's diagrams do (the fit follows eunoia, by the
+same author): the number of features, or, with **Weighted**, their share of
+the abundance; of a partitioning, the share of the variation. It is drawn for
+up to five groups, or four sets of variables.
+
+Circles cannot always have the areas asked for. The line under the figure says
+how near they are, with the largest error, and names the regions there is no
+room for; the table **Areas of the regions** has every value beside its area.
+**Shapes** can be ellipses, which come closer, often exactly for three groups,
+but are harder to compare by eye. When the errors are large, go by the
+numbers, or choose the Upset plot. A share of variation below 0 cannot have an
+area, and counts as 0. "Fit by", under More options, chooses which errors the
+fit cares about most.
+
 ## The same analysis in each body site, sex or time point
 
 Pages whose analysis can be split have a box **Split** at the top of their
@@ -127,7 +151,10 @@ under **Split by**, such as the body site, and the analysis is run on the
 samples of each of its levels by themselves. The figure has a panel for
 each level, so that you can skim them for different trends, and the tables
 have the level in their first column. A level that cannot be analysed, with
-too few samples or only one of the groups, has a panel too, which says why.
+too few samples or only one of the groups, has a panel too, which says why;
+where the samples of each level are known beforehand, the box says so before
+the analysis runs, and a column with no level that can be analysed is refused
+there.
 
 - **Show** takes one level out: its own result, with every figure it has.
   Some figures, such as an ordination's loadings, are of one level at a

@@ -111,11 +111,15 @@ test_that("Stacked bars runs, by default and with other settings", {
     text = c("rarefied", "plot_composition"))
   expect_identical(body$plot, list(step = "bars", type = "composition"))
   expect_identical(body$tables[[1]]$title, "Stacked bars")
-  expect_true("Other" %in% vapply(body$tables[[1]]$rows, function (r) r[[1]], ""))
+  # A row for each sample and segment, mieco's own table of what it drew.
+  expect_identical(unlist(body$tables[[1]]$columns), c("sample", "group", "feature", "proportion"))
+  expect_true("Other" %in% vapply(body$tables[[1]]$rows, function (r) r[[3]], ""))
 
   body <- page_check(op, "stacked-bars", list(steps = list(bars = list(n_features = 5, clust = "average", heatmap = TRUE, groups = "Sex"))),
     code = c("n_features = 5", "heatmap = TRUE", "groups = \"Sex\""))
-  expect_identical(body$tables[[1]]$n_rows, 6L)          # five features and "Other"
+  segments <- vapply(body$tables[[1]]$rows, function (r) r[[3]], "")
+  expect_length(unique(segments), 6L)                    # five features and "Other"
+  expect_identical(body$tables[[1]]$n_rows, 6L * 49L)
 
   # A figure redrawn at another size is not worked out again, and keeps its table.
   again <- page_check_run(op, "stacked-bars", list(steps = list(bars = list(n_features = 5, clust = "average", heatmap = TRUE, groups = "Sex"))),
