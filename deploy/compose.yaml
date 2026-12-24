@@ -74,6 +74,8 @@ services:
       - ALL
     security_opt:
       - no-new-privileges:true
+    # Processes and threads: far more than atima needs, and not without end.
+    pids_limit: 4096
     expose:
       - "8080"
 

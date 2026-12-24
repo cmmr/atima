@@ -162,6 +162,9 @@ report_make <- function (ctx, file, out_dir, item, code_file, full = FALSE, form
 #' One R script for every kept result, in order: the packages and the data
 #' once, the preparation again only where it changes, then each result's
 #' steps and figure under its number and caption.
+#'
+#' A caption is what somebody typed, and somebody else runs the script: each
+#' stays on its comment's line (`code_comment()`).
 #' @noRd
 report_code <- function (made, labels) {
 
@@ -175,10 +178,10 @@ report_code <- function (made, labels) {
   for (i in seq_along(made)) {
     sec <- made[[i]][['sections']]
     if (is.null(sec)) {
-      out <- c(out, "", sprintf("# %i. %s: could not be made again (%s)", i, labels[[i]], made[[i]][['error']] %||% "unknown"))
+      out <- c(out, "", code_comment(sprintf("%i. %s: could not be made again (%s)", i, labels[[i]], made[[i]][['error']] %||% "unknown")))
       next
     }
-    out <- c(out, "", sprintf("# %i. %s %s", i, labels[[i]], strrep("-", max(3L, 72L - nchar(labels[[i]]) - nchar(i)))))
+    out <- c(out, "", code_comment(sprintf("%i. %s %s", i, labels[[i]], strrep("-", max(3L, 72L - nchar(labels[[i]]) - nchar(i))))))
     # The preparation changes the object read (`biom <- ...`): another
     # starts from the file again, and so does what follows a result that put
     # a column of it in another order.
@@ -191,6 +194,11 @@ report_code <- function (made, labels) {
 
   paste(c(out, ""), collapse = "\n")
 }
+
+
+#' Text as a comment of an R script: on one line, whatever is in it.
+#' @noRd
+code_comment <- function (text) paste("#", gsub("[[:cntrl:]\u0085\u2028\u2029]+", " ", text))
 
 
 #______________________________________________________________________________

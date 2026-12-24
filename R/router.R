@@ -356,9 +356,10 @@ arg_prep_samples <- function (...) {
 #' (`check_page_request()` in `R/schema.R`). What the handler gets is the
 #' arguments as mieco reads them.
 #'
-#' If the project's summary is not in memory, nothing is checked here: the
-#' handler gets `list(raw = <request>)` and the worker makes the checks
-#' before it does anything else. Either way the request as it was sent is
+#' If the project's summary is not in memory, only what no project could use
+#' is looked for here (`request_refused()`, whose needs keep a worker from
+#' being started): the handler gets `list(raw = <request>, needs)` and the
+#' worker makes the checks before it does anything else. Either way the request as it was sent is
 #' the attribute `sent` (what the visit log and the Report keep, to run it
 #' again).
 #'
@@ -373,7 +374,7 @@ arg_page_request <- function (page_arg = "page", ...) {
     # of a request has no project's key (`R/second-project.R`).
     x       <- second_by_number(REQ, x)
     summary <- known_summary(REQ)
-    if (is.null(summary)) return (structure(list(raw = x), sent = x))
+    if (is.null(summary)) return (structure(c(list(raw = x), if (length(needs <- request_refused(page, x)) > 0) list(needs = needs)), sent = x))
     state <- state_effective(state_parse(REQ[['SESSION']][['state']]), summary[['detected']])
     structure(check_page_request(page, x, summary, state), sent = x)
   })

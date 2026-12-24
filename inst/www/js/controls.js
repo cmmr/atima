@@ -14,6 +14,7 @@
 import { h, icon, newId } from './dom.js';
 import { picker, tip } from './widgets.js';
 import * as S from './schema.js';
+import { modelProblem } from './model.js';
 import { choiceStarred, toggleChoice } from './stars.js';
 
 /**
@@ -489,10 +490,15 @@ const editors = {
   },
 
   // A model of the samples, as a formula over the columns.
+  // One the server would refuse is not sent: what is wrong is said here.
   model(p, env, value, emit, id) {
-    return h('input', { id, type: 'text', value: typeof value === 'string' ? value : '', placeholder: '~ a + b',
+    const said = h('p.hint.problem', { role: 'status' });
+    const say  = v => { said.textContent = modelProblem(v) || ''; said.hidden = !said.textContent; return !said.hidden; };
+    const now  = typeof value === 'string' ? value : '';
+    say(now);
+    return { below: said, inline: h('input', { id, type: 'text', value: now, placeholder: '~ a + b',
       title: 'A formula over the metadata columns, such as ~ treatment + age. Names with spaces go in backticks.',
-      oninput: e => { const v = e.target.value.trim(); emit(v === '' || v === '~' ? UNSET : v); } });
+      oninput: e => { const v = e.target.value.trim(); if (!say(v)) emit(v === '' || v === '~' ? UNSET : v); } }) };
   },
 };
 

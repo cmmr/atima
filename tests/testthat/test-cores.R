@@ -267,8 +267,8 @@ test_that("a job says what it can use, and the worker passes its grant on", {
 
   # The worker passes its grant to exactly the functions that take `cpus`.
   ctx <- list(cpus = 3L)
-  expect_identical(with_cpus(ctx, function (x, cpus) cpus, list(x = 1)), 3L)
-  expect_identical(with_cpus(ctx, function (x) x, list(x = 1)), 1)
+  expect_identical(with_cpus(ctx, function (x, cpus) cpus, list(x = 1)), list(x = 1, cpus = 3L))
+  expect_identical(with_cpus(ctx, function (x) x, list(x = 1)), list(x = 1))
 
   # mieco's functions that do much work take `cpus`. The chain runner calls
   # the method a selector chose (pcoa, permanova), not the selector itself.

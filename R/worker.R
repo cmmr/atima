@@ -23,7 +23,7 @@
 #' @param fn      The name of a function in this package.
 #' @param args    Its arguments.
 #' @param marker  A file to hold this process's id for as long as the job
-#'                runs. It lets the main process see when an interrupted
+#'                runs, and on a second line its mark (`worker_launch()`). It lets the main process see when an interrupted
 #'                job has really stopped, and which process to end if it
 #'                has not.
 #' @param claim   The path of the job's claim (`job_claim()`; the head of
@@ -40,8 +40,10 @@ worker_run <- function (fn, args, marker = NULL, claim = NULL) {
   # The marker comes first, so that a job this process has claimed has one,
   # with the process's id in it, for as long as its work goes on.
   if (!is.null(marker)) {
-    on.exit({ job_step("worked"); unlink(marker) }, add = TRUE)
-    writeLines(as.character(Sys.getpid()), marker)
+    mark <- Sys.getenv("ATIMA_WORKER")
+    # Processes that the job started and that are still there go with it.
+    on.exit({ job_step("worked"); worker_end_tree(mark); unlink(marker) }, add = TRUE)
+    writeLines(c(as.character(Sys.getpid()), if (nzchar(mark)) mark), marker)
   }
   job_step("marked")
 
@@ -108,12 +110,12 @@ worker_cache <- function (ctx) {
 }
 
 
-#' Call a function with `cpus` pinned, if it takes that argument.
+#' A function's arguments with `cpus` pinned, if it takes that argument.
 #' @noRd
 with_cpus <- function (ctx, fn, args) {
   if ("cpus" %in% names(formals(fn)))
     args[['cpus']] <- as.integer(ctx[['cpus']])
-  do.call(fn, args)
+  args
 }
 
 
@@ -260,7 +262,8 @@ biom_to_details <- function (biom) {
 
   list(
     title         = biom$id,
-    description   = pandoc_convert(text = biom$comment, to = 'html', args = '--wrap=none'),
+    # (The upload's own words: reduced to what a description may have.)
+    description   = sanitize_html(pandoc_convert(text = biom$comment, to = 'html', args = '--wrap=none')),
     n_samples     = biom$n_samples,
     n_taxa        = biom$n_otus,
     has_tree      = !is.null(biom$tree),

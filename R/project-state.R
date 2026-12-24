@@ -148,6 +148,10 @@ preparation_default <- function (data_type, depth = NULL, rank = NULL) {
 state_effective <- function (stored, detected) {
 
   out <- state_default(detected)
+  if (any(column_unsafe(names(out[['columns']])))) {
+    out[['columns']] <- columns_usable(out[['columns']])
+    out[['roles']]   <- roles_not_ignored(out[['roles']], out[['columns']])
+  }
   if (!is.list(stored) || length(stored) == 0) return (out)
 
   for (key in c("confirmed", "data_type", "roles"))
@@ -155,7 +159,7 @@ state_effective <- function (stored, detected) {
   if (!is.null(stored[['roles']])) attr(out, "guessed") <- character(0)
 
   if (!is.null(stored[['columns']]))
-    out[['columns']] <- utils::modifyList(out[['columns']], stored[['columns']])
+    out[['columns']] <- columns_usable(utils::modifyList(out[['columns']], stored[['columns']]))
 
   # A role whose column is ignored is not set: the pages never see the
   # column (`column_edits()`), as the roles screen never offers it. A
@@ -189,6 +193,15 @@ state_effective <- function (stored, detected) {
   attr(out, "depth_auto") <- identical(out[['preparation']][['depth']][['route']], "rarefy") && depth_is_default(stored, detected)
   attr(out, "rank_auto")  <- rank_auto
   out
+}
+
+
+#' The columns' classes with those that no analysis can be given
+#' (`column_unsafe()`) ignored, whatever class the project says they have.
+#' @noRd
+columns_usable <- function (columns) {
+  for (name in names(columns)[column_unsafe(names(columns))]) columns[[name]] <- "ignore"
+  columns
 }
 
 
@@ -441,6 +454,8 @@ check_state <- function (state, summary) {
     kind <- unlist(columns[[col]])
     if (!is_one_of(kind, c("categorical", "numeric", "ignore")))
       stop("gives '", shown(col), "' a class that is not categorical, numeric or ignore")
+    if (kind != "ignore" && column_unsafe(col))
+      stop("gives '", shown(col), "' a class, but ", column_unsafe_why)
     if (kind == "numeric" && !identical(fields[[col]][['class']], "numeric"))
       stop("makes '", shown(col), "' numeric, but its values are not numbers")
     out[['columns']][[col]] <- kind

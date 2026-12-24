@@ -569,7 +569,7 @@ step_disabled <- function (step, args, data, have = list()) {
   if (fn_selected(step)) {
     for (f in step[['fn']]) {
       takes <- vapply(mieco_entry(f)[['params']], `[[`, "", "name")
-      r     <- have[[f]] %||% mieco_resolve(f, args[intersect(names(args), setdiff(takes, sel))], data, labels = mieco_labels(f, step[['labels']]))
+      r     <- have[[f]] %||% mieco_judge(f, args[intersect(names(args), setdiff(takes, sel))], data, labels = mieco_labels(f, step[['labels']]))
       about <- Filter(function (p) identical(p[['type']], "data"), r[['problems']])
       out[f] <- list(if (length(about) > 0) about[[1]][['message']])
     }
@@ -583,7 +583,7 @@ step_disabled <- function (step, args, data, have = list()) {
       # Another wrapper's method is no choice of this one: its own default
       # stands in.
       if (!isTRUE(a[[sel]] %in% ids)) a[[sel]] <- NULL
-      r <- if (identical(a[[sel]], args[[sel]]) && !is.null(have[[f]])) have[[f]] else mieco_resolve(f, a, data, labels = mieco_labels(c(unlist(own), f), step[['labels']]))
+      r <- if (identical(a[[sel]], args[[sel]]) && !is.null(have[[f]])) have[[f]] else mieco_judge(f, a, data, labels = mieco_labels(c(unlist(own), f), step[['labels']]))
       for (id in ids) out[id] <- list(r[['choices']][[sel]][[id]])
     }
   }
@@ -1868,9 +1868,22 @@ page_resolve <- function (id, request, summary, state) {
     if (is.null(given) || !is.null(step_unmet(step, state, x[['tree']]))) next
 
     call_with <- function (given) tryCatch(
-      expr  = step_call(step, given, x[['wired']], x[['data']], x[['ctx']], state),
-      error = function (e) stop(call. = FALSE, sprintf("has a problem in step '%s': %s", name, plain_message(e))) )
+      expr          = step_call(step, given, x[['wired']], x[['data']], x[['ctx']], state),
+      atima_refused = identity,
+      error         = function (e) stop(call. = FALSE, sprintf("has a problem in step '%s': %s", name, plain_message(e))) )
     call <- call_with(given)
+
+    # What cannot go to mieco (`mieco_args()`) is said at its control, and
+    # the rest is judged without it. (One not given is a role's or the
+    # page's: there is nothing to judge without it.)
+    while (inherits(call, "atima_refused")) {
+      needs <- c(needs, lapply(call[['needs']], function (n) need_entry(def, name, n)))
+      arg   <- call[['needs']][[1]][['param']]
+      if (!arg %in% names(given)) break
+      given <- given[setdiff(names(given), arg)]
+      call  <- call_with(given)
+    }
+    if (inherits(call, "atima_refused")) next
 
     # A value given where it has no effect is left out, as the browser
     # leaves it out of a run.
@@ -1899,8 +1912,9 @@ page_resolve <- function (id, request, summary, state) {
   plot <- NULL
   if (all(needed %in% names(calls))) {
     judged <- tryCatch(
-      expr  = check_plot(def, calls[needed], x[['plot']], x[['wired']], x[['data']], state, judged = TRUE),
-      error = function (e) NULL )
+      expr          = check_plot(def, calls[needed], x[['plot']], x[['wired']], x[['data']], state, judged = TRUE),
+      atima_refused = function (e) { needs <<- c(needs, lapply(e[['needs']], function (n) need_entry(def, "plot", n))); NULL },
+      error         = function (e) NULL )
     if (!is.null(judged)) {
       plot  <- list(step = judged[['step']], type = judged[['type']], params = state_of(judged[['resolved']][['params']]),
                     choices = ruled_choices(judged[['resolved']][['choices']], names(judged[['resolved']][['params']])))
@@ -1954,6 +1968,30 @@ args_over <- function (...) {
 }
 
 
+#' The arguments of a step as given, a model offered as a choice of columns
+#' (`step(columns)`) as a model of their terms (mieco's parts of a model,
+#' which `mieco_resolve()` takes where the names alone are refused, although
+#' the function takes them). A model's text (an app's) is left as it is, for
+#' `mieco_args()` to check. An argument that mieco takes as columns is their
+#' names; none chosen is the argument left out.
+#' @noRd
+columns_not_model <- function (step, given) {
+  named <- unlist(lapply(step[['fn']], function (f)
+    vapply(Filter(function (p) identical(p[['type']], "columns"), mieco_entry(f)[['params']]), `[[`, "", "name")))
+  for (arg in intersect(names(given), names(step[['columns']]))) {
+    v <- given[[arg]]
+    if (arg %in% named) {
+      given[[arg]] <- if (length(v) > 0) v
+      next
+    }
+    if ((is.list(v) && is.null(names(v))) || (is.character(v) && !any(grepl("~", v, fixed = TRUE))))
+      given[arg] <- list(if (length(v) > 0) list(terms = as.character(unlist(v))))
+  }
+  given
+}
+
+
+#______________________________________________________________________________
 #' A step's call as mieco judges it, for the controls' settings: the
 #' function that runs and the method it runs, the arguments as the page
 #' makes them (atima's defaults, the roles', the user's; the design
@@ -2010,23 +2048,9 @@ step_call <- function (step, given, wired, data, ctx, state = list()) {
   with_order  <- function (given) { if (length(order_given) > 0) given[[level_order_param]] <- order_given; given }
   # A switch is not mieco's to judge: atima passes it (`check_step()`).
   given  <- given[setdiff(names(given), switch_names())]
-  # A model offered as a choice of columns (`step(columns)`) is a model of
-  # their terms (mieco's parts of a model, which `mieco_resolve()` takes
-  # where the names alone are refused, although the function takes them).
-  # A formula's text (an app's) is left as it is.
-  # An argument that mieco takes as columns is their names; none chosen is
-  # the argument left out.
-  named <- unlist(lapply(step[['fn']], function (f)
-    vapply(Filter(function (p) identical(p[['type']], "columns"), mieco_entry(f)[['params']]), `[[`, "", "name")))
-  for (arg in intersect(names(given), names(step[['columns']]))) {
-    v <- given[[arg]]
-    if (arg %in% named) {
-      given[[arg]] <- if (length(v) > 0) v
-      next
-    }
-    if ((is.list(v) && is.null(names(v))) || (is.character(v) && !any(grepl("~", v, fixed = TRUE))))
-      given[arg] <- list(if (length(v) > 0) list(terms = as.character(unlist(v))))
-  }
+  # What it may say, before anything reads it: atima's own code does, too
+  # (`finish_design()`, `ordered_column()`).
+  given  <- mieco_args(columns_not_model(step, given), names(data[['columns']]))
   if (any(split_params %in% names(given))) stop("is split with the page, not in a step: give the request's `split` (`by`, a column's name)")
   hidden <- intersect(names(given), c(page_hidden, step[['hide']], names(step[['fixed']])))
   if (length(hidden) > 0) stop("`", hidden[[1]], "` is not an argument this page offers")
@@ -2163,10 +2187,10 @@ step_call <- function (step, given, wired, data, ctx, state = list()) {
   withhold <- character(0)
   judge    <- function (args) {
     args <- c(args[setdiff(names(args), names(stand))], stand)
-    r    <- mieco_resolve(fn, args, data, supplies = supplies, labels = labels)
+    r    <- mieco_judge(fn, args, data, supplies = supplies, labels = labels)
     idle <- intersect(supplies, names(Filter(function (p) isTRUE(p[['r_only']]) && isFALSE(p[['active']]), r[['params']])))
     withhold <<- idle
-    if (length(idle) > 0) r <- mieco_resolve(fn, args, data, supplies = setdiff(supplies, idle), labels = labels)
+    if (length(idle) > 0) r <- mieco_judge(fn, args, data, supplies = setdiff(supplies, idle), labels = labels)
     r
   }
 
@@ -2483,11 +2507,11 @@ check_plot <- function (def, steps, plot, wired, data, state = list(), judged = 
   # A default that has no effect with the other arguments is left out, as
   # for a step (`step_call()`).
   labels   <- mieco_labels(plot_fn, params = c(kinds[[kind]][['args']], if (levels) kinds[[kind]][['split']][['args']]))
-  resolved <- mieco_resolve(plot_fn, args, data, as_kind, labels = labels)
+  resolved <- mieco_judge(plot_fn, args, data, as_kind, labels = labels)
   idle     <- intersect(defaulted, names(Filter(function (p) isFALSE(p[['active']]), resolved[['params']])))
   if (length(idle) > 0) {
     args     <- args[setdiff(names(args), idle)]
-    resolved <- mieco_resolve(plot_fn, args, data, as_kind, labels = labels)
+    resolved <- mieco_judge(plot_fn, args, data, as_kind, labels = labels)
   }
 
   # Each problem is a need; one with an argument the page does not offer
