@@ -244,7 +244,7 @@ name.
 | **Composition** | Stacked bars | `plot_composition()` | |
 | | Heat map | `plot_abundance()` | |
 | | Core features | `core_features()`, `core_abundance()`, `core_occupancy()` | |
-| | Shared features | `shared_features()` (Venn, UpSet) | `group` |
+| | Shared features | `shared_features()` (Venn, its areas equal or in proportion; UpSet) | `group` |
 | | Community types | `enterotype()`, `dmm()`, `valencia()` | |
 | | Ternary | `plot_ternary()` | a group of 3 levels |
 | **Alpha diversity** | Compare | `alpha_div()` (37 metrics) + `alpha_test()` (7 tests) | |
@@ -252,7 +252,7 @@ name.
 | **Beta diversity** | Ordination | `beta_div()` (60 metrics) + `dist_ord()` (13) or `count_ord()` (12) | |
 | | Distances | `beta_div()` + `plot_heatmap()` | |
 | | Group tests | `dist_test()`: PERMANOVA, PERMDISP, ANOSIM, MRPP, MiRKAT | `group` |
-| | What explains it | `envfit()`, `varpart()`, `varpart_hierarchical()`, `forward_select()`, `bioenv()` | numeric or categorical columns |
+| | What explains it | `envfit()` (of the columns chosen, or those that can inform), `varpart()`, `varpart_hierarchical()`, `forward_select()`, `bioenv()` | numeric or categorical columns |
 | | Turnover ("Turnover and nestedness") | `beta_partition()` | |
 | | What drives it ("What drives the difference") | `simper()` | `group` |
 | | Matrix correlation | `mantel()`, `mantel_partial()`, `mantel_regression()` | |
@@ -281,7 +281,7 @@ name.
 | **Planning** | Power | `alpha_power()`, `permanova_power()`, `composition_power()` | |
 
 **Split by** (the notes of 2026-12-23): a page has the control where mieco's
-schema says that its own result can be split. At mieco `a35994b`: Rarefaction;
+schema says that its own result can be split. At mieco `0c27955`: Rarefaction;
 Stacked bars, Heat map, Core features; Compare, Richness estimates;
 Ordination, Group tests, What explains it, Turnover, Matrix correlation,
 Procrustes; Differential abundance > Test; Volatility, Dysbiosis score; Random
@@ -2936,7 +2936,8 @@ most of the gaps atima had worked around (the list sent to mieco, items
   Every pair of columns is compared for `constant`. With 150 columns and 5,000
   samples that takes ten seconds, so a run asks it only of the columns that the
   request names (`prepared_data(request)`), and the summary leaves it out of
-  wide metadata (`constant_most`), which the worker then judges.
+  wide metadata (`constant_most`), which the worker then judges. (*Both gone
+  since `0c27955`, where it takes a third of a second.*)
   (2) **Now mieco's to say**, and atima's own rules gone: which panels are one
   figure (`one_figure` of a plot's `split`, for the four kinds that
   `split_one_figure()` named); that a method adjusts within each level only (the
@@ -2946,12 +2947,12 @@ most of the gaps atima had worked around (the list sent to mieco, items
   curves (the page's `plot_defaults`). One case of the first is not in the
   schema: assembly processes and iCAMP with groups, where every level has one
   group only, are one figure too. The data say so (`constant` again), and
-  `split_one_group` names the two.
+  `split_one_group` names the two (*gone since `0c27955`, which draws panels*).
   (3) **radEmu.** The figures of a covariate that was not tested are drawn, and
   say "not tested, estimates only". A volcano is mieco's error, at Covariate, in
   which `score_tests_words()` puts what this page can do in place of
   `score_tests`, an argument it sets itself. A sensitivity analysis of such a
-  covariate is still a need of atima's (`plot_need()`): its figures say "No
+  covariate is still a need of atima's (`plot_need()`; *mieco's since `0c27955`*): its figures say "No
   feature rejected in any run". The covariate drawn when none is chosen, which
   the control called "None", is "Automatic", as is any choice left to the result.
   (4) **A need of the figure can be met where it is said.** Its control was not
@@ -2970,3 +2971,53 @@ most of the gaps atima had worked around (the list sent to mieco, items
   R-squared =". `envfit()` of every column of a split ordination has the names
   of forty subjects over each other: left empty, `formula` could leave out a
   column with one sample in each value.
+- **2026-12-24, Venn diagrams in proportion, and mieco's seventh round of fixes
+  (mieco `0c27955`).** Before any change here, two expectations of two tests
+  failed with it, both mieco's new words.
+  (1) **Region sizes: equal / in proportion**, Shapes (circles / ellipses) and,
+  under More options, Fit by (the loss): mieco's `layout`, `shape` and `loss` of
+  `plot_venn()`, on every page that draws a Venn diagram (Shared features, and
+  both partitionings under What explains it). They are arguments of the plot as
+  any other, so the address, kept results, the R code, the Report and the
+  tools have them with no change. New and general: `word_labels`, what a choice
+  of plain words is called (`control_fn_words`; the value sent, and what a tool
+  is told to send, is mieco's); parts of a figure's description that depend on
+  the plot's controls (`[layout=proportional? ...]`), for a text that must not say
+  "not drawn to scale" of a figure that is; and a table that a figure
+  returns (`figure_tables`): "Areas of the regions", with the page's
+  tables, its downloads and the Report. mieco lists `n_intersections` and `order_by`,
+  of the UpSet plot, for the Venn diagram too: they are not offered there.
+  The caption has room in the page's box, in a tool's 800 pixels and in the Report.
+  (2) **What a figure can pick among is listed from the result** wherever mieco
+  says it is: `choices_not`, a column by its place (`panels`), features (those of
+  the result, unless there are more than 2,000: the browser has the page's
+  list). So a neutral model's Group is a list of its groups. What an empty
+  control means is said without "Default: `NULL`" (`null_words()`).
+  (3) **Variables fitted** on What explains it (`envfit(formula = )`), a choice of
+  columns. Left empty, the control says which it uses and why it leaves
+  the others out (`takes`, mieco's `default_columns`); so do Candidates and
+  Variables searched, and the phylogenetic signal's variables. The project's
+  summary does not always know the samples kept, so what the run left out
+  (`left_out`) takes its place there, and is said above the figure, in the
+  Report and to a tool. A model given as a formula is shown among the columns.
+  (4) **The levels of a split that will have no result** are said in its box
+  before the run (`split_notes()`, mieco's `notes`), each with why, and after it
+  those of the other steps. A split that no level can run is a need at Split by,
+  which names the box to turn off when it is of a step beside the page's own. Neither
+  is known beforehand when rarefying leaves samples out, since the
+  summary cannot count each level's samples then: the worker says it.
+  (5) **Gone**, because mieco does it: `split_one_group` (a level with one group
+  has a panel); the need of a sensitivity analysis of an untested covariate (its heat
+  map is mieco's error, in the page's words: `score_tests_words()`; its curves
+  are drawn, "Not tested: estimates only"); the clean-up in `plots_words()`;
+  `constant_fields()`, its limit, and `prepared_data(request)`; `pseudocount =
+  NULL` of `envfit()`. The table of Stacked bars is mieco's own: a row for each
+  sample and segment, in a split the level first.
+  (6) **For mieco** (`0c27955`). `plot_venn()`'s schema has the UpSet plot's two
+  arguments. A negative fraction that the fit gives a little area all the same
+  is labelled in the figure ("-0.01") and not named in the caption, where
+  `?varpart_plots` says it is. `methods_text()` has nothing of a figure, so
+  the paper that a proportional diagram rests on (Larsson & Lee 2026) is not among the
+  references. The caption names the loss by its argument's value ("by
+  sum_absolute"). `plot_abundance()` returns no table with the level, as
+  `plot_composition()` now does.
