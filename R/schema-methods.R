@@ -132,7 +132,8 @@ score_tests_words <- function (msg) {
 model_columns <- function (model) {
   if (is.list(model)) return (as.character(unlist(c(model[['terms']], model[['random']][['group']]))))
   if (!is_scalar_character(model)) return (character(0))
-  tryCatch(all.vars(stats::as.formula(model)), error = function (e) character(0))
+  # (Parsed only: `as.formula()` evaluates some text.)
+  tryCatch(all.vars(str2lang(model)), error = function (e) character(0))
 }
 
 
@@ -258,6 +259,7 @@ derived_pending <- function (step, given) {
 derived_stand_ins <- function (pending, args, data) {
   if (length(pending) == 0) return (list())
   free <- setdiff(attr(data, "features") %||% data[['features']], unlist(args))
+  free <- free[!grepl("~", free, fixed = TRUE)]   # (`mieco_plain()`)
   if (length(free) < length(pending)) stop("The project has too few features for this step")
   stats::setNames(as.list(free[seq_along(pending)]), pending)
 }
@@ -278,7 +280,7 @@ derived_stand_ins <- function (pending, args, data) {
 derive_args <- function (d, pending, result, args) {
   if (length(pending) == 0) return (args)
 
-  ran <- run_captured(function () do.call(getExportedValue("mieco", d[['fn']]), c(list(result), d[['args']])))
+  ran <- run_captured(function () mieco_call(d[['fn']], c(list(result), d[['args']])))
   got <- if (is.null(ran[['error']])) ran[['value']]
          else structure(class = c(if (isTRUE(ran[['input']])) "mieco_input_error", "error", "condition"),
                         list(message = ran[['error']], call = NULL))

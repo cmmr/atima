@@ -54,6 +54,17 @@ Projects are stored in an SQLite database on the machine running it.
 - [Where your data goes (local use)](https://cmmr.github.io/atima/articles/data-handling.html)
 
 
+### Security
+
+On a shared server, what people type is never run as R code: a model is
+checked against a list of what it may have before anything reads it. The
+worker processes that run the analyses are not a sandbox, though; what is and
+is not enforced, and what an administrator can add, is under
+[Security](https://cmmr.github.io/atima/articles/server.html#security) in the
+guide to running a server. To report a vulnerability, please write to the
+maintainer (see `DESCRIPTION`) rather than opening a public issue.
+
+
 ### Installation
 
 atima needs R 4.3 or later and the mieco package. mieco is not on CRAN

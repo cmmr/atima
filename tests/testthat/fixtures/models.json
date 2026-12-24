@@ -1,0 +1,725 @@
+{
+ "about": "Models that atima must refuse (`says`: part of the message) and those it must take (`as`: what goes to mieco, where it is not the text as given; `run`: the function the text is run in, to the same result). CANARY stands for code that leaves a trace if it is run. `js` is false where the browser's reader has nothing to say.",
+ "columns": [
+  "Age",
+  "BMI",
+  "Day",
+  "Dose",
+  "Sex",
+  "Site",
+  "Subject",
+  "Body Site",
+  "log",
+  "c",
+  "I",
+  "x|y",
+  "a: b",
+  "naïve"
+ ],
+ "refused": [
+  {
+   "text": "~ Site + I({ CANARY })",
+   "says": "'{' cannot be used"
+  },
+  {
+   "text": "~ Site + I(CANARY)",
+   "says": "`file.create()` cannot be used"
+  },
+  {
+   "text": "~ I(Age + 0*CANARY)",
+   "says": "`file.create()` cannot be used"
+  },
+  {
+   "text": "{ CANARY; ~ Site }",
+   "says": "'{' cannot be used"
+  },
+  {
+   "text": "({ CANARY; ~ Site })",
+   "says": "'{' cannot be used"
+  },
+  {
+   "text": "(CANARY)",
+   "says": "`file.create()` cannot be used"
+  },
+  {
+   "text": "CANARY ~ Site",
+   "says": "comes before the ~"
+  },
+  {
+   "text": "~ CANARY",
+   "says": "`file.create()` cannot be used"
+  },
+  {
+   "text": "~ system('id')",
+   "says": "`system()` cannot be used"
+  },
+  {
+   "text": "system('id')",
+   "says": "`system()` cannot be used"
+  },
+  {
+   "text": "~ `system`('id')",
+   "says": "`system()` cannot be used"
+  },
+  {
+   "text": "~ \"system\"('id')",
+   "says": "`system()` cannot be used"
+  },
+  {
+   "text": "~ get('system')('id')",
+   "says": "cannot be called"
+  },
+  {
+   "text": "~ (get('system'))('id')",
+   "says": "cannot be called"
+  },
+  {
+   "text": "~ base::system('id')",
+   "says": "cannot be called"
+  },
+  {
+   "text": "~ base:::system('id')",
+   "says": "cannot be called"
+  },
+  {
+   "text": "~ splines::system('id')",
+   "says": "cannot be called"
+  },
+  {
+   "text": "~ mgcv::ns(Age, 2)",
+   "says": "cannot be called"
+  },
+  {
+   "text": "~ I(system('id'))",
+   "says": "`system()` cannot be used"
+  },
+  {
+   "text": "~ log(Age)(1)",
+   "says": "cannot be called"
+  },
+  {
+   "text": "~ (function(x) x)(1)",
+   "says": "cannot be called"
+  },
+  {
+   "text": "~ (\\(x) x)(1)",
+   "says": "cannot be called"
+  },
+  {
+   "text": "~ \\(x) x",
+   "says": "'function' cannot be used"
+  },
+  {
+   "text": "~ function(x) x",
+   "says": "'function' cannot be used"
+  },
+  {
+   "text": "~ do.call('system', list('id'))",
+   "says": "`do.call()` cannot be used"
+  },
+  {
+   "text": "~ match.fun('system')",
+   "says": "`match.fun()` cannot be used"
+  },
+  {
+   "text": "~ Recall()",
+   "says": "`Recall()` cannot be used"
+  },
+  {
+   "text": "~ eval(quote(1))",
+   "says": "`eval()` cannot be used"
+  },
+  {
+   "text": "~ local(1)",
+   "says": "`local()` cannot be used"
+  },
+  {
+   "text": "~ with(Age, 1)",
+   "says": "`with()` cannot be used"
+  },
+  {
+   "text": "~ sapply(Age, system)",
+   "says": "`sapply()` cannot be used"
+  },
+  {
+   "text": "~ ifelse(Age > 1, 1, 0)",
+   "says": "`ifelse()` cannot be used"
+  },
+  {
+   "text": "~ log(Age, base = system('id'))",
+   "says": "`log()` takes a number"
+  },
+  {
+   "text": "~ log(Age, system('id'))",
+   "says": "`log()` takes a number"
+  },
+  {
+   "text": "~ poly(Age, degree = { system('id'); 2 })",
+   "says": "`poly()` takes a whole number"
+  },
+  {
+   "text": "~ poly(Age, degree = 1000)",
+   "says": "`poly()` takes a whole number",
+   "js": false
+  },
+  {
+   "text": "~ s(Age, k = system('id'))",
+   "says": "`s()` takes a whole number"
+  },
+  {
+   "text": "~ s(Age, bs = 'mine')",
+   "says": "`s()` takes one of",
+   "js": false
+  },
+  {
+   "text": "~ s(Age, xt = list(system('id')))",
+   "says": "no argument 'xt'"
+  },
+  {
+   "text": "~ s(Age, by = system('id'))",
+   "says": "takes one column"
+  },
+  {
+   "text": "~ te(Age, BMI, k = c(5, system('id')))",
+   "says": "`te()` takes a whole number"
+  },
+  {
+   "text": "~ splines::ns(Age, knots = system('id'))",
+   "says": "`ns()` takes numbers"
+  },
+  {
+   "text": "~ factor(Sex, levels = system('id'))",
+   "says": "`factor()` takes text or numbers"
+  },
+  {
+   "text": "~ factor(Sex, c('a', 'b'), system)",
+   "says": "too many arguments",
+   "js": false
+  },
+  {
+   "text": "~ log(Age, bas = 2)",
+   "says": "no argument 'bas'"
+  },
+  {
+   "text": "~ log(, 2)",
+   "says": "`log()` takes a value",
+   "js": false
+  },
+  {
+   "text": "~ log(Age, 2, 3)",
+   "says": "too many arguments",
+   "js": false
+  },
+  {
+   "text": "~ Condition(system('id'))",
+   "says": "`system()` cannot be used"
+  },
+  {
+   "text": "~ Condition(Site) + I(system('id'))",
+   "says": "`system()` cannot be used"
+  },
+  {
+   "text": "~ offset(system('id'))",
+   "says": "`system()` cannot be used"
+  },
+  {
+   "text": "~ interaction(Sex, Site, sep = system('id'))",
+   "says": "no argument 'sep'"
+  },
+  {
+   "text": "~ Site %in% system('id')",
+   "says": "`system()` cannot be used"
+  },
+  {
+   "text": "~ Age %o% BMI",
+   "says": "'%o%' cannot be used"
+  },
+  {
+   "text": "~ Age %system% BMI",
+   "says": "'%system%' cannot be used"
+  },
+  {
+   "text": "~ Site | (system('id'))",
+   "says": "written in brackets"
+  },
+  {
+   "text": "~ (1 | system('id'))",
+   "says": "takes one column"
+  },
+  {
+   "text": "~ (system('id') | Subject)",
+   "says": "`system()` cannot be used"
+  },
+  {
+   "text": "~ (1 | Subject)^2",
+   "says": "stands where a model cannot have one",
+   "js": false
+  },
+  {
+   "text": "~ Site; system('id')",
+   "says": "one expression, and this has 2"
+  },
+  {
+   "text": "~ Site\nsystem('id')",
+   "says": "one expression, and this has 2"
+  },
+  {
+   "text": "~ Site #\n + 1; system('id')",
+   "says": "one expression, and this has 3"
+  },
+  {
+   "text": "~ Site |> system()",
+   "says": "`system()` cannot be used"
+  },
+  {
+   "text": "~ 'id' |> system()",
+   "says": "`system()` cannot be used"
+  },
+  {
+   "text": "~ Site$x",
+   "says": "'$' cannot be used"
+  },
+  {
+   "text": "~ Site@x",
+   "says": "'@' cannot be used"
+  },
+  {
+   "text": "~ Site[system('id')]",
+   "says": "'[' cannot be used"
+  },
+  {
+   "text": "~ Site[[1]]",
+   "says": "'[[' cannot be used"
+  },
+  {
+   "text": "~ Site == 'a'",
+   "says": "'==' cannot be used"
+  },
+  {
+   "text": "~ I(Age > 40)",
+   "says": "'>' cannot be used"
+  },
+  {
+   "text": "~ I(Age <- 1)",
+   "says": "'<-' cannot be used"
+  },
+  {
+   "text": "~ Age = system('id')",
+   "says": "'=' cannot be used"
+  },
+  {
+   "text": "Age <- system('id')",
+   "says": "'<-' cannot be used"
+  },
+  {
+   "text": "~ if (Age) 1",
+   "says": "'if' cannot be used"
+  },
+  {
+   "text": "~ for (i in 1) system('id')",
+   "says": "'for' cannot be used"
+  },
+  {
+   "text": "~ while (TRUE) 1",
+   "says": "'while' cannot be used"
+  },
+  {
+   "text": "~~ Site",
+   "says": "'~' cannot be used",
+   "js": false
+  },
+  {
+   "text": "~ Site ~ Age",
+   "says": "comes before the ~"
+  },
+  {
+   "text": "~ ?system",
+   "says": "'?' cannot be used"
+  },
+  {
+   "text": "~ r\"(id)\"",
+   "says": "stands where a model here takes a term"
+  },
+  {
+   "text": "~ 'Site'",
+   "says": "stands where a model here takes a term"
+  },
+  {
+   "text": "~ 'a\\u0060'",
+   "says": "stands where a model here takes a term"
+  },
+  {
+   "text": "~ TRUE",
+   "says": "stands where a model here takes a term",
+   "js": false
+  },
+  {
+   "text": "~ NULL",
+   "says": "stands where a model here takes a term"
+  },
+  {
+   "text": "~ 2 + Site",
+   "says": "stands where a model here takes a term",
+   "js": false
+  },
+  {
+   "text": "~ I(Age * 1e999)",
+   "says": "is not a number a model can use"
+  },
+  {
+   "text": "~ I(Age * Inf)",
+   "says": "is not a number a model can use"
+  },
+  {
+   "text": "~ Site^99",
+   "says": "raised to a whole number",
+   "js": false
+  },
+  {
+   "text": "~ (Site + Age)^system('id')",
+   "says": "raised to a whole number"
+  },
+  {
+   "text": "~ lоg(Age)",
+   "says": "cannot be used in a model here"
+  },
+  {
+   "text": "~ sуstem('id')",
+   "says": "cannot be used in a model here"
+  },
+  {
+   "text": "~ log(systеm)",
+   "says": "no column",
+   "js": false
+  },
+  {
+   "text": "~ `a` + system('id') + `b`",
+   "says": "no column"
+  },
+  {
+   "text": "~ Nope",
+   "says": "no column 'Nope'",
+   "js": false
+  },
+  {
+   "text": "~ T",
+   "says": "no column 'T'",
+   "js": false
+  },
+  {
+   "text": "~ pi",
+   "says": "no column 'pi'",
+   "js": false
+  },
+  {
+   "text": "~ Body Site",
+   "says": "in backticks: `Body Site`",
+   "js": false
+  },
+  {
+   "text": "~ Site +",
+   "says": "not a model that can be read",
+   "js": false
+  },
+  {
+   "text": "~ (Site",
+   "says": "not a model that can be read",
+   "js": false
+  },
+  {
+   "text": "~ ``",
+   "says": "not a model that can be read",
+   "js": false
+  },
+  {
+   "text": "",
+   "says": "is empty",
+   "js": false
+  },
+  {
+   "text": "~",
+   "says": "not a model that can be read",
+   "js": false
+  }
+ ],
+ "accepted": [
+  {
+   "text": "~ Site",
+   "run": "permanova"
+  },
+  {
+   "text": "~Site",
+   "run": "permanova"
+  },
+  {
+   "text": "dm ~ Site",
+   "run": "permanova"
+  },
+  {
+   "text": "Site",
+   "as": "~Site",
+   "run": "permanova"
+  },
+  {
+   "text": "Site + Age",
+   "as": "~Site + Age",
+   "run": "permanova"
+  },
+  {
+   "text": "Body Site",
+   "as": "~`Body Site`"
+  },
+  {
+   "text": "~ `Body Site` * Age",
+   "run": "permanova"
+  },
+  {
+   "text": "~ Site + Age + BMI",
+   "run": "alpha_lm"
+  },
+  {
+   "text": "~ Site * Age",
+   "run": "alpha_lm"
+  },
+  {
+   "text": "~ Site:Age + Age",
+   "run": "permanova"
+  },
+  {
+   "text": "~ Site/Age",
+   "run": "permanova"
+  },
+  {
+   "text": "~ Age %in% Site",
+   "run": "permanova"
+  },
+  {
+   "text": "~ (Site + Age)^2",
+   "run": "permanova"
+  },
+  {
+   "text": "~ . - Subject",
+   "run": "permanova"
+  },
+  {
+   "text": "~ .",
+   "run": "permanova"
+  },
+  {
+   "text": "~ 1"
+  },
+  {
+   "text": "~ 0 + Site",
+   "run": "alpha_lm"
+  },
+  {
+   "text": "~ Site - 1",
+   "run": "alpha_lm"
+  },
+  {
+   "text": "~ -1 + Site",
+   "run": "alpha_lm"
+  },
+  {
+   "text": "~ Site + Condition(Sex)",
+   "run": "permanova"
+  },
+  {
+   "text": "~ Site + Condition(Sex + Age)",
+   "run": "permanova"
+  },
+  {
+   "text": "~ Condition(Sex, Age) + Site",
+   "run": "permanova"
+  },
+  {
+   "text": "~ Site + (1 | Subject)",
+   "run": "alpha_lm"
+  },
+  {
+   "text": "~ Site + (1|Subject)",
+   "as": "~Site + (1 | Subject)",
+   "run": "alpha_lm"
+  },
+  {
+   "text": "~ Site + Day + (Day | Subject)",
+   "run": "alpha_lm"
+  },
+  {
+   "text": "~ Site + Day + (Day || Subject)",
+   "run": "alpha_lm"
+  },
+  {
+   "text": "~ Site + (splines::ns(Day, 2) || Subject)"
+  },
+  {
+   "text": "~ log(Age)",
+   "run": "permanova"
+  },
+  {
+   "text": "~ log2(Age) + log10(BMI) + log1p(Day)",
+   "run": "permanova"
+  },
+  {
+   "text": "~ log(Age, 2)",
+   "run": "permanova"
+  },
+  {
+   "text": "~ log(Age, base = 10)",
+   "run": "permanova"
+  },
+  {
+   "text": "~ sqrt(abs(Age - 30))",
+   "run": "permanova"
+  },
+  {
+   "text": "~ exp(-Age/100)",
+   "run": "permanova"
+  },
+  {
+   "text": "~ sin(2 * 3.1416 * Day/365) + cos(2 * 3.1416 * Day/365)",
+   "run": "permanova"
+  },
+  {
+   "text": "~ scale(Age)",
+   "run": "permanova"
+  },
+  {
+   "text": "~ scale(Age, scale = FALSE)",
+   "run": "permanova"
+  },
+  {
+   "text": "~ I(Age^2) + Age",
+   "run": "permanova"
+  },
+  {
+   "text": "~ I((Age - 30)/10)",
+   "run": "permanova"
+  },
+  {
+   "text": "~ I(Age * 0.1234567890123456789)",
+   "run": "permanova"
+  },
+  {
+   "text": "~ I(Age * 1e-3)",
+   "run": "permanova"
+  },
+  {
+   "text": "~ cbind(Age, BMI)",
+   "run": "permanova"
+  },
+  {
+   "text": "~ poly(Age, 2)",
+   "run": "permanova"
+  },
+  {
+   "text": "~ poly(Age, degree = 2, raw = TRUE)",
+   "run": "permanova"
+  },
+  {
+   "text": "~ splines::ns(Age, 3)",
+   "run": "permanova"
+  },
+  {
+   "text": "~ ns(Age, 3)",
+   "as": "~splines::ns(Age, 3)"
+  },
+  {
+   "text": "~ Site * splines::bs(Day, df = 4)",
+   "run": "alpha_lm"
+  },
+  {
+   "text": "~ splines::ns(Age, knots = c(30, 40))",
+   "run": "permanova"
+  },
+  {
+   "text": "~ s(Age)",
+   "run": "alpha_gam"
+  },
+  {
+   "text": "~ s(Age, k = 5)",
+   "run": "alpha_gam"
+  },
+  {
+   "text": "~ Site + s(Age, by = Site, k = 5)",
+   "run": "alpha_gam"
+  },
+  {
+   "text": "~ mgcv::s(Age, bs = 'cr', k = 6)",
+   "as": "~s(Age, bs = \"cr\", k = 6)",
+   "run": "alpha_gam"
+  },
+  {
+   "text": "~ te(Age, BMI, k = c(4, 4))",
+   "run": "alpha_gam"
+  },
+  {
+   "text": "~ ti(Age, k = 4) + ti(BMI, k = 4)",
+   "run": "alpha_gam"
+  },
+  {
+   "text": "~ t2(Age, BMI, k = 4)",
+   "run": "alpha_gam"
+  },
+  {
+   "text": "~ s(Day, k = 4) + s(Subject, bs = 're')",
+   "run": "alpha_gam"
+  },
+  {
+   "text": "~ s(log(Age), k = 5) + Sex",
+   "run": "alpha_gam"
+  },
+  {
+   "text": "~ factor(Dose)",
+   "run": "permanova"
+  },
+  {
+   "text": "~ as.factor(Dose) + as.numeric(Age)",
+   "run": "permanova"
+  },
+  {
+   "text": "~ ordered(Dose)",
+   "run": "permanova"
+  },
+  {
+   "text": "~ factor(Sex, levels = c('M', 'F'))",
+   "as": "~factor(Sex, levels = c(\"M\", \"F\"))",
+   "run": "permanova"
+  },
+  {
+   "text": "~ relevel(Site, ref = 'gut')",
+   "run": "permanova"
+  },
+  {
+   "text": "~ interaction(Site, Sex)",
+   "run": "permanova"
+  },
+  {
+   "text": "~ offset(Age) + Site"
+  },
+  {
+   "text": "~ log + c + I",
+   "run": "permanova"
+  },
+  {
+   "text": "~ I(log(log))",
+   "run": "permanova"
+  },
+  {
+   "text": "~ `x|y` + `a: b`"
+  },
+  {
+   "text": "~ naïve"
+  },
+  {
+   "text": "~ Site # a remark",
+   "as": "~Site",
+   "run": "permanova"
+  },
+  {
+   "text": "~ Site +\n  Age",
+   "as": "~Site + Age",
+   "run": "permanova"
+  }
+ ]
+}

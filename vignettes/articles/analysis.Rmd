@@ -44,6 +44,40 @@ the analysis (for example **Distances**, then **Ordination**, then the
 ![The Test page of Differential abundance with its list of tests open. A star on a row remembers that test; greyed rows say why they are not available.](images/method-list.jpg)
 
 
+### Models
+
+Where a control takes a model (Model, or Variables fitted given as a
+formula, by an address or an AI app), it is written as R writes one, over
+the columns of your metadata: `~ treatment + age`, `~ treatment * day`,
+`~ treatment + Condition(batch)`, `~ treatment + (1 | subject)`. A name with
+spaces or signs goes in backticks: `` ~ `Body Site` ``. `.` stands for every
+column.
+
+A model can use these, and nothing else:
+
+- the project's columns, and `1` or `0` for with and without an intercept;
+- `+`, `-`, `:`, `*`, `/`, `^` with a whole number up to 10, `%in%` and
+  brackets;
+- random effects in brackets: `(1 | subject)`, `(day | subject)`,
+  `(day || subject)`;
+- `Condition()`, for what to adjust for;
+- `log()`, `log2()`, `log10()`, `log1p()`, `exp()`, `sqrt()`, `abs()`,
+  `sin()`, `cos()` and `scale()` of a column, and `I()` around arithmetic
+  (`+ - * / ^`) of columns and numbers, such as `I(age^2)`;
+- `poly()`, `splines::ns()` and `splines::bs()` for curves, and `s()`,
+  `te()`, `ti()` and `t2()` where the method is a generalized additive model;
+- `factor()`, `ordered()`, `as.factor()`, `as.numeric()`, `relevel()`,
+  `interaction()`, `cbind()` and `offset()`.
+
+Anything else is refused, with a message under the control that says which
+part it is. To compare groups made with a condition ("older than 40"), add
+such a column to your metadata table and upload it again.
+
+A column whose name has a backtick, a backslash or a `~` in it is left out
+of the analyses, and the preparation says so: give it another name in the
+metadata table.
+
+
 ## Preparation: what every result starts from
 
 The box at the top of the controls says what table the page works on,

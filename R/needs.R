@@ -97,10 +97,13 @@ need_labelled <- function (def, name, msg, fns = NULL) {
 #' @param def      The page.
 #' @param name     The step's name, or `"plot"` for the figure's own
 #'                 controls.
-#' @param need     `list(param, message, fns, why)` (`needs_condition()`):
+#' @param need     `list(param, message, fns, why, more)` (`needs_condition()`;
+#'                 `more`, a sentence for after the message):
 #'                 for a missing argument, the functions that may describe
 #'                 it and what needs it (a method's name), or `NULL`.
-#' @return `list(step, param, label, box, message)`.
+#' @return `list(step, param, label, box, message)`; with attribute `refused`
+#'         for a value that cannot go to mieco (`stop_refused()`), `TRUE` when
+#'         it was something R would run.
 #' @noRd
 need_entry <- function (def, name, need) {
 
@@ -112,7 +115,7 @@ need_entry <- function (def, name, need) {
     # (What only a step beside the page's own needs is no fault of the page's.)
     if (isTRUE(step[['optional']]))
       out[['message']] <- sprintf("%s This is of the box '%s': turn it off to split the rest.", out[['message']], step_box_title(name, step))
-    return (out)
+    return (structure(out, refused = need[['refused']]))
   }
   # The control's label is the one of the function that has it: the
   # method's own (MaAsLin 2's `norm` is its "Normalization").
@@ -159,7 +162,8 @@ need_entry <- function (def, name, need) {
     msg <- paste0(msg, ".")
   }
 
-  list(step = name, param = param, label = label, box = box, message = msg)
+  if (!is.null(need[['more']])) msg <- paste0(msg, " ", need[['more']], ".")
+  structure(list(step = name, param = param, label = label, box = box, message = msg), refused = need[['refused']])
 }
 
 

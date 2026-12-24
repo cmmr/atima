@@ -51,6 +51,14 @@
 # place. Nothing here depends on mirai saying that a job was cancelled: it
 # drops a cancellation that comes before the task has reached its dispatcher,
 # and a worker drops one that comes before it starts to evaluate the task.
+#
+# A job takes with it what it started. Each worker is launched with an
+# environment variable of its own (`worker_launch()`), which every process
+# that it starts has too, in whatever process group or session and whoever
+# its parent is by then. So the processes of one worker can be found
+# (`ps::ps_find_tree()`): those still there when a job's work is over are
+# ended by the worker (`worker_run()`), and those of a worker that is ended
+# or lost, with it (`worker_kill()`, `worker_gone()`).
 #______________________________________________________________________________
 
 
@@ -151,6 +159,7 @@ job_value <- function (outcome) {
 worker_load_expr <- quote({
   .libPaths(libs)
   if (is.function(init)) init()
+  (get("worker_env_clean", envir = asNamespace("atima"), mode = "function"))()
   is.environment(asNamespace("atima"))
 })
 
@@ -225,13 +234,24 @@ pool_start <- function (
   dir.create(pool$claim_dir)
   dir.create(pool$worker_dir)
 
-  with_worker_dir(pool, mirai::daemons(pool$workers, dispatcher = TRUE, .compute = profile))
+  # The workers are launched one by one, each with a mark of its own.
+  mirai::daemons(url = mirai::local_url(), dispatcher = TRUE, .compute = profile)
+  for (i in seq_len(pool$workers)) worker_launch(pool)
+  patience <- Sys.time() + worker_patience
+  while (mirai::status(.compute = profile)[["connections"]] < pool$workers) {
+    if (Sys.time() > patience) {
+      pool_stop(pool)
+      stop("The worker processes did not start.", call. = FALSE)
+    }
+    Sys.sleep(0.05)
+  }
 
   # Load atima (and with it mieco and rbiom) in every worker now, so that the first request does
   # not pay for it, and so that a broken installation stops the server here.
   loaded <- mirai::collect_mirai(mirai::everywhere(
     .expr    = worker_load_expr,
     .args    = list(libs = .libPaths(), init = init),
+    .min     = pool$workers,
     .compute = profile ))
 
   failed <- Filter(mirai::is_error_value, loaded)
@@ -283,6 +303,87 @@ pool_stop <- function (pool) {
   log_event("info", "pool_stop")
 
   invisible(NULL)
+}
+
+
+# Seconds the worker processes have to start in.
+worker_patience <- 120
+
+
+#______________________________________________________________________________
+#' Start a worker process, with its own mark, its temporary files in the
+#' pool's directory, and of the server's environment only what R needs.
+#'
+#' The mark (`ATIMA_WORKER`, and a variable it names, which is what
+#' `ps::ps_find_tree()` looks for) is how the processes that the worker
+#' starts are told from others.
+#' @noRd
+worker_launch <- function (pool) {
+  # As `ps::ps_mark_tree()` makes one, without using R's random numbers.
+  mark <- paste0("PS", toupper(paste(as.character(openssl::rand_bytes(8)), collapse = "")), "_", as.integer(Sys.time()))
+  with_worker_dir(pool, with_worker_env(mark, mirai::launch_local(1L, .compute = pool$profile)))
+}
+
+
+#' Run code with none of the process's environment variables but those a
+#' worker is given, which the processes that the code starts inherit. A
+#' server's settings are in its environment, the mail server's password
+#' among them (`ATIMA_SMTP_PASSWORD`), and no job needs one.
+#' @param mark  The new worker's mark.
+#' @noRd
+with_worker_env <- function (mark, code) {
+  had  <- unclass(Sys.getenv())
+  away <- names(had)[!worker_env_kept(names(had))]
+  on.exit({
+    Sys.unsetenv(c("ATIMA_WORKER", mark))
+    if (length(away) > 0) do.call(Sys.setenv, as.list(had[away]))
+  })
+  Sys.unsetenv(away)
+  do.call(Sys.setenv, stats::setNames(list(mark, "YES"), c("ATIMA_WORKER", mark)))
+  force(code)
+}
+
+
+#' Which environment variables a worker is given: a list of what R, its
+#' packages and the libraries under them read. Anything else is the
+#' server's.
+#' @noRd
+worker_env_kept <- function (names) {
+  plain <- c("PATH", "HOME", "USER", "LOGNAME", "SHELL", "LANG", "LANGUAGE", "TZ", "TZDIR", "TERM", "TMPDIR", "TMP", "TEMP", "PWD",
+             "LD_LIBRARY_PATH", "LD_PRELOAD", "DISPLAY", "MC_CORES", "EDITOR", "PAGER", "NOT_CRAN", "ATIMA_WORKER",
+             # Windows
+             "SYSTEMROOT", "SYSTEMDRIVE", "WINDIR", "COMSPEC", "PATHEXT", "OS", "USERPROFILE", "USERNAME", "HOMEDRIVE", "HOMEPATH",
+             "APPDATA", "LOCALAPPDATA", "PROGRAMDATA", "ALLUSERSPROFILE", "PUBLIC", "NUMBER_OF_PROCESSORS")
+  begin <- "^(LC_|R_|_R_|TESTTHAT|DYLD_|FONTCONFIG_|XDG_|OMP_|KMP_|GOMP_|OPENBLAS_|GOTO_|MKL_|BLIS_|VECLIB_|PANDOC|RSTUDIO_PANDOC$|PROGRAMFILES|PROCESSOR_|RTOOLS|PS[0-9a-z]+_[0-9]+$)"
+  toupper(names) %in% plain | grepl(begin, names, ignore.case = TRUE)
+}
+
+
+#' In a worker: leave out the variables that R read from a file of its own
+#' as it started (`.Renviron`), which `with_worker_env()` did not see.
+#' @noRd
+worker_env_clean <- function () {
+  if (!nzchar(Sys.getenv("ATIMA_WORKER"))) return (invisible(NULL))
+  names <- names(Sys.getenv())
+  Sys.unsetenv(names[!worker_env_kept(names)])
+  invisible(NULL)
+}
+
+
+#' End the processes that have a worker's mark, but not this one.
+#' @param mark  From `worker_launch()`; none, and none is ended.
+#' @return How many there were.
+#' @noRd
+worker_end_tree <- function (mark) {
+  if (!is_scalar_character(mark) || is.na(mark) || !grepl("^PS[0-9a-z]+_[0-9]+$", mark, ignore.case = TRUE)) return (0L)
+  n <- 0L
+  # One of them may have started another meanwhile.
+  for (i in 1:5) {
+    ended <- tryCatch(ps::ps_kill_tree(mark), error = function (e) integer(0))
+    n     <- n + length(ended)
+    if (length(ended) == 0) break
+  }
+  n
 }
 
 
@@ -736,16 +837,19 @@ worker_await <- function (pool, j) {
 }
 
 
-#' End the worker process that a job's marker file names.
+#' End the worker process that a job's marker file names, and every process
+#' it started.
 #' @return Its process id, or `NA` if the file is gone (or names none), and
 #'         so none was ended.
 #' @noRd
 worker_kill <- function (marker) {
-  pid <- tryCatch(suppressWarnings(as.integer(readLines(marker, n = 1L, warn = FALSE))[1]), error = function (e) NA_integer_)
+  text <- tryCatch(suppressWarnings(readLines(marker, n = 2L, warn = FALSE)), error = function (e) character(0))
+  pid  <- suppressWarnings(as.integer(text[1]))
   if (is.na(pid)) return (NA_integer_)
   # SIGKILL is not defined on Windows, where any signal ends the process.
   signal <- if (is.na(tools::SIGKILL)) tools::SIGTERM else tools::SIGKILL
   tools::pskill(pid, signal)
+  worker_end_tree(text[2])
   pid
 }
 
@@ -758,6 +862,8 @@ worker_gone <- function (pool, j) {
 
   if (is.null(pool$held[[j$id]])) return (invisible(NULL))
 
+  # What it had started, where it was not ended with it (a worker that died).
+  worker_end_tree(tryCatch(suppressWarnings(readLines(j$marker, n = 2L, warn = FALSE))[2], error = function (e) NULL))
   unlink(j$marker)
 
   worker_replace(pool)
@@ -771,7 +877,7 @@ worker_gone <- function (pool, j) {
 worker_replace <- function (pool) {
   if (isTRUE(pool$stopped)) return (invisible(NULL))
   tryCatch(
-    expr  = with_worker_dir(pool, mirai::launch_local(1L, .compute = pool$profile)),
+    expr  = worker_launch(pool),
     error = function (e) log_event("error", "worker_replace_failed", message = conditionMessage(e)) )
   invisible(NULL)
 }

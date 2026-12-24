@@ -728,7 +728,7 @@ test_that("a stopped pool leaves nothing behind, whatever became of its workers"
   # job that ignores interrupts, which stopping ends rather than orphans.
   deaf <- quiet(pool_submit(other, "eval", list(expr = deaf_30)))
   expect_true(wait_until(function () length(list.files(other$marker_dir)) == 1L))
-  pid  <- as.integer(readLines(list.files(other$marker_dir, full.names = TRUE)))
+  pid  <- as.integer(readLines(list.files(other$marker_dir, full.names = TRUE)))[[1]]
   expect_s3_class(error_of(quiet(pool_submit(other, "eval", list(expr = quote(quit(save = "no")))))), "atima_worker_error")
 
   pool_stop(other)
@@ -752,4 +752,118 @@ test_that("a pool without a time limit lets a job run, and a shared pool says wh
   late   <- await(quiet(pool_submit(shared, "eval", list(expr = quote(Sys.sleep(20))))), seconds = 60)
   expect_match(conditionMessage(late$error), "longer than the 1 seconds allowed")
   expect_match(conditionMessage(late$error), "no time limit when atima runs on your own computer")
+})
+
+
+# A process that a job starts and does not wait for: it says its id in
+# `file`, and lives for a minute unless it is ended. `how`: a plain child; one
+# in a session of its own whose parent is gone (what a process group would
+# not reach); a fork of the worker.
+stray <- function (file, how = "child") switch(how,
+  child  = bquote(system(paste("sh -c 'echo $$ >", .(file), "; exec sleep 60' &"))),
+  escape = bquote(system(paste("(setsid sh -c 'echo $$ >", .(file), "; exec sleep 60' >/dev/null 2>&1 &)"))),
+  fork   = bquote({ parallel::mcparallel({ writeLines(as.character(Sys.getpid()), .(file)); Sys.sleep(60) }, detached = TRUE); NULL }) )
+
+stray_pid <- function (file) {
+  expect_true(wait_until(function () file.exists(file) && length(readLines(file)) == 1L))
+  as.integer(readLines(file))
+}
+is_gone <- function (pid) wait_until(seconds = 10, condition = function ()
+  !pid %in% ps::ps_pids() || identical(tryCatch(ps::ps_status(ps::ps_handle(pid)), error = function (e) "gone"), "zombie"))
+
+
+test_that("what a job started is ended with it: done, stopped, out of time, or its worker lost", {
+
+  skip_on_os("windows")
+  dir   <- withr::local_tempdir()
+  other <- local_test_pool(workers = 1L, time_limit = 60)
+  go    <- function (expr, ...) quiet(pool_submit(other, "eval", list(expr = expr), ...))
+  hows  <- c("child", "fork", if (nzchar(Sys.which("setsid"))) "escape")
+
+  for (how in hows) {
+
+    file <- function (what) file.path(dir, paste(what, how, sep = "-"))
+
+    # A job that is done.
+    value_of(go(bquote({ .(stray(file("done"), how)); while (!file.exists(.(file("done")))) Sys.sleep(0.05); "done" })))
+    expect_true(is_gone(stray_pid(file("done"))), info = how)
+
+    # One that is stopped, and hears it.
+    job <- go(bquote({ .(stray(file("stopped"), how)); Sys.sleep(30) }), key = "k")
+    pid <- stray_pid(file("stopped"))
+    expect_false(is.na(pid))
+    go(quote("next"), key = "k")
+    expect_identical(error_of(job)$status, 409L)
+    expect_true(is_gone(pid), info = how)
+
+    # One that does not hear it, and has its worker ended.
+    job <- go(bquote({ .(stray(file("deaf"), how)); .(deaf_30) }), key = "k")
+    pid <- stray_pid(file("deaf"))
+    go(quote("next"), key = "k")
+    expect_identical(error_of(job)$status, 409L)
+    expect_true(is_gone(pid), info = how)
+
+    # One out of time.
+    job <- go(bquote({ .(stray(file("late"), how)); .(deaf_30) }), time_limit = 2)
+    pid <- stray_pid(file("late"))
+    expect_identical(error_of(job)$status, 504L)
+    expect_true(is_gone(pid), info = how)
+    expect_true(wait_until(function () other$busy == 0L))
+
+    # One whose worker dies.
+    job <- go(bquote({ .(stray(file("lost"), how)); while (!file.exists(.(file("lost")))) Sys.sleep(0.05); tools::pskill(Sys.getpid(), 9L); Sys.sleep(5) }), time_limit = 5)
+    pid <- stray_pid(file("lost"))
+    # (A fork of it holds the worker's connection open: the pool hears of the
+    # loss when the job's time is up.)
+    if (how == "fork") expect_identical(error_of(job)$status, 504L) else expect_s3_class(error_of(job), "atima_worker_error")
+    expect_true(is_gone(pid), info = how)
+    expect_true(wait_until(function () other$busy == 0L))
+  }
+
+  # And the server's end, with a job in hand.
+  last <- go(bquote({ .(stray(file.path(dir, "last"), "child")); .(deaf_30) }))
+  pid  <- stray_pid(file.path(dir, "last"))
+  pool_stop(other)
+  expect_identical(error_of(last)$status, 503L)
+  expect_true(is_gone(pid))
+
+  # Only a worker's own: another's mark, or none, ends nothing.
+  expect_identical(worker_end_tree(NULL), 0L)
+  expect_identical(worker_end_tree(NA_character_), 0L)
+  expect_identical(worker_end_tree("PATH"), 0L)
+  expect_identical(worker_end_tree("PS0000000000_0"), 0L)
+})
+
+
+test_that("a worker has none of the server's settings in its environment", {
+
+  withr::local_envvar(
+    ATIMA_SMTP_PASSWORD = "the mail password", ATIMA_DATA_DIR = "/var/lib/atima", GITHUB_PAT = "a token", AWS_SECRET_ACCESS_KEY = "a key",
+    DATABASE_URL = "postgres://", HTTPS_PROXY = Sys.getenv("HTTPS_PROXY", "http://user:pw@proxy"), OMP_NUM_THREADS = "2", LC_TIME = "C" )
+  before <- Sys.getenv()
+  other  <- local_test_pool(workers = 1L)
+
+  # The server's own is as it was.
+  expect_identical(Sys.getenv(), before)
+
+  seen <- value_of(quiet(pool_submit(other, "eval", list(expr = quote(as.list(Sys.getenv()))))))
+  expect_length(intersect(names(seen), c("ATIMA_SMTP_PASSWORD", "ATIMA_DATA_DIR", "GITHUB_PAT", "AWS_SECRET_ACCESS_KEY", "DATABASE_URL", "HTTPS_PROXY")), 0L)
+  expect_identical(unname(unlist(seen[c("OMP_NUM_THREADS", "LC_TIME")])), c("2", "C"))
+  expect_true(all(c("PATH", "TMPDIR", "ATIMA_WORKER") %in% names(seen)))
+  expect_length(Filter(function (n) !worker_env_kept(n), names(seen)), 0L)
+  expect_false(any(grepl("the mail password", unlist(seen), fixed = TRUE)))
+
+  # Nor in what the system keeps of the environment it was started with.
+  if (file.exists("/proc/self/environ")) {
+    first <- value_of(quiet(pool_submit(other, "eval", list(expr = quote(readBin("/proc/self/environ", "raw", 1e6))))))
+    expect_length(grepRaw("the mail password", first, fixed = TRUE), 0L)
+  }
+
+  # What R reads from a file as it starts goes too.
+  value_of(quiet(pool_submit(other, "eval", list(expr = quote({ Sys.setenv(ATIMA_SMTP_PASSWORD = "from .Renviron"); asNamespace("atima")$worker_env_clean() })))))
+  expect_identical(value_of(quiet(pool_submit(other, "eval", list(expr = quote(Sys.getenv("ATIMA_SMTP_PASSWORD")))))), "")
+
+  # A replacement is started the same way.
+  expect_s3_class(error_of(quiet(pool_submit(other, "eval", list(expr = quote(quit(save = "no")))))), "atima_worker_error")
+  expect_identical(value_of(quiet(pool_submit(other, "eval", list(expr = quote(Sys.getenv("ATIMA_SMTP_PASSWORD"))), time_limit = 60))), "")
 })

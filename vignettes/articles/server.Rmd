@@ -592,6 +592,7 @@ can include values from the failed request. Other events worth knowing:
 | `mail_sent`, `mail_failed` | The mail server took a message, or refused it. At level `error`, it was given up after three tries. |
 | `job_timeout` | A job passed the time limit and was stopped. |
 | `worker_killed`, `worker_lost` | A worker process had to be ended, or died; a new one took its place. |
+| `model_refused` | Someone asked for an analysis with something in it that R would have run as code (see [Security](#security)). It has the user's id (`user_id`; `is_guest` for a visitor who has not signed in), the page, the control and what was refused. One of these may be a slip or a curious app; many from one person are somebody trying. |
 | `cleanup` | Old sessions, guests, drafts or files were deleted. |
 | `usage_failed` | An action could not be added to the record of use, or the record could not be counted. The request itself was not affected. |
 | `browser_error` | The page in someone's browser failed in its own code (see Errors below). |
@@ -922,6 +923,93 @@ largest jobs came within 14 seconds of the default limit of 60 when the
 server was quiet, and passed it when five of them ran at once.
 
 
+## Security
+
+atima runs analyses in R, and the statistics package behind them, mieco, is
+made for people who write R: it reads the text of a model as R code. This
+section is what stands between that and the people who use your server.
+
+### Models are checked against a list
+
+A model (`~ treatment + age`) is the one place where a person types
+something that R reads. atima parses it without running it, looks at every
+part, and passes on a model that it writes again from those parts. A part
+must be a column of the project, a number, an operator between terms, or
+one of a short list of functions with the arguments that the list gives
+each ([Models](analysis.html#models) has all of them). Everything else is
+refused, with a message at the control; there is no list of what is
+dangerous that somebody could find a way around.
+
+mieco also takes other text for a model when it has a `~` in it. So any other
+value with one is refused, and a metadata column whose name has a `~`, a
+backtick or a backslash is left out of the analyses.
+
+The check is made at the one place through which every request reaches
+mieco, whoever sends it (a page, an AI app) and whatever it was stored in
+(a kept result, a guided workflow, an address), in the server's process
+before a worker is started, and again in the worker. A refused request
+starts no worker. The log has it as `model_refused`.
+
+### What a worker is given
+
+Analyses run in worker processes. Each is started with only the environment
+variables that R and its libraries need: the server's settings, the mail
+password among them, are not passed on. Whatever a job started is ended with
+it: when it finishes, when it is stopped or runs out of time, and when the
+server is shut down. (If the server's own process is killed outright, its
+workers end too, but something a job had started can stay behind; in a
+container it ends with the container, and under systemd with the service.)
+
+The container in `deploy/compose.yaml` runs as an unprivileged user without
+capabilities, cannot gain privileges, can write to its two volumes and
+`/tmp` only, and is limited in how many processes it can have.
+
+### What this does not do
+
+**A worker is not a sandbox.** R has none. A worker process runs as the same
+user as the server, so it could read what the server can: every project's
+file, the database (password hashes, sessions, apps' access), and, on Linux,
+the environment of the server's process, where the mail password is. The
+check on models is what keeps other people's code out of it. A fault in that
+check, in R or in one of the libraries that read uploaded files would not
+be contained by anything else in atima.
+
+### Hardening that is not in place
+
+None of the following is enforced by atima or by the files in `deploy/`.
+They are for an administrator who wants a second wall, and each needs work
+and testing of its own.
+
+- **Another user for the workers.** Workers as a user of their own, who
+  cannot read the database or the server's `/proc` entries, would be the
+  largest gain. atima cannot do it today: a process without privileges
+  cannot start one as somebody else, and workers read the stored files and
+  write the cache and the figures themselves. It would take a small
+  privileged launcher, a directory for each job with only that job's file,
+  and the database in a directory of its own, mode 0700.
+- **No network for the container.** Workers need none. The server itself
+  does, for mail, for the apps that sign in (it reads their description) and
+  for the bundled example projects at the first start, so the container
+  cannot simply be cut off. A firewall on the host can allow it the mail
+  server and HTTPS and nothing else; in particular not the cloud provider's
+  metadata address (169.254.169.254) nor your internal network.
+- **Memory.** `mem_limit` in `compose.override.yaml` keeps one large
+  analysis from taking the machine with it. Leave 2 GB for each worker.
+- **The mail password.** Use an account that can send from one address and
+  do nothing else.
+- **Separate servers.** Data that must not share a process with a public
+  site's visitors belongs on an atima of its own: without public projects,
+  and behind your organization's sign-in or VPN.
+
+If your server ran an atima from before 2026-12-24, models were not checked:
+anyone who could open a project, a visitor without an account on a server
+with public projects included, could run code as the server's user. Upgrade,
+then treat what the server could read as possibly read: change the mail
+password, have people choose new passwords, disconnect connected apps, and
+look for `POST /api/page/run`, `POST /api/page/resolve` and `POST /mcp` from
+people you do not know in what logs you have. (The log does not have the
+models themselves; the database does, in `page_visits` and `report_items`.)
+
 ## What is not protected
 
 - Anyone who has a project's link (its private key) can open the project
@@ -930,4 +1018,5 @@ server was quiet, and passed it when five of them ran at once.
 - Links to figures and exports work for anyone who has them, for a day.
 - Whoever administers the machine can read everything on it. The data is
   not encrypted at rest.
+- Worker processes are not a sandbox: see [Security](#security).
 - Public projects are published by their editors without review.

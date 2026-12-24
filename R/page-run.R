@@ -53,6 +53,8 @@ api_page_schema <- function (REQ, page) {
 #'         `/api/page/run` gives them.
 #' @noRd
 api_page_resolve <- function (REQ, page, request) {
+  # (The browser does not send what it can see the server would refuse.)
+  log_refused(REQ, page, request[['needs']])
   named <- function (x) if (length(x) == 0) structure(list(), names = character(0)) else x
   # By control, then by choice, why it cannot be used (`null` if it can).
   choices <- function (x) named(lapply(x, function (by) named(lapply(by, function (why) if (!is.null(why)) unbox(why)))))
@@ -141,7 +143,7 @@ api_page_run <- function (REQ, page, request = list(), image = check_image(list(
 
       if (!is.null(result[['data']])) memo_set(REQ, result[['data']])
       if (!second_kept(REQ, list(run[['second']]))) return (second_gone(REQ, result))
-      if (!is.null(result[['needs']])) return (needs_response(REQ, result[['needs']], result[['preparation']], result[['preparation_short']], result[['choices']]))
+      if (!is.null(result[['needs']])) return (needs_response(REQ, result[['needs']], result[['preparation']], result[['preparation_short']], result[['choices']], page))
 
       # (Under the settings asked for, in the words of what ran.)
       visit    <- result[['visit']] %||% visit
@@ -200,12 +202,12 @@ page_job_args <- function (REQ, page, request, image) {
   names <- vapply(summary[['fields']], function (f) as.character(f[['name']]), character(1))
 
   opened <- second_open(REQ, page, attr(request, "sent"))
-  needs  <- c(Filter(Negate(is.null), list(opened[['need']])), if (checked) request[['needs']])
+  needs  <- c(Filter(Negate(is.null), list(opened[['need']])), request[['needs']])
   if (length(needs) > 0)
     return (list(checked = checked, state = state, needs = needs_response(
       REQ, needs,
       page_preparation_text(page_def(page), state_or_default(state, checked), if (checked) request[['preparation']]),
-      page_preparation_short(page_def(page), state_or_default(state, checked), if (checked) request[['preparation']]) )))
+      page_preparation_short(page_def(page), state_or_default(state, checked), if (checked) request[['preparation']]), page = page )))
 
   list(
     checked = checked,
@@ -233,8 +235,9 @@ page_job_args <- function (REQ, page, request, image) {
 #' the figure's controls offer of the results (`result_choices()`), when only
 #' the figure could not be made.
 #' @noRd
-needs_response <- function (REQ, needs, preparation, short = NULL, choices = NULL) {
+needs_response <- function (REQ, needs, preparation, short = NULL, choices = NULL, page = NULL) {
   REQ[['USAGE']] <- NULL
+  log_refused(REQ, page, needs)
   out <- list(needs = needs_json(needs), preparation = unbox(preparation))
   if (!is.null(short)) out[['preparation_short']] <- unbox(short)
   if (length(choices) > 0) out[['choices']] <- choices

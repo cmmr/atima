@@ -173,6 +173,7 @@ work_page_run <- function (ctx, file, out_dir, page, def, request, state, image,
       }
       # A value for each sample, of a split result (`step(split_value)`).
       if (arg %in% names(of <- def[['chain']][[name]][['split_value']]) && !is.null(split_info_of(call_args[[arg]]))) {
+        # (The page's own code, with nothing of the request's in it.)
         call_args[[arg]] <- eval(str2lang(split_value_code("result", of[[arg]])), list(result = call_args[[arg]]), globalenv())
         from[[arg]]      <- structure(from[[arg]], column = of[[arg]])
       }
@@ -229,8 +230,8 @@ work_page_run <- function (ctx, file, out_dir, page, def, request, state, image,
     # The call judged again with the data it is given: what the settings
     # still need is a need, as the main process would have said, not a
     # failed run.
-    rejudge_step(def, name, s, call_args, names(from), if (second_alone(def[['chain']][[name]])) known_other else known,
-                 setdiff(names(call_args), names(s[['args']])))
+    refused_in(def, name, rejudge_step(def, name, s, call_args, names(from), if (second_alone(def[['chain']][[name]])) known_other else known,
+                                       setdiff(names(call_args), names(s[['args']]))))
 
     # A drawing step is not run here: the figure is its call.
     if (draws_itself(s[['fn']])) {
@@ -238,7 +239,9 @@ work_page_run <- function (ctx, file, out_dir, page, def, request, state, image,
       next
     }
 
-    out <- with_cache(cache, keys[[name]], run_captured(function () with_cpus(ctx, getExportedValue("mieco", s[['fn']]), call_args)))
+    call_args <- with_cpus(ctx, getExportedValue("mieco", s[['fn']]), call_args)
+    out <- refused_in(def, name, with_cache(cache, keys[[name]], run_captured(function ()
+      mieco_call(s[['fn']], call_args, names(biom$metadata), made = c(setdiff(names(call_args), names(s[['args']])), s[['derive']])))))
     if (isTRUE(out[['input']])) {
       shown <- c(step_shown(def[['chain']][[name]], s[['fn']], s[['own']]), split_params)
       stop(needs_condition(list(need_entry(def, name, list(param = if (isTRUE(out[['arg']] %in% shown)) out[['arg']], message = out[['error']])))))
@@ -471,8 +474,8 @@ rejudge_step <- function (def, name, s, call_args, from, known, supplies = chara
   r_only <- c(vapply(Filter(function (p) isTRUE(p[['r_only']]), params), `[[`, "", "name"), switch_names())
   args   <- c(s[['args']], call_args[intersect(names(call_args), s[['derive']])])
   args   <- args[setdiff(names(args), c(r_only, from))]
-  r      <- mieco_resolve(s[['fn']], args, known, supplies = setdiff(supplies, c(names(args), s[['derive']])),
-                          labels = step_labels(def[['chain']][[name]], c(s[['fn']], s[['own']])))
+  r      <- mieco_judge(s[['fn']], args, known, supplies = setdiff(supplies, c(names(args), s[['derive']])),
+                        labels = step_labels(def[['chain']][[name]], c(s[['fn']], s[['own']])))
   probs  <- Filter(function (p) !isTRUE(p[['arg']] %in% c(from, r_only)), r[['problems']])
   if (length(probs) == 0) return (invisible())
   shown <- c(step_shown(def[['chain']][[name]], s[['fn']], s[['own']]), split_params)
@@ -495,8 +498,8 @@ rejudge_plot <- function (plot, known, result = NULL) {
   panels <- if (!is.null(split_info_of(result))) kind[['split']][['args']]
   # Given the result itself, mieco also says which controls have nothing to
   # choose in it (the metric of a test of one metric).
-  r     <- mieco_resolve(plot[['fn']], plot[['args']], known, if (is.null(result)) plot[['kind']] else result,
-                         labels = mieco_labels(plot[['fn']], params = c(kind[['args']], panels)))
+  r     <- mieco_judge(plot[['fn']], plot[['args']], known, if (is.null(result)) plot[['kind']] else result,
+                       labels = mieco_labels(plot[['fn']], params = c(kind[['args']], panels)))
   probs <- r[['problems']]
   if (length(probs) == 0)
     return (lapply(Filter(function (p) isFALSE(p[['active']]), r[['params']]), function (p) list(active = FALSE, why = p[['why']])))
@@ -578,10 +581,11 @@ prepare_rows <- function (ctx, file, state, prep) {
   biom     <- read_biom(ctx, stored_path(ctx, file))
   n_start  <- biom$n_samples
   all      <- as.character(biom$samples)
+  unsafe   <- columns_unsafe_note(names(biom$metadata))
   samples  <- prepare_samples(biom, state, prep)
   biom     <- samples[['biom']]
   n_kept   <- biom$n_samples
-  warnings <- character(0)
+  warnings <- unsafe
 
   # Rarefied, or as is. rbiom leaves out the samples with fewer reads, from
   # the counts and the metadata alike, and keeps mieco's record of it.
@@ -620,7 +624,10 @@ prepare_features <- function (ctx, rows, prep) {
   biom <- rows[['biom']]
 
   # Features summed to a rank: a table with the samples in rows, which
-  # continues the record of the rarefying.
+  # continues the record of the rarefying. (The rank's name is the upload's:
+  # mieco must not read it as a model, `R/mieco-calls.R`.)
+  if (any(grepl("~", prep[['rank']], fixed = TRUE)))
+    stop_user("The taxonomy's rank '", log_truncate(prep[['rank']], 60L), "' has a ~ in its name and cannot be used. Rename that column of the taxonomy, or choose another rank.")
   counts <- if (!is.null(prep[['rank']]))
     count_rollup(biom, prep[['rank']], cpus = as.integer(ctx[['cpus']]))
 
@@ -715,11 +722,13 @@ prepare_samples <- function (biom, state, prep) {
 #' The metadata columns to keep when some are to be ignored, in the
 #' project's order and without `.sample` (which `rbiom::select()` always
 #' keeps); `NULL` when none is ignored. When every column is ignored, none
-#' is kept: `rbiom::select(biom)` leaves only the sample names.
+#' is kept: `rbiom::select(biom)` leaves only the sample names. A column whose
+#' name mieco could read as code (`column_unsafe()`) is never kept, whatever
+#' the state says of it.
 #' @noRd
 columns_kept <- function (metadata, columns) {
   fields  <- setdiff(names(metadata), ".sample")
-  ignored <- intersect(fields, names(Filter(function (k) identical(k, "ignore"), columns %||% list())))
+  ignored <- union(intersect(fields, names(Filter(function (k) identical(k, "ignore"), columns %||% list()))), fields[column_unsafe(fields)])
   if (length(ignored) == 0) return (NULL)
   setdiff(fields, ignored)
 }
@@ -815,9 +824,10 @@ run_captured <- function (fn) {
         invokeRestart("muffleMessage")
       }),
     # An error for the user (atima's own) is raised again, not kept: in the
-    # one handler, since a handler after it would catch it again.
+    # one handler, since a handler after it would catch it again. So is an
+    # argument that mieco was not given (`mieco_args()`).
     error = function (e) {
-      if (inherits(e, "atima_http_error")) stop(e)
+      if (inherits(e, c("atima_http_error", "atima_refused"))) stop(e)
       structure(class = "captured_error", list(
         message = step_failure(e),
         input   = inherits(e, "mieco_input_error"),
@@ -1137,7 +1147,6 @@ draw_page_plot <- function (out_dir, key, result, plot, biom, image, cache = NUL
 
   dir.create(out_dir, showWarnings = FALSE, recursive = TRUE)
 
-  fn   <- getExportedValue("mieco", plot[['fn']])
   args <- c(list(result), plot[['args']])
   if (plot_takes_data(plot)) args[['data']] <- biom
   for (arg in names(plot[['columns']])) {
@@ -1145,11 +1154,11 @@ draw_page_plot <- function (out_dir, key, result, plot, biom, image, cache = NUL
     args[[arg]] <- if (!is.null(cl[['rank']])) feature_groups_value(result, biom, cl[['rank']], rank)
                    else if (isTRUE(cl[['frame']])) biom$metadata[cl[['of']]] else rbiom::pull(biom, cl[['of']])
   }
-  if (!is.null(cpus) && "cpus" %in% names(formals(fn))) args[['cpus']] <- cpus
+  if (!is.null(cpus) && "cpus" %in% names(formals(getExportedValue("mieco", plot[['fn']])))) args[['cpus']] <- cpus
 
   value <- NULL
   out   <- run_captured(function () draw_figure(path, image, function () {
-    value <<- do.call(fn, args)
+    value <<- mieco_call(plot[['fn']], args, names(biom$metadata), made = c("data", "arrows", names(plot[['columns']])))
     if (!is.null(surface)) mieco::plot_contour(surface, add = TRUE, labcex = plot[['contours']][['labcex']])
     invisible(NULL)
   }))
@@ -1451,7 +1460,7 @@ table_rows_sent <- function (df) {
 page_contours <- function (cache, key, biom, ord, contours) {
   ckey <- hash_key("contours", list(key, contours[['y']]))
   if (!is.null(cache) && !is.null(kept <- cache_get(cache, ckey))) return (list(value = kept))
-  out <- run_captured(function () mieco::ord_surface(ord, contours[['y']], data = biom))
+  out <- run_captured(function () mieco_call("ord_surface", list(ord, y = contours[['y']], data = biom), names(biom$metadata)))
   if (!is.null(out[['error']])) return (list(error = out[['error']]))
   if (!is.null(cache)) cache_put(cache, ckey, out[['value']])
   list(value = out[['value']])
@@ -1468,8 +1477,8 @@ page_contours <- function (cache, key, biom, ord, contours) {
 #' @noRd
 page_arrows <- function (cache, key, biom, ord, arrows) {
   make <- function () {
-    tab <- if (identical(arrows[['rank']], ".otu")) biom else mieco::count_rollup(biom, arrows[['rank']])
-    mieco::ord_biplot(ord, tab, norm = arrows[['norm']])
+    tab <- if (identical(arrows[['rank']], ".otu")) biom else mieco_call("count_rollup", list(biom, feature_groups = arrows[['rank']]))
+    mieco_call("ord_biplot", list(ord, tab, norm = arrows[['norm']]))
   }
   ckey <- hash_key("arrows", list(key, arrows[c("rank", "norm")]))
   if (!is.null(cache) && !is.null(kept <- cache_get(cache, ckey))) return (list(value = kept))

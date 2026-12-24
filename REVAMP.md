@@ -3021,3 +3021,72 @@ most of the gaps atima had worked around (the list sent to mieco, items
   references. The caption names the loss by its argument's value ("by
   sum_absolute"). `plot_abundance()` returns no table with the level, as
   `plot_composition()` now does.
+- **2026-12-24, models are checked, not trusted.** A security fix; mieco is
+  unchanged (`bc86fc3`), by the owner's decision: it is a library for R users and
+  goes on evaluating formulas. What a request may say to it is atima's to limit.
+  (1) **What was wrong.** A model's text went to mieco as it was sent, and R runs
+  what a term calls (`model.frame()`): `~ Age + f(Age)` ran `f` in a worker. Worse,
+  the main process ran some of it as well, on `/api/page/resolve` and in the check
+  of a run: `stats::as.formula()` evaluates text that begins with a bracket or a
+  brace, and it was called on the model by `mieco_resolve()` and by atima's own
+  `model_columns()`. No page had to run and no worker to start. The `viewer`
+  permission was enough, so on a server with public projects a visitor
+  without an account could do it. mieco also evaluates any other argument whose
+  text has a `~`, and writes formulas from the names of columns (in backticks, not
+  escaped), so a name in an upload could hold code. A caption with a line break
+  in it could put a line of code into the Report's R script (`report_code()`).
+  (2) **The rule** (`R/model-text.R`). A model is parsed (`parse()`, one
+  expression, never evaluated), walked, and built again from the parts that pass:
+  the project's columns, `.`, 0 and 1, numbers inside functions, the operators
+  of a model, random effects in brackets, and the functions of
+  `model_functions`, each with its own arguments and what each may be. A call whose
+  head is not a plain name on that list is refused, whatever it is. There is no list
+  of what is dangerous, and nothing is decided by a pattern on the text. Limits:
+  10,000 characters, 2,000 parts, 40 brackets deep, 1,000 terms written out.
+  What mieco gets is written from the new expression and read back to be the same,
+  so what was checked is what is evaluated. To add a function: only one that
+  computes from its arguments, that takes no function, expression or code, and with
+  each argument's kind; then to `js/model.js` and `fixtures/models.json`.
+  (3) **The choke point** (`R/mieco-calls.R`). `mieco_judge()` is the only caller of
+  `mieco_resolve()`, `mieco_call()` the only one of a function by its name;
+  both check every argument (`mieco_args()`), each time. So the browser's
+  pages, the tools of AI apps, downloads, kept results and the Report, bookmarks,
+  the visit log and the guided workflows are all behind it, whenever what
+  they replay was stored; and a worker checks again what the main process passed.
+  `test-model-text.R` reads the source for any other way. A model's argument
+  is checked as one, and any other text with a `~` is refused. A value is
+  numbers, `TRUE` or `FALSE`, text, or a list of those: the JSON of a request is
+  simplified as it is read, so an array of arrays arrives as a matrix, and mieco
+  reads the one cell of a matrix of text as it reads text (the first version
+  of this check let that by). An argument's name must be whole, since R takes the
+  start of one. A
+  column whose name has a `~`, a backtick or a backslash is ignored by the state in
+  force (`columns_usable()`) and by the preparation (`columns_kept()`), so mieco
+  never sees the name; `prepare_rows()` says so.
+  (4) **How it is said.** A refusal is a need of its control (`stop_refused()`,
+  class `atima_refused`, an `atima_needs`): what cannot be used, and what can. No
+  worker is started, not even without the project's summary in memory
+  (`request_refused()`). The log notes those that were code (`model_refused`,
+  with the user's id). The browser says the same while a model is typed
+  (`js/model.js`); that is a convenience and nothing relies on it. Both are run
+  on `fixtures/models.json`.
+  (5) **Enforced besides.** What a job started is ended with it, by a mark in the
+  environment that all of a worker's processes share (`worker_launch()`,
+  `worker_end_tree()`): it finds what has left the process group, or lost its
+  parent, which killing a group would not, and works on every system that `ps`
+  does. Workers are started without the server's environment
+  (`worker_env_kept()`, a list). An uploaded file's description is sanitized as one
+  typed is. The container has a limit on processes.
+  (6) **Not enforced.** A worker is no sandbox: it is the server's user, and can
+  read the data directory, the database and `/proc/<server>/environ`. Another
+  user for the workers needs a privileged launcher and a directory for each job; see
+  "Security" in the article on running a server. A server that is killed outright
+  does not end what a running job started.
+  (7) **What no longer runs**: comparisons and conditions in a model (`I(Age > 40)`,
+  `ifelse()`, `cut()`), any function not on the list, `I()` of anything but
+  arithmetic, a `~` in the name of a chosen feature, value or rank.
+  (8) **For mieco**, if the owner wants: a way to have formulas as language
+  objects or a caller's own evaluator for `mieco_resolve()`; `is_formula_string()`
+  only where a formula is an argument's documented form, and only when the
+  text parses to a call of `~`; `as.formula(<text>)` nowhere; and `name_code()` to
+  escape a backtick and a backslash.

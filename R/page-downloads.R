@@ -58,7 +58,7 @@ api_page_download <- function (REQ, page, request, image = check_image(list()), 
     finish = function (result) {
       if (!is.null(result[['data']])) memo_set(REQ, result[['data']])
       if (!second_kept(REQ, list(run[['second']]))) return (second_gone(REQ, result))
-      if (!is.null(result[['needs']])) return (needs_response(REQ, result[['needs']], result[['preparation']], result[['preparation_short']]))
+      if (!is.null(result[['needs']])) return (needs_response(REQ, result[['needs']], result[['preparation']], result[['preparation_short']], page = page))
       list(
         download_url = unbox(paste0(REQ[['SESSION']][['client_temp']], "/", result[['file']])),
         filename     = unbox(result[['filename']]) )
