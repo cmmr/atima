@@ -146,7 +146,7 @@ mieco_plain <- function (v, arg) {
 #' parts are no text that mieco reads.)
 #' @noRd
 mieco_strings <- function (v, arg, depth = 1L) {
-  no <- function () stop_refused(arg, "This is not a value that can be used here")
+  no <- function () stop_refused(arg, "This is not a value that can be used here: it takes text, numbers, or a list of them")
   if (is.null(v)) return (character(0))
   if (depth > 10L) no()
   # Numbers of any kind (distances stand in for a step's result) are no code.

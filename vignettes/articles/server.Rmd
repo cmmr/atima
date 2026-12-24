@@ -956,10 +956,9 @@ Analyses run in worker processes. Each is started with only the environment
 variables that R and its libraries need: the server's settings, the mail
 password among them, are not passed on. Whatever a job started is ended with
 it: when it finishes, when it is stopped or runs out of time, and when the
-server is shut down. (If the server's own process is killed outright,
-workers end when their job does, but something a job had started can stay
-behind; in a container it ends with the container, and under systemd with
-the service.)
+server is shut down. (If the server's own process is killed outright, its
+workers end too, but something a job had started can stay behind; in a
+container it ends with the container, and under systemd with the service.)
 
 The container in `deploy/compose.yaml` runs as an unprivileged user without
 capabilities, cannot gain privileges, can write to its two volumes and

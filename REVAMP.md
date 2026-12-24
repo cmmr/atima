@@ -3054,7 +3054,12 @@ most of the gaps atima had worked around (the list sent to mieco, items
   the visit log and the guided workflows are all behind it, whenever what
   they replay was stored; and a worker checks again what the main process passed.
   `test-model-text.R` reads the source for any other way. A model's argument
-  is checked as one, and any other text with a `~` is refused. A
+  is checked as one, and any other text with a `~` is refused. A value is
+  numbers, `TRUE` or `FALSE`, text, or a list of those: the JSON of a request is
+  simplified as it is read, so an array of arrays arrives as a matrix, and mieco
+  reads the one cell of a matrix of text as it reads text (the first version
+  of this check let that by). An argument's name must be whole, since R takes the
+  start of one. A
   column whose name has a `~`, a backtick or a backslash is ignored by the state in
   force (`columns_usable()`) and by the preparation (`columns_kept()`), so mieco
   never sees the name; `prepare_rows()` says so.

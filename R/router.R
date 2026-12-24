@@ -359,9 +359,9 @@ arg_prep_samples <- function (...) {
 #' If the project's summary is not in memory, only what no project could use
 #' is looked for here (`request_refused()`, whose needs keep a worker from
 #' being started): the handler gets `list(raw = <request>, needs)` and the
-#' worker makes the checks before it does anything else. Either way the request as it was sent is
-#' the attribute `sent` (what the visit log and the Report keep, to run it
-#' again).
+#' worker makes the checks before it does anything else. Either way the
+#' request as it was sent is the attribute `sent` (what the visit log and the
+#' Report keep, to run it again).
 #'
 #' @param page_arg  The name of the argument that names the page. It must
 #'                  be declared before this one.

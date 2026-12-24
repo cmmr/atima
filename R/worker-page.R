@@ -475,7 +475,7 @@ rejudge_step <- function (def, name, s, call_args, from, known, supplies = chara
   args   <- c(s[['args']], call_args[intersect(names(call_args), s[['derive']])])
   args   <- args[setdiff(names(args), c(r_only, from))]
   r      <- mieco_judge(s[['fn']], args, known, supplies = setdiff(supplies, c(names(args), s[['derive']])),
-                          labels = step_labels(def[['chain']][[name]], c(s[['fn']], s[['own']])))
+                        labels = step_labels(def[['chain']][[name]], c(s[['fn']], s[['own']])))
   probs  <- Filter(function (p) !isTRUE(p[['arg']] %in% c(from, r_only)), r[['problems']])
   if (length(probs) == 0) return (invisible())
   shown <- c(step_shown(def[['chain']][[name]], s[['fn']], s[['own']]), split_params)
@@ -499,7 +499,7 @@ rejudge_plot <- function (plot, known, result = NULL) {
   # Given the result itself, mieco also says which controls have nothing to
   # choose in it (the metric of a test of one metric).
   r     <- mieco_judge(plot[['fn']], plot[['args']], known, if (is.null(result)) plot[['kind']] else result,
-                         labels = mieco_labels(plot[['fn']], params = c(kind[['args']], panels)))
+                       labels = mieco_labels(plot[['fn']], params = c(kind[['args']], panels)))
   probs <- r[['problems']]
   if (length(probs) == 0)
     return (lapply(Filter(function (p) isFALSE(p[['active']]), r[['params']]), function (p) list(active = FALSE, why = p[['why']])))
