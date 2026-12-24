@@ -98,3 +98,22 @@ base64url <- function (bytes) {
 has_package <- function (pkg) {
   all(nzchar(vapply(as.character(unlist(pkg)), function (p) system.file(package = p), character(1))))
 }
+
+
+#______________________________________________________________________________
+#' Read JSON text. The one way atima reads any.
+#'
+#' `jsonlite::fromJSON()` is not for text that came from somebody else: text
+#' that is an address, it fetches; text that is the path of a file, it reads.
+#' A request's body, an app's metadata document and what an uploaded file
+#' holds are all such text. This parses, and nothing more.
+#'
+#' It also leaves an array of arrays a list, not a matrix, and an array of
+#' objects a list, not a data frame, so that what a value is does not depend
+#' on whether its parts are as long as each other.
+#' @param vectors  Make an array of strings, numbers or booleans a vector?
+#' @noRd
+json_read <- function (text, vectors = TRUE) {
+  if (!is_scalar_character(text)) stop("This is not one string of JSON.")
+  jsonlite::parse_json(text, simplifyVector = vectors, simplifyDataFrame = FALSE, simplifyMatrix = FALSE)
+}

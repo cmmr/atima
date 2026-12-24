@@ -8,12 +8,12 @@
 #' @importFrom grDevices col2rgb colors
 #' @importFrom h5lite h5_attr_names h5_exists h5_read h5_write
 #' @importFrom httpuv runServer staticPath staticPathOptions
-#' @importFrom jsonlite base64_dec base64_enc fromJSON toJSON unbox
+#' @importFrom jsonlite base64_dec base64_enc toJSON unbox
 #' @importFrom methods formalArgs is
 #' @importFrom openssl rand_bytes rand_num sha256
 #' @importFrom pandoc pandoc_convert
 #' @importFrom parallelly availableCores
-#' @importFrom mieco count_rollup filter_features methods_text mieco_data mieco_resolve mieco_schema
+#' @importFrom mieco methods_text mieco_data mieco_resolve mieco_schema
 #' @importFrom rbiom as_rbiom write_biom write_mothur
 #'   write_qiime2 write_tree write_xlsx
 #' @importFrom rlang %||% exprs_auto_name

@@ -634,7 +634,7 @@ split_views <- function (def, results, steps) {
     level <- steps[[name]][['split']][['level']]
     if (is.null(level) || is.null(split_info_of(results[[name]]))) next
     results[[name]] <- tryCatch(
-      expr  = mieco_call("split_level", list(results[[name]], level = level)),
+      expr  = mieco_call("split_level", list(results[[name]], level = level), character(0)),
       error = function (e) {
         if (!inherits(e, "mieco_input_error")) stop(e)
         stop(needs_condition(list(need_entry(def, name, list(param = "level", message = plain_message(e))))))

@@ -23,11 +23,11 @@
   },
   {
    "text": "~ Site + I(CANARY)",
-   "says": "`file.create()` cannot be used"
+   "says": "`options()` cannot be used"
   },
   {
    "text": "~ I(Age + 0*CANARY)",
-   "says": "`file.create()` cannot be used"
+   "says": "`options()` cannot be used"
   },
   {
    "text": "{ CANARY; ~ Site }",
@@ -39,7 +39,7 @@
   },
   {
    "text": "(CANARY)",
-   "says": "`file.create()` cannot be used"
+   "says": "`options()` cannot be used"
   },
   {
    "text": "CANARY ~ Site",
@@ -47,7 +47,7 @@
   },
   {
    "text": "~ CANARY",
-   "says": "`file.create()` cannot be used"
+   "says": "`options()` cannot be used"
   },
   {
    "text": "~ system('id')",
@@ -193,6 +193,11 @@
   },
   {
    "text": "~ factor(Sex, c('a', 'b'), system)",
+   "says": "`factor()` takes text or numbers",
+   "js": false
+  },
+  {
+   "text": "~ ordered(Sex, 'a', 'b', 'c')",
    "says": "too many arguments",
    "js": false
   },
@@ -293,11 +298,105 @@
   },
   {
    "text": "~ Site == 'a'",
-   "says": "'==' cannot be used"
+   "says": "is a term only inside I()"
   },
   {
-   "text": "~ I(Age > 40)",
-   "says": "'>' cannot be used"
+   "text": "~ Age > 40",
+   "says": "is a term only inside I()"
+  },
+  {
+   "text": "~ !Site",
+   "says": "is a term only inside I()"
+  },
+  {
+   "text": "~ Age %in% c(30, 40)",
+   "says": "is a term only inside I()"
+  },
+  {
+   "text": "~ log(Age > 40)",
+   "says": "put it inside I()",
+   "js": false
+  },
+  {
+   "text": "~ I(Age > system('id'))",
+   "says": "`system()` cannot be used"
+  },
+  {
+   "text": "~ I(Site %in% system('id'))",
+   "says": "`system()` cannot be used"
+  },
+  {
+   "text": "~ I(Site %in% c('a', system('id')))",
+   "says": "cannot be used"
+  },
+  {
+   "text": "~ I(Site == quote(x))",
+   "says": "`quote()` cannot be used"
+  },
+  {
+   "text": "~ I(Site == '{x; ~ y}')",
+   "says": "has a ~ in it"
+  },
+  {
+   "text": "~ I(Age > 40 | Age < 20)",
+   "says": "'|' cannot be used",
+   "js": false
+  },
+  {
+   "text": "~ I(Age > 40 && Age < 20)",
+   "says": "'&&' cannot be used"
+  },
+  {
+   "text": "~ I(if (Age > 40) 1 else 0)",
+   "says": "'if' cannot be used"
+  },
+  {
+   "text": "~ Age %% 2",
+   "says": "'%%' cannot be used"
+  },
+  {
+   "text": "~ splines::log(Age)",
+   "says": "cannot be called"
+  },
+  {
+   "text": "~ base::poly(Age, 2)",
+   "says": "cannot be called"
+  },
+  {
+   "text": "~ base:::log(Age)",
+   "says": "cannot be called"
+  },
+  {
+   "text": "~ round(Age, system('id'))",
+   "says": "`round()` takes a whole number"
+  },
+  {
+   "text": "~ factor(Sex, labels = system('id'))",
+   "says": "`factor()` takes text or numbers"
+  },
+  {
+   "text": "~ droplevels(Site, exclude = system('id'))",
+   "says": "no argument 'exclude'"
+  },
+  {
+   "text": "~ te(Age, BMI, Day, k = 20)",
+   "says": "coefficients, more than the 400",
+   "js": false
+  },
+  {
+   "text": "~ te(Age, BMI, Day, Dose)",
+   "says": "coefficients, more than the 400",
+   "js": false
+  },
+  {
+   "text": "~ s(Age, k = 200) + s(BMI, k = 200) + s(Day, k = 5)",
+   "says": "coefficients, more than the 400",
+   "js": false
+  },
+  {
+   "text": "~ I(T)",
+   "says": "no column 'T'",
+   "js": false
   },
   {
    "text": "~ I(Age <- 1)",
@@ -409,6 +508,11 @@
   {
    "text": "~ pi",
    "says": "no column 'pi'",
+   "js": false
+  },
+  {
+   "text": "~ log(pi, pi)",
+   "says": "`log()` takes a number",
    "js": false
   },
   {
@@ -720,6 +824,103 @@
    "text": "~ Site +\n  Age",
    "as": "~Site + Age",
    "run": "permanova"
+  },
+  {
+   "text": "~ I(Age > 40)",
+   "run": "permanova"
+  },
+  {
+   "text": "~ I(Site == 'gut')",
+   "as": "~I(Site == \"gut\")",
+   "run": "permanova"
+  },
+  {
+   "text": "~ I(Site %in% c('gut', 'oral')) + Age",
+   "run": "permanova"
+  },
+  {
+   "text": "~ I(Age %in% c(30, 40, 45))",
+   "run": "permanova"
+  },
+  {
+   "text": "~ I(Age > 30 & Sex != 'F')",
+   "run": "permanova"
+  },
+  {
+   "text": "~ I(!(Age > 40))",
+   "run": "permanova"
+  },
+  {
+   "text": "~ I((Age > 40) * 2)",
+   "run": "permanova"
+  },
+  {
+   "text": "~ Site + I(Age >= 40)",
+   "run": "alpha_lm"
+  },
+  {
+   "text": "~ factor(Age > 40, labels = c('young', 'old'))",
+   "run": "alpha_lm"
+  },
+  {
+   "text": "~ as.numeric(Age > 40) + as.integer(Day)",
+   "run": "permanova"
+  },
+  {
+   "text": "~ I(Day %% 7) + I(Age %/% 10)",
+   "run": "permanova"
+  },
+  {
+   "text": "~ round(Age) + floor(BMI) + ceiling(Day)",
+   "run": "permanova"
+  },
+  {
+   "text": "~ round(Age, 1)",
+   "run": "permanova"
+  },
+  {
+   "text": "~ sign(Age - 40)",
+   "run": "permanova"
+  },
+  {
+   "text": "~ tanh(Age/50) + expm1(Age/50)",
+   "run": "permanova"
+  },
+  {
+   "text": "~ sin(2 * pi * Day/365)",
+   "as": "~sin(2 * 3.1415926535897931 * Day/365)"
+  },
+  {
+   "text": "~ stats::poly(Age, 2)",
+   "as": "~poly(Age, 2)"
+  },
+  {
+   "text": "~ base::log(Age) + base::I(Age^2)",
+   "as": "~log(Age) + I(Age^2)"
+  },
+  {
+   "text": "~ droplevels(Site)",
+   "run": "permanova"
+  },
+  {
+   "text": "~ as.character(Site)",
+   "run": "permanova"
+  },
+  {
+   "text": "~ factor(Sex, levels = c('M', 'F'), labels = c('men', 'women'))",
+   "run": "permanova"
+  },
+  {
+   "text": "~ Site +\r\n  Age",
+   "as": "~Site + Age"
+  },
+  {
+   "text": "~ Site + Age\r\n",
+   "as": "~Site + Age"
+  },
+  {
+   "text": "~ te(Age, BMI)",
+   "run": "alpha_gam"
   }
  ]
 }

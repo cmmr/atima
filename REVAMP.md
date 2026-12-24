@@ -3048,18 +3048,18 @@ most of the gaps atima had worked around (the list sent to mieco, items
   computes from its arguments, that takes no function, expression or code, and with
   each argument's kind; then to `js/model.js` and `fixtures/models.json`.
   (3) **The choke point** (`R/mieco-calls.R`). `mieco_judge()` is the only caller of
-  `mieco_resolve()`, `mieco_call()` the only one of a function by its name;
-  both check every argument (`mieco_args()`), each time. So the browser's
+  `mieco_resolve()`, and `mieco_call()` of every function of mieco's that a
+  request's values go to, the preparation's two included; both check every
+  argument (`mieco_args()`), each time. The six that are called directly are given
+  no text of a request, and are listed with why in `test-model-text.R`. So the browser's
   pages, the tools of AI apps, downloads, kept results and the Report, bookmarks,
   the visit log and the guided workflows are all behind it, whenever what
   they replay was stored; and a worker checks again what the main process passed.
   `test-model-text.R` reads the source for any other way. A model's argument
   is checked as one, and any other text with a `~` is refused. A value is
-  numbers, `TRUE` or `FALSE`, text, or a list of those: the JSON of a request is
-  simplified as it is read, so an array of arrays arrives as a matrix, and mieco
-  reads the one cell of a matrix of text as it reads text (the first version
-  of this check let that by). An argument's name must be whole, since R takes the
-  start of one. A
+  numbers, `TRUE` or `FALSE`, text, or a list of those: mieco reads the one cell of
+  a matrix of text as it reads text (the first version of this check let that
+  by). An argument's name must be whole, since R takes the start of one. A
   column whose name has a `~`, a backtick or a backslash is ignored by the state in
   force (`columns_usable()`) and by the preparation (`columns_kept()`), so mieco
   never sees the name; `prepare_rows()` says so.
@@ -3070,23 +3070,90 @@ most of the gaps atima had worked around (the list sent to mieco, items
   with the user's id). The browser says the same while a model is typed
   (`js/model.js`); that is a convenience and nothing relies on it. Both are run
   on `fixtures/models.json`.
-  (5) **Enforced besides.** What a job started is ended with it, by a mark in the
-  environment that all of a worker's processes share (`worker_launch()`,
-  `worker_end_tree()`): it finds what has left the process group, or lost its
-  parent, which killing a group would not, and works on every system that `ps`
-  does. Workers are started without the server's environment
-  (`worker_env_kept()`, a list). An uploaded file's description is sanitized as one
+  (5) **Enforced besides.** What a job started is ended with it (`worker_started()`;
+  the next note has how, and what escapes). Workers are started without the
+  server's environment (`worker_env_kept()`, a list of names). An uploaded file's description is sanitized as one
   typed is. The container has a limit on processes.
   (6) **Not enforced.** A worker is no sandbox: it is the server's user, and can
   read the data directory, the database and `/proc/<server>/environ`. Another
   user for the workers needs a privileged launcher and a directory for each job; see
   "Security" in the article on running a server. A server that is killed outright
   does not end what a running job started.
-  (7) **What no longer runs**: comparisons and conditions in a model (`I(Age > 40)`,
-  `ifelse()`, `cut()`), any function not on the list, `I()` of anything but
-  arithmetic, a `~` in the name of a chosen feature, value or rank.
+  (7) **What no longer runs**: `ifelse()`, `cut()` and any other function not on the
+  list, a `~` in the name of a chosen feature, value or rank. (Comparisons
+  were on this list until the next note.)
   (8) **For mieco**, if the owner wants: a way to have formulas as language
   objects or a caller's own evaluator for `mieco_resolve()`; `is_formula_string()`
   only where a formula is an argument's documented form, and only when the
   text parses to a call of `~`; `as.formula(<text>)` nowhere; and `name_code()` to
   escape a backtick and a backslash.
+- **2026-12-24, models are checked: the second round.** An independent verifier
+  found no way to run code past the check, and gaps in what stands behind it, and
+  models refused that should not be. mieco is unchanged (`bc86fc3`).
+  (1) **JSON.** A request was read with `fromJSON()`, which makes a matrix of an array of
+  arrays and a data frame of an array of objects, when their parts are equally
+  long. So a model's `interactions` and `splines` could not be given (mieco's
+  parts of a model; before the first round they failed too, in mieco), and a value's
+  type depended on lengths. `json_read()` reads all JSON now and keeps lists.
+  It also closed a hole nobody had looked for: `fromJSON()` **fetches a text that is an
+  address and opens one that is a file's path**. A request's body, an app's metadata
+  document and the notes atima keeps in an HDF5 file were such texts, so anybody could
+  have the server ask any address, or parse a file of its own, with no session.
+  The table routes answer 400, not 500, for an order or a search that is none.
+  (2) **Names.** Every argument has a plain name (`arg_names_checked()`): no `...`,
+  `..1`, none empty. The walker refuses an unsafe name itself, whatever the list
+  of columns says, and the columns must be given; without them there is a look
+  (`model_looked()`, `mieco_looked()`), which has no answer that could be
+  used. A name must also be itself after a round trip through backticks.
+  (3) **A state that was stored is checked again** (`state_replayed()`) for a kept
+  result, for a worker that makes the checks and for a second project; one that does
+  not suit the project is said, and not replaced by another, which would be another
+  result.
+  (4) **Size** (`model_size()`). A model is refused above 400 coefficients of
+  smooths (a tensor's `k` multiplied out; 400 take about 20 seconds, 600 a
+  minute), 10,000 columns of its matrix, counted with the groups of the columns in it,
+  or 1,000 terms.
+  (5) **More models.** Inside `I()`, `factor()`, `as.factor()`, `as.numeric()` and
+  `as.integer()`: comparisons with numbers, text, columns and `c()` of
+  constants (`I(Age > 40)`, `I(Site %in% c("gut", "skin"))`), joined by `&` and `!`.
+  Not by `|`, which mieco takes for a random effect wherever it is in a term.
+  Values: `%%`, `%/%`, `round`, `floor`, `ceiling`, `sign`, `tanh`, `expm1`,
+  `as.integer`, `as.character`, `droplevels`; `labels` of `factor()` and
+  `ordered()`; `pi`, which is written out as a number, since mieco looks for a column
+  of every name; and any function of the list with its own package before it. Line
+  ends of Windows. Refused still: `T` and `F`, which are names and could be a column's;
+  `ifelse()` and `cut()`; `mean()` and what else sums up a column, which is
+  not a value for each sample; text with a `~`.
+  (6) **Workers.** The pool ends a process that it launched and found itself, by process
+  id and start time (`worker_known()`); what a job writes in its marker file
+  decides at most which of the pool's own workers it is, is read as soon as the
+  worker wrote it, and when it names none, the workers that no job is known to have are
+  ended. What a job started is found by its mark, by the session that the worker leads
+  (`setsid`, Linux), and by descent. **What escapes**: a process that has cleared
+  its environment, and has a session of its own, and whose parent is gone, all
+  three; on macOS and Windows, where there is no session, one that has cleared
+  its environment and lost its parent. A cgroup or a container for each worker is
+  the answer to that. A kill that fails is logged (`worker_tree_failed`), and so is a
+  system where workers cannot be found (`worker_tree_unsupported`).
+  A job is one of atima's `work_*()` functions (`job_function()`). The
+  environment's list is of names, not of how one begins, and has no `LD_PRELOAD`.
+  (7) **The log** has the first five refusals of a person in an hour, then every
+  hundredth, with their number.
+  (8) **For the day mieco changes**, `test-model-text.R` fails when its schema has a new
+  argument whose description speaks of a formula, when a function passes `...`
+  on to something new, and when a column's name goes into a model without
+  backticks.
+  (9) **An order of levels** given to a method that tests none is said to have had no
+  effect.
+  (10) **For rbiom**: four errors are made with `cli_abort(c(..., conditionMessage(e)))`
+  (`write_wrapper()`, `rb_counts()`, `taxa_map()`, `taxa_table()`), and cli
+  runs what is in braces in them. No upload was found that gets text of its own
+  into one. atima gives no text of a request to `sprintf()` as its format, and
+  uses neither cli nor glue; a test says so.
+  (11) **Windows.** The one failure of the first round there was the test's own:
+  its hostile name held the path of a temporary file, which is
+  `C:/Users/RUNNER~1/...` on that runner, and a name with a `~` is refused. The same
+  line fails on Linux with such a `TMPDIR`. The payloads set an option now, and a run
+  without a figure is reported with what it answered. Names of an upload are in
+  no file name: figures, caches and stored files are named by a hash, and
+  downloads by `safe_filename()`, which avoids the names of devices too.

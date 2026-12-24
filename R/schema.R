@@ -1818,7 +1818,7 @@ request_step_args <- function (step, name, given) {
   if (is.null(given) || isTRUE(given)) given <- list()
   if (!is.list(given) || (length(given) > 0 && is.null(names(given))))
     stop("must give step '", name, "' its arguments by name")
-  given
+  tryCatch(arg_names_checked(given), error = function (e) stop("has a problem in step '", name, "': it ", conditionMessage(e), call. = FALSE))
 }
 
 
@@ -2050,7 +2050,7 @@ step_call <- function (step, given, wired, data, ctx, state = list()) {
   given  <- given[setdiff(names(given), switch_names())]
   # What it may say, before anything reads it: atima's own code does, too
   # (`finish_design()`, `ordered_column()`).
-  given  <- mieco_args(columns_not_model(step, given), names(data[['columns']]))
+  given  <- mieco_args(columns_not_model(step, given), columns_known(data[['columns']]))
   if (any(split_params %in% names(given))) stop("is split with the page, not in a step: give the request's `split` (`by`, a column's name)")
   hidden <- intersect(names(given), c(page_hidden, step[['hide']], names(step[['fixed']])))
   if (length(hidden) > 0) stop("`", hidden[[1]], "` is not an argument this page offers")
@@ -2233,6 +2233,9 @@ step_call <- function (step, given, wired, data, ctx, state = list()) {
     given    = given,
     shown    = unique(c(shown, if (ordered) level_order_param)),
     order    = if (ordered) step_order(order_given, args, data),
+    # An order given to a method that tests none does nothing, and the run
+    # says so (`check_step()`).
+    order_idle = !ordered && length(order_given) > 0,
     fixed    = fixed,
     r_only   = r_only,
     stand    = stand,
@@ -2288,7 +2291,8 @@ check_step <- function (step, given, wired, data, ctx, state = list()) {
     split    = call[['split']],
     # Of a split: the call without the subjects from the roles, for levels in
     # which each has one sample (`split_subjects()`).
-    alone    = split_alone_args(step, call, given, wired, data, ctx, state) )
+    alone    = split_alone_args(step, call, given, wired, data, ctx, state),
+    note     = if (isTRUE(call[['order_idle']])) level_order_idle )
 }
 
 
@@ -2445,6 +2449,7 @@ check_plot <- function (def, steps, plot, wired, data, state = list(), judged = 
   note    <- NULL
   given   <- plot[['args']] %||% list()
   if (!is.list(given) || (length(given) > 0 && is.null(names(given)))) stop("must give the plot's arguments by name")
+  tryCatch(arg_names_checked(given), error = function (e) stop("has a problem in the plot: it ", conditionMessage(e), call. = FALSE))
 
   # A plot that another method's result has, but not this one's: this
   # result's first plot.

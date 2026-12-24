@@ -5,13 +5,27 @@
 
 models <- function () jsonlite::fromJSON(test_path("fixtures", "models.json"), simplifyVector = FALSE)
 
-# Code that leaves a trace if it is run, and whether it was.
+# Code that leaves a trace if it is run, and whether it was. It sets an option
+# of a name of its own, and has no path in it: a temporary directory's could
+# have a `~` ("C:/Users/RUNNER~1/..." on Windows), which is refused for itself.
+# (Jobs run in this process here.)
 local_canary <- function (env = parent.frame()) {
-  file <- withr::local_tempfile(pattern = "canary", .local_envir = env)
-  file <- gsub("\\", "/", file, fixed = TRUE)
+  name <- paste0("canary_", tolower(random_string(10)))
+  off  <- function () options(stats::setNames(list(NULL), name))
+  withr::defer(off(), envir = env)
   list(
-    code  = sprintf("file.create('%s')", file),
-    fired = function () { on.exit(unlink(file)); file.exists(file) } )
+    code  = sprintf("options(%s = 1)", name),
+    fired = function () { on.exit(off()); !is.null(getOption(name)) } )
+}
+
+# A page that ran has a figure; one that did not is reported with its answer.
+expect_figure <- function (out, info = NULL) {
+  said <- if (length(out$needs) > 0) paste("it needs:", paste(vapply(out$needs, function (n) paste0("[", n$step, " ", n$param, "] ", n$message), ""), collapse = " | "))
+          else if (!is.null(out$error)) paste("it failed:", out$error$message, out$error$id)
+          else paste("it has:", paste(names(out), collapse = ", "))
+  ok   <- is.character(out$image_url) && grepl("[.]png$", out$image_url)
+  expect(ok, paste0("No figure for ", encodeString(as.character(info %||% "the page"), quote = '"'), "; ", said))
+  invisible(ok)
 }
 
 # The variants of it that a model could be, or hide in; with a `~` and without.
@@ -21,7 +35,8 @@ hostile <- function (code) c(
   sprintf("~ (1 | %s)", code), sprintf("%s ~ Age", code), sprintf("Age` + %s + `Age", code),
   sprintf("~ `Age` + %s + `Age`", code), sprintf("~ Age; %s", code), sprintf("\"); %s; (\"", code) )
 
-refusal_of <- function (text, columns = NULL) tryCatch({ model_text(text, columns); NULL }, atima_model_error = conditionMessage)
+refusal_of <- function (text, columns = NULL)
+  tryCatch({ if (is.null(columns)) model_looked(text) else model_text(text, columns); NULL }, atima_model_error = conditionMessage)
 
 
 test_that("a model that is not on the list is refused, and says why", {
@@ -41,7 +56,7 @@ test_that("a model that is not on the list is refused, and says why", {
   }
 
   # What it says is what can be used, too.
-  expect_match(refusal_of("~ system('id')", "Age"), "A model can use the project's columns, + - : * / ^ %in%, random effects such as (1 | subject), and these functions: Condition(), log(),", fixed = TRUE)
+  expect_match(refusal_of("~ system('id')", "Age"), "A model can use the project's columns, + - : * / ^ %in%, random effects such as (1 | subject), comparisons inside I() such as I(age > 40), and these functions: Condition(), log(),", fixed = TRUE)
 
   # And what is no text, or too much of it.
   for (bad in list(NULL, NA_character_, 1, TRUE, c("~ a", "~ b"), list("~ a"), quote(~ a), "~ a\001", rawToChar(as.raw(c(0x7e, 0x20, 0xff, 0xfe)))))
@@ -72,7 +87,7 @@ test_that("a model on the list goes to mieco as it was read", {
     out  <- model_text(x$text, columns)
     if (!is.null(x$as)) expect_identical(out, x$as, info = x$text)
     # It is what R reads in the text, but for a package's name.
-    plain <- function (t) gsub("splines::|mgcv::", "", gsub("[ ~`]", "", paste(deparse(str2lang(t)), collapse = "")))
+    plain <- function (t) gsub("[a-z]+::", "", gsub("[ ~`]", "", paste(deparse(str2lang(gsub("\r", "", gsub("\\bpi\\b", "3.1415926535897931", t)))), collapse = "")))
     if (grepl("~", x$text, fixed = TRUE)) expect_identical(plain(out), plain(x$text), info = x$text)
     # And is itself taken, unchanged.
     expect_identical(model_text(out, columns), out, info = x$text)
@@ -86,7 +101,7 @@ test_that("a model on the list goes to mieco as it was read", {
     fun  <- if (is.null(model_packages[[f]])) get(f, envir = globalenv(), mode = "function") else getExportedValue(model_packages[[f]], f)
     expect_true(is.function(fun), info = f)
     takes <- names(formals(args(fun)))
-    if (!f %in% c("factor", "ordered", "scale", "poly", "relevel", "interaction", "as.numeric")) expect_true(all(names(model_functions[[f]]$args) %in% takes), info = f)
+    if (!f %in% c("factor", "ordered", "scale", "poly", "relevel", "interaction", "as.numeric", "as.integer", "as.character", "droplevels")) expect_true(all(names(model_functions[[f]]$args) %in% takes), info = f)
     # The arguments by position are R's own, in its order.
     if (f %in% c("log", "scale", "ns", "bs", "poly")) {
       ours <- names(model_functions[[f]]$args)
@@ -97,7 +112,7 @@ test_that("a model on the list goes to mieco as it was read", {
   expect_identical(model_text("~ poly(Age, 2, raw = TRUE)", columns), "~ poly(Age, 2, raw = TRUE)")
 
   # Names of columns are names, whatever they say.
-  odd <- c("system('id')", "a\nb", "a b", "{x}", "1", "if", "TRUE", "a: b", "\u00e9 (%)", "file.create('x')")
+  odd <- c("system('id')", "a\nb", "a b", "{x}", "1", "if", "TRUE", "a: b", "\u00e9 (%)", "options(x = 1)")
   for (name in odd) {
     out <- model_text(name, odd)
     expect_identical(str2lang(out), call("~", as.name(name)), info = name)
@@ -155,14 +170,14 @@ test_that("the browser's reader of a model knows the same rules", {
   theirs <- js$get("MODEL_FUNCTIONS", simplifyVector = FALSE)
   expect_identical(lapply(theirs, function (x) as.character(unlist(x))), lapply(model_functions, function (f) as.character(names(f$args))))
   expect_identical(js$get("modelRules()"), paste0(model_rules(), "."))
-  expect_identical(js$get("PACKAGES"), model_prefixed)
+  expect_mapequal(js$get("PACKAGES"), model_prefixed)
   expect_identical(js$get("[LONGEST, DEEPEST]"), as.integer(unlist(model_most[c("chars", "depth")])))
 
   cases <- models()
   for (x in cases$refused) {
     if (isFALSE(x$js)) next
-    expect_type(said(gsub("CANARY", "file.create('x')", x$text, fixed = TRUE)), "character")
-    if (is.null(said(gsub("CANARY", "file.create('x')", x$text, fixed = TRUE)))) fail(paste("not refused by the browser:", x$text))
+    expect_type(said(gsub("CANARY", "options(x = 1)", x$text, fixed = TRUE)), "character")
+    if (is.null(said(gsub("CANARY", "options(x = 1)", x$text, fixed = TRUE)))) fail(paste("not refused by the browser:", x$text))
   }
   # It never holds back what the server takes.
   for (x in cases$accepted) expect_null(said(x$text), info = x$text)
@@ -197,9 +212,28 @@ test_that("nothing calls mieco with a request's values but through the check", {
   expect_setequal(calls$file[calls$head %in% c("mieco_resolve", "mieco::mieco_resolve", "mieco_check", "mieco::mieco_check")], "mieco-calls.R")
   expect_setequal(calls$file[calls$head == "do.call" & grepl("getExportedValue", calls$text, fixed = TRUE)], "mieco-calls.R")
 
-  # Those called by their own name are given no text of a request.
-  direct <- unique(calls$head[grepl("^mieco::", calls$head)])
-  expect_setequal(direct, c("mieco::mieco_schema", "mieco::plot_contour", "mieco::plot_tree", "mieco::result_parts"))
+  # Every other function of mieco's that is called by its own name, and why it
+  # needs no check: what it is given is not text of a request.
+  direct <- c(
+    mieco_schema = "a function's name, of the registry",
+    mieco_data   = "the prepared table and its metadata, which are data; no text",
+    methods_text = "a result, and the format atima asks for",
+    result_parts = "a result",
+    plot_contour = "a surface, and a size that is atima's",
+    plot_tree    = "a tree, a layout by the route's pattern of letters, and TRUE, FALSE or nothing" )
+  theirs <- sub("^mieco::", "", calls$head[grepl("^mieco::", calls$head) | calls$head %in% getNamespaceExports("mieco")])
+  own    <- ls(asNamespace("atima"), all.names = TRUE)
+  expect_setequal(setdiff(theirs, c(own, "mieco_resolve")), names(direct))
+  imported <- getNamespaceImports("atima")
+  imported <- unlist(lapply(imported[names(imported) == "mieco"], function (x) if (is.character(x)) x))
+  expect_setequal(imported, c("methods_text", "mieco_data", "mieco_resolve", "mieco_schema"))
+
+  # JSON is read by the one function that only reads it: jsonlite's
+  # `fromJSON()`, and webutils' `parse_http()` with it, open the file or the
+  # address that a text names.
+  expect_setequal(calls$file[calls$head %in% c("fromJSON", "jsonlite::fromJSON")], character(0))
+  expect_setequal(calls$file[calls$head == "jsonlite::parse_json"], "utils.r")
+  expect_match(calls$text[calls$head == "parse_http"], "parse_http(body, content_type)", fixed = TRUE)
 
   # Text is made into code nowhere but in the check itself, which does not
   # evaluate it, and where the text is atima's own.
@@ -208,8 +242,38 @@ test_that("nothing calls mieco with a request's values but through the check", {
   expect_setequal(paste(reads$file, reads$text), c(
     "model-text.R parse(text = text, keep.source = FALSE, encoding = \"UTF-8\")",
     "model-text.R str2lang(t)",
+    "model-text.R str2lang(paste0(\"`\", name[[i]], \"`\"))",
     "schema-methods.R str2lang(model)",
     "worker-page.R str2lang(split_value_code(\"result\", of[[arg]]))" ))
+})
+
+
+test_that("no text of a request or an upload is a format, or a message that is filled in", {
+
+  # `sprintf()` reads a `%` in its first argument, and cli and glue run what is
+  # in braces: the first is a constant here, and atima uses neither of the
+  # others.
+  skip_if_not(pkgload::is_dev_package("atima"), "needs the source")
+  files <- list.files(file.path(pkgload::pkg_path(), "R"), pattern = "[.][Rr]$", full.names = TRUE)
+  fixed <- function (e) {
+    if (is.character(e) || is.numeric(e)) return (TRUE)
+    if (!is.call(e) || !is.symbol(e[[1]])) return (FALSE)
+    of <- as.character(e[[1]])
+    if (of == "if") return (all(vapply(as.list(e)[-(1:2)], fixed, NA)))
+    of %in% c("paste", "paste0", "c", "(") && all(vapply(as.list(e)[-1], fixed, NA))
+  }
+  loose <- character(0)
+  walk  <- function (e) {
+    if (is.call(e)) {
+      head <- paste(deparse(e[[1]]), collapse = "")
+      if (head %in% c("sprintf", "gettextf") && !fixed(e[[2]])) loose <<- c(loose, deparse(e)[[1]])
+      if (grepl("^(cli|glue)::|^cli_|^(rlang::)?(abort|inform|warn)$|^glue", head)) loose <<- c(loose, head)
+    }
+    if (is.call(e) || is.expression(e) || is.pairlist(e)) for (i in seq_along(e)) if (!identical(e[[i]], quote(expr = ))) walk(e[[i]])
+  }
+  for (f in files) walk(parse(f, keep.source = FALSE))
+  # (Of two templates of atima's own, by name.)
+  expect_setequal(loose, c("sprintf(sql, table)", "sprintf(what, label, box)"))
 })
 
 
@@ -288,6 +352,7 @@ test_that("a run with code in its model is refused at the control, with no worke
   canary <- local_canary()
   op     <- local_open_project()
   log    <- local_log()
+  rm(list = ls(refused_seen), envir = refused_seen)
   local_mocked_bindings(job = function (...) stop("a job was started"))
 
   for (text in hostile(canary$code)[-c(4:6, 10, 13)]) {
@@ -337,7 +402,15 @@ test_that("a run with code in its model is refused at the control, with no worke
   # An administrator finds them, with whose they were; a slip is not among them.
   op$post("/api/page/run", list(page = "explains", request = list(steps = list(fit = list(formula = "~ Agge")))))
   seen <- Filter(function (e) identical(e$event, "model_refused"), log())
-  expect_gte(length(seen), 7L)
+  # The first five of one person's in the hour, and every hundredth.
+  expect_identical(vapply(seen, `[[`, 1L, "count"), 1:5)
+  for (i in 1:120) log_refused(op$REQ, "explains", list(structure(list(step = "fit", param = "formula", message = "x"), refused = TRUE)))
+  op$REQ$SESSION <- list(user_id = 77L)
+  for (i in 1:220) log_refused(op$REQ, "explains", list(structure(list(step = "fit", param = "formula", message = "x"), refused = TRUE)))
+  expect_identical(vapply(Filter(function (e) identical(e$user_id, 77L), log()), `[[`, 1L, "count"), c(1:5, 100L, 200L))
+  op$REQ$SESSION <- list()
+  # An hour later, they are counted anew.
+  expect_identical(refused_count("u77", as.numeric(Sys.time()) + 3700), 1L)
   expect_false(any(grepl("Agge", vapply(seen, `[[`, "", "message"))))
   user <- DBI::dbGetQuery(op$DB, "SELECT user_id FROM sessions WHERE session_key = ?", params = list(op$session$session_key))$user_id
   expect_identical(unique(vapply(seen, function (e) as.integer(e$user_id), 1L)), as.integer(user))
@@ -419,7 +492,9 @@ test_that("the names of an upload's columns, values and ranks are never code", {
 
   # What a name of a column can be made of. Those of the first set are plain
   # names to every reader; those of the second mieco could take for code.
-  fine <- c(code, sprintf("{%s}", code), "log", "c", "I", "Condition", "a b); (c", "1", "if")
+  # (Of the first, too, some that a file on Windows cannot be called.)
+  paths <- c("a:*?\"<>|b", "CON", "ends in a dot.", "a/b", "\u00e9t\u00e9")
+  fine <- c(code, sprintf("{%s}", code), "log", "c", "I", "Condition", "a b); (c", "1", "if", paths)
   odd  <- c(sprintf("a` + %s + `b", code), sprintf("{%s; ~ Age}", code), "x\\")
   set.seed(3)
   for (name in c(fine, odd)) biom$metadata[[name]] <- if (name %in% c("log", "c")) rnorm(n) + 10 else factor(rep(c("u", "v"), length.out = n))
@@ -440,24 +515,24 @@ test_that("the names of an upload's columns, values and ranks are never code", {
   # The first set work as names, in a control and in a model, as text and by
   # name alone.
   ask <- function (page, steps, ...) response_json(op$post("/api/page/run", list(page = page, request = list(steps = steps, ...))))
-  for (name in c(code, "log", "if")) {
+  for (name in c(code, "log", "if", paths)) {
     out <- ask("explains", list(fit = list(formula = list(name, "Age"))))
-    expect_match(out$image_url, "png$", info = name)
+    expect_figure(out, name)
     out <- ask("explains", list(fit = list(formula = sprintf("~ `%s` + log(Age)", name))))
-    expect_match(out$image_url, "png$", info = name)
+    expect_figure(out, name)
     expect_match(out$prep_warnings[[1]], "Left out 'a` \\+ ")
     expect_false(canary$fired(), info = name)
     # The R code has it as a name.
     names <- all.names(parse(text = out$code))
-    expect_false("file.create" %in% names)
+    expect_false("options" %in% names)
   }
   out <- ask("ordination", list(dist = list(metric = "bray"), test = list(groups = code)))
-  expect_match(out$image_url, "png$")
-  expect_false("file.create" %in% all.names(parse(text = out$code)))
+  expect_figure(out)
+  expect_false("options" %in% all.names(parse(text = out$code)))
   # The model atima makes of them, for a method that takes one.
   op$post("/api/project/state", list(state = list(confirmed = TRUE, roles = list(group = "Body Site", covariates = list(code, "if")))))
   out <- ask("da-test", list(test = list(test = "linda")))
-  expect_match(out$image_url %||% "", "png$")
+  expect_figure(out)
   expect_false(canary$fired())
 
   # The second set are left out, and cannot be brought back.
@@ -482,7 +557,7 @@ test_that("the names of an upload's columns, values and ranks are never code", {
   expect_false(canary$fired())
   # And the groups themselves are drawn and tested.
   out <- ask("ordination", list(test = list(groups = "Kind")))
-  expect_match(out$image_url, "png$")
+  expect_figure(out)
   expect_false(canary$fired())
 })
 
@@ -491,19 +566,19 @@ test_that("a worker checks what it is given again, whatever was said before", {
 
   canary <- local_canary()
   for (text in hostile(canary$code)[1:3]) {
-    expect_error(mieco_call("envfit", list(mieco::pcoa(mieco::bray(rbiom::hmp50)), formula = text, data = rbiom::hmp50), names(rbiom::hmp50$metadata)), class = "atima_refused")
+    expect_error(mieco_call("envfit", list(mieco::pcoa(mieco::bray(rbiom::hmp50)), formula = text, data = rbiom::hmp50), columns_known(rbiom::hmp50$metadata)), class = "atima_refused")
     expect_error(mieco_judge("envfit", list(formula = text), list(columns = list(Age = list(class = "numeric")))), class = "atima_refused")
-    expect_error(mieco_call("permanova", list(NULL, groups = text)), class = "atima_refused")
+    expect_error(mieco_call("permanova", list(NULL, groups = text), "Age"), class = "atima_refused")
     expect_error(mieco_args(list(sets = list(a = text, b = "Age")), "Age"), class = "atima_refused")
     expect_error(mieco_args(list(formula = list(terms = c("Age", text))), "Age"), class = "atima_refused")
     expect_error(mieco_args(list(formula = list(terms = "Age", splines = list(list(var = text, df = 3)))), "Age"), class = "atima_refused")
   }
   # Code itself, a function, a table or anything with a class is no value.
   for (odd in list(matrix("~ Age"), data.frame(a = "x"), factor("a"), as.POSIXct(0), new.env(), as.name("Age"), raw(1), 1i))
-    for (arg in c("groups", "formula", "given", "sets")) expect_error(mieco_args(stats::setNames(list(odd), arg)), class = "atima_refused")
-  expect_error(mieco_args(list(groups = quote(system("id")))), class = "atima_refused")
-  expect_error(mieco_args(list(groups = system)), class = "atima_refused")
-  expect_error(mieco_args(list(formula = ~ Age)), class = "atima_refused")
+    for (arg in c("groups", "formula", "given", "sets")) expect_error(mieco_args(stats::setNames(list(odd), arg), "Age"), class = "atima_refused")
+  expect_error(mieco_args(list(groups = quote(system("id"))), "Age"), class = "atima_refused")
+  expect_error(mieco_args(list(groups = system), "Age"), class = "atima_refused")
+  expect_error(mieco_args(list(formula = ~ Age), "Age"), class = "atima_refused")
   expect_false(canary$fired())
 
   # What mieco's own models of columns look like is taken.
@@ -527,7 +602,309 @@ test_that("what somebody typed stays a comment in the Report's script", {
   writeLines(code, file)
   source(file, local = TRUE)
   expect_false(canary$fired())
-  expect_false("file.create" %in% all.names(parse(file)))
-  expect_match(code, "# 1. Mine file.create", fixed = TRUE)
-  expect_match(code, "# 3. Plain: could not be made again (no file.create", fixed = TRUE)
+  expect_false("options" %in% all.names(parse(file)))
+  expect_match(code, "# 1. Mine options(", fixed = TRUE)
+  expect_match(code, "# 3. Plain: could not be made again (no options(", fixed = TRUE)
+})
+
+
+test_that("a model given as its parts, or with the line ends of Windows, is taken from a page and from an app", {
+
+  # The project's columns, for a method that takes each of the parts.
+  op  <- local_open_project()
+  mcp <- local_mcp()
+  mcp$call("describe_page", list(project = "hmp50", page = "alpha"))
+  cases <- list(
+    list('{"terms":["Sex"],"interactions":[["Sex","Age"]]}', "~ Sex + Sex:Age"),
+    list('{"terms":["Sex","Age"],"interactions":[["Sex","Age"],["Sex","BMI"]]}', "~ Sex + Age + Sex:Age + Sex:BMI"),
+    list('{"terms":["Sex"],"interactions":[["Sex","Age"],["Sex","BMI","Age"]]}', "~ Sex + Sex:Age + Sex:BMI:Age"),
+    list('{"terms":["Sex"],"splines":[{"var":"Age","df":3}]}', "~ Sex + splines::ns(Age, 3)"),
+    list('{"terms":["Sex"],"splines":[{"var":"Age","df":3},{"var":"BMI","df":2}]}', "~ Sex + splines::ns(Age, 3) + splines::ns(BMI, 2)"),
+    list('"~ Sex +\\r\\n  Age"', "~Sex + Age"), list('"~ Sex + Age\\r\\n"', "~Sex + Age"), list('"~ Sex\\r+ Age"', "expression") )
+
+  body <- function (json) charToRaw(sprintf('{"page":"alpha","request":{"steps":{"test":{"test":"alpha_lm","formula":%s}}}}', json))
+  for (x in cases) {
+    # (As it is sent: the tests' own JSON writer would not make these.)
+    request <- fake_request("POST", "/api/page/run", body(x[[1]]), op$session)
+    out     <- response_json(handle_request(request, op$app))
+    tool    <- mcp$send(mcp_http(sprintf(
+      '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"run_page","arguments":{"project":"hmp50","page":"alpha","request":{"steps":{"test":{"test":"alpha_lm","formula":%s}}}},"_meta":%s}}',
+      x[[1]], jsonlite::toJSON(mcp_request_meta(), auto_unbox = TRUE)),
+      c("mcp-protocol-version" = mcp_version, "mcp-method" = "tools/call", "mcp-name" = "run_page")))
+    tool    <- response_json(tool)$result$structuredContent
+    if (identical(x[[2]], "expression")) {
+      expect_match(out$needs[[1]]$message, "one expression", info = x[[1]])
+      next
+    }
+    expect_match(gsub("\\s+", " ", out$code), sprintf('formula = "%s"', x[[2]]), fixed = TRUE, info = x[[1]])
+    expect_match(gsub("\\s+", " ", tool$code), sprintf('formula = "%s"', x[[2]]), fixed = TRUE, info = x[[1]])
+  }
+})
+
+
+test_that("JSON from outside is read, and never opened as a file or an address", {
+
+  file <- withr::local_tempfile(fileext = ".json")
+  writeLines('{"page":"ordination","request":{}}', file)
+  op   <- local_open_project()
+
+  # A body that is a path, or an address, is no JSON.
+  asked <- 0L
+  local_mocked_bindings(url = function (...) { asked <<- asked + 1L; stop("an address was opened") }, .package = "base")
+  for (text in c(file, paste0("file://", file), "http://127.0.0.1:9/x", "https://127.0.0.1:9/x", "~")) {
+    expect_error(json_read(text), info = text)
+    resp <- handle_request(fake_request("POST", "/api/page/run", charToRaw(text), op$session), op$app)
+    expect_identical(resp$status, 400L, info = text)
+    expect_match(resp$body, "The request body could not be read", info = text)
+    expect_match(handle_request(mcp_http(text), op$app)$body, "Parse error", info = text)
+    expect_error(oauth_client_read("https://app.example/x", text), "is not a JSON object", info = text)
+  }
+  expect_identical(asked, 0L)
+
+  # What a value is does not depend on how long its parts are.
+  expect_identical(json_read('[["a","b"],["c","d"]]'), list(c("a", "b"), c("c", "d")))
+  expect_identical(json_read('[{"a":1},{"a":2}]'), list(list(a = 1L), list(a = 2L)))
+  expect_identical(json_read('[["a"]]'), list("a"))
+})
+
+
+test_that("an argument without a plain name is refused, whichever way it comes", {
+
+  canary <- local_canary()
+  code   <- sprintf("(%s)", canary$code)
+  bad    <- c("...", "..1", "..12", "", " ", "a b", "1", "_x", "a`b", ".x", "x-y", "formula ", "\u00e9")
+  for (name in bad) expect_error(mieco_args(stats::setNames(list(code), name), "Age"), "without a name|not the name of one", info = name)
+  expect_error(mieco_args(stats::setNames(list(1, 2), c("groups", NA)), "Age"), "without a name")
+  expect_error(mieco_args(list(1), "Age"), "without a name")
+  expect_silent(arg_names_checked(list()))
+
+  op  <- local_open_project()
+  mcp <- local_mcp()
+  mcp$call("describe_page", list(project = "hmp50", page = "ordination"))
+  ask <- function (name, where) {
+    args <- sprintf('{%s:%s}', jsonlite::toJSON(name, auto_unbox = TRUE), jsonlite::toJSON(code, auto_unbox = TRUE))
+    sprintf(if (where == "step") '{"steps":{"test":%s}}' else '{"plot":{"args":%s}}', args)
+  }
+  both <- function () for (name in c("...", "..1", "", "a b")) for (where in c("step", "plot")) {
+    json <- ask(name, where)
+    for (path in c("/api/page/run", "/api/page/resolve")) {
+      resp <- handle_request(fake_request("POST", path, charToRaw(sprintf('{"page":"ordination","request":%s}', json)), op$session), op$app)
+      # (`resolve` with nothing known of the project has nothing to say.)
+      if (path == "/api/page/run" || known) if (!(path == "/api/page/resolve" && where == "plot")) {
+        expect_identical(resp$status, 400L, info = paste(path, json))
+        expect_match(resp$body, "without a name|not the name of one", info = paste(path, json))
+      }
+    }
+    out <- mcp$call("run_page", list(project = "hmp50", page = "ordination", request = json_read(json, vectors = FALSE)))
+    expect_true(out$isError, info = json)
+    expect_match(out$content[[1]]$text, "without a name|not the name of one", info = json)
+    expect_false(canary$fired(), info = json)
+  }
+  known <- TRUE
+  both()
+  # And when a worker would make the checks.
+  local_mocked_bindings(known_summary = function (REQ) NULL)
+  local_mocked_bindings(work_page = function (...) stop("a worker was given this"))
+  known <- FALSE
+  both()
+
+  # An app's model is refused there too, before a worker.
+  for (text in hostile(canary$code)[1:3]) {
+    out <- mcp$call("run_page", list(project = "hmp50", page = "explains", request = list(steps = list(fit = list(formula = text)))))
+    expect_match(paste(unlist(out), collapse = " "), "in a model here", info = text)
+    expect_false(canary$fired())
+  }
+})
+
+
+test_that("a name goes into a model only when it is safe there, whatever the list of columns says", {
+
+  bad <- c("~weird", "b`t", "back\\slash", "")
+  for (name in setdiff(bad, "")) {
+    expect_error(model_text(name, c("Age", bad)), "cannot be used in a model", class = "atima_model_error", info = name)
+    expect_error(model_checked(call("~", as.name(name)), c("Age", bad)), "cannot be used in a model", class = "atima_model_error", info = name)
+    expect_error(mieco_args(list(formula = list(terms = name)), c("Age", bad)), class = "atima_refused", info = name)
+  }
+  expect_identical(column_unsafe(c(bad, NA, "Age", "a b", "a\nb", "{x}", "\u00e9", "TRUE")), c(rep(TRUE, 5), rep(FALSE, 6)))
+
+  # The columns must be given; without them there is a look, and nothing to use.
+  for (f in list(model_text, model_checked, model_parse, mieco_args, mieco_call)) expect_true(identical(formals(f)$columns, quote(expr = )))
+  expect_error(model_checked(quote(~ Age), NULL))
+  expect_error(mieco_args(list(formula = "~ Age"), NULL))
+  expect_null(model_looked("~ system"))
+  expect_null(mieco_looked(list(formula = "~ `a b` + letters", groups = "x")))
+  expect_error(mieco_looked(list(formula = "~ I(system('id'))")), class = "atima_refused")
+})
+
+
+test_that("a kept state is checked again when it is used again", {
+
+  summary <- biom_summary(rbiom::hmp50)
+  good    <- list(confirmed = TRUE, data_type = "counts", roles = list(group = "Body Site", covariates = "Age"),
+                  columns = list(Sex = "categorical"), preparation = list(depth = list(route = "rarefy", depth = 1000L, seed = 0L)))
+  expect_identical(state_replayed(good, summary), state_effective(good, summary$detected))
+  expect_identical(state_replayed(list(), summary), state_effective(list(), summary$detected))
+  # A role of a column that is ignored is let go, as in a state in use.
+  expect_null(state_replayed(utils::modifyList(good, list(columns = list(Age = "ignore"))), summary)$roles$covariates)
+
+  canary <- local_canary()
+  code   <- canary$code
+  bad    <- list(
+    list(roles = list(group = code)), list(roles = list(control = list(column = "Sex", levels = code))), list(columns = stats::setNames(list("numeric"), code)),
+    list(columns = list(Sex = code)), list(preparation = list(rank = code)), list(preparation = list(samples = stats::setNames(list("a"), code))),
+    list(preparation = list(samples = list(Sex = code))), list(preparation = list(filter = list(prevalence = code))),
+    list(preparation = list(depth = list(route = "rarefy", depth = code))), list(data_type = code), list(other = code) )
+  for (x in bad) expect_error(state_replayed(utils::modifyList(good, x), summary), "no longer suit it", class = "atima_http_error")
+
+  # In a Report, that result says so.
+  op   <- local_open_project()
+  req  <- list(steps = list(fit = list(formula = "~ Age")))
+  item <- response_json(op$post("/api/report/keep", list(page = "explains", request = req)))$item_id
+  for (x in bad[c(1, 5, 8)]) {
+    json <- as.character(jsonlite::toJSON(utils::modifyList(good, x), auto_unbox = TRUE))
+    DBI::dbExecute(op$DB, "UPDATE report_items SET state = ? WHERE item_id = ?", params = list(json, item))
+    out  <- response_json(op$post("/api/report/view"))
+    expect_match(unlist(out$items[[1]]$error), "no longer suit it", info = json)
+    expect_false(canary$fired(), info = json)
+  }
+})
+
+
+# mieco is a library that reads formulas, and atima's check rests on knowing
+# where. These tests fail when mieco has a new place, for somebody to look at
+# before it is on a server.
+
+test_that("mieco takes a model's text where atima thinks it does, and nowhere else", {
+
+  expect_identical(lapply(model_args(), sort), list(model = c("formula", "phi_formula", "reduced"), columns = "given", sets = "sets"))
+
+  # The arguments a request can give whose description speaks of a formula,
+  # and that take none: a column, a term's name, a choice, a switch. One that
+  # is not here is new: does it take a model's text? Then `model_args()` must
+  # have it; else it goes on this list.
+  known <- c("split", "groups", "term", "by", "trend", "keep", "variability", "test", "...", "strata_method", "contrast", "standardize",
+             "css_offset", "supplies", "parameter")
+  found <- list()
+  for (entry in mieco_schema()) for (p in c(entry$params, unlist(lapply(entry$kinds, function (k) c(k$args, k$split$args)), recursive = FALSE)))
+    if (!isTRUE(p$r_only) && !p$name %in% unlist(model_args()) && any(grepl("formula|~", unlist(p), ignore.case = TRUE))) found[[p$name]] <- c(found[[p$name]], entry$fn)
+  expect_identical(setdiff(names(found), known), character(0))
+  # None of them is of a type that is a model's.
+  types <- unique(unlist(lapply(mieco_schema(), function (entry) vapply(Filter(function (p) p$name %in% known, entry$params), function (p) as.character(p$type), ""))))
+  expect_identical(intersect(types, c("model", "formula", "column_sets")), character(0))
+
+  # The functions atima calls that pass arguments on (`...`), and to what:
+  # the arguments of the method chosen, which `mieco_args()` knows by name.
+  # The others' `...` only R can give.
+  fns  <- unique(unlist(lapply(page_registry(), function (p) lapply(p$chain, function (s) unlist(s$fn)))))
+  dots <- lapply(stats::setNames(nm = fns), function (f) Filter(function (p) identical(p$type, "dots"), mieco_entry(f)$params)[1][[1]])
+  dots <- Filter(Negate(is.null), dots)
+  on   <- vapply(dots, function (p) if (isTRUE(p$r_only)) "R only" else as.character(p$to %||% ""), "")
+  expect_mapequal(on, c(
+    alpha_test = "test", batch_correct = "method", count_ord = "method", da_sensitivity = "test", da_test = "test", dist_ord = "method",
+    dist_test = "test", feature_assoc = "method", feature_volatility = "R only", mantel_regression = "R only", plot_abundance = "R only",
+    plot_composition = "R only", plot_ternary = "R only", varpart = "R only", varpart_hierarchical = "R only" ))
+})
+
+
+test_that("mieco writes the names of columns into its models as names", {
+
+  skip_on_cran()
+  canary <- local_canary()
+  # Names that are code when they are not in backticks, and that atima lets by.
+  names  <- c(sprintf("(%s)", canary$code), sprintf("a <- %s", canary$code), sprintf("x + %s", canary$code))
+  expect_identical(column_unsafe(names), rep(FALSE, 3))
+
+  biom <- rbiom::hmp50$clone()
+  n    <- biom$n_samples
+  set.seed(9)
+  biom$metadata[[names[[1]]]] <- factor(rep(c("u", "v"), length.out = n))
+  biom$metadata[[names[[2]]]] <- round(rnorm(n, 50, 9), 1)
+  biom$metadata[[names[[3]]]] <- factor(rep(seq_len(n / 2), 2))
+  g <- names[[1]]; x <- names[[2]]; s <- names[[3]]
+  dm    <- mieco::bray(biom)
+  alpha <- mieco::alpha_div(biom, "shannon")
+  known <- columns_known(biom$metadata)
+
+  ran   <- character(0)
+  try_one <- function (fn, input, ...) {
+    args <- list(...)
+    out  <- tryCatch(suppressMessages(suppressWarnings(mieco_call(fn, c(list(input), args, list(data = biom)), known))), error = identity)
+    expect_false(canary$fired(), info = paste(fn, paste(names(args), collapse = ", ")))
+    if (!inherits(out, "error")) ran <<- c(ran, paste(fn, paste(names(args), collapse = " ")))
+  }
+  model <- sprintf("~ `%s` + `%s`", g, x)
+  bars  <- sprintf("~ `%s` + (1 | `%s`)", g, s)
+  for (a in list(list(groups = g), list(groups = g, given = x), list(groups = c(g, x)), list(formula = model), list(groups = g, strata = s, permutations = 9)))
+    for (t in c("permanova", "dbrda", "mirkat")) do.call(try_one, c(list("dist_test", dm, test = t), a))
+  for (a in list(list(groups = g), list(formula = model), list(formula = bars), list(groups = g, given = x), list(formula = model, term = g)))
+    for (t in c("alpha_lm", "alpha_gam", "alpha_clme", "alpha_wilcoxon")) do.call(try_one, c(list("alpha_test", alpha, test = t), a))
+  try_one("alpha_test", alpha, test = "alpha_gam", formula = sprintf("~ s(`%s`, by = `%s`, k = 4)", x, g))
+  try_one("alpha_test", alpha, test = "alpha_wilcoxon", groups = g, subjects = s)
+  for (a in list(list(groups = g), list(groups = g, given = x), list(formula = model, term = g), list(formula = bars, term = g)))
+    for (t in c("linda", "da_lm", "ancombc2", "maaslin3", "corncob", "limma_voom", "deseq2", "da_wilcoxon"))
+      do.call(try_one, c(list("da_test", mieco::count_rollup(biom, "Phylum"), test = t), a))
+  for (m in c("dbrda", "capscale")) { try_one("dist_ord", dm, method = m, groups = g, given = x); try_one("dist_ord", dm, method = m, formula = model) }
+  for (m in c("rda", "cca")) try_one("count_ord", biom, method = m, groups = g, given = x)
+  try_one("envfit", mieco::pcoa(dm), formula = c(g, x))
+  try_one("bioenv", dm, formula = x)
+  try_one("forward_select", dm, formula = c(g, x), permutations = 9)
+  try_one("mantel_regression", dm, formula = sprintf("~ `%s`", x), permutations = 9)
+  try_one("varpart", dm, sets = list(a = g, b = x))
+  try_one("varpart_hierarchical", dm, sets = list(a = g, b = x))
+  try_one("batch_correct", biom, method = "combat", batch = g, formula = sprintf("~ `%s`", x))
+  try_one("permanova", dm, groups = g, split = "Sex", permutations = 9)
+
+  # They are what they are for: most of them ran.
+  expect_gt(length(ran), 40L)
+  for (fn in c("dist_test", "alpha_test", "da_test", "dist_ord", "count_ord", "envfit", "varpart")) expect_true(any(startsWith(ran, fn)), info = fn)
+})
+
+
+test_that("a model that is too large to fit is refused, with what makes it large", {
+
+  meta    <- data.frame(Age = 1:60 + 0.5, BMI = 1:60 + 0, Site = rep(c("a", "b", "c"), 20), Who = sprintf("p%02d", 1:60), Many = sprintf("m%02d", 1:60), Sex = c("F", "M"), stringsAsFactors = TRUE)
+  columns <- columns_known(meta)
+  size    <- function (text) { x <- model_size(model_checked(model_parse(text, columns), columns)[[2]], columns); unlist(x) }
+
+  # What is known of it, against the columns R makes (a term's reference
+  # group, which the count has, is not one).
+  expect_equal(size("~ Age"), c(terms = 1, columns = 1, smooths = 0))
+  expect_equal(size("~ Site * Age")[["columns"]], 3 + 1 + 3)
+  expect_equal(size("~ (Site + Age + BMI)^2")[["terms"]], length(attr(terms(~ (Site + Age + BMI)^2), "term.labels")))
+  expect_equal(size("~ .^2")[["terms"]], choose(6, 1) + choose(6, 2))
+  expect_equal(size("~ poly(Age, 3) + splines::ns(BMI, 4)")[["columns"]], ncol(model.matrix(~ poly(Age, 3) + splines::ns(BMI, 4), meta)) - 1)
+  expect_equal(size("~ s(Age, k = 7)")[["smooths"]], 7)
+  expect_equal(size("~ s(Age)")[["smooths"]], 10)
+  expect_equal(size("~ s(Age, by = Site, k = 7)")[["smooths"]], 21)
+  expect_equal(size("~ te(Age, BMI, k = c(4, 6))")[["smooths"]], 24)
+  expect_equal(size("~ te(Age, BMI)")[["smooths"]], 25)
+  expect_equal(size("~ s(Who, bs = 're') + Age"), c(terms = 2, columns = 61, smooths = 0))
+  expect_equal(size("~ s(Age, Who, bs = 'fs', k = 5)")[["smooths"]], 300)
+  expect_equal(size("~ interaction(Site, Sex)")[["columns"]], 6)
+  expect_equal(size("~ Age + (Age | Who)")[["columns"]], 1 + 2 * 60)
+
+  expect_match(refusal_of("~ te(Age, BMI, k = c(200, 200))", columns), "have up to 40,000 coefficients, more than the 400 that can be fitted here: lower k", fixed = TRUE)
+  expect_match(refusal_of("~ Site * Who * Many", columns), "columns when it is written out, more than the 10,000", fixed = TRUE)
+  expect_match(refusal_of("~ interaction(Site, Who, Many)", columns), "more than the 10,000", fixed = TRUE)
+  expect_null(refusal_of("~ Site * Who", columns))
+  # At the control, with no worker.
+  op   <- local_open_project()
+  local_mocked_bindings(job = function (...) stop("a job was started"))
+  body <- response_json(op$post("/api/page/run", list(page = "alpha", request = list(steps = list(test = list(test = "alpha_gam", formula = "~ te(Age, BMI, k = 30)"))))))
+  expect_match(body$needs[[1]]$message, "900 coefficients", fixed = TRUE)
+})
+
+
+test_that("a worker does only atima's jobs, and an order nobody tests says so", {
+
+  strict <- environment(get("job_function", asNamespace("atima")))$real
+  for (bad in list("eval", "system", "stop_user", "store_file", "work_", "work_nothing", "", NA_character_, c("work_page", "eval"), quote(work_page)))
+    expect_error(strict(bad), "There is no job")
+  expect_identical(strict("work_page"), work_page)
+
+  op   <- local_open_project()
+  ask  <- function (test) response_json(op$post("/api/page/run", list(page = "alpha", request = list(steps = list(test = list(
+    test = test, groups = "Sex", level_order = list("Male", "Female")))))))
+  expect_true(level_order_idle %in% unlist(ask("alpha_wilcoxon")$warnings))
+  expect_false(level_order_idle %in% unlist(ask("alpha_clme")$warnings))
 })

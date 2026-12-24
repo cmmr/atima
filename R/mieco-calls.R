@@ -67,64 +67,88 @@ stop_refused <- function (arg, message, code = TRUE, more = NULL) {
 #' `[["..."]]` as it reads text.
 #'
 #' @param args     The arguments, by name.
-#' @param columns  The names of the metadata's columns, or `NULL` when they
-#'                 are not known.
+#' @param columns  The names of the metadata's columns (`columns_known()`); none
+#'                 for a function that is given no metadata.
 #' @return `args`, the models in it as they were read.
 #' @noRd
-mieco_args <- function (args, columns = NULL) {
+mieco_args <- function (args, columns) {
+  stopifnot(is.character(columns))
+  mieco_args_with(args, columns, function (text) model_text(text, columns), known = TRUE)
+}
+
+
+#' Look at arguments when the project's columns are not known, for what no
+#' project could use (`request_refused()`): it stops as `mieco_args()` does, or
+#' answers nothing, so that nobody can take these arguments for checked.
+#' @noRd
+mieco_looked <- function (args) {
+  mieco_args_with(args, character(0), function (text) { model_looked(text); text }, known = FALSE)
+  invisible(NULL)
+}
+
+
+#' The check itself.
+#' @param model  What makes a model's text the text for mieco.
+#' @param known  Are `columns` the project's?
+#' @noRd
+mieco_args_with <- function (args, columns, model, known) {
   takes <- model_args()
   if (length(args) == 0) return (args)
-  known <- names(args) %||% rep("", length(args))
+  arg_names_checked(args)
+
+  text_of <- function (v, arg) tryCatch(model(v), atima_model_error = function (e) stop_refused(arg, e[["said"]], isTRUE(e[["code"]]), e[["rules"]]))
+  names_of <- function (v, arg) mieco_names(v, arg, columns, known)
+  either  <- function (v, arg) {
+    text <- mieco_strings(v, arg)
+    if (length(text) == 1 && length(v) == 1 && grepl("~", text, fixed = TRUE, useBytes = TRUE)) text_of(text, arg) else names_of(v, arg)
+  }
+
   for (i in seq_along(args)) {
     v    <- args[[i]]
-    name <- known[[i]]
+    name <- names(args)[[i]]
     if (is.null(v)) next
     # R takes the start of an argument's name for the argument (`form`), and
     # `x$form` the argument that starts so.
-    near <- Find(function (m) name != m && nzchar(name) && (startsWith(name, m) || startsWith(m, name)), unlist(takes))
+    near <- Find(function (m) startsWith(name, m) || startsWith(m, name), unlist(takes))
     if (!is.null(near) && !name %in% unlist(takes)) stop_refused(name, sprintf("There is no argument '%s' here", model_said(name)))
-    new  <- if (name %in% takes[["model"]]) mieco_model(v, name, columns)
-            else if (name %in% takes[["sets"]] && is.list(v)) { mieco_strings(v, name); lapply(v, mieco_model_or_columns, arg = name, columns = columns) }
-            else if (name %in% takes[["columns"]]) mieco_model_or_columns(v, name, columns)
-            else mieco_plain(v, name)
+    text <- mieco_strings(v, name)
+    new  <- if (name %in% takes[["model"]]) { if (is.character(v) && length(v) == 1) text_of(v, name) else names_of(v, name) }
+            else if (name %in% takes[["sets"]] && is.list(v)) lapply(v, either, arg = name)
+            else if (name %in% takes[["columns"]]) either(v, name)
+            else mieco_plain(v, name, text)
     if (!identical(new, v)) args[[i]] <- new
   }
   args
 }
 
 
-#' An argument that takes a model: its text, or its parts (names of
-#' columns, in lists by what they are of the model).
+#' Has every argument a name, and a plain one? A `...` or `..1` would be
+#' R's own to R, and an argument without a name the next one of the
+#' function's. Asked where a request's arguments are first seen
+#' (`request_step_args()`), too: some ways to take a part of a list lose a
+#' part that has no name.
 #' @noRd
-mieco_model <- function (v, arg, columns = NULL) {
-  mieco_strings(v, arg)
-  if (is.character(v) && length(v) == 1) return (mieco_model_text(v, arg, columns))
-  mieco_names(v, arg, columns)
-}
-
-mieco_model_text <- function (v, arg, columns) {
-  tryCatch(model_text(v, columns), atima_model_error = function (e) stop_refused(arg, e[["said"]], isTRUE(e[["code"]]), e[["rules"]]))
-}
-
-#' An argument that takes columns, or a model written with its `~`.
-#' @noRd
-mieco_model_or_columns <- function (v, arg, columns = NULL) {
-  text <- mieco_strings(v, arg)
-  if (length(text) == 1 && length(v) == 1 && grepl("~", text, fixed = TRUE, useBytes = TRUE)) return (mieco_model_text(text, arg, columns))
-  mieco_names(v, arg, columns)
+arg_names_checked <- function (args) {
+  known <- names(args)
+  bad   <- if (is.null(known)) rep(TRUE, length(args)) else is.na(known) | !grepl("^[A-Za-z][A-Za-z0-9._]*$", known, useBytes = TRUE)
+  if (!any(bad)) return (invisible(args))
+  name <- if (!is.null(known)) known[bad][[1]]
+  stop(if (is.null(name) || is.na(name) || !nzchar(name)) "gives an argument without a name"
+       else paste0("has an argument '", model_said(name), "', which is not the name of one"), call. = FALSE)
 }
 
 
 #' Columns named where mieco writes a model from them: each is one of the
 #' project's, when those are known, and none has a character that could end
-#' its name there.
+#' its name there. (A model's parts are such names too, in lists by what they
+#' are of the model.)
 #' @noRd
-mieco_names <- function (v, arg, columns = NULL) {
+mieco_names <- function (v, arg, columns, known = TRUE) {
   names <- mieco_strings(v, arg)
   names <- names[!is.na(names)]
   bad   <- names[column_unsafe(names)]
   if (length(bad) > 0) stop_refused(arg, sprintf("'%s' cannot be used in a model here: %s", model_said(bad[[1]]), column_unsafe_why))
-  if (!is.null(columns) && length(bad <- setdiff(names, columns)) > 0)
+  if (known && length(bad <- setdiff(names, columns)) > 0)
     stop_refused(arg, sprintf("The project has no column '%s' to use here", model_said(bad[[1]])), code = FALSE)
   v
 }
@@ -132,9 +156,8 @@ mieco_names <- function (v, arg, columns = NULL) {
 
 #' Any other value: its text has no `~`.
 #' @noRd
-mieco_plain <- function (v, arg) {
-  bad <- mieco_strings(v, arg)
-  bad <- bad[!is.na(bad) & grepl("~", bad, fixed = TRUE, useBytes = TRUE)]
+mieco_plain <- function (v, arg, text = mieco_strings(v, arg)) {
+  bad <- text[!is.na(text) & grepl("~", text, fixed = TRUE, useBytes = TRUE)]
   if (length(bad) > 0) stop_refused(arg, sprintf(
     "'%s' has a ~ in it, which only a model can have. If it is a name in the project's data, rename it there to use it here", model_said(bad[[1]]) ))
   v
@@ -166,25 +189,26 @@ mieco_strings <- function (v, arg, depth = 1L) {
 #' @param data  From `check_data()` or `mieco_data()`.
 #' @noRd
 mieco_judge <- function (fn, args, data, ...) {
-  columns <- if (!is.null(data[["columns"]])) names(data[["columns"]]) %||% character(0)
-  mieco_resolve(fn, mieco_args(args, columns), data, ...)
+  mieco_resolve(fn, mieco_args(args, columns_known(data[["columns"]])), data, ...)
 }
 
 
 #' Call one of mieco's functions with arguments that were checked.
 #' @param fn       The function's name.
 #' @param args     Its arguments. One without a name is a result or a table.
-#' @param columns  The names of the columns of the metadata it is given.
+#' @param columns  The columns of the metadata it is given (`columns_known()`);
+#'                 none when it is given none, or no column can be named.
 #' @param made     The names of the arguments that the worker made and no
 #'                 request gave: tables, results, a value for each sample or
 #'                 feature. Those are data, whatever they say; but a single
 #'                 piece of text is still one that mieco could read.
 #' @noRd
-mieco_call <- function (fn, args, columns = NULL, made = "data") {
+mieco_call <- function (fn, args, columns, made = "data") {
   stopifnot(is_scalar_character(fn), fn %in% getNamespaceExports("mieco"))
   ours <- (names(args) %||% rep("", length(args))) %in% c("", made)
   ours <- ours & !vapply(args, function (v) is.character(v) && length(v) == 1, logical(1))
-  args[!ours] <- mieco_args(args[!ours], columns)
+  # (Not by the name: an argument without one is taken as given.)
+  if (!all(ours)) args[!ours] <- mieco_args(args[!ours], columns)
   do.call(getExportedValue("mieco", fn), args)
 }
 
@@ -201,7 +225,7 @@ request_refused <- function (page, x) {
   look <- function (name, args) {
     if (!is.list(args) || length(args) == 0) return (list())
     tryCatch(
-      expr          = { mieco_args(columns_not_model(def[["chain"]][[name]], args)); list() },
+      expr          = { arg_names_checked(args); mieco_looked(columns_not_model(def[["chain"]][[name]], args)); list() },
       # (Not a slip: that may be the name of a column, which is not known here.)
       atima_refused = function (e) lapply(Filter(function (n) isTRUE(n[["refused"]]), e[["needs"]]), function (n) need_entry(def, name, n)) )
   }
@@ -215,20 +239,48 @@ request_refused <- function (page, x) {
 #' Note in the server's log what was refused of a request, with who sent it:
 #' the text R would have run, not the slips of the pen. A guest is a user
 #' here too, with an id of their own.
+#'
+#' Of one person's in an hour the first few are a line each, then every
+#' hundredth, so that nobody can fill the log; `count` says how many there
+#' have been.
 #' @param needs  The needs of the answer.
 #' @noRd
 log_refused <- function (REQ, page, needs) {
-  for (n in Filter(function (n) isTRUE(attr(n, "refused")), needs))
+  session <- REQ[["SESSION"]]
+  who     <- paste0("u", session[["user_id"]] %||% paste0("s", session[["session_id"]]))
+  for (n in Filter(function (n) isTRUE(attr(n, "refused")), needs)) {
+    count <- refused_count(who)
+    if (count > refused_logged && count %% 100L != 0L) next
     log_event("warn", "model_refused",
-      user_id    = REQ[["SESSION"]][["user_id"]],
-      is_guest   = if (!is.null(REQ[["SESSION"]][["is_guest"]])) !isFALSE(REQ[["SESSION"]][["is_guest"]]),
-      session_id = REQ[["SESSION"]][["session_id"]],
-      project_id = REQ[["SESSION"]][["project_id"]],
+      user_id    = session[["user_id"]],
+      is_guest   = if (!is.null(session[["is_guest"]])) !isFALSE(session[["is_guest"]]),
+      session_id = session[["session_id"]],
+      project_id = session[["project_id"]],
       page       = page,
       step       = n[["step"]],
       param      = n[["param"]],
+      count      = count,
       message    = log_truncate(sub(paste0(" ", model_rules(), "."), "", n[["message"]], fixed = TRUE), 200L) )
+  }
   invisible(NULL)
+}
+
+# How many of one person's refusals in an hour are logged each.
+refused_logged <- 5L
+refused_seen   <- new.env(parent = emptyenv())
+
+#' Count one more refusal of somebody's.
+#' @return How many there have been in the hour since the first.
+#' @noRd
+refused_count <- function (who, now = as.numeric(Sys.time())) {
+  # (Those whose hour is over, now and then, so that the list stays short.)
+  if (length(refused_seen) > 1000L)
+    for (name in ls(refused_seen)) if (now - refused_seen[[name]][["since"]] > 3600) rm(list = name, envir = refused_seen)
+  had <- refused_seen[[who]]
+  if (is.null(had) || now - had[["since"]] > 3600) had <- list(since = now, n = 0L)
+  had[["n"]] <- had[["n"]] + 1L
+  assign(who, had, envir = refused_seen)
+  had[["n"]]
 }
 
 

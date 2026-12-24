@@ -544,8 +544,8 @@ tree_node <- function (row, public = FALSE, editor = FALSE) {
         description  = unbox(row[['description']]),
         
         # `editors` and `meta_colnames` are arrays encoded as JSON in SQL TEXT columns.
-        editors       = fromJSON(row[['editors']]),
-        meta_colnames = fromJSON(row[['meta_colnames']])
+        editors       = json_read(row[['editors']]),
+        meta_colnames = json_read(row[['meta_colnames']])
     ))
     
     

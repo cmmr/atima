@@ -29,7 +29,12 @@
 
 # Limits on what is read at all. The parser and R's own reading of a model
 # take time and memory that grow with these (`a * b * c ...` has 2^n terms).
-model_most <- list(chars = 10000L, nodes = 2000L, depth = 40L, terms = 1000)
+# `columns` and `smooths` are what a page can fit: the columns of the model's
+# matrix, as far as they can be told from the model and the groups of the
+# columns in it, and the coefficients of its smooth terms, which take the
+# square of their number for every sample (`model_size()`): 400 take about 20
+# seconds, and 600 the minute that a job has.
+model_most <- list(chars = 10000L, nodes = 2000L, depth = 40L, terms = 1000, columns = 10000, smooths = 400)
 
 
 # What may stand before the `~`: a word for what is modelled. mieco gives it
@@ -41,8 +46,10 @@ model_left <- c("dm", "dist", "counts", "alpha", "x", "y")
 # position, in R's order, then what more values without a name there may be
 # (`dots`). Each argument has a kind (`model_arg()`):
 #
-#   value    numbers worked out from columns: columns, numbers, + - * / ^
-#            and the functions here that give values
+#   value    numbers worked out from columns: columns, numbers, the
+#            operators between values and the functions here that give values
+#   test     a value, or a comparison of values, or of a column with text
+#            (`Age > 40`, `Site %in% c("gut", "skin")`)
 #   column   one column
 #   terms    terms, as a model has them
 #   flag     TRUE or FALSE
@@ -75,9 +82,10 @@ model_functions <- local({
     Condition = list(args = list(), dots = "terms"),
     # Values.
     log   = one(base = "number"), log2 = one(), log10 = one(), log1p = one(), exp = one(), sqrt = one(), abs = one(),
-    sin   = one(), cos = one(),
+    expm1 = one(), sin = one(), cos = one(), tanh = one(), sign = one(),
+    round = one(digits = count(-10, 15)), floor = one(), ceiling = one(),
     scale = one(center = "flag", scale = "flag"),
-    I     = one(),
+    I     = list(args = list(x = "test")),
     offset = list(args = list(object = "value")),
     cbind = list(args = list(), dots = "value"),
     # Curves.
@@ -86,25 +94,36 @@ model_functions <- local({
     bs    = one(df = count(1, 50), knots = "numbers", degree = count(1, 10), intercept = "flag", Boundary.knots = "numbers"),
     s     = smooth, te = tensor, ti = tensor, t2 = full,
     # Groups.
-    factor     = one(levels = "values", ordered = "flag"),
-    ordered    = one(levels = "values"),
-    as.factor  = one(), as.numeric = one(),
+    factor     = list(args = list(x = "test", levels = "values", labels = "values", ordered = "flag")),
+    ordered    = one(levels = "values", labels = "values"),
+    as.factor  = list(args = list(x = "test")), as.numeric = list(args = list(x = "test")), as.integer = list(args = list(x = "test")),
+    as.character = one(), droplevels = one(),
     relevel    = one(ref = "values"),
     interaction = list(args = list(drop = "flag"), dots = "value", named = TRUE) )
 })
 
-# (`factor()`'s third argument in R is `labels`, which is not one here.)
+# (`factor()`'s fourth argument in R is `exclude`, which is not one here.)
 model_named_only <- list(factor = "ordered")
 
 # Functions of packages that R does not look in by itself are written with
 # their package, as mieco's own models have them; mieco finds mgcv's.
 model_packages <- list(ns = "splines", bs = "splines")
-model_prefixed <- list(ns = "splines", bs = "splines", s = "mgcv", te = "mgcv", ti = "mgcv", t2 = "mgcv")
 
-# The operators between terms, and those between values.
+# The package a function may be given with (`stats::poly()`): its own.
+# `Condition()` is mieco's word and no function.
+model_prefixed <- local({
+  of <- c(list(ns = "splines", bs = "splines", s = "mgcv", te = "mgcv", ti = "mgcv", t2 = "mgcv"),
+          list(poly = "stats", relevel = "stats", offset = "stats"))
+  c(of, stats::setNames(rep(list("base"), length(model_functions) - length(of) - 1L), setdiff(names(model_functions), c(names(of), "Condition"))))
+})
+
+# The operators between terms, those between values, and those of a
+# comparison. (Not `|`: mieco takes one anywhere in a term for a random
+# effect.)
 model_operators <- list(
   terms  = c("+", "-", ":", "*", "/", "^", "%in%"),
-  values = c("+", "-", "*", "/", "^") )
+  values = c("+", "-", "*", "/", "^", "%%", "%/%"),
+  tests  = c("<", ">", "<=", ">=", "==", "!=", "&") )
 
 # The most columns of one `interaction()`: it has a level for every
 # combination.
@@ -128,7 +147,7 @@ model_refuse <- function (..., rules = TRUE, code = rules) {
 #' What a model may have, in a sentence.
 #' @noRd
 model_rules <- function () {
-  paste0("A model can use the project's columns, + - : * / ^ %in%, random effects such as (1 | subject), and these functions: ",
+  paste0("A model can use the project's columns, + - : * / ^ %in%, random effects such as (1 | subject), comparisons inside I() such as I(age > 40), and these functions: ",
          paste0(names(model_functions), "()", collapse = ", "))
 }
 
@@ -145,12 +164,14 @@ model_said <- function (e) {
 #______________________________________________________________________________
 #' A model given as text, as an expression, `~ ...`: parsed and not
 #' evaluated. Text without a `~` is what comes after it; the name of a
-#' column alone is that column, as mieco has it.
+#' column alone is that column, as mieco has it. Text from Windows has its
+#' lines end in two characters, of which R reads one.
 #' @noRd
-model_parse <- function (text, columns = NULL) {
+model_parse <- function (text, columns) {
 
   if (!is_scalar_character(text) || is.na(text)) model_refuse("A model is one line of text, such as ~ treatment + age", rules = FALSE)
-  text <- enc2utf8(text)
+  text <- gsub("\r\n?", "\n", enc2utf8(text), useBytes = TRUE)
+  Encoding(text) <- "UTF-8"
   if (!validUTF8(text) || grepl("[\001-\010\013\014\016-\037\177]", text, perl = TRUE)) model_refuse("The model has characters that are not text", rules = FALSE)
   if (nchar(text) > model_most[["chars"]])
     model_refuse(sprintf("The model is longer than %s characters", format(model_most[["chars"]], big.mark = ",")), rules = FALSE)
@@ -188,11 +209,15 @@ model_name <- function (name) paste(deparse(as.name(name), backtick = TRUE), col
 #' Check an expression made by `model_parse()`, part by part.
 #'
 #' @param x        A call of `~`.
-#' @param columns  The names of the columns a model may use, or `NULL` when
-#'                 they are not known, and then any name passes for one.
+#' @param columns  The names of the columns a model may use, with how many
+#'                 groups each has as the attribute `groups` where that is known
+#'                 (`columns_known()`).
+#' @param known    Are they the columns? `FALSE` is for `model_looked()` alone.
 #' @return The expression, built again from the parts that were checked.
 #' @noRd
-model_checked <- function (x, columns = NULL) {
+model_checked <- function (x, columns, known = TRUE) {
+
+  stopifnot(is.character(columns))
 
   nodes  <- 0L
   is_gap <- function (e) is.symbol(e) && !nzchar(as.character(e))   # `f(, 1)`
@@ -226,9 +251,9 @@ model_checked <- function (x, columns = NULL) {
     enter(depth)
     if (!is.symbol(e) || is_gap(e)) model_refuse("`", model_said(e), "` stands where a model here takes one column")
     name <- as.character(e)
-    if (is.null(columns)) {
-      if (column_unsafe(name)) model_refuse("The name of the column ", model_said(name), " cannot be used in a model: ", column_unsafe_why)
-    } else if (!name %in% columns)
+    # Whatever the list says: this is where a name goes into a model.
+    if (column_unsafe(name)) model_refuse("The name '", model_said(name), "' cannot be used in a model: ", column_unsafe_why, rules = FALSE, code = TRUE)
+    if (known && !name %in% columns)
       model_refuse("The project has no column '", model_said(name), "' to use in a model", model_hint(name, columns), code = FALSE, rules = FALSE)
     as.name(name)
   }
@@ -241,6 +266,13 @@ model_checked <- function (x, columns = NULL) {
     if (sign < 0) call("-", v) else v
   }
   number_of <- function (v) if (is.call(v)) -v[[2]] else v
+
+  # Text, but none that could be taken for a model.
+  word_of <- function (e) {
+    if (!is.character(e) || length(e) != 1 || is.na(e)) return (NULL)
+    if (grepl("~", e, fixed = TRUE)) model_refuse("The text '", model_said(e), "' has a ~ in it, which text in a model cannot have", rules = FALSE, code = TRUE)
+    as.character(e)
+  }
 
   # A constant, or several in `c()`: each made by `one`, which gives `NULL`
   # for what it does not take.
@@ -264,14 +296,15 @@ model_checked <- function (x, columns = NULL) {
       if (is.null(v) || number_of(v) %% 1 != 0 || number_of(v) < spec[["min"]] || number_of(v) > spec[["max"]]) NULL else v
     }
     word  <- function (e) if (is.character(e) && length(e) == 1 && !is.na(e) && e %in% spec[["of"]]) spec[["of"]][[match(e, spec[["of"]])]]
-    text  <- function (e) if (is.character(e) && length(e) == 1 && !is.na(e)) as.character(e) else number(e)
+    text  <- function (e) word_of(e) %||% number(e)
     range <- function () sprintf("a whole number from %s to %s", spec[["min"]], spec[["max"]])
     enter(depth)
     if (is.call(e) && identical(e[[1]], quote(c))) nodes <<- nodes + length(e)
     switch(spec[["kind"]],
       value   = value(e, depth),
+      test    = value(e, depth, tests = TRUE),
       column  = column(e, depth),
-      terms   = terms(e, depth, bars = FALSE)[["e"]],
+      terms   = terms(e, depth, bars = FALSE),
       flag    = if (isTRUE(e)) TRUE else if (isFALSE(e)) FALSE else bad("TRUE or FALSE"),
       number  = number(e) %||% bad("a number"),
       numbers = constants(e, number, TRUE) %||% bad("numbers"),
@@ -311,96 +344,94 @@ model_checked <- function (x, columns = NULL) {
     }
     if (fn == "interaction" && sum(!nzchar(given)) > model_most_interaction)
       model_refuse("`interaction()` takes at most ", model_most_interaction, " columns in a model here", rules = FALSE)
+    if (fn %in% c("te", "ti", "t2", "s") && sum(!nzchar(given)) > 5) model_refuse("`", fn, "()` takes at most 5 columns in a model here", rules = FALSE)
     if (any(nzchar(given))) names(out) <- given
     if (!any(!nzchar(given)) && !any(given %in% c("x", "object"))) model_refuse("`", fn, "()` has no column in it", rules = FALSE)
     fun <- if (is.null(model_packages[[fn]])) as.name(fn) else call("::", as.name(model_packages[[fn]]), as.name(fn))
     as.call(c(list(fun), out))
   }
 
-  # Values, as inside a function: what R works out.
-  value <- function (e, depth) {
+  # Values, as inside a function: what R works out. `tests`, whether it may
+  # be a comparison, or have one in it.
+  value <- function (e, depth, tests = FALSE) {
     enter(depth)
     if (is_gap(e)) model_refuse("The model has an empty place in a function", rules = FALSE)
-    if (is.symbol(e)) return (column(e, depth))
+    if (is.symbol(e)) {
+      # (The number itself: mieco looks for a column of every name.)
+      if (identical(e, quote(pi)) && !"pi" %in% columns) return (pi)
+      return (column(e, depth))
+    }
     if (is.numeric(e)) return (number(e) %||% model_refuse("'", model_said(e), "' is not a number a model can use", rules = FALSE, code = TRUE))
     if (!is.call(e)) model_refuse("'", model_said(e), "' stands where a model here takes a column or a number")
     fn <- head_of(e)
     if (is.null(fn)) refuse_call(e)
     if (!is.null(names(e)) && !fn %in% names(model_functions)) refuse_call(e)
-    if (identical(fn, "(") && length(e) == 2) return (call("(", value(e[[2]], depth + 1L)))
+    if (identical(fn, "(") && length(e) == 2) return (call("(", value(e[[2]], depth + 1L, tests)))
     if (fn %in% model_operators[["values"]]) {
-      if (length(e) == 3) return (call(fn, value(e[[2]], depth + 1L), value(e[[3]], depth + 1L)))
-      if (length(e) == 2 && fn %in% c("+", "-")) return (call(fn, value(e[[2]], depth + 1L)))
+      if (length(e) == 3) return (call(fn, value(e[[2]], depth + 1L, tests), value(e[[3]], depth + 1L, tests)))
+      if (length(e) == 2 && fn %in% c("+", "-")) return (call(fn, value(e[[2]], depth + 1L, tests)))
+    }
+    if (fn %in% c(model_operators[["tests"]], "%in%", "!")) {
+      if (!tests) model_refuse("A comparison, ", model_said(e), ", stands where a model here cannot have one: put it inside I()", rules = FALSE)
+      side <- function (e) word_of(e) %||% value(e, depth + 1L, tests = TRUE)
+      if (fn == "!" && length(e) == 2) return (call("!", value(e[[2]], depth + 1L, tests = TRUE)))
+      if (fn == "%in%" && length(e) == 3) {
+        nodes <<- nodes + length(e[[3]])
+        return (call("%in%", side(e[[2]]), constants(e[[3]], function (e) word_of(e) %||% number(e), TRUE) %||% value(e[[3]], depth + 1L)))
+      }
+      if (fn != "!" && length(e) == 3) return (call(fn, side(e[[2]]), side(e[[3]])))
     }
     if (fn %in% setdiff(names(model_functions), c("Condition", "offset", "s", "te", "ti", "t2"))) return (fcall(e, fn, depth))
     refuse_call(e)
   }
 
-  # Terms: `list(e, n)`, with at most how many terms they are written out.
-  # `bars`, whether a random effect may be among them.
-  many <- function (n) {
-    if (n > model_most[["terms"]]) model_refuse("The model has more than ", format(model_most[["terms"]], big.mark = ","), " terms when it is written out", rules = FALSE, code = TRUE)
-    n
-  }
+  # Terms. `bars`, whether a random effect may be among them.
   terms <- function (e, depth, bars = TRUE) {
     enter(depth)
     if (is_gap(e)) model_refuse("The model has an empty place in a function", rules = FALSE)
-    if (is.symbol(e)) {
-      if (identical(e, quote(.)) && !"." %in% columns) return (list(e = quote(.), n = max(1, length(columns))))
-      return (list(e = column(e, depth), n = 1))
-    }
+    if (is.symbol(e)) return (if (identical(e, quote(.)) && !"." %in% columns) quote(.) else column(e, depth))
     # 1 and 0: with the intercept, and without.
-    if (is.numeric(e) && length(e) == 1 && !is.na(e) && e %in% c(0, 1)) return (list(e = if (e == 1) 1 else 0, n = 0))
+    if (is.numeric(e) && length(e) == 1 && !is.na(e) && e %in% c(0, 1)) return (if (e == 1) 1 else 0)
     if (!is.call(e)) model_refuse("'", model_said(e), "' stands where a model here takes a term: a column, or 1 or 0 for the intercept")
     fn <- head_of(e)
     if (is.null(fn)) refuse_call(e)
-    if (fn %in% names(model_functions)) return (list(e = fcall(e, fn, depth), n = 1))
+    if (fn %in% names(model_functions)) return (fcall(e, fn, depth))
     if (!is.null(names(e))) refuse_call(e)
 
     if (identical(fn, "(") && length(e) == 2) {
-      if (is.call(e[[2]]) && length(e[[2]]) == 3 && is.symbol(e[[2]][[1]]) && as.character(e[[2]][[1]]) %in% c("|", "||")) {
+      if (is_bar(e[[2]])) {
         if (!bars) model_refuse("A random effect, ", model_said(e), ", stands where a model cannot have one")
         enter(depth)
         b <- e[[2]]
-        return (list(e = call("(", call(as.character(b[[1]]), terms(b[[2]], depth + 2L, bars = FALSE)[["e"]], grouping(b[[3]], depth + 2L))), n = 1))
+        return (call("(", call(as.character(b[[1]]), terms(b[[2]], depth + 2L, bars = FALSE), grouping(b[[3]], depth + 2L))))
       }
-      x <- terms(e[[2]], depth + 1L, bars)
-      return (list(e = call("(", x[["e"]]), n = x[["n"]]))
+      return (call("(", terms(e[[2]], depth + 1L, bars)))
     }
     if (fn %in% c("|", "||")) model_refuse("A random effect is written in brackets, such as (1 | subject), and not as ", model_said(e), rules = FALSE)
+    if (fn %in% c(model_operators[["tests"]], "!") || (fn == "%in%" && length(e) == 3 && (is.character(e[[3]]) || (is.call(e[[3]]) && identical(e[[3]][[1]], quote(c))))))
+      model_refuse("A comparison, ", model_said(e), ", is a term only inside I()", rules = FALSE)
 
     if (fn == "^" && length(e) == 3) {
-      a <- terms(e[[2]], depth + 1L, bars = FALSE)
       p <- e[[3]]
       if (!is.numeric(p) || length(p) != 1 || !p %in% 1:10) model_refuse("Terms are raised to a whole number from 1 to 10, and not to ", model_said(p), rules = FALSE, code = is.language(p))
-      m <- a[["n"]]
-      return (list(e = call("^", a[["e"]], as.numeric(p)), n = many(sum(choose(m, seq_len(min(max(m, 1), p)))))))
+      return (call("^", terms(e[[2]], depth + 1L, bars = FALSE), as.numeric(p)))
     }
-    if (fn %in% c("+", "-") && length(e) == 2) {
-      a <- terms(e[[2]], depth + 1L, bars)
-      return (list(e = call(fn, a[["e"]]), n = a[["n"]]))
-    }
+    if (fn %in% c("+", "-") && length(e) == 2) return (call(fn, terms(e[[2]], depth + 1L, bars)))
     # A sum, however long, is read from its right end, not one inside the other.
     if (fn %in% c("+", "-") && length(e) == 3) {
       parts <- list()
       while (is.call(e) && length(e) == 3 && is.null(names(e)) && (identical(e[[1]], quote(`+`)) || identical(e[[1]], quote(`-`)))) {
         parts[[length(parts) + 1L]] <- list(op = as.character(e[[1]]), e = e[[3]])
         e <- e[[2]]
-        if (length(parts) > model_most[["terms"]]) many(length(parts))
+        if (length(parts) > model_most[["nodes"]]) model_refuse("The model has too many parts", rules = FALSE, code = TRUE)
       }
       out <- terms(e, depth + 1L, bars)
-      for (p in rev(parts)) {
-        b   <- terms(p[["e"]], depth + 1L, bars)
-        out <- list(e = call(p[["op"]], out[["e"]], b[["e"]]), n = many(out[["n"]] + if (p[["op"]] == "+") b[["n"]] else 0))
-      }
+      for (p in rev(parts)) out <- call(p[["op"]], out, terms(p[["e"]], depth + 1L, bars))
       return (out)
     }
     if (fn %in% model_operators[["terms"]] && fn != "^" && length(e) == 3) {
-      a <- terms(e[[2]], depth + 1L, bars = FALSE)
-      b <- terms(e[[3]], depth + 1L, bars = FALSE)
       if (is.numeric(e[[2]]) || is.numeric(e[[3]])) model_refuse("A number cannot be part of a term: ", model_said(e), ". Inside I() it can", rules = FALSE)
-      n <- if (fn %in% c(":", "%in%")) a[["n"]] * b[["n"]] else a[["n"]] + b[["n"]] + a[["n"]] * b[["n"]]
-      return (list(e = call(fn, a[["e"]], b[["e"]]), n = many(n)))
+      return (call(fn, terms(e[[2]], depth + 1L, bars = FALSE), terms(e[[3]], depth + 1L, bars = FALSE)))
     }
     refuse_call(e)
   }
@@ -414,12 +445,130 @@ model_checked <- function (x, columns = NULL) {
   }
 
   if (!is.call(x) || !identical(x[[1]], quote(`~`)) || !length(x) %in% 2:3 || !is.null(names(x))) model_refuse("This is not a model", rules = FALSE, code = TRUE)
-  right <- terms(x[[length(x)]], 1L)[["e"]]
+  right <- terms(x[[length(x)]], 1L)
+  model_size_checked(right, columns)
   if (length(x) == 2) return (call("~", right))
   left <- if (is.symbol(x[[2]])) as.character(x[[2]]) else ""
   if (!left %in% model_left)
     model_refuse("Leave out what comes before the ~ in the model (", model_said(x[[2]]), "): what is modelled is chosen by the page", rules = FALSE, code = !is.symbol(x[[2]]))
   call("~", as.name(left), right)
+}
+
+
+# Is an expression what is in the brackets of a random effect?
+is_bar <- function (e) is.call(e) && length(e) == 3 && is.symbol(e[[1]]) && as.character(e[[1]]) %in% c("|", "||")
+
+
+#______________________________________________________________________________
+#' How large a checked model is: `terms`, how many terms it is when it is
+#' written out; `columns`, how many columns its matrix has; and `smooths`, how
+#' many of those are the coefficients of smooth terms. At most, as far as the
+#' model says it and the columns' numbers of groups are known: what costs a
+#' machine its memory is in the model (`te(a, b, c, k = 200)` is 8 million), so
+#' it is told before the data are read.
+#' @param e        The right side of a checked model.
+#' @param columns  As `model_checked()` takes them.
+#' @noRd
+model_size <- function (e, columns) {
+
+  groups  <- attr(columns, "groups") %||% list()
+  groups_of <- function (name) { n <- groups[[name]]; if (length(n) == 1 && !is.na(n)) max(1, n) else 1 }
+  all_of  <- function (e) prod(vapply(all.vars(e), groups_of, 1))
+  smooths <- 0
+
+  # One call of a function: its columns.
+  of_call <- function (e) {
+    fn     <- if (is.symbol(e[[1]])) as.character(e[[1]]) else as.character(e[[1]][[3]])
+    args   <- as.list(e)[-1]
+    given  <- names(args) %||% rep("", length(args))
+    named  <- names(model_functions[[fn]][["args"]])
+    if (!isTRUE(model_functions[[fn]][["named"]])) {
+      free <- utils::head(which(!nzchar(given)), length(setdiff(named, given)))
+      given[free] <- setdiff(named, given)[seq_along(free)]
+    }
+    arg    <- function (name) args[[match(name, given)]]
+    has    <- function (name) name %in% given
+    each   <- function (e) if (is.call(e) && identical(e[[1]], quote(c))) vapply(as.list(e)[-1], number, 1) else number(e)
+    number <- function (e) as.numeric(if (is.call(e)) -e[[2]] else e)
+    if (fn == "poly") return (if (has("degree")) number(arg("degree")) else 1)
+    if (fn %in% c("ns", "bs")) {
+      if (has("df")) return (number(arg("df")))
+      return ((if (has("knots")) length(each(arg("knots"))) else 0) + if (fn == "ns") 2 else 1 + if (has("degree")) number(arg("degree")) else 3)
+    }
+    if (fn %in% c("factor", "ordered", "as.factor", "as.character", "droplevels", "relevel", "interaction")) return (all_of(e))
+    if (fn == "cbind") return (length(args))
+    if (!fn %in% c("s", "te", "ti", "t2")) return (1)
+
+    # A smooth: of its variables, those that are groups have a curve each.
+    vars <- args[!given %in% named]
+    d    <- length(vars)
+    by   <- if (has("by")) groups_of(as.character(arg("by"))) else 1
+    k    <- if (has("k")) each(arg("k")) else -1
+    bs   <- if (has("bs")) unlist(lapply(as.list(arg("bs")), function (b) if (is.character(b)) b)) else "tp"
+    size <- if (fn == "s") {
+      n <- prod(vapply(vars, all_of, 1))
+      if ("re" %in% bs) n else n * if (k[[1]] > 0) k[[1]] else c(10, 30, 110, 110, 110)[[min(d, 5)]]
+    } else {
+      dims <- if (has("d")) each(arg("d")) else rep(1, d)
+      k    <- rep_len(k, length(dims))
+      prod(ifelse(k > 0, k, 5^dims)) * prod(vapply(vars, all_of, 1))
+    }
+    # (A random effect is one number a group, and cheap.)
+    if (!(fn == "s" && "re" %in% bs)) smooths <<- smooths + size * by
+    size * by
+  }
+
+  # c(terms, columns)
+  walk <- function (e) {
+    if (is.numeric(e)) return (c(0, 0))
+    if (is.symbol(e)) {
+      if (identical(e, quote(.)) && !"." %in% columns) return (c(max(1, length(columns)), sum(1, vapply(columns, groups_of, 1))))
+      return (c(1, groups_of(as.character(e))))
+    }
+    op <- if (is.symbol(e[[1]])) as.character(e[[1]]) else ""
+    if (op == "Condition") return (Reduce(`+`, lapply(as.list(e)[-1], walk)))
+    if (op == "(" && is_bar(e[[2]])) return (c(1, (1 + walk(e[[2]][[2]])[[2]]) * all_of(e[[2]][[3]])))
+    if (op == "(") return (walk(e[[2]]))
+    if (!op %in% model_operators[["terms"]]) return (c(1, of_call(e)))
+    if (op %in% c("+", "-") && length(e) == 2) return (walk(e[[2]]))
+    if (op %in% c("+", "-")) {
+      out <- c(0, 0)
+      while (is.call(e) && length(e) == 3 && (identical(e[[1]], quote(`+`)) || identical(e[[1]], quote(`-`)))) {
+        if (identical(e[[1]], quote(`+`))) out <- out + walk(e[[3]])
+        e <- e[[2]]
+      }
+      return (out + walk(e))
+    }
+    a <- walk(e[[2]])
+    if (op == "^") {
+      # Every combination of up to so many of the terms.
+      m <- max(1, a[[1]])
+      i <- seq_len(min(m, e[[3]]))
+      return (c(sum(choose(m, i)), sum(choose(m, i) * (max(1, a[[2]]) / m)^i)))
+    }
+    b <- walk(e[[3]])
+    if (op %in% c(":", "%in%")) a * b else a + b + a * b
+  }
+
+  out <- walk(e)
+  list(terms = out[[1]], columns = out[[2]], smooths = smooths)
+}
+
+
+#' Refuse a model that is larger than a page can fit (`model_most`).
+#' @noRd
+model_size_checked <- function (e, columns) {
+  size <- model_size(e, columns)
+  big  <- function (n) if (n < 1e15) format(ceiling(n), big.mark = ",", scientific = FALSE) else "far"
+  over <- function (what) size[[what]] > model_most[[what]]
+  if (over("terms")) model_refuse("The model has more than ", big(model_most[["terms"]]), " terms when it is written out", rules = FALSE, code = TRUE)
+  if (over("smooths")) model_refuse(
+    "The smooth terms of the model have up to ", big(size[["smooths"]]), " coefficients, more than the ", big(model_most[["smooths"]]),
+    " that can be fitted here: lower k, or smooth fewer variables together", rules = FALSE )
+  if (over("columns")) model_refuse(
+    "The model has up to ", big(size[["columns"]]), " columns when it is written out, more than the ", big(model_most[["columns"]]),
+    " that can be fitted here: use fewer interactions, or columns of fewer groups", rules = FALSE )
+  invisible(NULL)
 }
 
 
@@ -445,8 +594,18 @@ model_written <- function (x, like = NULL) {
 #' A model given as text, checked, as text for mieco.
 #' @param columns  As `model_checked()` takes them.
 #' @noRd
-model_text <- function (text, columns = NULL) {
+model_text <- function (text, columns) {
   model_written(model_checked(model_parse(text, columns), columns), like = text)
+}
+
+
+#' Look at a model when the project's columns are not known, for what no
+#' project could use (`request_refused()`). Any name passes for a column, so
+#' there is no model in the answer for anybody to use: `NULL`, or the refusal.
+#' @noRd
+model_looked <- function (text) {
+  model_checked(model_parse(text, character(0)), character(0), known = FALSE)
+  invisible(NULL)
 }
 
 
@@ -454,12 +613,30 @@ model_text <- function (text, columns = NULL) {
 #' Is a column's name one that no analysis can be given? mieco writes models
 #' and reads arguments as text, and takes text with a `~` for a model and a
 #' backtick for the end of a name. A column whose name has one of them, or
-#' a backslash, is left out of the analyses, as one to ignore is
+#' a backslash, or is not itself when it is written in backticks and read
+#' again, is left out of the analyses, as one to ignore is
 #' (`state_effective()`, `columns_kept()`): it can be renamed.
 #' @noRd
 column_unsafe <- function (name) {
   name <- as.character(name)
-  is.na(name) | !validUTF8(name) | grepl("[`\\\\~]", name, useBytes = TRUE)
+  bad  <- is.na(name) | !nzchar(name) | !validUTF8(name) | grepl("[`\\\\~]", name, useBytes = TRUE)
+  for (i in which(!bad & !grepl("^[A-Za-z][A-Za-z0-9._ ]*$", name)))
+    bad[[i]] <- !identical(tryCatch(str2lang(paste0("`", name[[i]], "`")), error = function (e) NULL), as.name(name[[i]]))
+  bad
+}
+
+
+#' The columns of a table of metadata as a model's check takes them: their
+#' names, with how many groups each has.
+#' @param metadata  A data frame, or the `columns` that `mieco_data()` and
+#'                  `check_data()` give.
+#' @noRd
+columns_known <- function (metadata) {
+  n <- lapply(metadata, function (x) {
+    lev <- if (is.list(x)) x[["levels"]] else if (is.factor(x)) levels(x) else if (is.character(x)) unique(x)
+    max(1L, length(lev))
+  })
+  structure(as.character(names(metadata)), groups = stats::setNames(n, names(metadata)))
 }
 
 column_unsafe_why <- "a column whose name has a backtick (`), a backslash (\\) or a ~ cannot be used in an analysis; rename it in the metadata table and upload that again"

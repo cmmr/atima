@@ -346,7 +346,7 @@ mcp_message <- function (body) {
   Encoding(text) <- "UTF-8"
 
   msg <- tryCatch(
-    expr  = fromJSON(text, simplifyVector = FALSE),
+    expr  = json_read(text, vectors = FALSE),
     error = function (e) mcp_stop(-32700L, "Parse error: the request body is not JSON.") )
 
   is_object <- function (x) is.list(x) && (length(x) == 0 || !is.null(names(x)))
@@ -378,7 +378,7 @@ mcp_message <- function (body) {
 
   arguments <- NULL
   if (!is.null(params[['arguments']]))
-    arguments <- fromJSON(text)[['params']][['arguments']]
+    arguments <- json_read(text)[['params']][['arguments']]
 
   list(id = id, method = method, params = params, arguments = arguments)
 }

@@ -448,7 +448,7 @@ report_merge <- function (DB, draft_id, project_id) {
 #' @noRd
 draft_base <- function (DB, draft_id) {
   base <- tryCatch(
-    fromJSON(db_query(DB, "SELECT copied FROM drafts WHERE draft_id = ?", "RBase1", list(draft_id)) %||% "{}", simplifyVector = FALSE),
+    json_read(db_query(DB, "SELECT copied FROM drafts WHERE draft_id = ?", "RBase1", list(draft_id)) %||% "{}", vectors = FALSE),
     error = function (e) list() )
   if (!is.list(base)) base <- list()
   base[['bf_id']] <- unlist(base[['bf_id']])

@@ -237,19 +237,21 @@ dt_page <- function (
   length <- as.integer(length)
 
   # Filter by global search term
-  if (!identical(search[['value']], "")) {
-    pattern <- tolower(head(as.character(search[['value']]), 1))
+  term <- if (is.list(search)) search[['value']]
+  if (!is_scalar_character(term) || is.na(term)) stop_user("Argument 'search' must have the text to look for as its 'value'.")
+  if (nzchar(term)) {
+    pattern <- tolower(term)
     rows    <- rows[apply(tolower(text), 1L, function (row) {
       any(grepl(pattern, row, fixed = TRUE)) })]
   }
   recordsFiltered <- length(rows)
 
-  # Sort by the `order` arguments: one row per sort column. Applied last
+  # Sort by the `order` arguments: one list per sort column. Applied last
   # to first, each keeping ties as they were, so the first decides.
-  order <- as.data.frame(order, stringsAsFactors = FALSE)
-  for (i in rev(seq_len(nrow(order)))) {
-    column     <- head(as.integer(order[i,'column']), 1) + 1
-    decreasing <- identical(order[i,'dir'], "desc")
+  if (is.list(order) && !is.null(names(order))) order <- list(order)
+  for (by in rev(order)) {
+    column     <- if (is.list(by) && is_scalar_integerish(by[['column']])) as.integer(by[['column']]) + 1L else NA
+    decreasing <- is.list(by) && identical(by[['dir']], "desc")
     if (is.na(column) || column < 1 || column > ncol(text))
       stop_user("There is no column ", column, " to sort by.")
     values <- if (is.matrix(df)) df[rows, column] else df[[column]][rows]

@@ -143,7 +143,7 @@ report_changed_notes <- function (REQ, rows) {
 #' A kept request, as it was sent.
 #' @noRd
 report_request <- function (json) {
-  tryCatch(jsonlite::fromJSON(json, simplifyVector = FALSE), error = function (e) list())
+  tryCatch(json_read(json, vectors = FALSE), error = function (e) list())
 }
 
 
@@ -327,10 +327,10 @@ report_job <- function (REQ, what, tried, finish) {
       # What the worker needs to say whether the data changed since.
       made_from = r$made_from, kept_utc = format(r$kept_utc, "%Y-%m-%d %H:%M:%S", tz = "UTC"),
       item_id = r$item_id, page = r$page, label = page_label(r$page), caption = r$caption, note = r$note,
-      summary = r$summary, request = jsonlite::fromJSON(r$request, simplifyVector = FALSE),
+      summary = r$summary, request = json_read(r$request, vectors = FALSE),
       workflow = workflow_label(r$workflow, r$workflow_step) %||% "",
       workflow_title = workflow_label(r$workflow) %||% "",
-      image   = jsonlite::fromJSON(r$image, simplifyVector = TRUE), state = r$state )
+      image   = json_read(r$image), state = r$state )
   })
 
   visits <- if (isTRUE(tried)) {

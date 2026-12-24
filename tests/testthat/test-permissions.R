@@ -209,7 +209,7 @@ test_that("a person is found by the words of their name, in any order", {
     fake_request("POST", "/api/sharing/user_search", list(query = "Smith, Daniel Patrick"), add_test_session(DB, me, pid)),
     test_app(REQ) )
   expect_identical(resp$status, 200L)
-  expect_identical(fromJSON(resp$body)$users$full_name[[1]], "Daniel Patrick Smith")
+  expect_identical(jsonlite::fromJSON(resp$body)$users$full_name[[1]], "Daniel Patrick Smith")
 })
 
 

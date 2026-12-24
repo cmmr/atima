@@ -195,7 +195,7 @@ search_schemas <- function () {
   summary <- biom_summary(rbiom::hmp50)
   state   <- state_effective(list(), summary[['detected']])
   out <- lapply(stats::setNames(nm = built_pages()), function (id) tryCatch(
-    expr  = fromJSON(as.character(toJSON(page_schema_json(page_schema(id, summary, state)), auto_unbox = TRUE, null = "null")), simplifyVector = FALSE),
+    expr  = json_read(as.character(toJSON(page_schema_json(page_schema(id, summary, state)), auto_unbox = TRUE, null = "null")), vectors = FALSE),
     error = function (e) NULL ))
   Filter(Negate(is.null), out)
 }

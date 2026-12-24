@@ -28,7 +28,9 @@ safe_filename <- function (title, fallback = "atima") {
   x <- tolower(gsub("[^A-Za-z0-9]+", "-", x %||% ""))
   x <- gsub("^-+|-+$", "", substr(x, 1, 60))
   x <- gsub("-+$", "", x)
-  if (is.na(x) || !nzchar(x)) safe_filename(fallback, "atima") else x
+  if (is.na(x) || !nzchar(x)) return (safe_filename(fallback, "atima"))
+  # (The names Windows keeps for devices, whatever comes after a dot.)
+  if (grepl("^(con|prn|aux|nul|com[0-9]|lpt[0-9])$", x)) paste0("atima-", x) else x
 }
 
 

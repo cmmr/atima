@@ -592,7 +592,8 @@ can include values from the failed request. Other events worth knowing:
 | `mail_sent`, `mail_failed` | The mail server took a message, or refused it. At level `error`, it was given up after three tries. |
 | `job_timeout` | A job passed the time limit and was stopped. |
 | `worker_killed`, `worker_lost` | A worker process had to be ended, or died; a new one took its place. |
-| `model_refused` | Someone asked for an analysis with something in it that R would have run as code (see [Security](#security)). It has the user's id (`user_id`; `is_guest` for a visitor who has not signed in), the page, the control and what was refused. One of these may be a slip or a curious app; many from one person are somebody trying. |
+| `model_refused` | Someone asked for an analysis with something in it that R would have run as code (see [Security](#security)). It has the user's id (`user_id`; `is_guest` for a visitor who has not signed in), the page, the control and what was refused. One of these may be a slip or a curious app; many from one person are somebody trying. The first five of a person's in an hour are logged, then every hundredth; `count` says how many there have been. |
+| `worker_tree_failed`, `worker_tree_unsupported` | A process that a job had started could not be ended, or this system does not let atima find the workers' processes (see [Security](#security)). |
 | `cleanup` | Old sessions, guests, drafts or files were deleted. |
 | `usage_failed` | An action could not be added to the record of use, or the record could not be counted. The request itself was not affected. |
 | `browser_error` | The page in someone's browser failed in its own code (see Errors below). |
@@ -953,10 +954,15 @@ starts no worker. The log has it as `model_refused`.
 ### What a worker is given
 
 Analyses run in worker processes. Each is started with only the environment
-variables that R and its libraries need: the server's settings, the mail
-password among them, are not passed on. Whatever a job started is ended with
-it: when it finishes, when it is stopped or runs out of time, and when the
-server is shut down. (If the server's own process is killed outright, its
+variables that R and its libraries need, by name: the server's settings, the
+mail password among them, are not passed on. (Nor is `LD_PRELOAD`: a memory
+allocator set that way is used by the server's process only.) Whatever a job
+started is ended with it: when it finishes, when it is stopped or runs out of
+time, and when the server is shut down. On Linux such a process is found by a
+mark in its environment, by its session and by its parents; one that has
+changed all three (`env -i setsid ...`, its parent gone) is not found, and on
+macOS one that has cleared its environment and lost its parent. The server
+ends only processes that it started itself. (If the server's own process is killed outright, its
 workers end too, but something a job had started can stay behind; in a
 container it ends with the container, and under systemd with the service.)
 
@@ -980,6 +986,11 @@ None of the following is enforced by atima or by the files in `deploy/`.
 They are for an administrator who wants a second wall, and each needs work
 and testing of its own.
 
+- **A cgroup or a container for each worker.** This is the real answer to a
+  process that hides from the server: whatever is in the cgroup, or in the
+  container's own process namespace, is ended with it, and its memory and
+  processes can be limited one by one. In one container, `pids_limit` and
+  `mem_limit` hold for all of it together.
 - **Another user for the workers.** Workers as a user of their own, who
   cannot read the database or the server's `/proc` entries, would be the
   largest gain. atima cannot do it today: a process without privileges

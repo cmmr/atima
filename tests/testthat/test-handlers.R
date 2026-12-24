@@ -26,6 +26,7 @@ test_that("the main process never loads a BIOM file, or calls rbiom or mieco to 
 
   in_worker <- FALSE
   real_run  <- worker_run
+  real_call <- mieco_call
   forbidden <- function (pkg, name) function (...) {
     if (!in_worker) stop("the main process called ", pkg, "::", name, "()")
     get(name, envir = asNamespace(pkg))(...)
@@ -39,7 +40,7 @@ test_that("the main process never loads a BIOM file, or calls rbiom or mieco to 
     write_tree   = forbidden("rbiom", "write_tree"),
     write_mothur = forbidden("rbiom", "write_mothur"),
     write_qiime2 = forbidden("rbiom", "write_qiime2"),
-    count_rollup = forbidden("mieco", "count_rollup"),
+    mieco_call   = function (fn, ...) { if (!in_worker) stop("the main process called mieco::", fn, "()"); real_call(fn, ...) },
     methods_text = forbidden("mieco", "methods_text") )
 
   expect_identical(s$post("/api/project/state", list(state = list(confirmed = TRUE, preparation = list(rank = "Phylum"))))$status, 200L)
