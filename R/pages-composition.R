@@ -10,11 +10,11 @@ pages_composition <- function () list(
 
   # Stacked bars of each sample's composition, drawn by mieco's plot
   # function from the prepared table itself (a drawing step). The table is
-  # what was drawn: each segment's proportion in each sample.
+  # what was drawn: a row for each sample and segment, with its proportion.
   `stacked-bars` = page(
     area   = "composition",
     label  = "Stacked bars",
-    chain  = list(bars = step("plot_composition", table = "proportions")),
+    chain  = list(bars = step("plot_composition", table = "table")),
     result = "bars",
     wired  = list(groups = role("group")),
     aspect = 1.6 ),

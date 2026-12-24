@@ -246,9 +246,9 @@ test_that("run_page returns the figure, bounded tables, the Methods and the R co
   expect_gt(matrix$n_rows, mcp_table_rows)
   expect_length(matrix$rows, mcp_table_rows)
   expect_match(matrix$note, "download_page")
-  # (Distances are one row per pair; a table of the samples' proportions is
-  # wide.)
-  wide <- mcp$call("run_page", list(project = "hmp50", page = "stacked-bars", request = json_empty()))$structuredContent$tables[[1]]
+  # (Distances are one row per pair; a heat map's table, with a column for each
+  # sample, is wide.)
+  wide <- mcp$call("run_page", list(project = "hmp50", page = "heat-map", request = json_empty()))$structuredContent$tables[[1]]
   expect_length(wide$columns, mcp_table_cols)
   expect_length(wide$rows[[1]], mcp_table_cols)
   expect_gt(wide$n_columns, mcp_table_cols)

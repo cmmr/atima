@@ -865,7 +865,13 @@ test_that("Test: radEmu tests the groups, by subject, with the covariates adjust
   expect_match(body$code, "score_tests = \"Arm\"", fixed = TRUE)
   rows <- r5_rows(body$tables[[1]])
   expect_true("constraint_param" %in% rows$parameter)
-  need <- r5_run(op, "sensitivity", list(steps = list(sensitivity = list(test = "rademu")), plot = list(type = "curve", args = list(covariate = "Age"))))$needs[[1]]
-  expect_identical(need$param, "covariate")
-  expect_match(need$message, "'Age' was adjusted for and not tested", fixed = TRUE)
+  # Of a covariate that was adjusted for and not tested: no heat map of its
+  # decisions, which mieco refuses and the page words; curves of its estimates.
+  of   <- function (type) r5_run(op, "sensitivity", list(steps = list(sensitivity = list(test = "rademu")), plot = list(type = type, args = list(covariate = "Age"))))
+  need <- of("heatmap")$needs[[1]]
+  expect_identical(need[c("step", "param")], list(step = "plot", param = "covariate"))
+  expect_match(need$message, "\"Age\" was not tested, so no run has a decision to show", fixed = TRUE)
+  expect_match(need$message, "To test it, choose its column under Groups, turn off Score tests, or give the model under Model", fixed = TRUE)
+  expect_no_match(need$message, "da_sensitivity|score_tests")
+  expect_null(of("curve")$needs)
 })

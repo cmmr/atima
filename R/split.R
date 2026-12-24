@@ -261,6 +261,31 @@ split_ruled <- function (split, resolved) {
 }
 
 
+#' The levels of the page's split that will have no result, though others
+#' will, before anything runs: mieco's notes on the steps' calls (too few
+#' samples for the method, or one group in the level), as far as the summary
+#' of the data says.
+#' @param steps  From `step_call()`, by name: those that run.
+#' @return A list of `list(boxes, main, levels)`: the boxes of the steps it is
+#'         of, whether the page's own result is one, and each level,
+#'         `list(name, why)`. Steps that say the same are one.
+#' @noRd
+split_notes <- function (def, steps) {
+  out <- list()
+  for (name in names(steps)) for (n in steps[[name]][['resolved']][['notes']]) {
+    if (!identical(n[['arg']], "split") || length(n[['levels']]) == 0) next
+    levels <- lapply(names(n[['levels']]), function (l) list(name = l, why = as.character(n[['levels']][[l]])))
+    box    <- step_box_title(name, def[['chain']][[name]])
+    main   <- identical(name, def[['result']])
+    same   <- which(vapply(out, function (o) identical(o[['levels']], levels), logical(1)))
+    if (length(same) == 0) { out[[length(out) + 1L]] <- list(boxes = box, main = main, levels = levels); next }
+    out[[same]][['boxes']] <- c(out[[same]][['boxes']], box)
+    out[[same]][['main']]  <- out[[same]][['main']] || main
+  }
+  out
+}
+
+
 #' The steps whose p-values are adjusted within each level whatever is asked
 #' (`split_ruled()`): `list(boxes, every, why)`, what their boxes are called,
 #' whether every step with p-values to adjust is one, and mieco's reasons;
@@ -430,9 +455,15 @@ plot_type_label <- function (type, kind = NULL) {
 }
 
 
-#' Needs without repeats: two steps can say the same of the split.
+#' Needs without repeats: two steps can say the same of the split, one beside
+#' the page's own with its box named (`need_entry()`), which says nothing more.
 #' @noRd
-needs_once <- function (needs) needs[!duplicated(lapply(needs, function (n) n[c("step", "param", "message")]))]
+needs_once <- function (needs) {
+  needs <- needs[!duplicated(lapply(needs, function (n) n[c("step", "param", "message")]))]
+  said  <- vapply(needs, `[[`, "", "message")
+  more  <- vapply(seq_along(needs), function (i) identical(needs[[i]][['step']], split_box[['step']]) && any(startsWith(said[[i]], said[-i])), logical(1))
+  needs[!more]
+}
 
 
 #______________________________________________________________________________
@@ -623,9 +654,10 @@ split_titled <- function (title, sp) {
 
 
 #' What a drawing step's plot returned when it was split, its tables as a split
-#' result's are: a row for each sample, its level first (mieco's have a
-#' column for each sample, and do not say its level). Of one level, its
-#' samples alone.
+#' result's are: a row for each sample, its level first, of a matrix with a
+#' column for each sample, which does not say its level (`plot_abundance()`'s
+#' `values`). A data frame is mieco's own table, the level first already
+#' (`plot_composition()`'s `table`). Of one level, its samples alone.
 #' @param level  The one level drawn, or `NULL`.
 #' @param parts  The parts of the value that are tables (`step(table)`).
 #' @noRd
@@ -635,6 +667,11 @@ split_drawn <- function (value, level, parts) {
   of <- info[['samples']]
   for (part in as.character(parts)) {
     m <- value[[part]]
+    if (is.data.frame(m) && !is.null(level)) {
+      m <- m[as.character(m[[1]]) %in% level, , drop = FALSE]
+      rownames(m)   <- NULL
+      value[[part]] <- m
+    }
     if (!is.matrix(m) || is.null(colnames(m)) || !all(colnames(m) %in% names(of))) next
     lev  <- factor(as.character(of[colnames(m)]), levels = as.character(info[['levels']][[1]]))
     keep <- !is.na(lev) & (is.null(level) | as.character(lev) %in% level)
@@ -774,7 +811,7 @@ split_image <- function (image, plot, x, s, known, draws = FALSE) {
     info <- list(levels = data.frame(level = seq_len(if (k > 0) k else of[['n_distinct']] %||% 0)))
   }
   shows <- unname(s[['split']][['plots']][plot[['type']]])
-  if (split_one_figure(plot, s, known)) shows <- "combined"
+  if (split_one_figure(plot, s)) shows <- "combined"
   if (is.null(info) || length(shows) == 0 || is.na(shows)) return (image)
   shared <- plot[['args']][['shared_axes']] %||% (if (!draws) mieco_entry(plot[['fn']])[['kinds']][[plot[['kind']]]][['split']][['shared_axes']])
   split_grow(image, shows, split_count(plot, info, shows, x), identical(shared, "both"))
@@ -809,22 +846,12 @@ split_grow <- function (image, shows, n, shared = TRUE) {
 #' Is a figure of panels one figure all the same, with the levels in it, as
 #' its panels would have one bar each? mieco's conditions on the call say when
 #' (`one_figure`), unless the user chose which axes the panels share.
-#'
-#' Those of the kinds in `split_one_group` leave out one case: groups of
-#' which every level has one (the diets of a study split by its cages) are
-#' one bar each too, which only the data can say.
-#' @param known  From `prepared_data()`, for the case above.
 #' @noRd
-split_one_figure <- function (plot, s, known = NULL) {
+split_one_figure <- function (plot, s) {
   when <- if (!is.null(plot[['kind']])) mieco_entry(plot[['fn']])[['kinds']][[plot[['kind']]]][['split']][['one_figure']]
   if (is.null(when) || !is.null(plot[['args']][['shared_axes']])) return (FALSE)
-  if (all(vapply(when, split_condition, logical(1), args = s[['args']]))) return (TRUE)
-  groups <- s[['args']][['groups']]
-  plot[['kind']] %in% split_one_group && is_scalar_character(groups) &&
-    groups %in% known[['columns']][[s[['split']][['by']]]][['constant']]
+  all(vapply(when, split_condition, logical(1), args = s[['args']]))
 }
-
-split_one_group <- c("assembly", "icamp")
 
 
 # Does one of mieco's conditions on an argument hold for a call? Of the kinds

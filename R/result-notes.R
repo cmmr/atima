@@ -14,9 +14,36 @@
 #' @noRd
 result_notes <- function (x, metadata = NULL, args = list()) {
   method <- as.character(attr(x, "method", exact = TRUE) %||% "")[1]
+  if (length(left <- columns_left_out(x)) > 0) return (left_out_note(left))
   if (identical(method, "dca")) return (gradient_note(attr(x, "axis_lengths", exact = TRUE), args[['n_rescales']]))
   if ("source" %in% as.character(unlist(attr(x, ".mieco", exact = TRUE)[['kind']]))) return (sources_note(x, metadata, args))
   character(0)
+}
+
+
+#' The columns that a result left out of those its function takes by itself
+#' (mieco's `left_out`: names, and columns of one value), and why, by column.
+#' Of a split result, what its levels left out: not the column it is split by,
+#' and with how many of the levels where not all did.
+#' @noRd
+columns_left_out <- function (x) {
+  info <- split_info_of(x)
+  if (is.null(info)) return (attr(x, "left_out", exact = TRUE))
+  fits <- Filter(function (f) inherits(f, "mieco"), attr(x, "fits", exact = TRUE))
+  each <- lapply(fits, attr, "left_out", exact = TRUE)
+  cols <- setdiff(unique(unlist(lapply(each, names))), info[['by']])
+  vapply(stats::setNames(nm = cols), FUN.VALUE = "", function (col) {
+    why <- unlist(lapply(unname(each), function (e) if (col %in% names(e)) e[[col]]))
+    paste0(paste(unique(why), collapse = " or "), if (length(why) < length(fits)) sprintf(", in %d of %d levels", length(why), length(fits)))
+  })
+}
+
+#' `columns_left_out()` in a sentence.
+#' @noRd
+left_out_note <- function (left) {
+  by  <- split(names(left), factor(left, unique(left)))
+  few <- function (n) if (length(n) > 5) c(n[1:4], sprintf("%d more", length(n) - 4L)) else n
+  sprintf("Left out: %s.", paste(vapply(names(by), function (why) sprintf("%s (%s)", words_and(few(by[[why]])), why), ""), collapse = "; "))
 }
 
 
@@ -109,9 +136,6 @@ plots_need <- function (step, args, metadata) {
 #' @noRd
 plots_words <- function (msg, step, fns) {
   if (!grepl("must (be|test what is) the same in all the samples of each of ", msg)) return (msg)
-  # (When the rule holds is in the sentence already, and it is of calls that
-  # are not split, which the page's box says.)
-  msg <- sub(" when [^:]* is given( and [^:]* is not given)?: ", ": ", msg)
   if ("plots" %in% names(step[['fixed']]))
     return (paste0(msg, ". The test exchanges whole subjects, so choose a variable of theirs, such as their treatment"))
   labels <- step_labels(step, fns)

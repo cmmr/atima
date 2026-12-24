@@ -136,7 +136,7 @@ export function show(container, id, settings = null, embed = null) {
   const warnings  = h('div.page-warnings', { hidden: true, role: 'status' });
   // By "step/argument", the value mieco chose in the last run, and the
   // request that run was of: a value is shown only for those very settings.
-  let autoChosen  = {}, autoKey = null;
+  let autoChosen  = {}, autoKey = null, resultLeft = {};
   // What the preparation says (samples left out by rarefying): shown in the
   // Preparation dialog, not over the figure.
   let prepNotes   = [];
@@ -342,6 +342,7 @@ export function show(container, id, settings = null, embed = null) {
     if (answer && answer.key === key) return Promise.resolve();
     if (inflight && inflight.key === key) return inflight.promise;
     const mine = ++resolveSeq;
+    const by   = (st.split || {}).by;
     const promise = (async () => {
       let resp = null;
       // A failure is the run's to report: the controls keep their `when`.
@@ -351,7 +352,7 @@ export function show(container, id, settings = null, embed = null) {
       // No answer for the settings on screen: the one held for them goes.
       if (!resp && !gone && mine === resolveSeq && key === settingsKey()) { lostKey = key; drawControls(); }
       if (!resp || gone || mine !== resolveSeq) return;
-      answer = { ...resp, key };
+      answer = { ...resp, key, by };
       if (key === settingsKey()) drawControls();
     })();
     inflight = { key, promise };
@@ -576,9 +577,17 @@ export function show(container, id, settings = null, embed = null) {
       // "none" (no arrows) is no value: the part of the text that names it goes.
       if (v === 'none') return null;
       const c = (p.choices || []).find(x => x !== null && typeof x === 'object' && S.choiceId(x) === v);
-      return c ? (c.name || c.short || c.id) : v;
+      return c ? (c.name || c.short || c.id) : (p.word_labels || {})[v] || v;
     }
     return null;
+  }
+
+  /** What a control of the plot on screen sends, by name, for the parts of its description that depend on it. */
+  function plotValue(name) {
+    const now = currentPlot();
+    const pl  = now && S.plotFor(schema, now.step, now.type);
+    const p   = pl && pl.params.find(q => q.name === name);
+    return p ? S.valueOf(p, st.plotValues[`${pl.step}/${pl.type}`]) : null;
   }
 
   function drawAbout() {
@@ -592,7 +601,7 @@ export function show(container, id, settings = null, embed = null) {
     const levels = all ? `${(splitSaid && splitSaid.by === st.split.by && splitSaid.describe) || pl.split.describe} ` : '';
     // (And what tests of each level do not say of the levels, at the end.)
     const last = levels && schema.split.adjust && S.splitAdjusts(schema, st) ? ` ${schema.split.adjust.note}` : '';
-    const text = mine || levels ? fillDescription(levels + (mine || '') + last, wordOf) : '';
+    const text = mine || levels ? fillDescription(levels + (mine || '') + last, wordOf, plotValue) : '';
     about.hidden = !text;
     if (!text) return;
     const n = aboutNow();
@@ -785,6 +794,9 @@ export function show(container, id, settings = null, embed = null) {
         now.level ? null : single.length ? `${single.length > 1 ? `${single.slice(0, -1).join(', ')} and ${single[single.length - 1]}` : single[0]}: for one level at a time. Choose it here.` : null,
         now.level ? null : failed.length ? `Not analysed: ${failed.slice(0, 4).map(l => `${l.name} (${l.n} sample${l.n === 1 ? '' : 's'})`).join(', ')}${failed.length > 4 ? `, and ${failed.length - 4} more` : ''}. The table of the levels says why.` : null,
         // The panels left out, which the caption says at the foot of a tall figure.
+        // Those that will have none, before a run says so; and those that
+        // another step's method cannot do.
+        ...(now.level || (answer || {}).by !== now.by ? [] : S.splitNotes(answer.notes, failed.map(l => l.name), !!splitSaid && splitSaid.by === now.by)),
         left ? `The figure shows the first ${left} of ${levels.length} levels. Choose others under Levels shown, or more under More options.` : null,
         ...(splitSaid && splitSaid.by === now.by ? [].concat(splitSaid.remarks || []) : []),
         whole.length && is.size ? `Not split, but of all the samples: ${whole.join(', ')}.` : null ].filter(Boolean);
@@ -855,7 +867,7 @@ export function show(container, id, settings = null, embed = null) {
         h('div.step-head', h('h3', stepTitle(step)), toggle),
         // A step that can take minutes says so, and what makes it quicker.
         on && step.slow ? h('p.hint.step-slow', icon('clock'), ' ', step.slow) : null,
-        on ? controlList(S.stepControls(step, values, told), values, (name, v) => setValue(step.name, name, v), { ...env, value: S.stepValue(step, values), autoValue: p => autoValueOf(step.name, p) }, {
+        on ? controlList(S.stepControls(step, values, told), values, (name, v) => setValue(step.name, name, v), { ...env, value: S.stepValue(step, values), autoValue: p => autoValueOf(step.name, p), leftOut: leftOut(step.name) }, {
           skip: step.selector, ...folded(step.name),
           lead: sel ? selector(sel, { value: values[sel.name], set: v => setValue(step.name, sel.name, v), env: { autoValue: p => autoValueOf(step.name, p) } }) : null }) : null);
     });
@@ -1401,12 +1413,18 @@ export function show(container, id, settings = null, embed = null) {
    */
   function drawAuto(resp, sent) {
     const auto = resp.auto || [];
-    const was  = JSON.stringify([autoChosen, autoKey]);
+    const was  = JSON.stringify([autoChosen, autoKey, resultLeft]);
     autoChosen = Object.fromEntries(auto.filter(a => a.value !== '').map(a => [`${a.step}/${a.arg}`, a.value]));
     autoKey    = JSON.stringify(sent);
+    resultLeft = resp.left_out || {};
     // The values chosen automatically are known now: the description says them.
     drawAbout();
-    if (JSON.stringify([autoChosen, autoKey]) !== was) drawControls();
+    if (JSON.stringify([autoChosen, autoKey, resultLeft]) !== was) drawControls();
+  }
+
+  /** The columns a step left out by itself in the last run (`left_out`), if that run was of these settings; else null. */
+  function leftOut(step) {
+    return resultLeft[step] && autoKey === JSON.stringify(S.request(schema, { ...st, plot: askedPlot() }, said())) ? resultLeft[step] : null;
   }
 
   /**

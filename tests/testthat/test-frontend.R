@@ -2034,13 +2034,55 @@ test_that("a number that may also be a word has the words beside its box, and a 
 })
 
 
+test_that("a control left empty says which columns it takes, and the split which levels will have no result", {
+
+  js <- local_js("schema.js")
+  js$eval("const takes = { columns: ['Age', 'Arm', 'Subject'], left_out: [{ name: 'Kind', why: 'one value' }] };")
+  expect_identical(js$get("takesText(takes)"), "Uses Age, Arm and Subject. Left out: Kind (one value).")
+  # The last run of these settings knows every sample.
+  expect_identical(js$get("takesText(takes, [{ name: 'Subject', why: 'names' }])"), "Uses Age and Arm. Left out: Subject (names); Kind (one value).")
+  expect_identical(js$get("takesText(takes, [{ name: 'Arm', why: 'one value, in 1 of 5 levels' }])"),
+                   "Uses Age, Arm and Subject. Left out: Arm (one value, in 1 of 5 levels); Kind (one value).")
+  expect_identical(js$get("takesText({ columns: [], left_out: [] })"), "No column can be used.")
+  expect_null(js$get("takesText(null)"))
+  many <- js$get("takesText({ columns: Array.from({ length: 30 }, (_, i) => `c${i}`), left_out: Array.from({ length: 9 }, (_, i) => ({ name: `d${i}`, why: 'names' })) })")
+  expect_match(many, "c10 and 19 more. Left out: d0, d1, d2, d3 and 5 more (names).", fixed = TRUE)
+  # It comes with the control, of the settings it was said of.
+  js$eval("const st1 = { name: 'fit', params: [{ name: 'formula', type: 'columns' }] }; const say = fresh => ({ params: { formula: { active: true, takes } }, fresh });")
+  expect_length(js$get("stepControls(st1, {}, say(true))[0].p.takes.columns"), 3L)
+  expect_true(js$get("stepControls(st1, {}, say(false))[0].p.takes === undefined"))
+
+  js$eval("const notes = [{ boxes: ['Distance test'], main: true, levels: [{ name: 'Tongue', why: 'It has one sample, and at least 3 are needed.' }, { name: 'Skin', why: 'It has one sample, and at least 3 are needed.' }] }];")
+  expect_identical(js$get("splitNotes(notes)"), "Will have no result: Tongue, Skin (it has one sample, and at least 3 are needed).")
+  # What the run has said is not said again; what only another step cannot do, is.
+  expect_length(js$get("splitNotes(notes, ['Tongue', 'Skin'])"), 0L)
+  expect_length(js$get("splitNotes(notes, [], true)"), 0L)
+  expect_match(js$get("splitNotes([{ ...notes[0], main: false }], ['Skin'], true)"), "^No Distance test result: Tongue \\(")
+  expect_length(js$get("splitNotes(undefined)"), 0L)
+})
+
+
+test_that("choices in the result are offered wherever mieco says they are, and plain words by atima's names", {
+
+  controls <- read_text(www("js", "controls.js"))
+  expect_match(controls, "(p.choices_in || p.choices_not || p.choices_attr) && env.choices", fixed = TRUE)
+  # Features too: those of the result, else those of the page's rank.
+  features <- sub("(?s).*\n  features\\(p, env(.*?)\n  \\},\n.*", "\\1", controls, perl = TRUE)
+  expect_match(features, "const listed = fromResult(p, env, value, emit, id);", fixed = TRUE)
+  expect_match(controls, "const wordFor = (p, v) => (p.word_labels || {})[v] || String(v);", fixed = TRUE)
+  expect_match(controls, "autoText(p, env) : wordFor(p, c)", fixed = TRUE)
+})
+
+
 test_that("a model of no columns is a choice beside the columns, and a setting that costs minutes says so while it does", {
 
   controls <- read_text(www("js", "controls.js"))
   # corncob's variability model (`step(columns = list(constant))`): choosing
   # none lets go of the columns, and a column of it.
-  expect_match(controls, "if (v.includes(CONSTANT) && !was.includes(CONSTANT)) return emit(CONSTANT);", fixed = TRUE)
-  expect_match(controls, "const of = v.filter(x => x !== CONSTANT);", fixed = TRUE)
+  # So is a model given as a formula (by an app, or in an address).
+  expect_match(controls, "const none1 = [typed, p.constant].filter(Boolean);", fixed = TRUE)
+  expect_match(controls, "if (model !== undefined) return emit(model);", fixed = TRUE)
+  expect_match(controls, "const of = v.filter(x => !none1.some(n => n.value === x));", fixed = TRUE)
   expect_match(controls, "const slow = active ? S.slowValue(p, value === UNSET ? S.defaultOf(p) : value) : null;", fixed = TRUE)
 
   # A cost is said of a value above the default (`control_fn_slow`).

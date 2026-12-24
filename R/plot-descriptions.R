@@ -12,6 +12,10 @@
 #    preparation sums the features to.
 #  * `[ ... ]` is a part that is left out, whole, when a value it names has
 #    none: "[, colored by {groups}]".
+#  * `[name=value? ...]` is a part that is there only while the plot's control
+#    `name` has that value (mieco's, not its label), `[name!=value? ...]` one
+#    that is left out then; several are joined by "&":
+#    "[layout=proportional&weighted=true? by abundance]".
 #
 # Where one method's figure shows something else than the others' (the line
 # of an order-restricted test over the boxes), it has a text of its own, by
@@ -232,9 +236,13 @@ plot_descriptions <- list(
 
   shared = list(
     `shared/venn` = paste(
-      "Each circle is a group[ of {groups}], and each region counts the features found in exactly those groups: the middle",
-      "holds the features they all share, the outer parts those found in one group only. The regions are not drawn to scale:",
-      "read the numbers, not the areas."),
+      "Each shape is a group[ of {groups}], and each region counts the features found in exactly those groups: where shapes",
+      "overlap, features that these groups share; outside the overlaps, those found in one group only.",
+      "[layout!=proportional? The regions are not drawn to scale: read the numbers, not the areas.]",
+      "[layout=proportional&weighted!=true? The areas are in proportion to the numbers of features]",
+      "[layout=proportional&weighted=true? The areas are in proportion to the features' abundance, not to their number]",
+      "[layout=proportional?, as nearly as the shapes can: the caption names the largest error and the regions there is no",
+      "room for, whose numbers are only there and in the table of the areas.]"),
     `shared/upset` = paste(
       "Each bar counts the features found in exactly one combination of groups[ of {groups}], marked by the dots joined below",
       "it; a single dot is a group's own features. Tall bars over many dots are a large shared core; tall bars over one dot",
@@ -363,9 +371,12 @@ plot_descriptions <- list(
       "the circled point is the best set overall, named in the subtitle. A curve that rises and then falls means more",
       "variables only add noise."),
     `parts/venn` = paste(
-      "Each circle is a set of variables, and each region the share of the variation between samples that it explains:",
-      "alone, or shared with the other sets where circles overlap. Residuals, below, is what none of them explains. Shared",
-      "fractions can be slightly negative, and the areas are not drawn to scale."),
+      "Each shape is a set of variables, and each region the share of the variation between samples that it explains:",
+      "alone, or shared with the other sets where shapes overlap. Residuals, below, is what none of them explains. Shared",
+      "fractions can be slightly negative[layout!=proportional?, and the areas are not drawn to scale]",
+      "[layout=proportional?: an area cannot, so they count as 0, and the caption names those not drawn. The areas are in",
+      "proportion to the shares, as nearly as the shapes can: the caption names the largest error, and the table of the areas",
+      "has them all]."),
     `parts/bar` = paste(
       "One bar per set of variables (or per variable, when one set of several columns was given): its individual importance,",
       "the share of the variation between samples it explains alone plus an equal part of each share it explains together",

@@ -13,7 +13,8 @@
 #    without what only an R caller needs to know;
 #  * the short name of each of its choices (`short`, `choice_short()`):
 #    "PCoA" on the control, "Principal Coordinates Analysis" and what it is
-#    for in the open drop-down;
+#    for in the open drop-down; and what a choice of plain words is called
+#    where mieco's word is not plain enough (`word_labels`);
 #  * the few arguments no page offers, because they mean nothing in a web
 #    page (`control_hidden`).
 #
@@ -113,6 +114,7 @@ control_fn_labels <- list(
   hill_extrapolation    = list(q = "Orders (q)"),
   plot_scatter          = list(target = "Arrows"),
   plot_curve            = list(axes = "Component"),
+  plot_venn             = list(layout = "Region sizes", shape = "Shapes", loss = "Fit by"),
   rarefaction_curve     = list(q = "Order (q)") )
 
 
@@ -194,13 +196,33 @@ control_fn_hints <- list(
 control_fn_main <- list(
   ctf        = "n_axes",
   plot_curve = "axes",
+  plot_venn  = c("layout", "shape"),
   feast      = "environments",
   alpha_clme = c("patterns", "nodes", "statistic"),
   rademu     = c("subjects", "score_tests") )
 
 # What a control says in place of mieco's words for an R caller: its tooltip
-# (`desc`), and what leaving it empty is called (`null`).
+# (`desc`), what leaving it empty is called (`null`), and what its choices are
+# (`word_labels`, by choice; the value sent is mieco's).
 control_fn_words <- list(
+  plot_upset = list(weighted = list(desc = "Bars of the features' share of the abundance, in place of their number.")),
+  plot_venn  = list(
+    weighted = list(desc = "The percentages, and areas in proportion, follow the features' share of the abundance, in place of their number."),
+    layout = list(
+      desc        = "Whether every region is drawn about the same size, or with an area in proportion to its value, as nearly as the shapes can.",
+      word_labels = list(fixed = "equal", proportional = "in proportion") ),
+    shape  = list(
+      desc        = "Circles are easier to compare by eye; ellipses come closer to the values, often exactly for three sets.",
+      word_labels = list(circle = "circles", ellipse = "ellipses") ),
+    loss   = list(
+      desc        = "Which differences between the areas and the values the fit keeps as small as it can. Squared ones are decided by the largest regions; logarithms count the small ones for more.",
+      word_labels = list(
+        sum_squared               = "squared differences",
+        sum_absolute              = "absolute differences",
+        sum_squared_region_error  = "squared differences of shares",
+        sum_absolute_region_error = "absolute differences of shares",
+        stress                    = "stress",
+        log_sum_absolute          = "differences of logarithms" ))),
   plot_scatter = list(target = list(desc = "Draw an arrow from each sample to its place in the other ordination.")),
   alpha_clme = list(nodes = list(
     null = "Automatic",
@@ -212,8 +234,11 @@ control_fn_words <- list(
     constraint_param = list(desc = "How the typical feature is worked out from all the features' differences, from their median (near 0) to their mean (1000).")) )
 
 # One function's arguments that no page offers: the number of decimal
-# places of an alpha diversity value is for printing in R.
+# places of an alpha diversity value is for printing in R; and what only the
+# UpSet plot of the same result draws, which mieco lists for its Venn
+# diagram too.
 control_fn_hidden <- list(
+  plot_venn         = c("n_intersections", "order_by"),
   alpha_div         = "digits",
   rarefaction_curve = "digits" )
 
@@ -257,9 +282,20 @@ present_params <- function (params, sel = NULL, method = FALSE) {
     # The words a number also takes, by their names (`choice_word_labels`).
     words <- if (isTRUE(p[['type']] %in% c("number", "integer"))) intersect(as.character(unlist(p[['choices']])), names(choice_word_labels))
     if (length(words) > 0) p[['word_labels']] <- as.list(choice_word_labels[words])
+    if (is_scalar_character(p[['null']])) p[['null']] <- null_words(p[['null']])
     params[[name]] <- p
   }
   params
+}
+
+
+#' What leaving a control empty means, without the word an R caller gives for
+#' it: "Default: `NULL`, all of them." -> "All of them."
+#' @noRd
+null_words <- function (text) {
+  out <- sub("^(Default:? `NULL`|`NULL` \\(the default\\))(: |, | (?=for |is ))(for |is )?", "", text, perl = TRUE)
+  if (identical(out, text) || !nzchar(out)) return (text)
+  paste0(toupper(substr(out, 1, 1)), substring(out, 2))
 }
 
 
@@ -315,6 +351,7 @@ control_tip <- function (p) {
   if (length(head) == 1) text <- head
   text <- gsub(",? as [^,;()]*(::[^,;()]*|\\(\\))[^,;()]*( does)?", "", text, perl = TRUE)
   text <- gsub(" ?\\([^()]*(\\bdefault\\b|\\bmatched\\b|case-insensitive|\\bsee |\\bq2's|'s [a-z_.]+\\b|e[.]g[.]|::)[^()]*\\)", "", text, perl = TRUE)
+  text <- sub(" (names or positions)", "", text, fixed = TRUE)
   # Not every method's effects are fold changes (corncob's are log odds
   # ratios), and a plot's control is shared by all of them.
   text <- sub("covariate's log2 fold changes", "covariate's effects", text, fixed = TRUE)

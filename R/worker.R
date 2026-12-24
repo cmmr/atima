@@ -311,7 +311,7 @@ biom_parts <- function (biom) {
 #'     `n_distinct`, the values a numeric column has; `depth_max`, the
 #'     reads of each level's deepest sample; `constant`, the other fields
 #'     that are the same in all the samples of each of its values, where it has
-#'     repeated ones (`constant_fields()`). A categorical field whose
+#'     repeated ones (`mieco_data()`'s). A categorical field whose
 #'     groups have colors of their own also has `colors`, group name to
 #'     color, for the groups among `levels` (`R/colors.R`).}
 #'   \item{`ranks`}{The taxonomic ranks.}
@@ -341,7 +341,7 @@ biom_summary <- function (biom, colors = list()) {
   totals   <- if (".sample" %in% names(metadata)) unname(totals[as.character(metadata[['.sample']])]) else unname(totals)
   if (anyNA(totals)) totals <- NULL
 
-  constant <- constant_fields(metadata)
+  constant <- lapply(mieco_data(data = metadata)[['columns']], `[[`, "constant")
 
   D[['fields']] <- lapply(colnames(metadata), function (name) {
 
@@ -441,29 +441,13 @@ auto_rank <- function (taxonomy, ranks) {
 }
 
 
-#' The metadata fields that are the same in all the samples of each value of
-#' another, by that field's name, as mieco finds them (`mieco_data()`'s
-#' `constant`): of a subject's field, its treatment, not its day. A field
-#' without repeated values has none. `NULL`, not known, for wide metadata,
-#' since every pair of fields is compared: the worker of a run, which looks at
-#' the few it names (`prepared_data()`), then says so.
-#' @noRd
-constant_fields <- function (metadata) {
-  if (nrow(metadata) * ncol(metadata)^2 > constant_most) return (NULL)
-  lapply(mieco_data(data = metadata)[['columns']], `[[`, "constant")
-}
-
-# (About two seconds.)
-constant_most <- 2e7
-
-
 #' The cached summary of a stored file. The number in the key is the
 #' version of the summary's layout; change it when `biom_summary()` returns
 #' something different.
 #' @param file  The stored file: its path or its name in the store.
 #' @noRd
 cached_summary <- function (ctx, file, biom = NULL, colors = NULL) {
-  key <- sprintf("data15_%s", sub("\\.biom$", "", basename(file)))
+  key <- sprintf("data16_%s", sub("\\.biom$", "", basename(file)))
   with_cache(worker_cache(ctx), key, biom_summary(
     biom   = biom %||% read_biom(ctx, stored_path(ctx, file)),
     colors = colors %||% read_colors(stored_path(ctx, file)) ))

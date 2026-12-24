@@ -238,7 +238,9 @@ export function saidFor(answer, name) {
 function inForce(params, value, said) {
   return params.map(q => {
     const s = said && said.params ? said.params[q.name] : null;
-    const p = s && s.required && !q.required ? { ...q, required: true } : q;
+    const r = s && s.required && !q.required ? { ...q, required: true } : q;
+    // What a model not given stands for (`takes`), of these settings.
+    const p = s && s.takes && (said.fresh || said.held) ? { ...r, takes: s.takes } : r;
     if (s && (said.fresh || said.held)) return s.active ? { p, active: true, why: null } : { p, active: false, why: s.why || whenText(p) };
     if (!holds(p, value)) return { p, active: false, why: whenText(p) };
     return { p, active: true, why: null };
@@ -263,6 +265,41 @@ export function stepControls(step, values, said = null) {
 /** Controls in force, those of a split's panels (`split`) only while there are panels. */
 function withPanels(items, panels) {
   return items.map(it => (it.p.split && !panels ? { p: it.p, active: false, why: 'Only used when every level of a split is shown.' } : it));
+}
+
+/**
+ * What a control left empty takes, in a sentence: the columns a model not
+ * given stands for, and those left out, by why (`columns_taken()`).
+ * @param {{columns: Array<string>, left_out: Array<{name, why}>}} takes
+ * @param {Array<{name, why}>} ran  The columns the last run of these very
+ *   settings left out, which knows every sample.
+ */
+export function takesText(takes, ran = null) {
+  if (!takes) return null;
+  const left  = [...(ran || []), ...(takes.left_out || []).filter(x => !(ran || []).some(r => r.name === x.name))];
+  const cols  = [].concat(takes.columns || []).filter(c => !left.some(x => x.name === c && !/ in \d+ of \d+ levels$/.test(x.why)));
+  const words = (list, most) => (list.length > most ? `${list.slice(0, most - 1).join(', ')} and ${list.length - most + 1} more`
+    : list.length > 1 ? `${list.slice(0, -1).join(', ')} and ${list[list.length - 1]}` : list.join(''));
+  const whys  = [...new Set(left.map(x => x.why))];
+  const gone  = whys.map(why => `${words(left.filter(x => x.why === why).map(x => x.name), 5)} (${why})`).join('; ');
+  return `${cols.length ? `Uses ${words(cols, 12)}.` : 'No column can be used.'}${gone ? ` Left out: ${gone}.` : ''}`;
+}
+
+/**
+ * The levels of a split that will have no result (`split_notes()`), in
+ * sentences, before a run and for what the last run did not say itself.
+ * @param {Array<{boxes, main, levels}>} notes
+ * @param {Array<string>} known  The levels already said not to be analysed.
+ * @param {boolean} ran          Has a run said so of the page's own result?
+ */
+export function splitNotes(notes, known = [], ran = false) {
+  return (notes || []).filter(n => !(ran && n.main)).map(n => ({ ...n, levels: n.levels.filter(l => !known.includes(l.name)) })).filter(n => n.levels.length).map(n => {
+    const whys = [...new Set(n.levels.map(l => l.why))].map(why => {
+      const names = n.levels.filter(l => l.why === why).map(l => l.name);
+      return `${names.slice(0, 4).join(', ')}${names.length > 4 ? ` and ${names.length - 4} more` : ''} (${why.replace(/\.$/, '').replace(/^It /, 'it ')})`;
+    });
+    return `${n.main ? 'Will have no result' : `No ${n.boxes.join(' or ')} result`}: ${whys.join('; ')}.`;
+  });
 }
 
 /**

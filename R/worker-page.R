@@ -132,13 +132,13 @@ work_page_run <- function (ctx, file, out_dir, page, def, request, state, image,
   # What the steps and the plot are given, as mieco judges data: the main
   # process judged the request by the project's summary (`check_data()`),
   # which does not know every sample the preparation keeps.
-  known <- prepared_data(counts, biom, prep[['rank']], request)
+  known <- prepared_data(counts, biom, prep[['rank']])
 
   # With a second project's table: what is known of it, and what the R code
   # calls the two tables.
   if (!is.null(second)) {
     other       <- prepared[['other']]
-    known_other <- prepared_data(second_table(other), other[['biom']], second[['prep']][['rank']], request)
+    known_other <- prepared_data(second_table(other), other[['biom']], second[['prep']][['rank']])
     vars        <- code_tables(prepared[['calls']], other[['calls']], request[['needed']])
   }
 
@@ -284,7 +284,7 @@ work_page_run <- function (ctx, file, out_dir, page, def, request, state, image,
   if (!draws) {
     s    <- request[['steps']][[step]]
     need <- plot_need(plot, results[[step]], step_shown(def[['chain']][[step]], s[['fn']], s[['own']]))
-    if (!is.null(need)) stop(needs_condition(list(need_entry(def, need[['of']] %||% step, need))))
+    if (!is.null(need)) stop(needs_condition(list(need_entry(def, step, need))))
     if ("halla" %in% as.character(unlist(attr(results[[step]], ".mieco")[['kind']])) && nrow(results[[step]]) == 0)
       warnings <- c(warnings, paste(
         "No cluster of features is associated with a cluster of variables at these settings. The Correlations and the table of",
@@ -324,6 +324,9 @@ work_page_run <- function (ctx, file, out_dir, page, def, request, state, image,
   warnings <- c(warnings, fig[['warnings']])
   autos    <- c(autos, auto_reports(def, if (draws) step else "plot", plot[['fn']], fig[['auto']]))
   drew <- fig[['value']]
+  # What a figure says of itself (how close the areas of a proportional Venn
+  # diagram are).
+  areas <- if (!draws) figure_frame(plot, drew)
   if (draws) results[[step]] <- split_drawn(drew, request[['steps']][[step]][['split']][['level']], def[['chain']][[step]][['table']])
 
   # Tables, Methods, code.
@@ -336,16 +339,18 @@ work_page_run <- function (ctx, file, out_dir, page, def, request, state, image,
                split_whole(def, drawn, request[['steps']]),
                split_first(plot, request[['steps']][[step]], if (draws) drew else all_levels[[step]]),
                split_own_adjust(def, request[['steps']][drawn]),
-               !draws && split_shown(request[['steps']][[step]]) && split_one_figure(plot, request[['steps']][[step]], known))
+               !draws && split_shown(request[['steps']][[step]]) && split_one_figure(plot, request[['steps']][[step]]))
   if (!is.null(said_split)) tables <- c(tables, list(table_json(said_split[['step']], said_split[['title']], said_split[['frame']])))
 
   # The contours' fit: how much of the column the surface explains.
   if (!is.null(surface)) tables <- c(tables, list(result_table("contours", surface, "Contours")))
+  if (!is.null(areas)) tables <- c(tables, list(table_json(step, areas[['title']], areas[['df']])))
 
   frames <- if (full) unlist(recursive = FALSE, lapply(intersect(drawn, names(results)), function (name)
     step_frames(def[['chain']][[name]], results[[name]], titles[[name]], drawing = name %in% names(drawing)) ))
   if (full && !is.null(said_split)) frames <- c(frames, list(list(title = said_split[['title']], df = said_split[['frame']])))
   if (full && !is.null(surface)) frames <- c(frames, list(list(title = "Contours", df = result_frame(surface))))
+  if (full && !is.null(areas)) frames <- c(frames, list(areas))
 
   # Matching to a second table, after rarefying, leaves out samples too:
   # `n_rare` is how many there were before.
@@ -362,6 +367,7 @@ work_page_run <- function (ctx, file, out_dir, page, def, request, state, image,
   warnings <- c(warnings, orders_unconfirmed(request[['steps']][intersect(drawn, names(results))], biom$metadata))
   # What a result says that its figure does not show (`R/result-notes.R`).
   notes   <- if (draws) character(0) else result_notes(results[[step]], biom$metadata, request[['steps']][[step]][['args']])
+  left    <- Filter(function (x) length(x) > 0, lapply(results[setdiff(names(results), names(drawing))], columns_left_out))
   methods <- page_methods(
     results     = shown,
     preparation = if (is.null(second)) said else second_methods(said, prepared, second),
@@ -397,6 +403,7 @@ work_page_run <- function (ctx, file, out_dir, page, def, request, state, image,
     sections    = attr(code, "sections"),
     warnings    = unique(warnings),
     notes       = notes,
+    left_out    = left,
     split       = said_split[['json']],
     # The steps as they ran, where a split changed one (`split_subjects()`).
     visit_summary = if (!identical(asked[['steps']], request[['steps']])) visit_settings(page, request, state)[['summary']],
@@ -428,31 +435,11 @@ work_page_run <- function (ctx, file, out_dir, page, def, request, state, image,
 #' @param rank    The rank the table was summed to, or `NULL`. With one,
 #'                the ranks that can group its features are the coarser
 #'                ones, as the main process says (`taxonomy_ranks()`).
-#' @param request The checked request. Which columns are the same within each
-#'                value of another (`constant`) is worked out only of those it
-#'                names: of every pair of 150 columns it takes ten seconds with
-#'                5,000 samples, on every run.
 #' @noRd
-prepared_data <- function (counts, biom, rank = NULL, request = NULL) {
-  md    <- biom$metadata
-  names <- setdiff(colnames(md), ".sample")
-  used  <- if (is.null(request)) names else intersect(names, request_columns(request))
-  out   <- mieco_data(if (inherits(counts, "rbiom")) counts else unclass_counts(counts), md[c(".sample", used)])
-  out[['columns']] <- c(out[['columns']],
-    lapply(stats::setNames(nm = setdiff(names, used)), function (name) mieco_data(data = md[c(".sample", name)])[['columns']][[name]]))
+prepared_data <- function (counts, biom, rank = NULL) {
+  out <- mieco_data(if (inherits(counts, "rbiom")) counts else unclass_counts(counts), biom$metadata)
   if (!is.null(rank)) out[['ranks']] <- taxonomy_ranks(biom$ranks, rank)
   out
-}
-
-
-#' The texts of a checked request that may name columns: every value of its
-#' steps' and its plot's arguments, the variables of a model among them, and
-#' the column it is split by.
-#' @noRd
-request_columns <- function (request) {
-  texts <- unlist(rapply(c(lapply(unname(request[['steps']]), `[[`, "args"), list(request[['plot']][['args']], request[['split']][['by']])),
-                         as.character, classes = c("character", "factor", "formula"), how = "unlist"), use.names = FALSE)
-  unique(c(texts, unlist(lapply(grep("~", texts, fixed = TRUE, value = TRUE), model_columns))))
 }
 
 
@@ -956,15 +943,9 @@ result_plot <- function (plot, result, fn) {
 #'
 #'  * The null distribution of a co-inertia analysis run without
 #'    permutations (`coinertia(permutations = 0)`).
-#'  * A sensitivity analysis of a covariate that radEmu did not test, since
-#'    only the groups are (`score_tests_groups()`): its figures would say that
-#'    no feature is significant at any setting. (A figure of radEmu's own says
-#'    that the covariate was not tested, or is refused by mieco.)
-#'
 #' @param shown  The step's controls, so that the control to change is named
 #'               when it is one of them.
-#' @return `list(param, message)` for `need_entry()`, or `NULL`; `of` is
-#'         "plot" for a control of the figure, not of the step.
+#' @return `list(param, message)` for `need_entry()`, or `NULL`.
 #' @noRd
 plot_need <- function (plot, result, shown = character(0)) {
   type  <- plot[['type']]
@@ -975,15 +956,6 @@ plot_need <- function (plot, result, shown = character(0)) {
     return (list(param = NULL, message = paste(
       "No cutoff of the associations left enough features linked to test (11), so the scan has nothing to draw.",
       "Use more features: a finer rank, or a looser filter of the taxa, in the Preparation") ))
-
-  covariate <- plot[['args']][['covariate']]
-  if (is_scalar_character(covariate) && "da_sensitivity" %in% kinds && identical(attr(result, "method", exact = TRUE), "rademu") && is.data.frame(result)) {
-    p <- result[['p_adjusted']][result[['covariate']] == covariate]
-    if (length(p) > 0 && all(is.na(p)) && !all(is.na(result[['p_adjusted']])))
-      return (list(of = "plot", param = "covariate", message = sprintf(
-        "radEmu's score tests are of the groups only, so '%s' was adjusted for and not tested. Choose a covariate of the groups, turn off Score tests, or give the model under Model, which tests every term",
-        covariate )))
-  }
 
   if (!isTRUE(plot[['chosen']]) || !is_scalar_character(type) || type %in% own) return (NULL)
 
@@ -1068,9 +1040,12 @@ with_group_colors <- function (plot, metadata, step_args, colors) {
 #' The choices of plot arguments that are in the result, for the browser's
 #' controls of its plots, by argument: the values of a column of the
 #' result's table (mieco's `choices_in`: simper's pairs, a model's
-#' covariates, the metrics of `alpha_test()`) or of another part of it
-#' (`choices_part`: iCAMP's groups, of its bins), or the names of one of its
-#' attributes (`choices_attr`: the settings `da_sensitivity()` varied).
+#' covariates, the metrics of `alpha_test()`; or the column's place in it, for
+#' one that the data name) or of another part of it (`choices_part`: iCAMP's
+#' groups, of its bins; the levels of a split result, for its `panels`); its
+#' columns but some (`choices_not`: the indices of `niche_breadth()`); or the
+#' names of one of its attributes (`choices_attr`: the settings
+#' `da_sensitivity()` varied).
 #' @param types  The result's plot types.
 #' @return A named list of vectors; empty where none of its plots has one.
 #' @noRd
@@ -1082,7 +1057,8 @@ result_choices <- function (x, types) {
     entry <- mieco_entry(paste0("plot_", type))[['kinds']]
     kind  <- intersect(kinds, names(entry))
     if (length(kind) == 0) next
-    for (a in entry[[kind[[1]]]][['args']]) {
+    of <- entry[[kind[[1]]]]
+    for (a in c(of[['args']], if (!is.null(split_info_of(x))) of[['split']][['args']])) {
       if (!is.null(out[[a[['name']]]])) next
       if (!is.null(at <- a[['choices_attr']])) {
         got <- names(attr(x, at, exact = TRUE))
@@ -1090,19 +1066,27 @@ result_choices <- function (x, types) {
         next
       }
       col <- a[['choices_in']]
-      if (is.null(col)) next
+      if (is.null(col) && is.null(a[['choices_not']])) next
       part <- a[['choices_part']] %||% ""   # "" is the result's own table
       if (is.null(dfs[[paste0(".", part)]]))
         dfs[[paste0(".", part)]] <- tryCatch(if (nzchar(part)) as.data.frame(x, part = part) else as.data.frame(x), error = function (e) data.frame())
       df <- dfs[[paste0(".", part)]]
-      if (col %in% names(df)) {
-        values <- unique(df[[col]][!is.na(df[[col]])])
-        out[[a[['name']]]] <- if (is.numeric(values)) values else as.character(values)
-      }
+      if (is.null(col)) { if (ncol(df) > 0) out[[a[['name']]]] <- setdiff(names(df), unlist(a[['choices_not']])); next }
+      if (is.numeric(col)) col <- names(df)[col]
+      if (!isTRUE(col %in% names(df))) next
+      values <- unique(df[[col]][!is.na(df[[col]])])
+      # (Of thousands of features, those of the page's rank are offered
+      # instead, which the browser has.)
+      if (identical(a[['type']], "features") && length(values) > choices_most) next
+      out[[a[['name']]]] <- if (is.numeric(values)) values else as.character(values)
     }
   }
   out
 }
+
+
+# The most features of a result that are listed with it.
+choices_most <- 2000L
 
 
 #' Does a plot function take the metadata, for the kind of result drawn?
@@ -1130,8 +1114,9 @@ plot_takes_data <- function (plot) {
 #'               (`rank_args()`, `feature_groups_value()`).
 #' @param keep   Keep what the plot function returns, with its warnings and
 #'               what it chose for arguments given "auto": for a drawing
-#'               step, whose result it is. Else only the warnings and those
-#'               choices are kept, under the plot's own key.
+#'               step, whose result it is; and for a plot that returns a
+#'               table of its own (`figure_tables`). Else only the warnings and
+#'               those choices are kept, under the plot's own key.
 #' @param surface  Contours to draw over the figure (`ord_surface()`), or `NULL`.
 #' @return `list(file, warnings, auto, value)`: the file's name in
 #'         `out_dir`, the plot's warnings and its reports of what mieco
@@ -1143,6 +1128,7 @@ draw_page_plot <- function (out_dir, key, result, plot, biom, image, cache = NUL
   name  <- paste0(hash_key("fig", list(key, plot, image, figure_font())), ".", image[['format']])
   path  <- file.path(out_dir, name)
   vkey  <- hash_key("drawn", if (keep) list(key) else list(key, plot))
+  keep  <- keep || plot[['fn']] %in% names(figure_tables)
   if (file.exists(path) && file.size(path) > 0) {
     if (is.null(cache)) return (list(file = name, warnings = character(0)))
     kept <- cache_get(cache, vkey)
@@ -1177,6 +1163,31 @@ draw_page_plot <- function (out_dir, key, result, plot, biom, image, cache = NUL
 
   if (!is.null(cache)) cache_put(cache, vkey, list(value = if (keep) value, warnings = out[['warnings']], auto = out[['auto']]))
   list(file = name, warnings = out[['warnings']], auto = out[['auto']], value = value)
+}
+
+
+# The plots that can return a table of the figure, not the result they were
+# given, and what the page calls it.
+figure_tables <- list(plot_venn = "Areas of the regions")
+
+
+#' The table of a figure that says how faithful it is: of each region of a Venn
+#' diagram with areas in proportion, its value, its area and the difference.
+#' mieco's areas are rounded: to four significant digits, and a difference too
+#' small to see is none.
+#' @param value  What the plot function returned: the result itself (a fixed
+#'               layout), or its table.
+#' @return `list(title, df)`, or `NULL`.
+#' @noRd
+figure_frame <- function (plot, value) {
+  title <- figure_tables[[plot[['fn']]]]
+  if (is.null(title) || !is.data.frame(value) || inherits(value, "mieco")) return (NULL)
+  df     <- data.frame(unclass(value)[names(value)], stringsAsFactors = FALSE, check.names = FALSE)
+  seen   <- function (v, digits) signif(ifelse(abs(v) < 1e-5 * sum(df[['area']]), 0, v), digits)
+  df[['residual']]     <- seen(df[['residual']], 3)
+  df[['area']]         <- signif(df[['area']], 4)
+  df[['region_error']] <- round(df[['region_error']], 4)
+  list(title = title, df = df)
 }
 
 
