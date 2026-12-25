@@ -1062,6 +1062,115 @@ test_that("a pool whose directories were deleted makes them again", {
 })
 
 
+test_that("what the system does not say of a process is not taken for an answer", {
+
+  h     <- ps::ps_handle()
+  wrong <- function (class) function (...) stop(structure(class = c(class, "ps_error", "error", "condition"), list(message = class, call = NULL)))
+  with_ps <- function (code, running = TRUE, status = "sleeping") {
+    fun <- function (x) if (is.function(x)) x else function (...) x
+    local_mocked_bindings(ps_is_running = fun(running), ps_status = fun(status), .package = "ps")
+    code
+  }
+
+  # Is it gone?
+  expect_false(with_ps(proc_gone(h)))
+  expect_false(with_ps(proc_gone(h), status = "running"))
+  for (state in c("zombie", "dead")) expect_true(with_ps(proc_gone(h), status = state))
+  for (state in list(NA, NA_character_, "zombie", character(0), wrong("access_denied"))) expect_true(with_ps(proc_gone(h), running = FALSE, status = state))
+  for (state in list(NA, NA_character_, character(0), NULL, wrong("access_denied"))) expect_identical(with_ps(proc_gone(h), status = state), NA)
+  expect_true(with_ps(proc_gone(h), status = wrong("no_such_process")))
+  expect_true(with_ps(proc_gone(h), status = wrong("zombie_process")))
+  expect_true(with_ps(proc_gone(h), running = wrong("no_such_process")))
+  for (runs in list(NA, logical(0), wrong("access_denied"))) {
+    expect_identical(with_ps(proc_gone(h), running = runs), NA)
+    expect_true(with_ps(proc_gone(h), running = runs, status = "zombie"))
+  }
+
+  # Is the worker? When the system does not say, if it is not connected.
+  w <- list2env(list(profile = "atima-none", mark = "PSAA_1", asked = NULL, since = Sys.time(), handle = h, pid = 1L, session = FALSE, job = NULL))
+  dead <- function (connected, ...) { local_mocked_bindings(worker_connected = function (w) connected); with_ps(worker_dead(w), ...) }
+  expect_false(dead(1L, status = NA_character_))
+  expect_true(dead(0L, status = NA_character_))
+  expect_false(dead(0L))
+  expect_true(dead(1L, running = FALSE, status = NA_character_))
+  expect_false(dead(1L, running = NA))
+  expect_true(dead(0L, running = wrong("access_denied")))
+  w$since <- Sys.time() - 2 * worker_patience
+  expect_true(dead(0L))
+  expect_false(dead(1L))
+
+  # How many are connected is a number, whatever mirai says.
+  expect_identical(worker_connected(w), 0L)
+  for (n in list(NA, NULL, integer(0), 3)) {
+    local_mocked_bindings(status = function (...) list(connections = n), .package = "mirai")
+    expect_identical(worker_connected(w), if (identical(n, 3)) 3L else 0L)
+  }
+
+  # A worker that did not say its id: mirai's error is a number, but not that.
+  for (said in list(structure(19L, class = "errorValue"), NA_integer_, NULL, "12", 1:2, Sys.getpid())) {
+    w$handle <- NULL; w$pid <- NA_integer_; w$asked <- list(data = said)
+    local_mocked_bindings(unresolved = function (...) FALSE, .package = "mirai")
+    expect_false(worker_known(w))
+    expect_identical(w$pid, NA_integer_)
+  }
+
+  # What is ended: not what has no id, nor what has stopped; what may be running
+  # is sent the signal, and that it is gone is no failure.
+  sent <- 0L
+  ends <- function (pid = 5L, send = function (...) sent <<- sent + 1L, ...) {
+    sent <<- 0L
+    local_mocked_bindings(ps_pid = function (...) pid, ps_send_signal = send, ps_kill = send, .package = "ps")
+    out <- with_ps(procs_end(list(h)), ...)
+    c(as.integer(out), sent, length(attr(out, "failed")))
+  }
+  expect_identical(ends(), c(1L, 1L, 0L))
+  expect_identical(ends(running = NA), c(1L, 1L, 0L))
+  expect_identical(ends(running = FALSE), c(0L, 0L, 0L))
+  expect_identical(ends(pid = NA_integer_), c(0L, 0L, 0L))
+  expect_identical(ends(pid = Sys.getpid()), c(0L, 0L, 0L))
+  expect_identical(ends(running = NA, send = wrong("no_such_process")), c(0L, 0L, 0L))
+  expect_identical(ends(send = wrong("access_denied")), c(0L, 0L, 1L))
+
+  # Without Linux's /proc: the processes with the mark and their children, and
+  # none whose id is not known.
+  local({
+    local_mocked_bindings(proc_table = function () NULL)
+    local_mocked_bindings(ps_find_tree = function (...) list(11L, NA_integer_), ps_pid = function (p) p, ps_handle = function (p, ...) p,
+                          ps_children = function (p, ...) if (identical(p, 7L)) list(8L, NA_integer_) else if (identical(p, 11L)) list(12L) else stop("gone"), .package = "ps")
+    expect_setequal(worker_started("PSAA_1", 7L), c(8L, 11L, 12L))
+    expect_setequal(worker_started("PSAA_1", NA_integer_), c(11L, 12L))
+  })
+})
+
+
+test_that("a pool works where there is no /proc and no setsid", {
+
+  # As on a Mac: the workers are launched as mirai does it, lead no session, and
+  # what they start is found by its mark and its parents.
+  skip_on_os("windows")
+  # (In this process. A worker here still ends what it started as on Linux.)
+  local_mocked_bindings(proc_table = function () NULL, setsid_path = function () "")
+  log   <- local_log()
+  other <- local_test_pool(workers = 1L, time_limit = 60, grace = 1)
+  dir   <- withr::local_tempdir()
+  w     <- other$slots[[1]]
+  expect_false(w$session)
+  expect_length(Filter(function (e) e$event == "worker_tree_unsupported", log()), 0L)
+  go    <- function (expr, ...) quiet(pool_submit(other, "eval", list(expr = expr), ...))
+  for (how in c("child", "fork")) {
+    late <- go(bquote({ .(stray(file.path(dir, paste0("late", how)), how)); .(deaf_30) }), time_limit = 2)
+    pid  <- stray_pid(file.path(dir, paste0("late", how)))
+    expect_identical(error_of(late)$status, 504L)
+    expect_gone(pid, how)
+    lost <- go(bquote({ .(stray(file.path(dir, paste0("lost", how)), how)); Sys.sleep(0.5); tools::pskill(Sys.getpid(), 9L); Sys.sleep(5) }))
+    pid  <- stray_pid(file.path(dir, paste0("lost", how)))
+    expect_match(class(error_of(lost, seconds = 60))[[1]], "atima_worker_error", info = how)
+    expect_gone(pid, how)
+    expect_identical(value_of(go(quote("works")), seconds = 60), "works")
+  }
+})
+
+
 test_that("a tree that cannot be ended is said in the log", {
 
   log   <- local_log()

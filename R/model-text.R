@@ -14,8 +14,8 @@
 #     arguments that list gives it. What is not on the list is refused;
 #     there is no list of what is dangerous.
 #  3. A new expression is built from the parts as they pass. The text that
-#     goes on to mieco is written from that expression (`model_written()`),
-#     and is read back to be sure that R reads in it what was checked.
+#     goes on to mieco is written from that expression (`model_text()`), and
+#     is read back to be sure that R reads in it what was checked.
 #
 # Where this is asked for, and how the other values of a request are kept
 # from being read as code, is in `R/mieco-calls.R`.
@@ -677,8 +677,8 @@ model_size_checked <- function (e, columns) {
 
 
 #______________________________________________________________________________
-#' A checked expression as text, for mieco and for the R code: written from
-#' the expression, and read back to be sure that it is the same one.
+#' A checked expression as text, for mieco and for the R code: with as many
+#' digits as it takes for R to read the same expression in it, 17 at most.
 #' @param like  The text the user gave. mieco writes the models it makes
 #'              from columns `"~ a"`, and R writes one `"~a"`: of the two,
 #'              the one that was given stays as it was.
@@ -688,18 +688,59 @@ model_written <- function (x, like = NULL) {
   for (digits in list(NULL, "digits17")) {
     write <- function (e) paste(deparse(e, width.cutoff = 500L, backtick = TRUE, control = c(control, digits)), collapse = " ")
     both  <- c(write(x), if (length(x) == 2) paste("~", write(x[[2]])))
-    same  <- vapply(both, function (t) identical(tryCatch(str2lang(t), error = function (e) NULL), x), logical(1), USE.NAMES = FALSE)
+    same  <- vapply(both, function (t) identical(model_read(t), x), logical(1), USE.NAMES = FALSE)
     if (same[[1]]) return (if (length(both) == 2 && same[[2]] && identical(like, both[[2]])) both[[2]] else both[[1]])
   }
-  model_refuse("This model cannot be written out", rules = FALSE, code = TRUE)
+  both[[1]]
+}
+
+#' What R reads in a model's text; `NULL` if it cannot.
+#' @noRd
+model_read <- function (text) tryCatch(str2lang(text), error = function (e) NULL)
+
+
+#' Are two expressions the same, but for the last digits of numbers?
+#' @noRd
+model_alike <- function (a, b) {
+  # (A list of what is still to compare: a long sum is as deep as it is long.)
+  todo <- list(list(a, b))
+  while (length(todo) > 0) {
+    a <- todo[[length(todo)]][[1]]
+    b <- todo[[length(todo)]][[2]]
+    todo[[length(todo)]] <- NULL
+    if (is.double(a) && is.double(b)) {
+      if (length(a) != 1 || length(b) != 1 || !isTRUE(abs(a - b) <= 1e-12 * abs(a) + 1e-300)) return (FALSE)
+    } else if (is.call(a) && is.call(b)) {
+      if (length(a) != length(b) || !identical(names(a), names(b))) return (FALSE)
+      todo <- c(todo, lapply(seq_along(a), function (i) list(a[[i]], b[[i]])))
+    } else if (!identical(a, b)) return (FALSE)
+  }
+  TRUE
 }
 
 
 #' A model given as text, checked, as text for mieco.
+#'
+#' What mieco gets is text, so it is what R reads in that text that has to have
+#' been checked. It is the expression that was checked, but for a number of
+#' many digits where R cannot read back what it wrote (on a Mac with an ARM
+#' processor, which has no longer numbers to work it out in). There the last
+#' digit moves, and the expression with the number as it is read is checked
+#' in its turn, and becomes the model.
 #' @param columns  As `model_checked()` takes them.
 #' @noRd
 model_text <- function (text, columns) {
-  model_written(model_checked(model_parse(text, columns), columns), like = text)
+  x    <- model_checked(model_parse(text, columns), columns)
+  last <- NULL
+  for (i in 1:20) {
+    out  <- model_written(x, like = text)
+    read <- model_read(out)
+    if (identical(read, x)) return (out)
+    if (!model_alike(read, x) || !identical(model_checked(read, columns), read)) model_refuse("This model cannot be written out. If it has a number of many digits, give it fewer", rules = FALSE, code = TRUE)
+    last <- out
+    x    <- read
+  }
+  last
 }
 
 

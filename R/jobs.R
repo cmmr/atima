@@ -357,7 +357,7 @@ worker_patience <- 120
 worker_launch <- function (pool, w) {
   # As `ps::ps_mark_tree()` makes one, without using R's random numbers.
   mark   <- paste0("PS", toupper(paste(as.character(openssl::rand_bytes(8)), collapse = "")), "_", as.integer(Sys.time()))
-  setsid <- if (dir.exists("/proc/self")) unname(Sys.which("setsid")) else ""
+  setsid <- setsid_path()
   with_worker_dir(pool, with_worker_env(mark, {
     if (nzchar(setsid)) mirai::launch_remote(1L, .compute = w$profile, remote = mirai::remote_config(
       command = setsid, args = ".", rscript = shQuote(file.path(R.home("bin"), "Rscript")) ))
@@ -370,6 +370,14 @@ worker_launch <- function (pool, w) {
 }
 
 
+#' The program that starts another as the leader of a session: `setsid`, on
+#' Linux. `""` elsewhere: a Mac has no such program, and Windows no sessions, so
+#' there mirai launches a worker as it does by itself, and what the worker
+#' starts is found by its mark and its parents alone.
+#' @noRd
+setsid_path <- function () if (dir.exists("/proc/self")) unname(Sys.which("setsid")) else ""
+
+
 #' Is the process of a worker known? The worker is asked for it as it is
 #' launched (`worker_launch()`), before it has any job, so it is the worker
 #' itself that answers. Kept in its place are `handle`, `pid`, and `session`,
@@ -380,7 +388,8 @@ worker_known <- function (w) {
   if (is.null(w$asked) || mirai::unresolved(w$asked)) return (FALSE)
   pid     <- w$asked$data
   w$asked <- NULL
-  if (!is.integer(pid) || length(pid) != 1 || is.na(pid) || pid == Sys.getpid()) return (FALSE)
+  # (Its number, and not one of mirai's errors, which are whole numbers too.)
+  if (mirai::is_error_value(pid) || !is.integer(pid) || length(pid) != 1 || is.na(pid) || pid == Sys.getpid()) return (FALSE)
   w$pid     <- pid
   w$handle  <- tryCatch(ps::ps_handle(pid), error = function (e) NULL)
   t <- proc_table()
@@ -389,20 +398,36 @@ worker_known <- function (w) {
 }
 
 
-#' Is a worker gone? Its process is dead (or a "zombie", for whose end its
-#' parent has not asked), or it was launched `worker_patience` ago and is not
+#' Is a process gone: ended, or a "zombie", for whose end its parent has not
+#' asked?
+#' @return `TRUE`, `FALSE`, or `NA` when the system does not say. macOS has no
+#'         state for a process that is just ending, for one.
+#' @noRd
+proc_gone <- function (handle) {
+  runs  <- tryCatch(ps::ps_is_running(handle), no_such_process = function (e) FALSE, error = function (e) NA)
+  if (isFALSE(runs)) return (TRUE)
+  state <- tryCatch(ps::ps_status(handle), no_such_process = function (e) "dead", zombie_process = function (e) "zombie", error = function (e) NA)
+  if (isTRUE(state %in% c("zombie", "dead"))) return (TRUE)
+  if (isTRUE(runs) && is_string(state)) FALSE else NA
+}
+
+
+#' Is a worker gone? Its process is; or the system does not say, and it is not
+#' connected any more; or it was launched `worker_patience` ago and is not
 #' connected: it never started, or its process is not known and it left.
+#' @return `TRUE` or `FALSE`. Who asks looks again (`job_watch()`).
 #' @noRd
 worker_dead <- function (w) {
-  if (worker_known(w) && tryCatch(!ps::ps_is_running(w$handle) || ps::ps_status(w$handle) == "zombie",
-                                 no_such_process = function (e) TRUE, error = function (e) FALSE)) return (TRUE)
-  Sys.time() > w$since + worker_patience && worker_connected(w) == 0L
+  gone <- if (worker_known(w)) proc_gone(w$handle) else FALSE
+  if (isTRUE(gone)) return (TRUE)
+  (is.na(gone) || Sys.time() > w$since + worker_patience) && worker_connected(w) == 0L
 }
 
 #' How many processes are connected as this worker: one, if it is there.
 #' @noRd
 worker_connected <- function (w) {
-  tryCatch(as.integer(mirai::status(.compute = w$profile)[["connections"]]), error = function (e) 0L)
+  n <- tryCatch(as.integer(mirai::status(.compute = w$profile)[["connections"]]), error = function (e) 0L)
+  if (length(n) == 1 && !is.na(n)) n else 0L
 }
 
 
@@ -450,7 +475,7 @@ worker_started <- function (mark, pid, session = FALSE) {
       found <- c(found, of)
     }
   }
-  setdiff(as.integer(found), c(pid, Sys.getpid()))
+  setdiff(as.integer(found), c(pid, Sys.getpid(), NA))
 }
 
 is_worker_mark <- function (mark) is_scalar_character(mark) && !is.na(mark) && grepl("^PS[0-9A-Z]+_[0-9]+$", mark)
@@ -466,7 +491,9 @@ procs_end <- function (procs) {
   n <- 0L; failed <- character(0)
   for (p in procs) tryCatch({
       h <- if (inherits(p, "ps_handle")) p else ps::ps_handle(p)
-      if (ps::ps_pid(h) != Sys.getpid() && ps::ps_is_running(h)) {
+      # (Not one whose id is not known. One that may be running or not is sent
+      # it: that is refused where the process is another by now.)
+      if (isTRUE(ps::ps_pid(h) != Sys.getpid()) && !isFALSE(ps::ps_is_running(h))) {
         if (.Platform$OS.type == "windows") ps::ps_kill(h) else ps::ps_send_signal(h, tools::SIGKILL)
         n <- n + 1L
       }
