@@ -45,7 +45,7 @@ say("jobs settled")
 pool$queue <- character(0)
 
 say("daemons(0)")
-try(silent = TRUE, mirai::daemons(0, .compute = pool$profile))
+for (w in pool$slots) try(silent = TRUE, mirai::daemons(0, .compute = w$profile))
 say("daemons(0) returned")
 
 unlink(pool$marker_dir, recursive = TRUE)

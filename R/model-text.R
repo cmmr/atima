@@ -55,8 +55,9 @@ model_left <- c("dm", "dist", "counts", "alpha", "x", "y")
 #   flag     TRUE or FALSE
 #   number   a number;                 numbers  one or more, in c()
 #   count    a whole number, with its `min` and `max`; `counts`, in c()
+#   orders   the orders of a smooth and its penalty: numbers from -10 to 10
 #   word     one of `of`;              words    one or more, in c()
-#   values   text or numbers, in c() (levels)
+#   values   text, numbers, or TRUE and FALSE, in c() (levels)
 #
 # They are all functions of base R, stats, splines and mgcv that only
 # compute. Those that take a function, an expression or text to run are not
@@ -69,9 +70,9 @@ model_functions <- local({
   count   <- function (min, max, kind = "count") list(kind = kind, min = min, max = max)
   words   <- function (of, kind = "words") list(kind = kind, of = of)
 
-  smooth <- list(args = list(k = count(-1, 200), fx = "flag", bs = words(smooths), m = "numbers", by = "column", id = "number", sp = "numbers", pc = "numbers"),
+  smooth <- list(args = list(k = count(-1, 200), fx = "flag", bs = words(smooths, "word"), m = "orders", by = "column", id = "number", sp = "numbers", pc = "numbers"),
                  dots = "value", named = TRUE)
-  tensor <- list(args = list(k = count(-1, 200, "counts"), bs = words(smooths), m = "numbers", d = count(1, 5, "counts"), by = "column",
+  tensor <- list(args = list(k = count(-1, 200, "counts"), bs = words(smooths), m = "orders", d = count(1, 5, "counts"), by = "column",
                              fx = "flag", np = "flag", id = "number", sp = "numbers", pc = "numbers"),
                  dots = "value", named = TRUE)
   full   <- tensor
@@ -210,8 +211,8 @@ model_name <- function (name) paste(deparse(as.name(name), backtick = TRUE), col
 #'
 #' @param x        A call of `~`.
 #' @param columns  The names of the columns a model may use, with how many
-#'                 groups each has as the attribute `groups` where that is known
-#'                 (`columns_known()`).
+#'                 groups each has as the attribute `groups` where that is known,
+#'                 and more (`columns_known()`).
 #' @param known    Are they the columns? `FALSE` is for `model_looked()` alone.
 #' @return The expression, built again from the parts that were checked.
 #' @noRd
@@ -274,6 +275,20 @@ model_checked <- function (x, columns, known = TRUE) {
     as.character(e)
   }
 
+  truth <- function (e) if (isTRUE(e) || isFALSE(e)) e
+
+  # Whole numbers from one to another, as `1:3`: no more than a thousand.
+  range_of <- function (e) {
+    if (!is.call(e) || length(e) != 3 || !identical(e[[1]], quote(`:`)) || !is.null(names(e))) return (NULL)
+    ends <- lapply(as.list(e)[-1], number)
+    if (any(vapply(ends, is.null, logical(1)))) return (NULL)
+    at   <- vapply(ends, number_of, 1)
+    if (any(at %% 1 != 0) || any(abs(at) > 1e9)) return (NULL)
+    if (abs(diff(at)) >= 1000) model_refuse("The numbers ", model_said(e), " are more than 1,000", rules = FALSE)
+    nodes <<- nodes + 3L
+    call(":", ends[[1]], ends[[2]])
+  }
+
   # A constant, or several in `c()`: each made by `one`, which gives `NULL`
   # for what it does not take.
   constants <- function (e, one, many) {
@@ -296,7 +311,8 @@ model_checked <- function (x, columns, known = TRUE) {
       if (is.null(v) || number_of(v) %% 1 != 0 || number_of(v) < spec[["min"]] || number_of(v) > spec[["max"]]) NULL else v
     }
     word  <- function (e) if (is.character(e) && length(e) == 1 && !is.na(e) && e %in% spec[["of"]]) spec[["of"]][[match(e, spec[["of"]])]]
-    text  <- function (e) word_of(e) %||% number(e)
+    text  <- function (e) word_of(e) %||% number(e) %||% truth(e)
+    order <- function (e) { v <- number(e); if (!is.null(v) && abs(number_of(v)) <= 10) v }
     range <- function () sprintf("a whole number from %s to %s", spec[["min"]], spec[["max"]])
     enter(depth)
     if (is.call(e) && identical(e[[1]], quote(c))) nodes <<- nodes + length(e)
@@ -310,8 +326,10 @@ model_checked <- function (x, columns, known = TRUE) {
       numbers = constants(e, number, TRUE) %||% bad("numbers"),
       count   = whole(e) %||% bad(range()),
       counts  = constants(e, whole, TRUE) %||% bad(range()),
+      orders  = constants(e, order, TRUE) %||% bad("numbers from -10 to 10"),
+      word    = word(e) %||% bad(paste("one of", paste(spec[["of"]], collapse = ", "))),
       words   = constants(e, word, TRUE) %||% bad(paste("one of", paste(spec[["of"]], collapse = ", "))),
-      values  = constants(e, text, TRUE) %||% bad("text or numbers"),
+      values  = constants(e, text, TRUE) %||% bad("text or numbers, or TRUE and FALSE,"),
       stop("Unknown kind of argument") )
   }
 
@@ -344,11 +362,26 @@ model_checked <- function (x, columns, known = TRUE) {
     }
     if (fn == "interaction" && sum(!nzchar(given)) > model_most_interaction)
       model_refuse("`interaction()` takes at most ", model_most_interaction, " columns in a model here", rules = FALSE)
-    if (fn %in% c("te", "ti", "t2", "s") && sum(!nzchar(given)) > 5) model_refuse("`", fn, "()` takes at most 5 columns in a model here", rules = FALSE)
+    if (fn %in% c("te", "ti", "t2", "s")) {
+      vars <- which(!nzchar(given))
+      if (length(vars) > 5) model_refuse("`", fn, "()` takes at most 5 columns in a model here", rules = FALSE)
+      for (i in vars) if (length(all.vars(out[[i]])) == 0) model_refuse("`", fn, "()` smooths columns, and ", model_said(args[[i]]), " has none in it", rules = FALSE)
+      d <- if ("d" %in% given) out[[match("d", given)]]
+      if (!is.null(d) && sum(if (is.call(d)) vapply(as.list(d)[-1], as.numeric, 1) else d) != length(vars))
+        model_refuse("The numbers in d of `", fn, "()` must add up to how many columns it smooths, ", length(vars), rules = FALSE)
+    }
     if (any(nzchar(given))) names(out) <- given
     if (!any(!nzchar(given)) && !any(given %in% c("x", "object"))) model_refuse("`", fn, "()` has no column in it", rules = FALSE)
     fun <- if (is.null(model_packages[[fn]])) as.name(fn) else call("::", as.name(model_packages[[fn]]), as.name(fn))
     as.call(c(list(fun), out))
+  }
+
+  # A function as a term: of a column, at least one, since R makes nothing of
+  # a constant but an error.
+  term_call <- function (e, fn, depth) {
+    out <- fcall(e, fn, depth)
+    if (length(all.vars(out)) == 0) model_refuse("The term ", model_said(e), " has no column in it, only constants", rules = FALSE)
+    out
   }
 
   # Values, as inside a function: what R works out. `tests`, whether it may
@@ -373,11 +406,13 @@ model_checked <- function (x, columns, known = TRUE) {
     }
     if (fn %in% c(model_operators[["tests"]], "%in%", "!")) {
       if (!tests) model_refuse("A comparison, ", model_said(e), ", stands where a model here cannot have one: put it inside I()", rules = FALSE)
-      side <- function (e) word_of(e) %||% value(e, depth + 1L, tests = TRUE)
+      side <- function (e) word_of(e) %||% truth(e) %||% value(e, depth + 1L, tests = TRUE)
+      # What a column may be one of: as they are, ranges, or both, in c().
+      each <- function (e) word_of(e) %||% number(e) %||% truth(e) %||% range_of(e)
       if (fn == "!" && length(e) == 2) return (call("!", value(e[[2]], depth + 1L, tests = TRUE)))
       if (fn == "%in%" && length(e) == 3) {
         nodes <<- nodes + length(e[[3]])
-        return (call("%in%", side(e[[2]]), constants(e[[3]], function (e) word_of(e) %||% number(e), TRUE) %||% value(e[[3]], depth + 1L)))
+        return (call("%in%", side(e[[2]]), constants(e[[3]], each, TRUE) %||% value(e[[3]], depth + 1L)))
       }
       if (fn != "!" && length(e) == 3) return (call(fn, side(e[[2]]), side(e[[3]])))
     }
@@ -395,7 +430,7 @@ model_checked <- function (x, columns, known = TRUE) {
     if (!is.call(e)) model_refuse("'", model_said(e), "' stands where a model here takes a term: a column, or 1 or 0 for the intercept")
     fn <- head_of(e)
     if (is.null(fn)) refuse_call(e)
-    if (fn %in% names(model_functions)) return (fcall(e, fn, depth))
+    if (fn %in% names(model_functions)) return (term_call(e, fn, depth))
     if (!is.null(names(e))) refuse_call(e)
 
     if (identical(fn, "(") && length(e) == 2) {
@@ -471,51 +506,120 @@ is_bar <- function (e) is.call(e) && length(e) == 3 && is.symbol(e[[1]]) && as.c
 #' @noRd
 model_size <- function (e, columns) {
 
-  groups  <- attr(columns, "groups") %||% list()
-  groups_of <- function (name) { n <- groups[[name]]; if (length(n) == 1 && !is.na(n)) max(1, n) else 1 }
-  all_of  <- function (e) prod(vapply(all.vars(e), groups_of, 1))
-  smooths <- 0
+  groups  <- attr(columns, "groups")   %||% list()
+  values  <- attr(columns, "distinct") %||% list()
+  samples <- attr(columns, "samples")  %||% Inf
+  count   <- function (of, name) { n <- of[[name]]; if (length(n) == 1 && !is.na(n)) max(1, n) else 1 }
+  groups_of <- function (name) count(groups, name)
+  number  <- function (e) as.numeric(if (is.call(e)) -e[[2]] else e)
+  each    <- function (e) if (is.call(e) && identical(e[[1]], quote(c))) vapply(as.list(e)[-1], number, 1) else number(e)
+  name_of <- function (e) if (is.symbol(e[[1]])) as.character(e[[1]]) else as.character(e[[1]][[3]])
+  tests   <- c(model_operators[["tests"]], "%in%", "!")
 
-  # One call of a function: its columns.
-  of_call <- function (e) {
-    fn     <- if (is.symbol(e[[1]])) as.character(e[[1]]) else as.character(e[[1]][[3]])
-    args   <- as.list(e)[-1]
-    given  <- names(args) %||% rep("", length(args))
-    named  <- names(model_functions[[fn]][["args"]])
+  # The arguments of a call, each with its name.
+  args_of <- function (e, fn) {
+    args  <- as.list(e)[-1]
+    given <- names(args) %||% rep("", length(args))
+    named <- names(model_functions[[fn]][["args"]])
     if (!isTRUE(model_functions[[fn]][["named"]])) {
       free <- utils::head(which(!nzchar(given)), length(setdiff(named, given)))
       given[free] <- setdiff(named, given)[seq_along(free)]
     }
-    arg    <- function (name) args[[match(name, given)]]
-    has    <- function (name) name %in% given
-    each   <- function (e) if (is.call(e) && identical(e[[1]], quote(c))) vapply(as.list(e)[-1], number, 1) else number(e)
-    number <- function (e) as.numeric(if (is.call(e)) -e[[2]] else e)
-    if (fn == "poly") return (if (has("degree")) number(arg("degree")) else 1)
-    if (fn %in% c("ns", "bs")) {
-      if (has("df")) return (number(arg("df")))
-      return ((if (has("knots")) length(each(arg("knots"))) else 0) + if (fn == "ns") 2 else 1 + if (has("degree")) number(arg("degree")) else 3)
-    }
-    if (fn %in% c("factor", "ordered", "as.factor", "as.character", "droplevels", "relevel", "interaction")) return (all_of(e))
-    if (fn == "cbind") return (length(args))
-    if (!fn %in% c("s", "te", "ti", "t2")) return (1)
+    stats::setNames(args, given)
+  }
+
+  # How many groups are in a value that is made one of groups: every
+  # combination of what its columns have, but no more than there are samples.
+  levels_in <- function (e) {
+    if (is.symbol(e)) return (max(groups_of(as.character(e)), count(values, as.character(e))))
+    if (!is.call(e))  return (1)
+    fn <- name_of(e)
+    if (fn %in% tests) return (2)
+    n  <- prod(vapply(as.list(e)[-1], levels_in, 1))
+    if (fn == "interaction") n else min(n, samples)
+  }
+
+  # How many columns a value of numbers has: more than one from `cbind()` and
+  # the curves, whatever is done with them after.
+  wide <- function (e) {
+    if (!is.call(e)) return (1)
+    fn <- name_of(e)
+    if (!fn %in% names(model_functions)) return (max(vapply(as.list(e)[-1], wide, 1)))
+    if (fn == "cbind") return (sum(vapply(as.list(e)[-1], wide, 1)))
+    args <- args_of(e, fn)
+    of   <- wide(args[[1]])
+    if (fn == "poly") return (choose(of + number(args[["degree"]] %||% 1), of) - 1)
+    if (!fn %in% c("ns", "bs")) return (of)
+    least <- if (fn == "ns") 1 else 1 + number(args[["degree"]] %||% 3)
+    if (!is.null(args[["df"]])) return (max(least, number(args[["df"]])))
+    least + 1 + if (!is.null(args[["knots"]])) length(each(args[["knots"]])) else 0
+  }
+
+  # How many coefficients one smooth of `d` variables has, before the groups
+  # among them: `k`, or mgcv's own number, and more than what its penalty
+  # leaves alone (the null space), which grows with the order `m`. As the
+  # `smooth.construct()` methods of mgcv have it; a test compares them.
+  basis <- function (bs, d, k, m) {
+    given <- length(m) > 0 && !is.na(m[[1]])
+    m1    <- if (given) round(m[[1]]) else 0
+    null  <- switch(bs,
+      ds = choose((if (given) max(1, m1) else 2) + d - 1, d),
+      gp = d + 1,
+      cr = , cs = , cc = 2, sos = , ad = , re = 0,
+      ps = , cp = , bs = max(m1, 2) + 1,
+      choose((if (2 * m1 < d + 1) ceiling((d + 2) / 2) else m1) + d - 1, d) )
+    usual <- switch(bs,
+      sos = 50, ad = if (d == 1) 40 else 15, cr = , cs = , cc = , ps = , cp = , bs = 10,
+      ds = , gp = null + c(10, 30, 100)[[min(d, 3)]],
+      null + c(8, 27, 100)[[min(d, 3)]] )
+    n <- max(if (k > 0) k else usual, null + 1)
+    if (bs == "ad") n^min(d, 2) else n
+  }
+
+  smooths <- list()
+
+  # One call of a function as a term: its columns.
+  of_call <- function (e) {
+    fn   <- name_of(e)
+    args <- args_of(e, fn)
+    if (fn %in% c("factor", "ordered", "as.factor", "as.character", "droplevels", "relevel", "interaction")) return (levels_in(e))
+    if (fn %in% c("I", "offset") && is.symbol(args[[1]])) return (groups_of(as.character(args[[1]])))
+    if (!fn %in% c("s", "te", "ti", "t2")) return (wide(e))
 
     # A smooth: of its variables, those that are groups have a curve each.
-    vars <- args[!given %in% named]
+    vars <- args[!names(args) %in% names(model_functions[[fn]][["args"]])]
     d    <- length(vars)
-    by   <- if (has("by")) groups_of(as.character(arg("by"))) else 1
-    k    <- if (has("k")) each(arg("k")) else -1
-    bs   <- if (has("bs")) unlist(lapply(as.list(arg("bs")), function (b) if (is.character(b)) b)) else "tp"
-    size <- if (fn == "s") {
-      n <- prod(vapply(vars, all_of, 1))
-      if ("re" %in% bs) n else n * if (k[[1]] > 0) k[[1]] else c(10, 30, 110, 110, 110)[[min(d, 5)]]
-    } else {
-      dims <- if (has("d")) each(arg("d")) else rep(1, d)
-      k    <- rep_len(k, length(dims))
-      prod(ifelse(k > 0, k, 5^dims)) * prod(vapply(vars, all_of, 1))
-    }
+    curves  <- function (v) if (is.symbol(v)) groups_of(as.character(v)) else if (is.call(v) && name_of(v) %in% names(model_functions)) of_call(v) else 1
+    each_of <- prod(vapply(vars, curves, 1))
+    by   <- if (!is.null(args[["by"]])) groups_of(as.character(args[["by"]])) else 1
+    k    <- if (!is.null(args[["k"]]))  each(args[["k"]]) else -1
+    m    <- if (!is.null(args[["m"]]))  each(args[["m"]]) else NA
+    bs   <- unlist(lapply(as.list(args[["bs"]]), function (b) if (is.character(b)) b))
     # (A random effect is one number a group, and cheap.)
-    if (!(fn == "s" && "re" %in% bs)) smooths <<- smooths + size * by
-    size * by
+    if (fn == "s" && identical(bs, "re")) return (each_of * by)
+    # (In a curve for each group, the groups are no variable of the curve.)
+    if (fn == "s" && identical(bs %in% c("fs", "sz"), TRUE)) d <- max(1, sum(vapply(vars, curves, 1) == 1))
+    size <- if (fn == "s") basis(bs %||% "tp", d, k[[1]], m) else {
+      dims <- if (!is.null(args[["d"]])) each(args[["d"]]) else rep(1, d)
+      n    <- length(dims)
+      k    <- if (any(k < 3) || !length(k) %in% c(1, n)) 5^dims else rep_len(k, n)
+      m    <- if (length(m) %in% c(1, n)) pmax(0, rep_len(m, n)) else rep(0, n)
+      bs   <- if (length(bs) %in% c(1, n)) rep_len(bs, n) else rep("cr", n)
+      bs[dims > 1 & bs %in% c("cr", "cs", "ps", "cp")] <- "tp"
+      prod(vapply(seq_len(n), function (i) basis(bs[[i]], dims[[i]], k[[i]], m[[i]]), 1))
+    }
+    smooths[[length(smooths) + 1L]] <<- list(size = size, times = each_of * by, id = if (!is.null(args[["id"]])) number(args[["id"]]))
+    size * each_of * by
+  }
+
+  # The coefficients of all of them. Those with the same `id` are all made as
+  # the first of them is.
+  coefficients <- function () {
+    ids <- vapply(smooths, function (s) s[["id"]] %||% NA_real_, 1)
+    sum(vapply(seq_along(smooths), FUN.VALUE = 1, function (i) {
+      like <- if (is.na(ids[[i]])) i else which(ids == ids[[i]])
+      max(vapply(smooths[like], `[[`, 1, "size")) * smooths[[i]][["times"]]
+    }))
   }
 
   # c(terms, columns)
@@ -527,7 +631,7 @@ model_size <- function (e, columns) {
     }
     op <- if (is.symbol(e[[1]])) as.character(e[[1]]) else ""
     if (op == "Condition") return (Reduce(`+`, lapply(as.list(e)[-1], walk)))
-    if (op == "(" && is_bar(e[[2]])) return (c(1, (1 + walk(e[[2]][[2]])[[2]]) * all_of(e[[2]][[3]])))
+    if (op == "(" && is_bar(e[[2]])) return (c(1, (1 + walk(e[[2]][[2]])[[2]]) * prod(vapply(all.vars(e[[2]][[3]]), function (v) levels_in(as.name(v)), 1))))
     if (op == "(") return (walk(e[[2]]))
     if (!op %in% model_operators[["terms"]]) return (c(1, of_call(e)))
     if (op %in% c("+", "-") && length(e) == 2) return (walk(e[[2]]))
@@ -551,7 +655,7 @@ model_size <- function (e, columns) {
   }
 
   out <- walk(e)
-  list(terms = out[[1]], columns = out[[2]], smooths = smooths)
+  list(terms = out[[1]], columns = out[[2]], smooths = coefficients())
 }
 
 
@@ -627,16 +731,22 @@ column_unsafe <- function (name) {
 
 
 #' The columns of a table of metadata as a model's check takes them: their
-#' names, with how many groups each has.
+#' names, with as attributes how many `groups` each has, how many `distinct`
+#' values one of numbers has, and how many `samples` there are, as far as that
+#' is known.
 #' @param metadata  A data frame, or the `columns` that `mieco_data()` and
 #'                  `check_data()` give.
 #' @noRd
 columns_known <- function (metadata) {
+  table <- is.data.frame(metadata)
   n <- lapply(metadata, function (x) {
     lev <- if (is.list(x)) x[["levels"]] else if (is.factor(x)) levels(x) else if (is.character(x)) unique(x)
     max(1L, length(lev))
   })
-  structure(as.character(names(metadata)), groups = stats::setNames(n, names(metadata)))
+  distinct <- lapply(metadata, function (x) if (is.list(x)) x[["n_distinct"]] else if (is.numeric(x)) length(unique(x)))
+  samples  <- if (table) nrow(metadata) else max(0, unlist(lapply(metadata, function (x) if (is.list(x) && length(x[["n"]]) > 0) sum(x[["n"]], x[["n_missing"]]))))
+  structure(as.character(names(metadata)), groups = stats::setNames(n, names(metadata)), distinct = stats::setNames(distinct, names(metadata)),
+            samples = if (samples > 0) samples else Inf)
 }
 
 column_unsafe_why <- "a column whose name has a backtick (`), a backslash (\\) or a ~ cannot be used in an analysis; rename it in the metadata table and upload that again"

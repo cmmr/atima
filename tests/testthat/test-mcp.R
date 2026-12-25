@@ -830,3 +830,23 @@ test_that("files made for tool calls are kept as long as a tab's, then removed",
   expect_false(file.exists(file))
   expect_false(dir.exists(dirname(file)))
 })
+
+
+test_that("a message with a name twice in it is refused, however deep", {
+
+  mcp  <- local_mcp()
+  ask  <- function (json) response_json(handle_request(mcp_http(json), mcp$app))
+  outer <- c(
+    '{"jsonrpc":"2.0","id":1,"id":2,"method":"ping"}',
+    '{"jsonrpc":"2.0","id":1,"method":"tools/call","method":"ping","params":{}}',
+    '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"describe_page","name":"run_page","arguments":{}}}',
+    '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"describe_page","arguments":{},"arguments":{}}}',
+    '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"describe_page","_meta":{"a":1,"a":2},"arguments":{}}}' )
+  for (json in outer) expect_match(ask(json)$error$message, "twice", info = json)
+
+  # In a tool's own arguments, as the tool says what is wrong with them.
+  request <- mcp_request("tools/call", list(name = "run_page", arguments = list(project = "hmp50", page = "alpha", request = list(steps = list(one = 1, two = 2)))))
+  text    <- sub('"two"', '"one"', rawToChar(request$rook.input$read()), fixed = TRUE)
+  request$rook.input <- list(read = function () charToRaw(text))
+  expect_match(mcp$send(request)$body, "Argument 'request' has 'one' in it twice", fixed = TRUE)
+})

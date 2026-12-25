@@ -112,7 +112,13 @@ mieco_args_with <- function (args, columns, model, known) {
     near <- Find(function (m) startsWith(name, m) || startsWith(m, name), unlist(takes))
     if (!is.null(near) && !name %in% unlist(takes)) stop_refused(name, sprintf("There is no argument '%s' here", model_said(name)))
     text <- mieco_strings(v, name)
-    new  <- if (name %in% takes[["model"]]) { if (is.character(v) && length(v) == 1) text_of(v, name) else names_of(v, name) }
+    new  <- if (name %in% takes[["model"]]) {
+              if (is.character(v) && length(v) == 1) text_of(v, name)
+              else {
+                if (is.list(v) && !is.null(names(v))) model_parts_checked(v, name, columns, known)
+                names_of(v, name)
+              }
+            }
             else if (name %in% takes[["sets"]] && is.list(v)) lapply(v, either, arg = name)
             else if (name %in% takes[["columns"]]) either(v, name)
             else mieco_plain(v, name, text)
@@ -136,6 +142,80 @@ arg_names_checked <- function (args) {
   stop(if (is.null(name) || is.na(name) || !nzchar(name)) "gives an argument without a name"
        else paste0("has an argument '", model_said(name), "', which is not the name of one"), call. = FALSE)
 }
+
+
+#' A model given as its parts, checked for how each part is made and, as one
+#' given as text is, for how large it is:
+#'
+#'     list(terms = c("status", "age"), interactions = list(c("status", "age")),
+#'          splines = list(list(var = "day", df = 3)),
+#'          random = list(group = "subject", slope = "day", correlated = TRUE),
+#'          condition = "batch")
+#'
+#' mieco takes them as they are; what it says of one that is not made so is
+#' for people who write R.
+#' @noRd
+model_parts_checked <- function (v, arg, columns, known) {
+
+  no    <- function (...) stop_refused(arg, paste0(...), code = FALSE)
+  # Names of columns: in an array, or one alone.
+  names_in <- function (x) {
+    if (is.list(x) && is.null(names(x)) && all(vapply(x, is_scalar_character, logical(1)))) x <- as.character(unlist(x))
+    if (is.character(x) && !anyNA(x) && all(nzchar(x))) mieco_names(x, arg, columns, known)
+  }
+  one   <- function (x) { x <- names_in(x); if (length(x) == 1) x }
+  only  <- function (x, names, what) {
+    if (!is.list(x) || (length(x) > 0 && is.null(names(x)))) no("The model's ", what)
+    if (length(odd <- setdiff(names(x), names)) > 0) no("A model has no part '", model_said(odd[[1]]), "' here")
+  }
+
+  parts <- c("terms", "interactions", "splines", "random", "condition")
+  if (length(odd <- setdiff(names(v), parts)) > 0) no("A model has no part '", model_said(odd[[1]]), "'. Its parts are ", paste(parts, collapse = ", "))
+
+  sum   <- list()
+  add   <- function (e) sum[[length(sum) + 1L]] <<- e
+  for (part in c("terms", "condition")) if (!is.null(v[[part]])) {
+    x <- names_in(v[[part]])
+    if (is.null(x)) no("The model's ", part, " are the names of columns, such as [\"age\", \"sex\"]")
+    for (name in x) add(as.name(name))
+  }
+
+  if (!is.null(x <- v[["interactions"]])) {
+    if (!is.list(x) || !is.null(names(x))) no("The model's interactions are lists of two or more columns, such as [[\"age\", \"sex\"]]")
+    for (i in x) {
+      i <- names_in(i)
+      if (length(i) < 2) no("An interaction in the model joins two or more columns, such as [\"age\", \"sex\"]")
+      add(Reduce(function (a, b) call(":", a, b), lapply(i, as.name)))
+    }
+  }
+
+  if (!is.null(x <- v[["splines"]])) {
+    if (!is.list(x) || !is.null(names(x))) no("The model's splines are a list, with a column (var) and its degrees of freedom (df) each")
+    for (s in x) {
+      only(s, c("var", "df"), "splines are a list, with a column (var) and its degrees of freedom (df) each")
+      if (is.null(one(s[["var"]]))) no("A spline in the model is of one column, its var")
+      df <- s[["df"]] %||% 3
+      if (!is.numeric(df) || length(df) != 1 || !df %in% 1:50) no("The degrees of freedom (df) of a spline in the model are one whole number from 1 to 50")
+      add(as.call(list(quote(splines::ns), as.name(one(s[["var"]])), df = df)))
+    }
+  }
+
+  if (length(x <- v[["random"]]) > 0) {
+    only(x, c("group", "slope", "correlated"), "random effect has a group, and may have a slope")
+    if (is.null(one(x[["group"]]))) no("The random effect in the model needs one column as its group")
+    if (!is.null(x[["slope"]]) && is.null(one(x[["slope"]]))) no("The slope of the random effect in the model is of one column")
+    if (!is.null(x[["correlated"]]) && !isTRUE(x[["correlated"]]) && !isFALSE(x[["correlated"]])) no("Whether the random effect in the model is correlated is TRUE or FALSE")
+    slope <- one(x[["slope"]])
+    add(call("(", call("|", if (is.null(slope)) 1 else as.name(slope), as.name(one(x[["group"]])))))
+  }
+
+  if (length(sum) > model_most[["nodes"]]) no("The model has too many parts")
+  if (length(sum) > 0) tryCatch(
+    expr = model_size_checked(Reduce(function (a, b) call("+", a, b), sum), columns),
+    atima_model_error = function (e) stop_refused(arg, e[["said"]], isTRUE(e[["code"]]), e[["rules"]]) )
+  invisible(NULL)
+}
+
 
 
 #' Columns named where mieco writes a model from them: each is one of the

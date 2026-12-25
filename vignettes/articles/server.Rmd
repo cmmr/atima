@@ -951,6 +951,17 @@ mieco, whoever sends it (a page, an AI app) and whatever it was stored in
 before a worker is started, and again in the worker. A refused request
 starts no worker. The log has it as `model_refused`.
 
+### What is sent is read, not opened
+
+A request's body is JSON or a form, by its `Content-Type`; any other kind is
+refused. Text in it, or in an uploaded file, that is an address or the path of a
+file is only text: the server does not open it. An uploaded HDF5 file that
+takes some of its data from other files (external links, external storage,
+virtual datasets) is refused, since what it names would be a file on the
+server. An older atima read those files. If yours was open to people you do
+not know, treat what its user could read (the database, the mail password) as
+known to them: change the passwords, and end the sessions.
+
 ### What a worker is given
 
 Analyses run in worker processes. Each is started with only the environment
@@ -959,7 +970,8 @@ mail password among them, are not passed on. (Nor is `LD_PRELOAD`: a memory
 allocator set that way is used by the server's process only.) Whatever a job
 started is ended with it: when it finishes, when it is stopped or runs out of
 time, and when the server is shut down. On Linux such a process is found by a
-mark in its environment, by its session and by its parents; one that has
+mark in its environment, by its session and by its parents, and so are the processes that those
+started in turn; one that has
 changed all three (`env -i setsid ...`, its parent gone) is not found, and on
 macOS one that has cleared its environment and lost its parent. The server
 ends only processes that it started itself. (If the server's own process is killed outright, its

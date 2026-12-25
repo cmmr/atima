@@ -354,6 +354,13 @@ mcp_message <- function (body) {
   if (!is.list(msg) || is.null(names(msg)))
     mcp_stop(-32600L, "Invalid request: the body must be one JSON-RPC message, not a batch.")
 
+  # (What the tool's own arguments have twice is for `validate_args()` to say.)
+  outer <- msg
+  if (is.list(outer[['params']])) outer[['params']][['arguments']] <- NULL
+  twice <- if (sum(names(msg[['params']]) == "arguments") > 1) "arguments" else json_twice(outer)
+  if (!is.null(twice))
+    mcp_stop(-32600L, paste0("Invalid request: the message has \"", log_truncate(twice, 40L), "\" twice."))
+
   if (!identical(msg[['jsonrpc']], "2.0"))
     mcp_stop(-32600L, 'Invalid request: "jsonrpc" must be "2.0".')
 

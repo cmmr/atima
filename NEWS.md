@@ -15,10 +15,18 @@
 - Some models that used to run are refused: `ifelse()`, `cut()` and any other
   function that is not on the list, and models too large to fit in the time a
   page has. The message at the control says what can be used. Comparisons
-  go inside `I()`: `I(Age > 40)`, `I(Site %in% c("gut", "skin"))`.
-- **A request's body is only ever read as JSON.** A body that was the path of a
-  file, or an address, was opened by the server: anyone could have it
-  request an address of its own network, without a session.
+  go inside `I()`: `I(Age > 40)`, `I(Site %in% c("gut", "skin"))`,
+  `I(Dose %in% 1:3)`.
+- **An upload cannot name other files.** An HDF5 file can say that some of its
+  data are in another file, by any path, and the server read that file and
+  showed it as part of the project: whoever could upload a file, a visitor
+  without an account too, could read any file the server can. Such a file is
+  refused now.
+- **A request's body is only ever read, never opened.** A body that was the
+  path of a file, or an address, was opened by the server: anyone could have
+  it request an address of its own network, without a session. A body must
+  be JSON or a form, and say so in its `Content-Type`; any other is answered 415.
+- A request that has a name twice in an object is refused.
 - A model can be given as its parts with `interactions` and `splines`, by an
   app or a script, and with the line ends of Windows.
 - A kept result whose stored settings no longer suit the project says so in

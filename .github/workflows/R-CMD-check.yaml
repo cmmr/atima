@@ -24,9 +24,11 @@ jobs:
   R-CMD-check:
     runs-on: ${{ matrix.config.os }}
 
-    # A run takes about a quarter of an hour. The limit is for a run that
-    # hangs, which would otherwise hold a runner for six hours.
-    timeout-minutes: 45
+    # A run takes about half an hour, and on Windows more. The limit is for a
+    # run that hangs, which would otherwise hold a runner for six hours. Tests
+    # that hang are ended before it, by R CMD check, so that the log has the
+    # last lines of their output.
+    timeout-minutes: 70
 
     name: ${{ matrix.config.os }} (${{ matrix.config.r }})
 
@@ -42,6 +44,8 @@ jobs:
     env:
       GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
       R_KEEP_PKG_SOURCE: yes
+      _R_CHECK_TESTS_ELAPSED_TIMEOUT_: 55m
+      _R_CHECK_TESTS_NLINES_: 60
 
     steps:
       - uses: actions/checkout@v4

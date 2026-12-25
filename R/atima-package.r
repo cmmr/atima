@@ -23,5 +23,5 @@
 #' @importFrom tools R_user_dir
 #' @importFrom utils adist browseURL hasName head
 #'   object.size packageVersion tail write.csv
-#' @importFrom webutils parse_http parse_query
+#' @importFrom webutils parse_multipart parse_query
 NULL

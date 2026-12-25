@@ -63,6 +63,126 @@ refuse_unread <- function (kind, part = "project") {
 
 
 #______________________________________________________________________________
+#' Does an HDF5 file take its data from other files?
+#'
+#' HDF5 lets a file name others, by any path, as the place of a dataset's
+#' values (external storage), of part of them (a virtual dataset), or of an
+#' object (an external link), and its library opens what is named, whoever
+#' made the file. An upload could so have the server show any file that it
+#' can read. h5lite does not say of a dataset where its values are, so this
+#' looks at the file's bytes for what each of the three has to have, wherever
+#' it is, rather than follow the file's structure, which could be made to look
+#' different here than to the library:
+#'
+#' * external storage: version 1, and 8 bytes on, the address of a local heap;
+#' * a virtual dataset: a version, class 3, and the address of a global heap;
+#' * an external link: version 1, flags with a link type, type 64, and after
+#'   the link's name a 0 and the name of a file.
+#'
+#' None of these is ever compressed, but for links in a group whose heap has
+#' a filter, which no program is known to write; such a file counts as one.
+#' So does one whose addresses are not plain ones (8 bytes, from the start of
+#' the file).
+#' @return `TRUE` or `FALSE`; `FALSE` for a file that is not HDF5.
+#' @noRd
+hdf5_elsewhere <- function (path) {
+
+  x    <- tryCatch(readBin(path, "raw", file.size(path)), error = function (e) raw(0))
+  size <- length(x)
+  hdf5 <- identical(x[1:4], as.raw(c(0x89, 0x48, 0x44, 0x46)))
+  if (!hdf5) return (grepl("[.](hdf|hdf5|h5)$", tolower(path)) && size > 0)
+
+  if (size < 48 || !identical(x[5:8], as.raw(c(0x0D, 0x0A, 0x1A, 0x0A)))) return (TRUE)
+
+  # The number in the bytes that start at each of `at`, the lowest first.
+  number <- function (at, bytes) {
+    n <- numeric(length(at))
+    for (i in seq_len(bytes)) n <- n + as.integer(x[at + i - 1]) * 256^(i - 1)
+    n
+  }
+
+  version <- as.integer(x[[9]])
+  sizes   <- switch(as.character(version), '0' = , '1' = 14L, '2' = , '3' = 10L)
+  base    <- switch(as.character(version), '0' = 25L, '1' = 29L, '2' = , '3' = 13L)
+  if (is.null(sizes) || !identical(x[sizes], as.raw(8L)) || number(base, 8) != 0) return (TRUE)
+
+  signed <- function (name) grepRaw(charToRaw(name), x, fixed = TRUE, all = TRUE)
+
+  # A group's links in a heap with a filter.
+  heaps <- signed("FRHP")
+  heaps <- heaps[heaps + 8 <= size]
+  if (any(x[heaps + 4] == 0 & number(heaps + 7, 2) != 0)) return (TRUE)
+
+  local  <- signed("HEAP") - 1
+  global <- signed("GCOL") - 1
+
+  # (In parts, since a test of every byte takes 4 or 8 times the memory.)
+  part <- 2^22
+  for (from in seq(1, size, by = part)) {
+
+    here <- x[from:min(size, from + part - 1)]
+
+    if (length(local) > 0) {
+      at <- from - 1 + which(here == as.raw(1))
+      at <- at[at + 15 <= size]
+      if (any(number(at + 8, 8) %in% local)) return (TRUE)
+    }
+
+    if (length(global) > 0) {
+      at <- from - 1 + which(here == as.raw(3))
+      at <- at[at > 1 & at + 8 <= size]
+      at <- at[x[at - 1] >= as.raw(3) & x[at - 1] < as.raw(16)]
+      if (any(number(at + 1, 8) %in% global)) return (TRUE)
+    }
+
+    at <- from - 1 + which(here == as.raw(0x40))
+    at <- at[at > 2]
+    at <- at[x[at - 2] == as.raw(1) & x[at - 1] < as.raw(32) & (x[at - 1] & as.raw(8)) != 0]
+    if (length(at) > 10000) return (TRUE)
+    for (p in at) if (hdf5_link_out(x, p, size, number)) return (TRUE)
+  }
+
+  FALSE
+}
+
+
+#' Do the bytes after the type of what may be a link name a file?
+#' @param x     The file.
+#' @param p     Where the type is; the flags are before it.
+#' @param number  Of `hdf5_elsewhere()`.
+#' @noRd
+hdf5_link_out <- function (x, p, size, number) {
+
+  flags <- as.integer(x[[p - 1]])
+  # The order it was made in, and its name's encoding, if there; its name.
+  p     <- p + 1 + (if (bitwAnd(flags, 4L) > 0) 8 else 0) + (if (bitwAnd(flags, 16L) > 0) 1 else 0)
+  wide  <- 2^bitwAnd(flags, 3L)
+  if (p + wide > size) return (FALSE)
+  p     <- p + wide + number(p, wide)
+  if (p + 4 > size) return (FALSE)
+
+  # How long the rest is, a 0, the file's name, a 0, the name of what is in it.
+  long  <- number(p, 2)
+  if (long < 3 || x[[p + 2]] != 0) return (FALSE)
+  name  <- x[(p + 3):min(size, p + 1 + long)]
+  end   <- match(as.raw(0), name)
+  !is.na(end) && end > 1 && all(name[seq_len(end - 1)] >= as.raw(0x20))
+}
+
+
+#' Refuse an upload that takes its data from other files.
+#' @param part  As for `refuse_unread()`.
+#' @noRd
+refuse_elsewhere <- function (infile, part = "project") {
+  if (!hdf5_elsewhere(infile)) return (invisible(NULL))
+  stop_user(paste(c(
+    if (part == "project") "This file could not be imported." else sprintf("That file could not be used as the project's %s.", part),
+    "It is an HDF5 file that takes some of its data from other files (an external link, external storage or a virtual dataset). Save it with all of its data in it, and upload that.",
+    if (part != "project") sprintf("The %s was not changed.", part) ), collapse = "\n"))
+}
+
+
+#______________________________________________________________________________
 #' The columns of a delimited table that rbiom left out without a word:
 #' rbiom 3.1.0 reads only the columns of numbers as samples (and a column
 #' of lineages as the taxonomy), so a sample with a stray word or decimal
@@ -316,6 +436,7 @@ import_notes <- function (warnings, clean) {
 read_upload <- function (infile, clean) {
 
   if (!is.null(kind <- unread_kind(infile))) refuse_unread(kind)
+  refuse_elsewhere(infile)
 
   first <- import_try(as_rbiom(infile))
 
@@ -369,6 +490,7 @@ read_upload <- function (infile, clean) {
 replace_component <- function (biom, component, infile, clean) {
 
   if (!is.null(kind <- unread_kind(infile))) refuse_unread(kind, component)
+  refuse_elsewhere(infile, component)
 
   if (component == "tree") return (replace_tree(biom, infile, clean))
 

@@ -241,7 +241,7 @@ test_that("a job's cores are given back however it ends", {
 
   # Its worker dies, and another takes its place.
   expect_match(conditionMessage(ends(quote(quit(save = "no")))$error), "stopped unexpectedly")
-  expect_true(wait_until(function () mirai::status(.compute = pool$profile)$connections == 3L))
+  expect_true(wait_until(function () pool_connections(pool) == 3L))
 
   # It ignores the interrupt, so its worker is ended. Its core is reserved
   # until then: it may still be computing.
@@ -256,7 +256,7 @@ test_that("a job's cores are given back however it ends", {
   expect_identical(status_of(stuck), 409L)
   expect_identical(pool$used, 1L)
   expect_true(pool_idle())
-  expect_true(wait_until(function () mirai::status(.compute = pool$profile)$connections == 3L))
+  expect_true(wait_until(function () pool_connections(pool) == 3L))
 
   events <- vapply(readLines(log_file), function (line) jsonlite::fromJSON(line)$event, "")
   expect_true(all(c("job_timeout", "worker_lost", "worker_killed") %in% events))

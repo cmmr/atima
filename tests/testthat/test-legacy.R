@@ -722,10 +722,10 @@ test_that("an import that a restart cut short goes on at the next sign-in", {
   expect_identical(response_json(browser$sign_in("ada@example.org", legacy_password("ada")))$importing, 3L)
 
   # The restart: whatever was running is forgotten.
-  while (!later::loop_empty() && n_rows(s$DB, "legacy_imports") == 0) later::run_now(0.05)
+  run_all_later(until = function () n_rows(s$DB, "legacy_imports") > 0)
   batch <- legacy_batch(s$REQ$LEGACY, browser$conf()$user_id)
   for (id in names(batch$items)) if (batch$items[[id]]$state == "queued") batch$items[[id]]$state <- "lost"
-  while (!later::loop_empty()) later::run_now(0.05)
+  run_all_later()
   rm(list = ls(s$REQ$LEGACY), envir = s$REQ$LEGACY)
   done <- n_rows(s$DB, "legacy_imports")
   expect_lt(done, 2L)

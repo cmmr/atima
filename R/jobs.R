@@ -8,9 +8,10 @@
 # the job is done, `finish` runs in the main process, in a new transaction,
 # and builds the response.
 #
-# The pool is a set of persistent `mirai` daemons with a dispatcher. The
-# main process keeps its own queue and only gives the dispatcher a job when
-# a worker is free, so that a job's time limit measures running time, a
+# The pool is a set of persistent `mirai` daemons, each with a compute profile
+# of its own (`pool$slots`), so that the pool says which worker gets a job and
+# need not be told. The main process keeps its own queue and only hands over a
+# job when a worker is free, so that a job's time limit measures running time, a
 # queued job can be dropped without ever starting, and the queue has a
 # length limit.
 #
@@ -60,13 +61,14 @@
 # worker (`worker_run()`), and with a worker that is ended or lost, by the
 # pool. A process that has left all three, with an environment that was cleared
 # and a session of its own and no parent left, is not found: only a cgroup or
-# a container for each worker would hold it.
+# a container for each worker would hold it. (A parent that was itself found
+# in one of these ways is enough.)
 #
 # The pool ends processes that it launched itself, and no others. It knows each
-# worker by the process it found under the mark it made (`worker_known()`:
-# process id and start time). A marker file says only that a job is still
-# running, and which of the pool's own workers has it (`job_worker()`): it is
-# written by a worker, and could say anything.
+# worker by the process id that it gave when it was launched, before it had a
+# job (`worker_known()`), and gave the job to that worker itself. A job's
+# marker file says that it is running, by being there. A worker writes it, so
+# nothing in it is read, and that it is gone is not believed on its own.
 #______________________________________________________________________________
 
 
@@ -199,7 +201,8 @@ worker_job_expr <- quote({
 #' @param init        A function with no arguments to call in a worker before
 #'                    each job, or `NULL`. Tests use it to load the package
 #'                    from source.
-#' @param profile     The mirai compute profile to use.
+#' @param profile     What the workers' mirai compute profiles are called,
+#'                    each with its number after it.
 #' @return The pool, an environment.
 #' @noRd
 pool_start <- function (
@@ -237,34 +240,30 @@ pool_start <- function (
   pool$marker_dir <- tempfile("atima_jobs_")
   pool$claim_dir  <- tempfile("atima_claims_")
   pool$worker_dir <- tempfile("atima_workers_")   # the workers' temporary files
-  pool$launched   <- list()                       # the workers, by mark (`worker_launch()`)
+  # A place for each worker: its profile, the worker in it now
+  # (`worker_launch()`), and the id of the job that it has, or `NULL`.
+  pool$slots      <- lapply(seq_len(pool$workers), function (i)
+    list2env(list(profile = paste0(profile, "-", i), mark = NULL, asked = NULL, since = Sys.time(), handle = NULL, pid = NA_integer_, session = FALSE, job = NULL)))
 
   dir.create(pool$marker_dir)
   dir.create(pool$claim_dir)
   dir.create(pool$worker_dir)
 
-  # The workers are launched one by one, each with a mark of its own.
-  mirai::daemons(url = mirai::local_url(), dispatcher = TRUE, .compute = profile)
-  for (i in seq_len(pool$workers)) worker_launch(pool)
+  for (w in pool$slots) {
+    mirai::daemons(url = mirai::local_url(), dispatcher = TRUE, .compute = w$profile)
+    worker_launch(pool, w)
+  }
   patience <- Sys.time() + worker_patience
-  while (mirai::status(.compute = profile)[["connections"]] < pool$workers) {
+  while (pool_connections(pool) < pool$workers) {
     if (Sys.time() > patience) {
       pool_stop(pool)
       stop("The worker processes did not start.", call. = FALSE)
     }
     Sys.sleep(0.05)
   }
-  found <- vapply(names(pool$launched), function (mark) !is.null(worker_known(pool, mark)[["handle"]]), logical(1))
-  if (!all(found)) log_event("warn", "worker_tree_unsupported",
-    message = "The worker processes cannot be found by their mark: what a job starts, and a worker that does not stop, may not be ended.")
-
   # Load atima (and with it mieco and rbiom) in every worker now, so that the first request does
   # not pay for it, and so that a broken installation stops the server here.
-  loaded <- mirai::collect_mirai(mirai::everywhere(
-    .expr    = worker_load_expr,
-    .args    = list(libs = .libPaths(), init = init),
-    .min     = pool$workers,
-    .compute = profile ))
+  loaded <- pool_everywhere(pool, worker_load_expr, list(libs = .libPaths(), init = init))
 
   failed <- Filter(mirai::is_error_value, loaded)
   if (length(failed) > 0) {
@@ -272,9 +271,32 @@ pool_start <- function (
     stop("The worker processes could not load atima: ", as.character(failed[[1]]), call. = FALSE)
   }
 
+  if (!all(vapply(pool$slots, worker_known, logical(1)))) log_event("warn", "worker_tree_unsupported",
+    message = "The worker processes are not known to the system: what a job starts, and a worker that does not stop, may not be ended.")
+
   log_event("info", "pool_start", workers = pool$workers, cores = pool$cores, time_limit = time_limit)
 
   return (pool)
+}
+
+
+#' How many of the pool's workers are connected.
+#' @noRd
+pool_connections <- function (pool) {
+  sum(vapply(pool$slots, worker_connected, 1L))
+}
+
+
+#' Evaluate an expression once in every worker, and wait for the answers, but
+#' no longer than `seconds`.
+#' @return A list of what each gave, or of mirai's error values (5, "Timed
+#'         out", for one that did not answer).
+#' @noRd
+pool_everywhere <- function (pool, expr, args = list(), seconds = worker_patience) {
+  # (In braces, so that it is a call: mirai takes a constant here for a name.)
+  expr  <- call("{", expr)
+  asked <- lapply(pool$slots, function (w) mirai::mirai(.expr = expr, .args = args, .timeout = seconds * 1000, .compute = w$profile))
+  lapply(asked, function (m) mirai::collect_mirai(m))
 }
 
 
@@ -297,12 +319,12 @@ pool_stop <- function (pool) {
 
   pool$queue <- character(0)
 
-  try(silent = TRUE, mirai::daemons(0, .compute = pool$profile))
+  for (w in pool$slots) try(silent = TRUE, mirai::daemons(0, .compute = w$profile))
   # Give the workers a moment to exit, and end one whose job does not hear
   # it. Then remove what they left behind; Windows deletes no file that a
   # process still has open, so try until the last of them is gone.
   Sys.sleep(0.5)
-  for (mark in names(pool$launched)) worker_end(pool, mark)
+  for (w in pool$slots) worker_end(w)
 
   deadline <- Sys.time() + 5
   repeat {
@@ -330,43 +352,65 @@ worker_patience <- 120
 #' The mark (`ATIMA_WORKER`, and a variable it names, which is what
 #' `ps::ps_find_tree()` looks for) is how the processes that the worker
 #' starts are told from others, and how the pool knows the worker.
+#' @param w  The worker's place in the pool, an environment (`pool$slots`).
 #' @noRd
-worker_launch <- function (pool) {
+worker_launch <- function (pool, w) {
   # As `ps::ps_mark_tree()` makes one, without using R's random numbers.
   mark   <- paste0("PS", toupper(paste(as.character(openssl::rand_bytes(8)), collapse = "")), "_", as.integer(Sys.time()))
   setsid <- if (dir.exists("/proc/self")) unname(Sys.which("setsid")) else ""
   with_worker_dir(pool, with_worker_env(mark, {
-    if (nzchar(setsid)) mirai::launch_remote(1L, .compute = pool$profile, remote = mirai::remote_config(
+    if (nzchar(setsid)) mirai::launch_remote(1L, .compute = w$profile, remote = mirai::remote_config(
       command = setsid, args = ".", rscript = shQuote(file.path(R.home("bin"), "Rscript")) ))
-    else mirai::launch_local(1L, .compute = pool$profile)
+    else mirai::launch_local(1L, .compute = w$profile)
   }))
-  pool$launched[[mark]] <- list(mark = mark, handle = NULL, pid = NA_integer_, session = FALSE)
-  invisible(mark)
+  list2env(list(mark = mark, since = Sys.time(), handle = NULL, pid = NA_integer_, session = FALSE), envir = w)
+  # The first thing that it is given to do.
+  w$asked <- mirai::mirai(Sys.getpid(), .compute = w$profile)
+  invisible(NULL)
 }
 
 
-#' A worker that the pool launched: its process, found by its mark the first
-#' time it is asked for once it is there. The first process with the mark is
-#' the worker, since it started the others.
-#' @return `list(mark, handle, pid, session)`, `handle` `NULL` while there is no
-#'         process, `session` whether it leads a session; or `NULL` for a mark
-#'         that is not one of this pool's.
+#' Is the process of a worker known? The worker is asked for it as it is
+#' launched (`worker_launch()`), before it has any job, so it is the worker
+#' itself that answers. Kept in its place are `handle`, `pid`, and `session`,
+#' whether it leads one. Nothing here waits.
 #' @noRd
-worker_known <- function (pool, mark) {
-  w <- if (is_scalar_character(mark) && !is.na(mark)) pool$launched[[mark]]
-  if (is.null(w) || !is.null(w[["handle"]])) return (w)
-  procs <- tryCatch(ps::ps_find_tree(mark), error = function (e) list())
-  at    <- vapply(procs, function (p) tryCatch(as.numeric(ps::ps_create_time(p)), error = function (e) Inf), 1)
-  if (!any(is.finite(at))) return (w)
-  first <- procs[[which.min(at)]]
-  pid   <- ps::ps_pid(first)
-  if (pid == Sys.getpid()) return (w)
+worker_known <- function (w) {
+  if (!is.null(w$handle)) return (TRUE)
+  if (is.null(w$asked) || mirai::unresolved(w$asked)) return (FALSE)
+  pid     <- w$asked$data
+  w$asked <- NULL
+  if (!is.integer(pid) || length(pid) != 1 || is.na(pid) || pid == Sys.getpid()) return (FALSE)
+  w$pid     <- pid
+  w$handle  <- tryCatch(ps::ps_handle(pid), error = function (e) NULL)
   t <- proc_table()
-  w[["handle"]]  <- first
-  w[["pid"]]     <- pid
-  w[["session"]] <- isTRUE(t[["session"]][match(pid, t[["pid"]])] == pid)
-  pool$launched[[mark]] <- w
-  w
+  w$session <- isTRUE(t[["session"]][match(pid, t[["pid"]])] == pid)
+  !is.null(w$handle)
+}
+
+
+#' Is a worker gone? Its process is dead (or a "zombie", for whose end its
+#' parent has not asked), or it was launched `worker_patience` ago and is not
+#' connected: it never started, or its process is not known and it left.
+#' @noRd
+worker_dead <- function (w) {
+  if (worker_known(w) && tryCatch(!ps::ps_is_running(w$handle) || ps::ps_status(w$handle) == "zombie",
+                                 no_such_process = function (e) TRUE, error = function (e) FALSE)) return (TRUE)
+  Sys.time() > w$since + worker_patience && worker_connected(w) == 0L
+}
+
+#' How many processes are connected as this worker: one, if it is there.
+#' @noRd
+worker_connected <- function (w) {
+  tryCatch(as.integer(mirai::status(.compute = w$profile)[["connections"]]), error = function (e) 0L)
+}
+
+
+#' Has mirai given a worker something that it has not answered yet? (It has,
+#' until the worker answers, for a job that was cancelled too.)
+#' @noRd
+worker_executing <- function (w) {
+  isTRUE(tryCatch(mirai::status(.compute = w$profile)[["mirai"]][["executing"]] > 0, error = function (e) FALSE))
 }
 
 
@@ -385,28 +429,28 @@ proc_table <- function () {
 }
 
 
-#' The processes a worker started, by its mark, its session, and descent.
+#' The processes a worker started: those with its mark, those of its session,
+#' and the descendants of any of these and of the worker itself.
 #' @param pid      The worker's process id.
 #' @param session  Does it lead a session?
 #' @return Process ids; never the worker's own, nor this process's.
 #' @noRd
 worker_started <- function (mark, pid, session = FALSE) {
-  marked <- if (is_worker_mark(mark)) vapply(ps::ps_find_tree(mark), ps::ps_pid, 1L)
-  t      <- proc_table()
+  found <- if (is_worker_mark(mark)) vapply(ps::ps_find_tree(mark), ps::ps_pid, 1L)
+  t     <- proc_table()
   if (is.null(t)) {
-    own <- if (!is.na(pid)) tryCatch(vapply(ps::ps_children(ps::ps_handle(pid), recursive = TRUE), ps::ps_pid, 1L), error = function (e) integer(0))
+    below <- function (p) tryCatch(vapply(ps::ps_children(ps::ps_handle(p), recursive = TRUE), ps::ps_pid, 1L), error = function (e) integer(0))
+    found <- c(found, unlist(lapply(c(pid[!is.na(pid)], found), below)))
   } else {
-    own <- if (session) t[["pid"]][which(t[["session"]] == pid)]
-    of  <- pid[!is.na(pid)]
-    kin <- integer(0)
+    found <- intersect(c(found, if (session) t[["pid"]][which(t[["session"]] == pid)]), t[["pid"]])
+    of    <- c(pid[!is.na(pid)], found)
+    # (Not by way of this process, whose children are others' too.)
     while (length(of) > 0) {
-      of  <- setdiff(t[["pid"]][t[["parent"]] %in% of], c(kin, pid))
-      kin <- c(kin, of)
+      of    <- setdiff(t[["pid"]][t[["parent"]] %in% setdiff(of, if (isTRUE(pid != Sys.getpid())) Sys.getpid())], c(found, pid))
+      found <- c(found, of)
     }
-    own <- c(own, kin)
-    marked <- intersect(marked, t[["pid"]])
   }
-  setdiff(as.integer(c(marked, own)), c(pid, Sys.getpid()))
+  setdiff(as.integer(found), c(pid, Sys.getpid()))
 }
 
 is_worker_mark <- function (mark) is_scalar_character(mark) && !is.na(mark) && grepl("^PS[0-9A-Z]+_[0-9]+$", mark)
@@ -440,7 +484,7 @@ worker_end_tree <- function (mark, pid = NA_integer_, session = FALSE) {
   n <- 0L; failed <- NULL
   for (i in 1:5) {
     pids <- tryCatch(worker_started(mark, pid, session), error = function (e) { failed <<- c(failed, conditionMessage(e)); integer(0) })
-    if (length(pids) == 0) break
+    if (length(pids) == 0) { if (i > length(failed)) break else { Sys.sleep(0.01); next } }   # (none, or it could not be told: once more)
     done   <- procs_end(pids)
     n      <- n + as.integer(done)
     failed <- c(failed, attr(done, "failed"))
@@ -469,17 +513,18 @@ worker_end_started <- function (mark, marker) {
 #' @return Its process id, whether it was still there or not; `NA` if no
 #'         process of it was ever found.
 #' @noRd
-worker_end <- function (pool, mark) {
-  w <- worker_known(pool, mark)
-  if (is.null(w)) return (NA_integer_)
+worker_end <- function (w) {
+  if (is.null(w$mark)) return (NA_integer_)
+  worker_known(w)
   # Found first: once the worker is gone, its children have another parent.
-  kin   <- tryCatch(lapply(worker_started(mark, w[["pid"]], w[["session"]]), function (p) tryCatch(ps::ps_handle(p), error = function (e) NULL)), error = function (e) list())
-  own   <- procs_end(w["handle"][!is.null(w[["handle"]])])
+  kin   <- tryCatch(lapply(worker_started(w$mark, w$pid, w$session), function (p) tryCatch(ps::ps_handle(p), error = function (e) NULL)), error = function (e) list())
+  own   <- if (!is.null(w$handle)) procs_end(list(w$handle))
   kin   <- procs_end(Filter(Negate(is.null), kin))
-  rest  <- worker_end_tree(mark, w[["pid"]], w[["session"]])
+  rest  <- worker_end_tree(w$mark, w$pid, w$session)
   log_tree_failed(c(attr(own, "failed"), attr(kin, "failed"), attr(rest, "failed")))
-  pool$launched[[mark]] <- NULL
-  w[["pid"]]
+  pid   <- w$pid
+  list2env(list(mark = NULL, asked = NULL, handle = NULL, pid = NA_integer_, session = FALSE), envir = w)
+  pid
 }
 
 
@@ -830,6 +875,8 @@ pool_dispatch <- function (pool) {
 
     pool$busy  <- pool$busy + 1L
     pool$held[[j$id]] <- j
+    j$worker     <- pool_slot(pool)
+    j$worker$job <- j$id
     pool_account(pool)
 
     # Tell the worker what it was given.
@@ -839,8 +886,7 @@ pool_dispatch <- function (pool) {
     j$mirai <- mirai::mirai(
       .expr    = worker_job_expr,
       .args    = list(libs = .libPaths(), init = pool$init, fn = j$fn, args = j$args, marker = j$marker, claim = j$claim),
-      .compute = pool$profile )
-
+      .compute = j$worker$profile )
     job_watch(pool, j)
 
     local({
@@ -860,6 +906,43 @@ pool_dispatch <- function (pool) {
   }
 
   invisible(NULL)
+}
+
+
+#' Look every now and then, for as long as a job has a worker, whether that is
+#' still there. mirai says so when a job is lost, but not when the worker went
+#' before the job reached it, nor while something that the job started holds the
+#' worker's connection open: without this, such a job would keep its place in
+#' the pool until its time is up, or for ever where there is no limit.
+#' @param gone  Was the worker gone the last time?
+#' @noRd
+job_watch <- function (pool, j, gone = FALSE) {
+  j$watch <- later::later(delay = 2, func = function () interruptible({
+    if (isTRUE(pool$stopped) || is.null(pool$held[[j$id]])) return (invisible(NULL))
+    dead <- worker_dead(j$worker)
+    if (!dead || !gone) return (job_watch(pool, j, dead))
+    log_event("error", "worker_lost", fn = j$fn, pid = j$worker$pid)
+    job_settle(pool, j, error = worker_lost_error(j))
+    worker_gone(pool, j)
+  }))
+  invisible(NULL)
+}
+
+worker_lost_error <- function (j, detail = NULL) structure(
+  class = c("atima_worker_error", "error", "condition"),
+  list(message = paste0("The worker process stopped unexpectedly in ", j$fn, "()."), call = NULL, detail = detail) )
+
+
+#' The worker for the next job: one that has none, and is there; else one that
+#' has none and is still starting, or is started now in place of one that died
+#' without a job. (There is one: `pool$busy` is less than `pool$workers`.)
+#' @return Its place in the pool.
+#' @noRd
+pool_slot <- function (pool) {
+  free  <- Filter(function (w) is.null(w$job), pool$slots)
+  for (w in Filter(worker_dead, free)) worker_replace(pool, w)
+  ready <- Find(function (w) worker_connected(w) > 0L, free)
+  ready %||% free[[1]]
 }
 
 
@@ -920,12 +1003,7 @@ job_done <- function (pool, j) {
 
   } else {
     log_event("error", "worker_lost", fn = j$fn, code = code)
-    job_settle(pool, j, error = structure(
-      class = c("atima_worker_error", "error", "condition"),
-      list(
-        message = paste0("The worker process stopped unexpectedly in ", j$fn, "()."),
-        call    = NULL,
-        detail  = paste(as.character(data), collapse = " ") )))
+    job_settle(pool, j, error = worker_lost_error(j, detail = paste(as.character(data), collapse = " ")))
     worker_gone(pool, j)
   }
 
@@ -959,6 +1037,7 @@ job_settle <- function (pool, j, value = NULL, error = NULL) {
 worker_released <- function (pool, j) {
   if (is.null(pool$held[[j$id]])) return (invisible(NULL))
   if (!is.null(j$timer)) j$timer()
+  if (!is.null(j$watch)) j$watch()
   unlink(j$claim, recursive = TRUE)
   failed <- paste0(j$marker, ".failed")
   if (file.exists(failed)) {
@@ -967,6 +1046,7 @@ worker_released <- function (pool, j) {
   }
   pool$busy <- max(0L, pool$busy - 1L)
   pool$held[[j$id]] <- NULL
+  if (!is.null(j$worker)) j$worker$job <- NULL
   j$cpus    <- 0L
   pool_account(pool)
   pool_dispatch(pool)
@@ -976,8 +1056,9 @@ worker_released <- function (pool, j) {
 #______________________________________________________________________________
 #' Wait for an interrupted job to stop, then free its worker.
 #'
-#' The worker has claimed the job, so its marker was there before, and the
-#' job is over when it is gone. If it outlives the grace period, end that
+#' The worker has claimed the job, so its marker was there before. The job is
+#' over when that is gone and mirai has nothing with the worker any more (the
+#' marker alone could have been removed by the job). If it outlives the grace period, end that
 #' worker process and start another.
 #' @noRd
 worker_await <- function (pool, j) {
@@ -990,18 +1071,23 @@ worker_await <- function (pool, j) {
     # Seen to already: the worker answered after all, or was lost.
     if (isTRUE(pool$stopped) || is.null(pool$held[[j$id]])) return (invisible(NULL))
 
-    if (!file.exists(j$marker)) {
+    if (!file.exists(j$marker) && !worker_executing(j$worker)) {
+      # The worker has ended what the job started, but it was being interrupted
+      # as it did: look once more, while it has nothing else to do.
+      left <- worker_end_tree(j$worker$mark, j$worker$pid, j$worker$session)
+      if (left > 0L) log_event("info", "worker_tree_left", fn = j$fn, ended = as.integer(left))
+      log_tree_failed(attr(left, "failed"))
       worker_released(pool, j)
 
     } else if (Sys.time() < deadline) {
       again(0.1)
 
     } else {
-      pids <- worker_kill(pool, j)
-      # Not known yet which worker it is, or the job ended just now.
-      if (length(pids) == 0) return (again(0.1))
-      for (pid in pids) log_event("warn", "worker_killed", fn = j$fn, pid = pid)
-      worker_gone(pool, j, length(pids))
+      # (Its id is not known where the system does not give it. What can be
+      # ended is, another takes its place, and it stays until its job is over.)
+      pid <- worker_end(j$worker)
+      log_event("warn", if (is.na(pid)) "worker_not_ended" else "worker_killed", fn = j$fn, pid = pid)
+      worker_gone(pool, j)
     }
   }
 
@@ -1009,105 +1095,49 @@ worker_await <- function (pool, j) {
 }
 
 
-#' Which of the pool's workers has a job: the mark in the job's marker file,
-#' if it is of a worker that the pool launched and that has no other job.
-#' The first answer stays, since the worker writes the file before it does
-#' the job's work, and the job could write it again (`job_watch()`).
-#' @return A mark, or `NULL` when it is not known.
-#' @noRd
-job_worker <- function (pool, j) {
-  if (!is.null(j$worker)) return (j$worker)
-  mark <- tryCatch(suppressWarnings(readLines(j$marker, n = 2L, warn = FALSE))[2], error = function (e) NULL)
-  if (!is_worker_mark(mark) || is.null(worker_known(pool, mark))) return (NULL)
-  if (mark %in% unlist(lapply(pool$held, function (o) o$worker))) return (NULL)
-  j$worker <- mark
-}
-
-
-#' Look, from when a job is handed over, for which worker takes it.
-#' @noRd
-job_watch <- function (pool, j) {
-  since <- Sys.time()
-  look  <- function () {
-    if (isTRUE(pool$stopped) || is.null(pool$held[[j$id]]) || !is.null(job_worker(pool, j))) return (invisible(NULL))
-    later::later(function () interruptible(look()), if (Sys.time() - since < 2) 0.02 else 0.5)
-  }
-  later::later(function () interruptible(look()), 0.02)
-}
-
-
-#' End the worker that has a job which does not stop, and every process it
-#' started.
-#'
-#' When the job's marker names none of the pool's workers, a job has written
-#' over it, and then the worker is one of those that no other job is known
-#' to have: all of them are ended. The others are idle and are replaced.
-#' @return The process ids (`NA` for one that is not known); none if the
-#'         marker is gone, or if another job's worker is not known yet either.
-#' @noRd
-worker_kill <- function (pool, j) {
-  if (!file.exists(j$marker)) return (integer(0))
-  marks <- job_worker(pool, j)
-  if (is.null(marks)) {
-    others <- pool$held[setdiff(names(pool$held), j$id)]
-    if (any(vapply(others, function (o) is.null(job_worker(pool, o)), logical(1)))) return (integer(0))
-    marks <- setdiff(names(pool$launched), unlist(lapply(others, function (o) o$worker)))
-  }
-  pids <- as.integer(vapply(marks, function (mark) worker_end(pool, mark), 1L))
-  if (length(pids) > 0) pids else NA_integer_
-}
-
-
 #______________________________________________________________________________
-#' The worker that was running a job has died or been ended. Start another
-#' worker, free the slot.
-#' @param n  How many were ended (`worker_kill()`).
+#' The worker that was running a job has died or been ended. Start another in
+#' its place, free the slot.
 #' @noRd
-worker_gone <- function (pool, j, n = 1L) {
+worker_gone <- function (pool, j) {
 
   if (is.null(pool$held[[j$id]])) return (invisible(NULL))
 
-  # What a worker that died had started: now, or once it is quite gone.
-  workers_prune(pool)
-  later::later(function () interruptible(workers_prune(pool)), 1)
   unlink(j$marker)
-
-  for (i in seq_len(n)) worker_replace(pool)
+  worker_replace(pool, j$worker)
   worker_released(pool, j)
 }
 
 
-#' Forget the workers that died, and end what they had started.
-#' @noRd
-workers_prune <- function (pool) {
-  if (isTRUE(pool$stopped)) return (invisible(NULL))
-  # (Dead, but its parent has not asked after it: "zombie".)
-  dead <- function (h) tryCatch(!ps::ps_is_running(h) || ps::ps_status(h) == "zombie", error = function (e) TRUE)
-  for (w in pool$launched) if (!is.null(w[["handle"]]) && dead(w[["handle"]])) worker_end(pool, w[["mark"]])
-  invisible(NULL)
-}
-
-
-#' Look for a new worker's process, until it is there: before it has a job,
-#' which could start others with its mark.
-#' @noRd
-worker_look <- function (pool, mark, until = Sys.time() + worker_patience) {
-  later::later(function () interruptible({
-    w <- if (!isTRUE(pool$stopped)) worker_known(pool, mark)
-    if (!is.null(w) && is.null(w[["handle"]]) && Sys.time() < until) worker_look(pool, mark, until)
-  }), 0.1)
-}
-
-
 #______________________________________________________________________________
-#' Start a worker process to take the place of one that is gone.
+#' Start a worker process to take the place of one that is gone, and end what
+#' that one had started.
 #' @noRd
-worker_replace <- function (pool) {
+worker_replace <- function (pool, w) {
   if (isTRUE(pool$stopped)) return (invisible(NULL))
+  worker_end(w)
+  # (Now, and not in what `worker_look()` puts off for later: who waits here for
+  # an answer of the new worker lets nothing run that was put off.)
   tryCatch(
-    expr  = worker_look(pool, worker_launch(pool)),
+    expr  = worker_launch(pool, w),
     error = function (e) log_event("error", "worker_replace_failed", message = conditionMessage(e)) )
+  worker_look(pool, w)
   invisible(NULL)
+}
+
+
+#' Look whether a new worker comes, and say so in the log if it does not. A
+#' job that was given to it is then ended by `job_watch()`, and another worker
+#' is started for the next (`pool_slot()`): nobody waits for one that is not
+#' coming.
+#' @noRd
+worker_look <- function (pool, w, mark = w$mark) {
+  force(mark)
+  later::later(delay = 0.1, func = function () interruptible({
+    if (isTRUE(pool$stopped) || !identical(w$mark, mark) || worker_known(w)) return (invisible(NULL))
+    if (!worker_dead(w)) return (worker_look(pool, w, mark))
+    log_event("error", "worker_not_started", seconds = worker_patience)
+  }))
 }
 
 

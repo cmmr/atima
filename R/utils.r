@@ -117,3 +117,14 @@ json_read <- function (text, vectors = TRUE) {
   if (!is_scalar_character(text)) stop("This is not one string of JSON.")
   jsonlite::parse_json(text, simplifyVector = vectors, simplifyDataFrame = FALSE, simplifyMatrix = FALSE)
 }
+
+
+#' A name that an object has twice, anywhere in what `json_read()` read.
+#' @return The first one there is, or `NULL`.
+#' @noRd
+json_twice <- function (x) {
+  if (!is.list(x)) return (NULL)
+  if (anyDuplicated(names(x))) return (names(x)[[anyDuplicated(names(x))]])
+  for (part in x) if (!is.null(twice <- json_twice(part))) return (twice)
+  NULL
+}

@@ -22,11 +22,9 @@
 #'
 #' @param fn      The name of a function in this package.
 #' @param args    Its arguments.
-#' @param marker  A file to hold this process's id for as long as the job
-#'                runs, and on a second line its mark (`worker_launch()`). It
-#'                lets the main process see when an interrupted job has
-#'                really stopped, and which of its workers has it
-#'                (`job_worker()`).
+#' @param marker  A file that is there for as long as the job runs. It lets
+#'                the main process see when an interrupted job has really
+#'                stopped. (This process's id is in it, for a person to read.)
 #' @param claim   The path of the job's claim (`job_claim()`; the head of
 #'                `R/jobs.R` has the whole of it). No work is done on a job
 #'                that this process could not claim: the pool has stopped it.
@@ -44,7 +42,7 @@ worker_run <- function (fn, args, marker = NULL, claim = NULL) {
     mark <- Sys.getenv("ATIMA_WORKER")
     # Processes that the job started and that are still there go with it.
     on.exit({ job_step("worked"); worker_end_started(mark, marker); unlink(marker) }, add = TRUE)
-    writeLines(c(as.character(Sys.getpid()), if (nzchar(mark)) mark), marker)
+    writeLines(as.character(Sys.getpid()), marker)
   }
   job_step("marked")
 
@@ -952,11 +950,15 @@ export_xlsx <- function (biom, file, depth) {
 
 
 #' Put a project's current title and description into its BIOM object.
+#'
+#' The description was reduced to harmless formatting when it was saved. It is
+#' again here, since pandoc fetches the address of an `<iframe>` in the HTML
+#' that it reads.
 #' @noRd
 annotate_biom <- function (biom, title, description) {
   biom$id      <- title
   biom$comment <- paste0(collapse = '\n', pandoc_convert(
-    text = description, from = 'html', to = 'markdown' ))
+    text = sanitize_html(description), from = 'html', to = 'markdown' ))
   biom
 }
 

@@ -3094,7 +3094,8 @@ most of the gaps atima had worked around (the list sent to mieco, items
   arrays and a data frame of an array of objects, when their parts are equally
   long. So a model's `interactions` and `splines` could not be given (mieco's
   parts of a model; before the first round they failed too, in mieco), and a value's
-  type depended on lengths. `json_read()` reads all JSON now and keeps lists.
+  type depended on lengths. `json_read()` reads JSON now and keeps lists. (Not yet all
+  of it: one way to `fromJSON()` was left, which the third round closed.)
   It also closed a hole nobody had looked for: `fromJSON()` **fetches a text that is an
   address and opens one that is a file's path**. A request's body, an app's metadata
   document and the notes atima keeps in an HDF5 file were such texts, so anybody could
@@ -3157,3 +3158,63 @@ most of the gaps atima had worked around (the list sent to mieco, items
   without a figure is reported with what it answered. Names of an upload are in
   no file name: figures, caches and stored files are named by a hash, and
   downloads by `safe_filename()`, which avoids the names of devices too.
+- **2026-12-24, models are checked: the third round.** The verifier found that the
+  hole of the second round's (1) was still open by another door, and smaller gaps.
+  mieco is unchanged (`bc86fc3`).
+  (1) **The body of a request.** atima gave every body that it did not take for JSON to
+  `webutils::parse_http()`, which looks for the type in the header by a search, after it
+  has cut `Content-Type:` out of it, and reads JSON with `fromJSON()`. A header
+  made for that had the server open an address or a file again, with no
+  session. Now `media_type()` reads the header strictly, `request_args()` picks one
+  of three readers by the exact type (`json_read()`, `parse_query()`,
+  `parse_multipart()`, of which the last two only cut text up), and any other type
+  with a body is answered 415. `parse_http()` is not imported any more.
+  Every function atima calls that opens what a text names is in a list in
+  `test-model-text.R`, with what it is given; a new call fails the test.
+  (2) **HDF5 files that name other files.** Found while going through that list, and the
+  worse of the two. A dataset of an HDF5 file can have its values in another file
+  (external storage), or be put together from others (a virtual dataset), and a
+  link can lead into one. The HDF5 library opens what is named, by any path, and rbiom reads
+  on: whoever could upload a project, a guest too, could have any file that the server
+  can read shown as a metadata column, the database among them. h5lite does not say
+  where a dataset's values are, so `hdf5_elsewhere()` looks in the file's bytes for
+  what each of the three must have, wherever it is, and such an upload is
+  refused. Files stored before are atima's own writing and have the values in them.
+  **For h5lite and rbiom**: this belongs there, where the library itself can be asked
+  (`H5Pget_external_count()`, `H5Pget_layout()`, `H5Lget_info()`), or told not to follow.
+  (3) **pandoc** fetches the address of an `<iframe>` when it reads HTML. Descriptions
+  are cleaned when they are saved, and now also just before they are given to it.
+  (4) **Size.** `model_size()` counts as mgcv does: `k` is raised to one more than the
+  null space, which grows with the penalty's order `m` (now from -10 to 10);
+  `k` and `m` of the wrong length fall back to mgcv's own; smooths with one `id` are
+  all as large as the largest; only `bs = "re"` alone is exempt, and `s()` takes one `bs`.
+  `d` must add up. Also counted: numbers made groups by `factor()`, matrices from
+  `cbind()` and `poly()` of one, and a model given as its parts. A test makes
+  the smooths with mgcv and compares.
+  (5) **Workers** have a mirai profile each (`pool$slots`), so the pool knows which has a
+  job because it gave it that job. The mark in the marker file is gone, and that
+  the file is gone is believed only when mirai has nothing with the worker. The
+  search for what a job started follows descent from every process found, not only
+  from the worker. What escapes is what did: no environment, a session of its own and no
+  parent left, all three.
+  A worker says its process id itself, before it has a job (it was looked for among all
+  processes, by its mark). No wait is without an end: a worker that does not come
+  in 120 seconds is said in the log (`worker_not_started`), a job whose worker is gone
+  is told so within some seconds, also where there is no time limit and where a fork
+  holds the connection (`job_watch()`), a worker whose process is not known or
+  cannot be ended leaves its place to another (`worker_not_ended`), and asking all
+  workers has a limit (`pool_everywhere()`).
+  **The hang of the tests on Linux** after the second round (`650b253`): R evaluates
+  an argument when it is used, and `worker_look(pool, worker_launch(pool))` used it in
+  a function put off for later. So a worker's replacement was launched by the
+  event loop a tenth of a second on, and not at once. In a server the loop turns,
+  and nobody noticed. A test asked all workers, by `mirai::everywhere()`, while
+  mirai still counted the one just killed, and waited, with no limit, for a second
+  answer, which kept the loop from launching who was to give it. On Ubuntu 26.04 this
+  happened every time, on 24.04 not. The tests' output says now which test it is in,
+  and `R CMD check` ends them after 55 minutes and shows it.
+  (6) **Requests**: a name given twice is refused at any depth, for a page and an app.
+  (7) **Models**: a term must have a column in it, and so must each variable of a smooth.
+  The parts of a model are checked for how each is made. Taken now:
+  `1:3` and `c(1:3, 7)` on the right of `%in%`, and `TRUE` and `FALSE` in comparisons and as
+  levels. Refused still: `as.character()` and `droplevels()` of a comparison.
