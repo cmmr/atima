@@ -191,8 +191,11 @@ await <- function (promise, seconds = 60) {
 # Wait until `condition()` is TRUE, keeping the event loop turning.
 wait_until <- function (condition, seconds = 30) {
   deadline <- Sys.time() + seconds
-  while (!condition() && Sys.time() < deadline) later::run_now(timeoutSecs = 0.05)
-  condition()
+  repeat {
+    if (condition()) return (TRUE)
+    if (Sys.time() > deadline) return (FALSE)
+    later::run_now(timeoutSecs = 0.05)
+  }
 }
 
 

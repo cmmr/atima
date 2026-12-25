@@ -774,7 +774,8 @@ stray_pid <- function (file) {
   as.integer(readLines(file))
 }
 is_gone <- function (pid) wait_until(seconds = 10, condition = function ()
-  !pid %in% ps::ps_pids() || identical(tryCatch(ps::ps_status(ps::ps_handle(pid)), error = function (e) "gone"), "zombie"))
+  # (No handle: it went after the list was made.)
+  !pid %in% ps::ps_pids() || tryCatch(identical(ps::ps_status(ps::ps_handle(pid)), "zombie"), error = function (e) TRUE))
 
 
 # With what there is, if it is not.
