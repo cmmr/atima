@@ -83,16 +83,13 @@ refuse_unread <- function (kind, part = "project") {
 #' a filter, which no program is known to write; such a file counts as one.
 #' So does one whose addresses are not plain ones (8 bytes, from the start of
 #' the file).
-#' @return `TRUE` or `FALSE`; `FALSE` for a file that is not HDF5.
+#' @return `TRUE` or `FALSE`; `FALSE` for a file that is not HDF5. Stops for one
+#'         that cannot be read (`file_whole()`).
 #' @noRd
 hdf5_elsewhere <- function (path) {
 
-  x    <- tryCatch(readBin(path, "raw", file.size(path)), error = function (e) raw(0))
+  x    <- file_whole(path)
   size <- length(x)
-  hdf5 <- identical(x[1:4], as.raw(c(0x89, 0x48, 0x44, 0x46)))
-  if (!hdf5) return (grepl("[.](hdf|hdf5|h5)$", tolower(path)) && size > 0)
-
-  if (size < 48 || !identical(x[5:8], as.raw(c(0x0D, 0x0A, 0x1A, 0x0A)))) return (TRUE)
 
   # The number in the bytes that start at each of `at`, the lowest first.
   number <- function (at, bytes) {
@@ -101,38 +98,53 @@ hdf5_elsewhere <- function (path) {
     n
   }
 
+  # Is it HDF5 at all? The library takes a file for that when its signature is
+  # at the start, or after a user's block, whose size is a multiple of 512;
+  # rbiom goes by the first four bytes, or the ending of the name.
+  if (!identical(x[1:4], hdf5_signature[1:4])) {
+    after <- grepRaw(hdf5_signature, x, fixed = TRUE, all = TRUE) - 1
+    return (any(after %% 512 == 0) || grepl("[.](hdf|hdf5|h5)([.](gz|bz2))?$", tolower(path)))
+  }
+
+  if (size < 48 || !identical(x[5:8], hdf5_signature[5:8])) return (TRUE)
+
   version <- as.integer(x[[9]])
   sizes   <- switch(as.character(version), '0' = , '1' = 14L, '2' = , '3' = 10L)
   base    <- switch(as.character(version), '0' = 25L, '1' = 29L, '2' = , '3' = 13L)
   if (is.null(sizes) || !identical(x[sizes], as.raw(8L)) || number(base, 8) != 0) return (TRUE)
 
-  signed <- function (name) grepRaw(charToRaw(name), x, fixed = TRUE, all = TRUE)
+  has    <- function (name) length(grepRaw(charToRaw(name), x, fixed = TRUE)) > 0
+  local  <- has("HEAP")
+  global <- has("GCOL")
+  # Is any of these addresses, which count from 0, that of a block so named?
+  leads  <- function (to, name) {
+    to <- to[to + 4 <= size]
+    for (i in 1:4) to <- to[x[to + i] == charToRaw(name)[[i]]]
+    length(to) > 0
+  }
 
-  # A group's links in a heap with a filter.
-  heaps <- signed("FRHP")
-  heaps <- heaps[heaps + 8 <= size]
-  if (any(x[heaps + 4] == 0 & number(heaps + 7, 2) != 0)) return (TRUE)
-
-  local  <- signed("HEAP") - 1
-  global <- signed("GCOL") - 1
-
-  # (In parts, since a test of every byte takes 4 or 8 times the memory.)
-  part <- 2^22
+  # In parts, since a test of every byte takes many times its memory.
+  part <- 2^19
   for (from in seq(1, size, by = part)) {
 
     here <- x[from:min(size, from + part - 1)]
 
-    if (length(local) > 0) {
+    # A group's links in a heap with a filter. (One that starts in this part.)
+    at <- from - 1 + grepRaw(charToRaw("FRHP"), x[from:min(size, from + part + 2)], fixed = TRUE, all = TRUE)
+    at <- at[at + 8 <= size]
+    if (any(x[at + 4] == 0 & number(at + 7, 2) != 0)) return (TRUE)
+
+    if (local) {
       at <- from - 1 + which(here == as.raw(1))
       at <- at[at + 15 <= size]
-      if (any(number(at + 8, 8) %in% local)) return (TRUE)
+      if (leads(number(at + 8, 8), "HEAP")) return (TRUE)
     }
 
-    if (length(global) > 0) {
+    if (global) {
       at <- from - 1 + which(here == as.raw(3))
       at <- at[at > 1 & at + 8 <= size]
       at <- at[x[at - 1] >= as.raw(3) & x[at - 1] < as.raw(16)]
-      if (any(number(at + 1, 8) %in% global)) return (TRUE)
+      if (leads(number(at + 1, 8), "GCOL")) return (TRUE)
     }
 
     at <- from - 1 + which(here == as.raw(0x40))
@@ -143,6 +155,19 @@ hdf5_elsewhere <- function (path) {
   }
 
   FALSE
+}
+
+hdf5_signature <- as.raw(c(0x89, 0x48, 0x44, 0x46, 0x0D, 0x0A, 0x1A, 0x0A))
+
+
+#' All the bytes of an uploaded file. One that cannot be read whole is refused:
+#' what is in the rest is not known, and another program might read it.
+#' @noRd
+file_whole <- function (path) {
+  size <- file.size(path)
+  x    <- tryCatch(suppressWarnings(readBin(path, "raw", size)), error = function (e) NULL)
+  if (is.na(size) || is.null(x) || length(x) != size) stop_user("This file could not be read by the server. Please upload it again.")
+  x
 }
 
 

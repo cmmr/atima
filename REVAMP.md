@@ -3218,3 +3218,18 @@ most of the gaps atima had worked around (the list sent to mieco, items
   The parts of a model are checked for how each is made. Taken now:
   `1:3` and `c(1:3, 7)` on the right of `%in%`, and `TRUE` and `FALSE` in comparisons and as
   levels. Refused still: `as.character()` and `droplevels()` of a comparison.
+  *After the verifier's look at this round*: a file that `hdf5_elsewhere()` cannot read
+  whole is refused, where it passed as "not HDF5"; so is one with HDF5's signature
+  after a user's block. A reference to the same file is refused as well: the file has
+  another name on the server, so it cannot be told from one to another. The pool
+  makes its directories for claims and markers again when a job has deleted them
+  (`pool_dirs()`).
+  *Two failures on a Mac*, whose tests ran for the first time. `ps::ps_status()` is `NA` there
+  for a process that is just ending, and a condition of it stopped with an error:
+  what the system does not say is `NA` in `proc_gone()` now, and for a worker its
+  connection decides (`worker_dead()`). And R on an ARM Mac does not read a number of 17
+  digits exactly as it wrote it, so a model with one was refused: the model is now
+  the expression that R reads in the text that is sent, checked itself
+  (`model_text()`). The tests do both on any system. (A Mac has no `setsid`: mirai
+  launches the workers as it does by itself, and what they start is found by mark
+  and descent.)

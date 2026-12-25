@@ -121,6 +121,55 @@ test_that("a model on the list goes to mieco as it was read", {
 })
 
 
+test_that("a number goes to mieco as it was checked, on every system", {
+
+  says  <- function (text) tryCatch(model_text(text, "Age"), atima_model_error = function (e) structure(conditionMessage(e), refused = TRUE))
+  # The text's own reading is what was checked: it passes the check unchanged.
+  holds <- function (text) {
+    out <- says(text)
+    expect_null(attr(out, "refused"), info = paste(text, out))
+    x <- model_read(out)
+    expect_identical(model_checked(x, "Age"), x, info = text)
+    expect_true(model_alike(x, model_checked(model_parse(text, "Age"), "Age")), info = text)
+    out
+  }
+  taken <- c("0.1234567890123456789", "0.30000000000000004", "0.1", "3.141592653589793238462643", "1e-320", "4.9e-324", "1e308", "1.2345678901234567e-300",
+             "9007199254740993", "123456789012345678901234567890", "1e5L", "100000L", "2147483647L", "0x10", "0x1.8p3", "1e-15", "-0", "0", "1/3", ".5", "5.", "1E3", "-1.0000000000000002")
+  never <- c("1i", "Inf", "NaN", "NA", "-Inf", "1e400", "NA_real_", "2147483648 * 1i", "0x")
+
+  for (n in taken) holds(sprintf("~ I(Age * %s)", n))
+  for (n in never) expect_true(isTRUE(attr(says(sprintf("~ I(Age * %s)", n)), "refused")), info = n)
+  expect_identical(holds("~ I(Age * 0.1)"), "~ I(Age * 0.1)")
+  expect_identical(holds("~ I(Age * 0x10)"), "~I(Age * 16)")
+  expect_identical(holds("~ I(Age * 1e5L)"), "~I(Age * 100000L)")
+
+  # A system whose reading of many digits is not exact: a little off (as on a
+  # Mac), or never the same as what was written.
+  real  <- model_read
+  moved <- function (by) function (text) {
+    long <- grepl("[0-9.]{17}", text)
+    walk <- function (e) {
+      if (is.double(e) && long && nchar(format(e, digits = 17)) > 16) return (by(e))
+      if (is.call(e)) for (i in seq_along(e)) e[[i]] <- walk(e[[i]])
+      e
+    }
+    walk(real(text))
+  }
+  for (by in list(function (v) signif(v, 16), function (v) v * (1 + 2^-51), function (v) v * (1 - 2^-50))) {
+    local_mocked_bindings(model_read = moved(by))
+    for (n in taken) holds(sprintf("~ I(Age * %s) + log(Age)", n))
+    holds(paste("~", paste(rep("I(Age * 0.1234567890123456789)", 150), collapse = " + ")))
+  }
+
+  # What is read is another model, or none: then it is not sent.
+  for (read in list(function (text) quote(~ system("id")), function (text) quote(~ I(Age * 0.2)), function (text) quote(~ Age), function (text) NULL,
+                    function (text) quote(~ I(Age * Inf)), function (text) quote(~ I(Age * 0.123, 2)))) {
+    local_mocked_bindings(model_read = read)
+    expect_true(isTRUE(attr(says("~ I(Age * 0.1234567890123456789)"), "refused")))
+  }
+})
+
+
 test_that("a model gives the same result as it did before it was checked", {
 
   skip_on_cran()
@@ -150,7 +199,8 @@ test_that("a model gives the same result as it did before it was checked", {
     text   <- if (grepl("~", x$text, fixed = TRUE)) x$text else paste("~", if (x$text %in% names(meta)) paste0("`", x$text, "`") else x$text)
     before <- tryCatch(bare(run(x$run, text)), error = conditionMessage)
     after  <- tryCatch(bare(run(x$run, model_text(x$text, names(meta)))), error = conditionMessage)
-    expect_identical(after, before, info = x$text)
+    # (A number of more digits than R can hold may be another in the last.)
+    if (grepl("[0-9]{16}", x$text)) expect_equal(after, before, tolerance = 1e-10, info = x$text) else expect_identical(after, before, info = x$text)
     expect_true(is.data.frame(after), info = paste(x$text, if (is.character(after)) after))
     ran <- ran + 1L
   }
@@ -256,7 +306,7 @@ test_that("nothing calls mieco with a request's values but through the check", {
     # not opened: `hdf5_elsewhere()` and the tests of hostile files.
     'import.R as_rbiom(infile)', 'import.R as_rbiom(infile, underscores = TRUE)', 'import.R as_rbiom(infile, tree = NULL)',
     'import.R rbiom::read_tree(infile)', 'import.R rbiom::read_tree(infile, underscores = TRUE)',
-    'import.R readBin(infile, "raw", 4L)', 'import.R readBin(path, "raw", file.size(path))',
+    'import.R readBin(infile, "raw", 4L)', 'import.R readBin(path, "raw", size)',
     'import.R readLines(infile, n = 1L, warn = FALSE)', 'import.R readLines(infile, n = 50L, warn = FALSE)',
     'legacy-atima2.R as_rbiom(file)',
     # A file that atima wrote, by its own path.
@@ -292,7 +342,7 @@ test_that("nothing calls mieco with a request's values but through the check", {
   reads <- reads[!(reads$file == "workflows.R" & grepl("^parse\\(r", reads$text)), ]   # (a function of its own, of JSON)
   expect_setequal(paste(reads$file, reads$text), c(
     "model-text.R parse(text = text, keep.source = FALSE, encoding = \"UTF-8\")",
-    "model-text.R str2lang(t)",
+    "model-text.R str2lang(text)",
     "model-text.R str2lang(paste0(\"`\", name[[i]], \"`\"))",
     "schema-methods.R str2lang(model)",
     "worker-page.R str2lang(split_value_code(\"result\", of[[arg]]))" ))
