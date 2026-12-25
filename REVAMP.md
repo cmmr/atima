@@ -3218,3 +3218,9 @@ most of the gaps atima had worked around (the list sent to mieco, items
   The parts of a model are checked for how each is made. Taken now:
   `1:3` and `c(1:3, 7)` on the right of `%in%`, and `TRUE` and `FALSE` in comparisons and as
   levels. Refused still: `as.character()` and `droplevels()` of a comparison.
+  *After the verifier's look at this round*: a file that `hdf5_elsewhere()` cannot read
+  whole is refused, where it passed as "not HDF5"; so is one with HDF5's signature
+  after a user's block. A reference to the same file is refused as well: the file has
+  another name on the server, so it cannot be told from one to another. The pool
+  makes its directories for claims and markers again when a job has deleted them
+  (`pool_dirs()`).

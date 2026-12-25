@@ -656,7 +656,18 @@ test_that("an HDF5 file that takes its data from another file is refused", {
   for (f in bundled_projects()$file) expect_false(hdf5_elsewhere(f), info = f)
   writeLines("a\tb", "table.txt")
   expect_false(hdf5_elsewhere("table.txt"))
-  expect_false(suppressWarnings(hdf5_elsewhere("none")))
+  # One that cannot be read, or not whole, is not taken for something else.
+  expect_error(hdf5_elsewhere("none"), "could not be read by the server", class = "atima_http_error")
+  expect_error(hdf5_elsewhere("."), "could not be read by the server", class = "atima_http_error")
+  local({
+    local_mocked_bindings(file.size = function (...) 1e6, .package = "base")
+    expect_error(hdf5_elsewhere("table.txt"), "could not be read by the server", class = "atima_http_error")
+    expect_error(replace_component(biom, "metadata", "table.txt", clean), "could not be read by the server", class = "atima_http_error")
+  })
+  local({
+    local_mocked_bindings(readBin = function (...) stop("cannot allocate vector"), .package = "base")
+    expect_error(read_upload("link-latest.biom", clean), "could not be read by the server", class = "atima_http_error")
+  })
 
   # What cannot be told is refused: no whole signature, a user's block before
   # the data, addresses of another size, a heap with a filter, the end missing.
@@ -670,12 +681,51 @@ test_that("an HDF5 file that takes its data from another file is refused", {
   expect_true(change(length(bytes) + 1:9, c(charToRaw("FRHP"), as.raw(c(0, 7, 0, 5, 0)))))
   writeBin(bytes[1:20], "odd.biom")
   expect_true(hdf5_elsewhere("odd.biom"))
+  for (block in c(512, 1024, 1536, 2^20)) {
+    writeBin(c(charToRaw(strrep("a\t", block / 2)), bytes), "odd.biom")
+    expect_true(hdf5_elsewhere("odd.biom"), info = block)
+    expect_error(read_upload("odd.biom", clean), "takes some of its data", class = "atima_http_error", info = block)
+  }
+  writeBin(c(raw(100), bytes), "odd.biom")
+  expect_false(hdf5_elsewhere("odd.biom"))
+  for (name in c("t.h5", "t.HDF5.gz", "t.hdf.bz2")) { writeLines("a\tb", name); expect_true(hdf5_elsewhere(name), info = name) }
+
+  # A reference is found wherever it is: also across the parts that are read.
+  link <- readBin("link-latest.biom", "raw", 1e6)
+  end  <- grepRaw(charToRaw("other.biom"), link, fixed = TRUE)
+  mine <- link[(end - 30):(end + 60)]
+  for (shift in c(-70, -45, -31, -20, 0)) {
+    x <- c(bytes, raw(2^19 + shift - length(bytes)), mine, raw(100))
+    writeBin(x, "odd.biom")
+    expect_true(hdf5_elsewhere("odd.biom"), info = shift)
+  }
 
   # As the browser sends it.
   s    <- local_open_project()
   resp <- s$upload(file.path(dir, "storage-latest.biom"), "mine.biom")
   expect_identical(resp$status, 400L)
   expect_match(response_json(resp)$error$message, "takes some of its data from other files", fixed = TRUE)
+})
+
+
+test_that("an upload is stored under a name of atima's own, with no ending", {
+
+  # rbiom takes a file for HDF5 by the ending of its name too (`x.h5.gz`).
+  s    <- local_open_project()
+  seen <- list()
+  local_mocked_bindings(job = function (fn, args, ...) { seen[[length(seen) + 1L]] <<- args$infile; stop_user("seen") })
+  file <- withr::local_tempfile(fileext = ".h5.gz")
+  writeLines("a\tb", file)
+  for (name in c("x.h5.gz", "x.hdf5", "../../x.h5", "/etc/x.biom")) {
+    s$upload(file, name)
+    form <- multipart_body(list(component = "metadata", component_file = list(filename = name, value = charToRaw("a,b"))))
+    handle_request(fake_request("POST", "/api/project/upload_component", form$body, s$session, content_type = form$content_type), s$app)
+    try(upload_inline(s$REQ, "a\tb", filename = name), silent = TRUE)
+  }
+  expect_length(seen, 12L)
+  for (path in seen) expect_match(basename(path), "^upload_[0-9a-f]+$")
+  # And from the page that an app sends people to.
+  expect_match(paste(deparse(body(api_upload_ticket)), collapse = " "), 'tempfile(pattern = "upload_", tmpdir = dir)', fixed = TRUE)
 })
 
 

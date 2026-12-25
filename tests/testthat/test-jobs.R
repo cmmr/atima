@@ -1034,6 +1034,34 @@ test_that("nobody waits for a worker that is not coming, or that nobody can end"
 })
 
 
+test_that("a pool whose directories were deleted makes them again", {
+
+  log   <- local_log()
+  other <- local_test_pool(workers = 2L, time_limit = 60, grace = 1)
+  go    <- function (expr, ...) quiet(pool_submit(other, "eval", list(expr = expr), ...))
+  dirs  <- c(other$marker_dir, other$claim_dir)
+  said  <- withr::local_tempfile()
+
+  # One job is running, and another deletes them.
+  slow  <- go(bquote({ writeLines("here", .(said)); .(deaf_30) }), key = "slow")
+  expect_true(wait_until(function () file.exists(said)))
+  gone  <- go(bquote({ unlink(.(dirs), recursive = TRUE); "deleted" }))
+  expect_identical(value_of(gone, seconds = 60), "deleted")
+  expect_false(any(dir.exists(dirs)))
+
+  for (i in 1:2) expect_identical(value_of(go(quote("works")), seconds = 60), "works")
+  expect_true(all(dir.exists(dirs)))
+  expect_length(Filter(function (e) e$event == "pool_dirs_missing", log()), 1L)
+
+  # The one that was running can still be stopped, and gives its worker back.
+  expect_identical(value_of(go(quote("next"), key = "slow"), seconds = 60), "next")
+  expect_identical(error_of(slow)$status, 409L)
+  expect_true(wait_until(function () other$busy == 0L))
+  expect_true(wait_until(function () pool_connections(other) == 2L))
+  for (job in lapply(1:2, function (i) go(quote({ Sys.sleep(1); "works" })))) expect_identical(value_of(job, seconds = 60), "works")
+})
+
+
 test_that("a tree that cannot be ended is said in the log", {
 
   log   <- local_log()

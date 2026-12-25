@@ -256,7 +256,7 @@ test_that("nothing calls mieco with a request's values but through the check", {
     # not opened: `hdf5_elsewhere()` and the tests of hostile files.
     'import.R as_rbiom(infile)', 'import.R as_rbiom(infile, underscores = TRUE)', 'import.R as_rbiom(infile, tree = NULL)',
     'import.R rbiom::read_tree(infile)', 'import.R rbiom::read_tree(infile, underscores = TRUE)',
-    'import.R readBin(infile, "raw", 4L)', 'import.R readBin(path, "raw", file.size(path))',
+    'import.R readBin(infile, "raw", 4L)', 'import.R readBin(path, "raw", size)',
     'import.R readLines(infile, n = 1L, warn = FALSE)', 'import.R readLines(infile, n = 50L, warn = FALSE)',
     'legacy-atima2.R as_rbiom(file)',
     # A file that atima wrote, by its own path.

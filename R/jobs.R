@@ -808,7 +808,7 @@ job_step <- function (step) invisible(NULL)
 job_stop <- function (pool, j, reason) {
 
   job_step("stopping")
-  j$started <- !job_claim(j$claim)
+  j$started <- isTRUE(j$claimed) || !job_claim(j$claim)
   job_step("stopped")
 
   job_settle(pool, j, error = reason)
@@ -867,6 +867,8 @@ pool_dispatch <- function (pool) {
 
   while (!pool$stopped && pool$busy < pool$workers && pool_free(pool) >= 1 && length(pool$queue) > 0) {
 
+    pool_dirs(pool)
+
     j          <- pool$jobs[[pool$queue[[1]]]]
     pool$queue <- pool$queue[-1]
     j$cpus     <- pool_grant(pool, j$need)
@@ -905,6 +907,21 @@ pool_dispatch <- function (pool) {
     })
   }
 
+  invisible(NULL)
+}
+
+
+#' Make the pool's directories again if they are gone: without them no job
+#' could be claimed or marked. A job that has a worker may have had its claim in
+#' one, which nobody can tell now, so it counts as started (`job_stop()`).
+#' @noRd
+pool_dirs <- function (pool) {
+  dirs <- c(pool$marker_dir, pool$claim_dir, pool$worker_dir)
+  gone <- dirs[!dir.exists(dirs)]
+  if (length(gone) == 0) return (invisible(NULL))
+  log_event("warn", "pool_dirs_missing", n = length(gone))
+  if (pool$claim_dir %in% gone) for (j in pool$held) if (worker_executing(j$worker)) j$claimed <- TRUE
+  for (dir in gone) dir.create(dir, showWarnings = FALSE)
   invisible(NULL)
 }
 
