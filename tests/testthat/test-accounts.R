@@ -652,7 +652,7 @@ test_that("mail goes to the server that was set, encrypted, and a failure is log
   local_mocked_bindings(.package = "curl", send_mail = function (...) stop("RCPT failed: 550 <ada@example.org> unknown"))
   local_mocked_bindings(mail_wait = 0)
   mail_submit(list(mail = settings), mail)
-  while (!later::loop_empty()) later::run_now(0.1)
+  run_all_later()
   failed <- Filter(function (e) e$event == "mail_failed", log())
   expect_identical(vapply(failed, function (e) e$level, ""), c("warn", "warn", "error"))
   expect_no_match(paste(readLines(getOption("atima.log")), collapse = "\n"), "ada@example.org|hunter2")

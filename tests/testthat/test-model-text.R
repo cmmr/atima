@@ -231,9 +231,60 @@ test_that("nothing calls mieco with a request's values but through the check", {
   # JSON is read by the one function that only reads it: jsonlite's
   # `fromJSON()`, and webutils' `parse_http()` with it, open the file or the
   # address that a text names.
-  expect_setequal(calls$file[calls$head %in% c("fromJSON", "jsonlite::fromJSON")], character(0))
-  expect_setequal(calls$file[calls$head == "jsonlite::parse_json"], "utils.r")
-  expect_match(calls$text[calls$head == "parse_http"], "parse_http(body, content_type)", fixed = TRUE)
+  plain <- sub("^[A-Za-z0-9.]+:::?", "", calls$head)
+  expect_setequal(calls$file[plain == "fromJSON"], character(0))
+  expect_setequal(calls$file[plain == "parse_http"], character(0))
+  expect_setequal(calls$file[plain == "parse_json"], "utils.r")
+
+  # Every call there is of a function that opens what a text names (a file, an
+  # address, a command), or that reads data which could name one, and what it
+  # is given. A call that is not here needs the same question asked of it: can
+  # the text of a request, or of an upload, be what is opened?
+  opens <- c(
+    "url", "file", "gzfile", "bzfile", "xzfile", "pipe", "fifo", "unz", "gzcon", "socketConnection", "readLines", "readBin", "readRDS", "load", "attach",
+    "scan", "source", "sys.source", "dget", "read.table", "read.csv", "read.csv2", "read.delim", "read.delim2", "read.dcf", "read.fwf", "count.fields",
+    "download.file", "url.show", "file.show", "fread", "read_csv", "read_tsv", "read_delim", "read_file", "read_lines", "read_excel", "read_xlsx",
+    "read_html", "read_xml", "read_html_live", "curl", "curl_download", "curl_fetch_memory", "curl_fetch_disk", "nslookup", "request", "req_perform", "req_perform_promise",
+    "GET", "POST", "stream_in", "yaml.load_file", "read_yaml", "as_rbiom", "read_tree", "read_fasta", "import_table", "pandoc_convert", "pandoc_run",
+    "h5_read", "h5_attr_names", "h5_open", "h5_ls", "unzip", "untar", "system", "system2", "shell", "shell.exec", "run", "dyn.load", "library.dynam",
+    "parse_multipart", "parse_query", "unserialize", "browseURL", "image_read", "readPNG", "readJPEG" )
+  met  <- unique(calls[plain %in% opens, c("file", "text")])
+  what <- c(
+    # The body of a request: these cut text up, and no more.
+    'router.R parse_multipart(body, ', 'router.R parse_query(rawToChar(body))', 'router.R parse_query(request[["QUERY_STRING"]])',
+    # A file that was uploaded, by the path that atima gave it. What is in it is
+    # not opened: `hdf5_elsewhere()` and the tests of hostile files.
+    'import.R as_rbiom(infile)', 'import.R as_rbiom(infile, underscores = TRUE)', 'import.R as_rbiom(infile, tree = NULL)',
+    'import.R rbiom::read_tree(infile)', 'import.R rbiom::read_tree(infile, underscores = TRUE)',
+    'import.R readBin(infile, "raw", 4L)', 'import.R readBin(path, "raw", file.size(path))',
+    'import.R readLines(infile, n = 1L, warn = FALSE)', 'import.R readLines(infile, n = 50L, warn = FALSE)',
+    'legacy-atima2.R as_rbiom(file)',
+    # A file that atima wrote, by its own path.
+    'worker.R as_rbiom(biom = file)', 'worker.R as_rbiom(biom = file, underscores = TRUE)',
+    'colors.R h5_attr_names(path, "/")', 'worker.R h5_attr_names(path, "/")', 'colors.R h5_read(path, "/", attr = colors_attr)', 'worker.R h5_read(path, "/", attr = levels_attr)',
+    'colors.R readBin(path, "raw", 8L)', 'downloads.R readBin(file, what = "raw", n = file.size(file))', 'mcp-pages.R readBin(file, "raw", file.size(file))',
+    'worker-report.R readBin(path, "raw", file.size(path))', 'page-downloads.R file(path, open = "w", encoding = "UTF-8")', 'storage.R file(file, open = "rb")',
+    'files.r readLines(tips_file, warn = FALSE)', 'worker.R utils::read.delim(f, ', 'cache.R readRDS(file)', 'search.R readRDS(file)', 'jobs.R readLines(failed, warn = FALSE)',
+    # HTML that has a tag before what somebody wrote, so that it is no path.
+    'html.R xml2::read_html(paste0("<div>", html, "</div>")',
+    # Text goes to pandoc in a file. It fetches what an <iframe> of HTML and an
+    # <img> of a Word document name, of which cleaned HTML has none, and the
+    # report only atima's own figures.
+    'worker.R pandoc_convert(text = biom$comment, to = "html", args = "--wrap=none")', 'worker.R pandoc_convert(text = sanitize_html(description), from = "html", ',
+    'worker-report.R pandoc_convert(file = src, from = "html", to = "docx", ',
+    # An app's metadata document, which is at an address: `R/oauth.R` says which
+    # are fetched. (`url()` there is a function of its own.)
+    'oauth.R curl::nslookup(host, ', 'oauth.R httr2::request(target[["url"]])', 'oauth.R httr2::req_perform_promise(req)',
+    'oauth.R url("/oauth/authorize")', 'oauth.R url("/oauth/token")', 'oauth.R url("/oauth/revoke")',
+    # What came with atima, the system's, and what who runs the server names.
+    'accounts.R readRDS(system.file(', 'run.r readLines(system.file(', 'workflows.R readLines(file, ', 'db.R readLines(file, ', 'db.R utils::download.file(from, to, ', 'db.R utils::read.delim(index_file, ',
+    'geo.R readBin(path, "raw", n = file.size(path))', 'geo.R readBin(chunk, "double", ', 'geo.R readBin(chunk, "numeric", ',
+    'jobs.R readLines(file.path("/proc", p, "stat"), ', 'jobs.R readLines(file, n = 1L, warn = FALSE)', 'run.r utils::browseURL(url)', 'usage.R system2("df", ',
+    # The old atima's database, which its owner gives.
+    'legacy-atima2.R unserialize(' )
+  ours <- paste(met$file, met$text)
+  expect_identical(ours[!vapply(ours, function (o) any(startsWith(o, what)), NA)], character(0))
+  expect_identical(what[!vapply(what, function (w) any(startsWith(ours, w)), NA)], character(0))
 
   # Text is made into code nowhere but in the check itself, which does not
   # evaluate it, and where the text is atima's own.
@@ -880,6 +931,22 @@ test_that("a model that is too large to fit is refused, with what makes it large
   expect_equal(size("~ te(Age, BMI)")[["smooths"]], 25)
   expect_equal(size("~ s(Who, bs = 're') + Age"), c(terms = 2, columns = 61, smooths = 0))
   expect_equal(size("~ s(Age, Who, bs = 'fs', k = 5)")[["smooths"]], 300)
+  expect_equal(size("~ s(Age, Site, bs = 'fs')")[["smooths"]], 30)
+  # `k` is less than what the penalty leaves alone, and one smooth made as
+  # another is.
+  expect_equal(size("~ s(Age, BMI, m = 6, k = 5)")[["smooths"]], choose(7, 2) + 1)
+  expect_equal(size("~ s(Age, k = 100, id = 1) + s(BMI, k = 5, id = 1) + s(Age, k = 5, id = 2)")[["smooths"]], 205)
+  expect_equal(size("~ s(Who, bs = 're') + s(Site, k = 5, bs = 're')")[["smooths"]], 0)
+  # Numbers made groups, and columns that a function makes more of.
+  expect_equal(size("~ factor(Age)")[["columns"]], 60)
+  expect_equal(size("~ factor(Age > 40)")[["columns"]], 2)
+  expect_equal(size("~ I(Site)")[["columns"]], 3)
+  expect_equal(size("~ I(cbind(Age, BMI)):poly(Age, 3)")[["columns"]], 6)
+  expect_equal(size("~ poly(cbind(Age, BMI), 3)")[["columns"]], ncol(poly(cbind(meta$Age, meta$BMI^2), 3)))
+  expect_match(refusal_of("~ factor(Age):factor(BMI):Site", columns), "more than the 10,000", fixed = TRUE)
+  known <- columns_known(mieco::mieco_data(rbiom::hmp50)[["columns"]])
+  expect_identical(attr(known, "distinct")[["Age"]], length(unique(rbiom::hmp50$metadata$Age)))
+  expect_equal(attr(known, "samples"), 50)
   expect_equal(size("~ interaction(Site, Sex)")[["columns"]], 6)
   expect_equal(size("~ Age + (Age | Who)")[["columns"]], 1 + 2 * 60)
 
@@ -887,11 +954,85 @@ test_that("a model that is too large to fit is refused, with what makes it large
   expect_match(refusal_of("~ Site * Who * Many", columns), "columns when it is written out, more than the 10,000", fixed = TRUE)
   expect_match(refusal_of("~ interaction(Site, Who, Many)", columns), "more than the 10,000", fixed = TRUE)
   expect_null(refusal_of("~ Site * Who", columns))
+  for (text in c("~ s(Age, bs = c('tp', 're'), k = 200) + s(BMI, bs = c('tp', 're'), k = 200)", "~ s(Age, BMI, m = 20)", "~ s(a, b, c, d, e, m = 50)"))
+    expect_false(is.null(refusal_of(text, c(columns, letters))), info = text)
+  expect_match(refusal_of("~ s(a, b, c, d, e, m = 9)", letters), "coefficients, more than the 400", fixed = TRUE)
+  # A model given as its parts is as large.
+  parts <- function (...) tryCatch({ mieco_args(list(formula = list(...)), columns); NULL }, atima_refused = function (e) e$needs[[1]]$message)
+  expect_null(parts(terms = "Site", interactions = list(c("Site", "Who"))))
+  expect_match(parts(interactions = list(c("Site", "Who", "Many"))), "more than the 10,000", fixed = TRUE)
   # At the control, with no worker.
   op   <- local_open_project()
   local_mocked_bindings(job = function (...) stop("a job was started"))
   body <- response_json(op$post("/api/page/run", list(page = "alpha", request = list(steps = list(test = list(test = "alpha_gam", formula = "~ te(Age, BMI, k = 30)"))))))
   expect_match(body$needs[[1]]$message, "900 coefficients", fixed = TRUE)
+})
+
+
+test_that("no smooth that mgcv makes has more coefficients than were counted", {
+
+  skip_if_not_installed("mgcv")
+  # (mieco's, and not a package that atima names.)
+  make <- getExportedValue("mgcv", "smoothCon")
+  set.seed(1)
+  n    <- 400
+  data <- data.frame(a = runif(n), b = runif(n), c = runif(n), d = runif(n), e = runif(n), g = factor(rep(letters[1:4], n / 4)), h = factor(rep(letters[1:5], n / 5)))
+  cols <- columns_known(data)
+  vars <- function (d) paste(letters[seq_len(d)], collapse = ", ")
+  orders <- c("", ", m = 1", ", m = 4", ", m = c(4, 1)", ", m = -1")
+  made <- c(
+    unlist(lapply(c("tp", "ts", "cr", "cs", "cc", "ps", "cp", "bs", "ds", "gp", "ad", "sos"), function (bs) unlist(lapply(1:5, function (d) outer(sprintf('s(%s, bs = "%s"', vars(d), bs), as.vector(outer(c("", ", k = 3", ", k = 15"), orders, paste0)), paste0))))),
+    outer(c('s(a, g, bs = "fs"', 's(a, b, g, bs = "fs"', 's(a, g, bs = "sz"', 's(a, g, h, bs = "sz"', "s(a, by = g"), c("", ", k = 5", ", m = 1"), paste0),
+    outer(outer(outer(c("te", "ti", "t2"), c("(a, b", "(a, b, c"), paste0), c("", ", k = 2", ", k = 4", ", k = c(2, 6)"), paste0), c("", ', bs = "tp"', ', bs = c("cr", "ts")', ", m = 5", ", m = c(1, 4)"), paste0),
+    "te(a, b, c, d = c(2, 1)", "te(a, b, c, d = c(2, 1), m = 5", "te(a, b, c, d = c(2, 1), k = c(10, 4)", 'te(a, g, bs = c("tp", "re"), k = 5', "t2(a, b, full = TRUE" )
+  made <- unique(paste0(made, ")"))
+  ran  <- 0L
+  for (text in made) {
+    size <- model_size(model_parse(paste("~", text), cols)[[2]], cols)[["smooths"]]
+    if (size > 300) next   # (slow to make)
+    real <- tryCatch(sum(vapply(suppressWarnings(make(eval(str2lang(text), asNamespace("mgcv")), data)), function (s) ncol(s$X), 1)), error = function (e) NA)
+    if (is.na(real)) next
+    ran  <- ran + 1L
+    expect_lte(real, size, label = text)
+  }
+  expect_gt(ran, 300L)
+})
+
+
+test_that("a model's parts are checked for how each is made", {
+
+  columns <- c("Age", "BMI", "Sex", "Site")
+  said    <- function (...) tryCatch({ mieco_args(list(formula = list(...)), columns); NULL }, atima_refused = function (e) e$needs[[1]]$message)
+
+  expect_null(said(terms = "Age"))
+  expect_null(said(terms = list("Age", "Sex"), condition = "Site"))
+  expect_null(said(terms = character(0), interactions = list(c("Age", "Sex"), list("BMI", "Sex")), splines = list(list(var = "BMI", df = 3L), list(var = "Age"))))
+  expect_null(said(terms = "Age", random = list(group = "Site", slope = "Age", correlated = FALSE)))
+  expect_null(said(terms = "Age", splines = NULL, random = list()))
+
+  for (df in list(c(2, 3), 0, 2.5, 51, 1e6, "3", TRUE, NA, list(3), -1))
+    expect_match(said(terms = "Sex", splines = list(list(var = "Age", df = df))), "one whole number from 1 to 50", fixed = TRUE, info = deparse(df))
+  expect_match(said(terms = "Sex", splines = list(list(df = 3))), "one column, its var", fixed = TRUE)
+  expect_match(said(terms = "Sex", splines = list(list(var = c("Age", "BMI"), df = 3))), "one column, its var", fixed = TRUE)
+  expect_match(said(terms = "Sex", splines = list(var = "Age", df = 3)), "splines are a list", fixed = TRUE)
+  expect_match(said(terms = "Sex", splines = list(list(var = "Age", knots = 3))), "no part 'knots'", fixed = TRUE)
+  expect_match(said(terms = "Sex", splines = "Age"), "splines are a list", fixed = TRUE)
+  expect_match(said(terms = "Sex", interactions = c("Age", "Sex")), "lists of two or more", fixed = TRUE)
+  expect_match(said(terms = "Sex", interactions = list("Age")), "joins two or more", fixed = TRUE)
+  expect_match(said(terms = 5), "terms are the names of columns", fixed = TRUE)
+  expect_match(said(terms = list(list("Age"))), "terms are the names of columns", fixed = TRUE)
+  expect_match(said(terms = "Age", condition = TRUE), "condition are the names of columns", fixed = TRUE)
+  expect_match(said(terms = "Age", random = list(slope = "Age")), "needs one column as its group", fixed = TRUE)
+  expect_match(said(terms = "Age", random = list(group = c("Sex", "Site"))), "needs one column as its group", fixed = TRUE)
+  expect_match(said(terms = "Age", random = list(group = "Site", slope = 1)), "of one column", fixed = TRUE)
+  expect_match(said(terms = "Age", random = list(group = "Site", correlated = "no")), "TRUE or FALSE", fixed = TRUE)
+  expect_match(said(terms = "Age", other = "Sex"), "no part 'other'", fixed = TRUE)
+  expect_match(said(terms = "Nope"), "no column 'Nope'", fixed = TRUE)
+
+  # What the page says of it, and the app's tool.
+  op   <- local_open_project()
+  body <- response_json(op$post("/api/page/run", list(page = "alpha", request = list(steps = list(test = list(test = "alpha_lm", formula = list(terms = I("Sex"), splines = list(list(var = "Age", df = c(2, 3))))))))))
+  expect_match(body$needs[[1]]$message, "one whole number from 1 to 50", fixed = TRUE)
 })
 
 

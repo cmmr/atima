@@ -748,9 +748,116 @@ test_that("handle_request answers 400 to bodies it cannot read", {
   expect_identical(status(charToRaw("[1000]")), 400L)
   expect_identical(status(charToRaw("1000")), 400L)
   expect_identical(status(charToRaw("null")), 400L)
-  expect_identical(status(charToRaw("col_num=2"), "text/plain"), 400L)
-  expect_identical(status(charToRaw("col_num=2"), NULL), 400L)
+  expect_identical(status(charToRaw("col_num=2"), "text/plain"), 415L)
+  expect_identical(status(charToRaw("col_num=2"), NULL), 415L)
   expect_identical(status(list(col_num = "second")), 400L)
+})
+
+
+test_that("a body's type is read strictly from its header", {
+
+  expect_identical(media_type("application/json"), "application/json")
+  expect_identical(media_type("Application/JSON; charset=utf-8"), "application/json")
+  expect_identical(media_type(" text/json\t;x"), "text/json")
+  expect_identical(media_type("application/json-seq"), "application/json-seq")
+  for (header in list(NULL, NA, "", "json", "application/", "/json", "application/json/x", "application/json, text/plain",
+    "application/json text/plain", "application/Content-Type:json", "text/CONTENT-TYPE: json", "Content-Type: application/json",
+    "application/json\n", "a\nb/c", "application/js\u00f6n", rawToChar(as.raw(c(0x61, 0x2F, 0xFF))), c("a/b", "c/d"), 5))
+    expect_identical(media_type(header), "", info = deparse(header))
+
+  # The boundary of a multipart form, quoted or not, wherever it stands.
+  form <- multipart_body(list(a = "1", b = list(filename = "x.txt", value = charToRaw("two"))))
+  mark <- sub(".*boundary=", "", form$content_type)
+  for (header in c("multipart/form-data; boundary=%s", 'MULTIPART/Form-Data;charset=utf-8; Boundary="%s"', "multipart/form-data;boundary=%s ; x=y")) {
+    args <- request_args(fake_request("POST", "/x", form$body, content_type = sprintf(header, mark)))
+    expect_identical(args$a, "1", info = header)
+    expect_identical(args$b[c("filename", "value")], list(filename = "x.txt", value = charToRaw("two")), info = header)
+  }
+  for (header in c("multipart/form-data", "multipart/form-data; boundary=", "multipart/form-data; xboundary=ab"))
+    expect_error(request_args(fake_request("POST", "/x", form$body, content_type = header)), "could not be read", class = "atima_http_error", info = header)
+
+  # A field that is no text.
+  odd <- multipart_body(list(a = "x5y"))
+  odd$body[odd$body == charToRaw("5")] <- as.raw(0)
+  expect_error(request_args(fake_request("POST", "/x", odd$body, content_type = odd$content_type)), "could not be read", class = "atima_http_error")
+})
+
+
+test_that("no route opens the address or the file that a body names, whatever its type is said to be", {
+
+  setup <- local_permission_setup()
+  seen  <- list()
+  local_mocked_bindings(call_handler = function (route, REQ, args) { seen[[length(seen) + 1L]] <<- args; list(ok = TRUE) })
+  withr::local_options(timeout = 2)
+
+  heard  <- local_listener()
+  port   <- heard$port
+
+  file <- withr::local_tempfile(fileext = ".json")
+  writeLines('{"MARKER":"MARKER"}', file)
+
+  # That the test would notice: an address that is opened, and a file.
+  try(suppressWarnings(jsonlite::fromJSON(sprintf("http://127.0.0.1:%i/x", port))), silent = TRUE)
+  expect_true(heard$anyone())
+  expect_false(heard$anyone())
+  expect_identical(jsonlite::fromJSON(file)$MARKER, "MARKER")
+
+  headers <- c(
+    "application/json", "text/json", "Application/JSON; charset=utf-8", "application/Content-Type:json", "application/content-type: json",
+    "text/CONTENT-TYPE:json", "Content-Type: application/json", "Content-Type:text/json", "xapplication/json", "text/plain; application/json",
+    "application/json, text/json", "application/x-www-form-urlencoded", "Content-Type: application/x-www-form-urlencoded",
+    "multipart/form-data; boundary=ab", "multipart/form-data; boundary=ab; application/json", "text/plain", "application/xml", "", NA )
+  bodies  <- c(sprintf("http://127.0.0.1:%i/x", port), sprintf("ftp://127.0.0.1:%i/x", port), file, paste0("file://", file))
+
+  routes <- Filter(function (r) r[["method"]] == "POST", route_table())
+  expect_gt(length(routes), 50)
+  # Every route with the headers that got through once, and every header on a
+  # few of the routes that take no session, a form or a file.
+  few    <- c("/api/session/init", "/oauth/token", "/oauth/revoke", "/oauth/approve", "/api/upload", "/api/schema", "/api/page/run", "/api/project/upload", "/mcp")
+  for (r in routes) {
+    path <- paste0("/", paste(ifelse(startsWith(r[["segments"]], ":"), "x", r[["segments"]]), collapse = "/"))
+    for (header in if (path %in% few) headers else headers[c(1, 4, 6, 12, 14)]) for (body in bodies) {
+      resp <- handle_request(fake_request("POST", path, charToRaw(body), setup$sessions$admin, content_type = if (!is.na(header)) header), setup$app)
+      if (heard$anyone()) fail(paste("opened by", path, header, body))
+      # (To a form it is a field's name, or no field; and `/mcp` is handed the
+      # text, which it reads itself: "Parse error".)
+      if (path != "/mcp" && !grepl("^(application/x-www-form-urlencoded|multipart/form-data)", header) && resp$status < 400L) fail(paste("read by", path, header, body))
+    }
+  }
+  expect_false(any(grepl("MARKER", unlist(lapply(seen, function (args) names(unlist(args)))), fixed = TRUE)))
+
+  # And without the stand-in for the handlers, where a session is not needed.
+  local_mocked_bindings(call_handler = function (route, REQ, args) do.call(get(route[["handler"]], asNamespace("atima")), c(list(REQ), args)))
+  for (path in c("/api/session/init", "/oauth/token", "/oauth/revoke", "/api/upload", "/mcp")) for (header in headers) for (body in bodies) {
+    resp <- handle_request(fake_request("POST", path, charToRaw(body), content_type = if (!is.na(header)) header), setup$app)
+    expect_false(grepl("MARKER", paste(resp$body, collapse = " "), fixed = TRUE), info = paste(path, header, body))
+  }
+  expect_false(heard$anyone())
+})
+
+
+test_that("a name that a request has twice is refused, however deep", {
+
+  setup <- local_permission_setup()
+  local_mocked_bindings(call_handler = function (...) list(ok = TRUE))
+  ask   <- function (json, path = "/api/page/run")
+    handle_request(fake_request("POST", path, charToRaw(json), setup$sessions$editor), setup$app)
+
+  expect_identical(ask('{"page":"explains","request":{"steps":{"fit":{"formula":"~ Age"}}}}')$status, 200L)
+  for (json in c(
+    '{"page":"explains","page":"explains","request":{}}',
+    '{"page":"explains","request":{"steps":{"fit":{"formula":"~ Age","formula":"~ BMI"}}}}',
+    '{"page":"explains","request":{"steps":{"fit":{"formula":"~ Age"},"fit":{"formula":"~ BMI"}}}}',
+    '{"page":"explains","request":{"steps":{"fit":{"formula":{"terms":["Age"],"terms":["BMI"]}}}}}',
+    '{"page":"explains","request":{"list":[1,{"a":1},[{"b":1,"b":1}]]}}',
+    '{"page":"explains","request":{"a":1,"\\u0061":2}}' )) {
+    resp <- ask(json)
+    expect_identical(resp$status, 400L, info = json)
+    expect_match(resp$body, "twice", info = json)
+  }
+
+  expect_null(json_twice(json_read('{"a":[{"b":1},{"b":1}],"c":{"b":1}}')))
+  expect_identical(json_twice(json_read('{"a":[{"b":1,"c":2,"b":3}]}')), "b")
 })
 
 

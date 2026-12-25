@@ -290,6 +290,7 @@ atima2_fetch <- function (con, project, dir) {
   if (is.character(data)) { writeChar(data, file, eos = NULL, useBytes = TRUE)
   } else                  { writeBin(as.raw(data), file) }
 
+  refuse_elsewhere(file)
   biom <- with_user_errors(
     message = "This project's data could not be read as a BIOM file.",
     detail  = FALSE,

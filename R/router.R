@@ -504,6 +504,10 @@ validate_args <- function (route, args, REQ = NULL) {
     if (anyDuplicated(keys))
       stop_user("Argument '", keys[[anyDuplicated(keys)]], "' was given twice.")
 
+    # Nor inside of one: which of the two would count is not for a guess.
+    for (key in keys) if (!is.null(twice <- json_twice(args[[key]])))
+      stop_user("Argument '", log_truncate(key, 40L), "' has '", log_truncate(twice, 40L), "' in it twice.")
+
     unknown <- setdiff(keys, names(specs))
     if (length(unknown) > 0 && route[['strict']])
       stop_user("Unknown argument '", log_truncate(unknown[[1]], 40L), "'.")
@@ -928,13 +932,46 @@ request_raw <- function (request) {
 
 
 #______________________________________________________________________________
+#' The media type that a `Content-Type` header names: `type/subtype` in lower
+#' case, without its parameters. The whole header has to be well-formed.
+#' @return A string, `""` for a header that is missing or names no type.
+#' @noRd
+media_type <- function (header) {
+  token <- "[!#$%&'*+.^_`|~0-9A-Za-z-]+"
+  form  <- paste0("^[ \t]*(", token, "/", token, ")[ \t]*(;.*)?\\z")
+  if (!is_scalar_character(header) || is.na(header) || !grepl(form, header, perl = TRUE, useBytes = TRUE)) return ("")
+  tolower(sub(form, "\\1", header, perl = TRUE, useBytes = TRUE))
+}
+
+
+#______________________________________________________________________________
+#' The fields of a multipart form. `parse_multipart()` only cuts the body up at
+#' the boundary, which is the header's.
+#' @noRd
+multipart_args <- function (body, header) {
+
+  found <- regmatches(header, regexec(";[ \t]*boundary=(\"[^\"]{1,70}\"|[^ \t;\"]{1,70})[ \t]*(;|$)", header, perl = TRUE, ignore.case = TRUE))[[1]]
+  if (length(found) == 0) stop("The form has no boundary.")
+
+  lapply(parse_multipart(body, gsub('"', "", found[[2]], fixed = TRUE)), function (field) {
+    if (is.null(field[['filename']])) rawToChar(field[['value']]) else field
+  })
+}
+
+
+#______________________________________________________________________________
 #' The arguments a request carries in its body and query string.
 #'
-#' Bodies may be JSON (an object), a URL-encoded form or a multipart form.
+#' Bodies may be JSON (an object), a URL-encoded form or a multipart form,
+#' and the request says which (`media_type()`). atima decides that itself and
+#' calls the reader of that one type: `webutils::parse_http()`, which decides
+#' it by a search in the header, reads JSON with `fromJSON()`, and that opens
+#' a body that is an address or a file's path (see `json_read()`).
 #' In a multipart form, plain fields are converted from raw to strings and
 #' file fields are left as `list(filename, value)`.
 #'
-#' @return A named list. Stops with a 400 if the body cannot be parsed.
+#' @return A named list. Stops with a 415 for a body of any other type, and
+#'         with a 400 if the body cannot be parsed.
 #' @noRd
 request_args <- function (request) {
 
@@ -947,19 +984,15 @@ request_args <- function (request) {
 
   if (length(body) > 0) {
 
-    content_type <- request[['CONTENT_TYPE']] %||% ""
+    header <- request[['CONTENT_TYPE']]
+    read   <- switch(media_type(header),
+      'application/json'                  = ,
+      'text/json'                         = function () json_read(rawToChar(body)),
+      'application/x-www-form-urlencoded' = function () parse_query(rawToChar(body)),
+      'multipart/form-data'               = function () multipart_args(body, header),
+      stop_http(415L, "The body of a request must be JSON or a form, and its Content-Type header must say which.") )
 
-    # (`parse_http()` reads JSON with `fromJSON()`: see `json_read()`.)
-    args <- tryCatch(
-      expr  = if (grepl("(text|application)/json", content_type)) json_read(rawToChar(body)) else parse_http(body, content_type),
-      error = function (e) stop_user("The request body could not be read.") )
-
-    if (grepl("multipart/form-data", content_type, fixed = TRUE))
-      args <- lapply(args, function (field) {
-        if (is.list(field) && is.raw(field[['value']]) && is.null(field[['filename']]))
-          return (rawToChar(field[['value']]))
-        field
-      })
+    args <- tryCatch(read(), error = function (e) stop_user("The request body could not be read."))
 
     if (!is.list(args) || (length(args) > 0 && is.null(names(args))))
       stop_user("The request body must be a set of named arguments.")

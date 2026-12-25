@@ -47,7 +47,7 @@ pool_idle <- function () wait_until(function () pool$busy == 0L && pool$used == 
 worker_pids <- function () {
   pids <- integer(0)
   wait_until(seconds = 10, condition = function () {
-    answers <- mirai::collect_mirai(mirai::everywhere(Sys.getpid(), .compute = pool$profile))
+    answers <- pool_everywhere(pool, quote(Sys.getpid()))
     answers <- Filter(function (x) !mirai::is_error_value(x), answers)
     pids   <<- sort(unlist(answers))
     length(pids) == 2L
@@ -55,7 +55,7 @@ worker_pids <- function () {
   pids
 }
 
-connections <- function () mirai::status(.compute = pool$profile)$connections
+connections <- function () pool_connections(pool)
 
 # Blocks until interrupted, as R code does; then stops.
 sleep_30 <- quote(Sys.sleep(30))
@@ -482,7 +482,7 @@ test_that("jobs stopped at random moments, with every step of the way slowed at 
   expect_length(list.files(storm$claim_dir), 0L)
 
   # The pool still has its two workers, and both do what they are given.
-  expect_identical(mirai::status(.compute = storm$profile)$connections, 2L)
+  expect_identical(pool_connections(storm), 2L)
   both <- lapply(1:4, function (i) quiet(pool_submit(storm, "eval", list(expr = quote({ Sys.sleep(0.3); Sys.getpid() })))))
   expect_length(unique(vapply(both, value_of, 1L)), 2L)
 })
@@ -622,9 +622,6 @@ test_that("a job that ignores the interrupt has its worker ended and replaced", 
   events <- vapply(readLines(log_file), function (line) jsonlite::fromJSON(line)$event, "")
   expect_true("worker_killed" %in% events)
 
-  # A marker that is gone names no process: none is ended.
-  expect_length(worker_kill(pool, list(marker = withr::local_tempfile())), 0L)
-
   # The same for a job that ignores its time limit.
   err <- error_of(submit(deaf_30, time_limit = pool$time_limit))
   expect_identical(err$status, 504L)
@@ -759,13 +756,17 @@ test_that("a pool without a time limit lets a job run, and a shared pool says wh
 # `file`, and lives for a minute unless it is ended. `how`: a plain child; one
 # in a session of its own whose parent is gone (what a process group would
 # not reach); a fork of the worker; one that no longer has the worker's mark
-# in its environment, or has nothing in it.
+# in its environment, or has nothing in it; one with neither and a session of
+# its own, that is known only by its parent, which has the mark (`below`) or
+# the worker's session (`beneath`).
 stray <- function (file, how = "child") switch(how,
   child  = bquote(system(paste("sh -c 'echo $$ >", .(file), "; exec sleep 60' &"))),
   escape = bquote(system(paste("(setsid sh -c 'echo $$ >", .(file), "; exec sleep 60' >/dev/null 2>&1 &)"))),
   unmarked = bquote({ local({ was <- Sys.getenv("ATIMA_WORKER"); Sys.unsetenv(c("ATIMA_WORKER", was)); on.exit(do.call(Sys.setenv, stats::setNames(list(was, "YES"), c("ATIMA_WORKER", was))))
     system(paste("sh -c 'echo $$ >", .(file), "; exec sleep 60' &")) }) }),
   cleared = bquote(system(paste("env -i /bin/sh -c 'echo $$ >", .(file), "; exec sleep 60' &"))),
+  below   = bquote(system(paste0("(setsid /bin/sh -c 'env -i setsid /bin/sh -c \"echo \\$\\$ > ", .(file), "; exec sleep 60\" & wait' >/dev/null 2>&1 &)"))),
+  beneath = bquote(system(paste0("(env -i /bin/sh -c 'setsid /bin/sh -c \"echo \\$\\$ > ", .(file), "; exec sleep 60\" & wait' >/dev/null 2>&1 &)"))),
   fork   = bquote({ parallel::mcparallel({ writeLines(as.character(Sys.getpid()), .(file)); Sys.sleep(60) }, detached = TRUE); NULL }) )
 
 stray_pid <- function (file) {
@@ -773,7 +774,15 @@ stray_pid <- function (file) {
   as.integer(readLines(file))
 }
 is_gone <- function (pid) wait_until(seconds = 10, condition = function ()
-  !pid %in% ps::ps_pids() || identical(tryCatch(ps::ps_status(ps::ps_handle(pid)), error = function (e) "gone"), "zombie"))
+  # (No handle: it went after the list was made.)
+  !pid %in% ps::ps_pids() || tryCatch(identical(ps::ps_status(ps::ps_handle(pid)), "zombie"), error = function (e) TRUE))
+
+
+# With what there is, if it is not.
+expect_gone <- function (pid, how) {
+  gone <- is_gone(pid)
+  expect_true(gone, info = if (gone) how else paste(c(how, pid, tryCatch(system("ps -eo pid,ppid,sid,pgid,stat,etimes,args", intern = TRUE), error = function (e) "")), collapse = "\n"))
+}
 
 
 test_that("what a job started is ended with it: done, stopped, out of time, or its worker lost", {
@@ -783,7 +792,7 @@ test_that("what a job started is ended with it: done, stopped, out of time, or i
   other <- local_test_pool(workers = 1L, time_limit = 60)
   go    <- function (expr, ...) quiet(pool_submit(other, "eval", list(expr = expr), ...))
   # (Without the mark, a process is still the worker's by its session or its parent.)
-  hows  <- c("child", "fork", if (nzchar(Sys.which("setsid"))) c("escape", "unmarked", "cleared"))
+  hows  <- c("child", "fork", if (nzchar(Sys.which("setsid"))) c("escape", "unmarked", "cleared", "below", "beneath"))
 
   for (how in hows) {
 
@@ -799,29 +808,28 @@ test_that("what a job started is ended with it: done, stopped, out of time, or i
     expect_false(is.na(pid))
     go(quote("next"), key = "k")
     expect_identical(error_of(job)$status, 409L)
-    expect_true(is_gone(pid), info = how)
+    expect_gone(pid, how)
 
     # One that does not hear it, and has its worker ended.
     job <- go(bquote({ .(stray(file("deaf"), how)); .(deaf_30) }), key = "k")
     pid <- stray_pid(file("deaf"))
     go(quote("next"), key = "k")
     expect_identical(error_of(job)$status, 409L)
-    expect_true(is_gone(pid), info = how)
+    expect_gone(pid, how)
 
     # One out of time.
     job <- go(bquote({ .(stray(file("late"), how)); .(deaf_30) }), time_limit = 2)
     pid <- stray_pid(file("late"))
     expect_identical(error_of(job)$status, 504L)
-    expect_true(is_gone(pid), info = how)
+    expect_gone(pid, how)
     expect_true(wait_until(function () other$busy == 0L))
 
     # One whose worker dies.
-    job <- go(bquote({ .(stray(file("lost"), how)); while (!file.exists(.(file("lost")))) Sys.sleep(0.05); tools::pskill(Sys.getpid(), 9L); Sys.sleep(5) }), time_limit = 5)
+    job <- go(bquote({ .(stray(file("lost"), how)); while (!file.exists(.(file("lost")))) Sys.sleep(0.05); tools::pskill(Sys.getpid(), 9L); Sys.sleep(5) }), time_limit = 30)
     pid <- stray_pid(file("lost"))
-    # (A fork of it holds the worker's connection open: the pool hears of the
-    # loss when the job's time is up.)
-    if (how == "fork") expect_identical(error_of(job)$status, 504L) else expect_s3_class(error_of(job), "atima_worker_error")
-    expect_true(is_gone(pid), info = how)
+    # (Also when a fork of it holds the worker's connection open.)
+    expect_match(class(error_of(job))[[1]], "atima_worker_error", info = how)
+    expect_gone(pid, how)
     expect_true(wait_until(function () other$busy == 0L))
   }
 
@@ -884,8 +892,9 @@ test_that("the pool ends the workers it launched, whatever a marker file says", 
   skip_on_os("windows")
   log     <- local_log()
   other   <- local_test_pool(workers = 2L, time_limit = 60)
-  expect_length(other$launched, 2L)
-  pids    <- vapply(other$launched, `[[`, 1L, "pid")
+  expect_length(other$slots, 2L)
+  pid_of  <- function () vapply(other$slots, function (w) w$pid, 1L)
+  pids    <- pid_of()
   expect_false(anyNA(pids))
   expect_false(Sys.getpid() %in% pids)
   expect_length(Filter(function (e) e$event == "worker_tree_unsupported", log()), 0L)
@@ -911,14 +920,13 @@ test_that("the pool ends the workers it launched, whatever a marker file says", 
       writeLines(as.character(Sys.getpid()), .(said))
       .(deaf_30) })), time_limit = 3))
     real <- stray_pid(said)
-    expect_true(real %in% vapply(other$launched, `[[`, 1L, "pid"), info = name)
+    expect_true(real %in% pid_of(), info = name)
     expect_identical(error_of(job)$status, 504L)
     expect_true(is_gone(real), info = name)
     expect_true(all(vapply(decoys, alive, NA)), info = name)
     expect_true(wait_until(function () other$busy == 0L), info = name)
     # As many workers as before, and they work.
-    expect_true(wait_until(function () mirai::status(.compute = other$profile)$connections == 2L), info = name)
-    expect_length(other$launched, 2L)
+    expect_true(wait_until(function () pool_connections(other) == 2L), info = name)
     expect_identical(value_of(quiet(pool_submit(other, "eval", list(expr = quote("works")))), seconds = 60), "works")
   }
 
@@ -926,9 +934,8 @@ test_that("the pool ends the workers it launched, whatever a marker file says", 
   said  <- withr::local_tempfile()
   good  <- quiet(pool_submit(other, "eval", list(expr = bquote({ writeLines(as.character(Sys.getpid()), .(said)); Sys.sleep(8); "mine" }))))
   busy  <- stray_pid(said)
-  expect_true(wait_until(function () !is.null(other$held[[1]]$worker)))
-  mark  <- other$held[[1]]$worker
-  expect_identical(other$launched[[mark]]$pid, busy)
+  expect_identical(other$held[[1]]$worker$pid, busy)
+  mark  <- other$held[[1]]$worker$mark
   liar  <- quiet(pool_submit(other, "eval", list(expr = bquote({
     for (f in list.files(.(other$marker_dir), full.names = TRUE)) if (readLines(f, n = 1L) == Sys.getpid()) writeLines(c(.(as.character(busy)), .(mark)), f)
     .(deaf_30) })), time_limit = 2))
@@ -936,8 +943,94 @@ test_that("the pool ends the workers it launched, whatever a marker file says", 
   expect_identical(value_of(good, seconds = 60), "mine")
   expect_true(alive(busy))
 
+  # Nor when a job writes the busy worker's mark over every marker at once,
+  # its own and the other's, or removes them. The one that ends is its own.
+  for (how in c("over", "gone")) {
+    # (Both workers there, and with atima loaded: the liar has 2 seconds.)
+    expect_true(wait_until(function () other$busy == 0L && pool_connections(other) == 2L, seconds = 60), info = how)
+    for (job in lapply(1:2, function (i) quiet(pool_submit(other, "eval", list(expr = quote({ Sys.sleep(1); "here" })))))) expect_identical(value_of(job, seconds = 60), "here")
+    said  <- withr::local_tempfile()
+    hers  <- withr::local_tempfile()
+    good  <- quiet(pool_submit(other, "eval", list(expr = bquote({ writeLines(as.character(Sys.getpid()), .(said)); Sys.sleep(8); "mine" }))))
+    busy  <- stray_pid(said)
+    mark  <- other$held[[1]]$worker$mark
+    liar  <- quiet(pool_submit(other, "eval", list(expr = bquote({
+      files <- list.files(.(other$marker_dir), full.names = TRUE)
+      if (.(how) == "over") for (f in files) writeLines(c(.(as.character(busy)), .(mark)), f) else unlink(files)
+      writeLines(as.character(Sys.getpid()), .(hers))
+      .(deaf_30) })), time_limit = 2))
+    false <- stray_pid(hers)
+    expect_identical(error_of(liar)$status, 504L)
+    expect_true(is_gone(false), info = how)
+    expect_identical(value_of(good, seconds = 60), "mine")
+    expect_true(alive(busy), info = how)
+  }
+
   # Its own process is never one to end, by whatever name.
   expect_identical(as.integer(procs_end(Sys.getpid())), 0L)
+})
+
+
+test_that("nobody waits for a worker that is not coming, or that nobody can end", {
+
+  log   <- local_log()
+  other <- local_test_pool(workers = 1L, time_limit = Inf, grace = 1)
+  w     <- other$slots[[1]]
+  go    <- function (expr) quiet(pool_submit(other, "eval", list(expr = expr)))
+  said  <- function (event) length(Filter(function (e) e$event == event, log()))
+
+  # It died with no job, and the next job has another started.
+  first <- w$pid
+  tools::pskill(first, 9L)
+  expect_true(is_gone(first))
+  expect_identical(value_of(go(quote("works")), seconds = 60), "works")
+  expect_false(w$pid == first)
+
+  # It dies as a job is on its way to it, with no time limit.
+  local({
+    local_mocked_bindings(pool_slot = function (pool) { tools::pskill(w$pid, 9L); is_gone(w$pid); w })
+    job <- go(quote("never"))
+    expect_s3_class(error_of(job, seconds = 60), "atima_worker_error")
+  })
+  expect_identical(value_of(go(quote("works")), seconds = 60), "works")
+
+  # None can be started: the job is told so when the time for it is over.
+  local({
+    local_mocked_bindings(worker_patience = 3)
+    local_mocked_bindings(worker_launch = function (pool, w) { w$mark <- "PSNONE_1"; w$since <- Sys.time(); invisible(NULL) })
+    tools::pskill(w$pid, 9L)
+    expect_true(is_gone(w$pid))
+    expect_s3_class(error_of(go(quote("never")), seconds = 60), "atima_worker_error")
+    expect_true(wait_until(function () said("worker_not_started") > 0L))
+    expect_true(wait_until(function () other$busy == 0L))
+  })
+  worker_replace(other, w)
+  expect_identical(value_of(go(quote("works")), seconds = 60), "works")
+
+  # The system does not say which process it is, or lets nobody end it: the job
+  # is over for who asked, the log has it, and another worker takes the place.
+  skip_on_os("windows")
+  expect_true(wait_until(function () worker_known(w)))
+  real <- w$pid
+  withr::defer(tools::pskill(real, 9L))
+  w$handle <- NULL; w$pid <- NA_integer_
+  local({
+    local_mocked_bindings(worker_started = function (...) integer(0))
+    job <- quiet(pool_submit(other, "eval", list(expr = deaf_30), time_limit = 1))
+    expect_identical(error_of(job, seconds = 60)$status, 504L)
+    expect_true(wait_until(function () other$busy == 0L))
+  })
+  expect_identical(said("worker_not_ended"), 1L)
+  expect_identical(value_of(go(quote("works")), seconds = 60), "works")
+
+  # A new worker is started at once, not when something runs that was put off
+  # for later: who waits for its answer lets nothing run. (Asking all workers
+  # after one was ended waited for ever.)
+  worker_replace(other, w)
+  expect_identical(unlist(pool_everywhere(other, quote("here"), seconds = 60)), "here")
+
+  # One that does not answer when all are asked.
+  expect_identical(as.integer(pool_everywhere(other, quote(Sys.sleep(5)), seconds = 0.5)[[1]]), 5L)
 })
 
 
@@ -947,8 +1040,7 @@ test_that("a tree that cannot be ended is said in the log", {
   # Something else than that it is gone.
   local_mocked_bindings(worker_started = function (...) stop("the environment of a process cannot be read"))
   other <- new.env()
-  other$launched <- list(PSAA_1 = list(mark = "PSAA_1", handle = NULL, pid = NA_integer_, session = FALSE))
-  expect_identical(worker_end(other, "PSAA_1"), NA_integer_)
+  expect_identical(worker_end(list2env(list(mark = "PSAA_1", handle = NULL, pid = NA_integer_, session = FALSE))), NA_integer_)
   said  <- Filter(function (e) e$event == "worker_tree_failed", log())
   expect_length(said, 1L)
   expect_match(said[[1]]$message, "cannot be read")

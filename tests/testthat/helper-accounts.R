@@ -19,7 +19,7 @@ local_mailbox <- function (env = parent.frame()) {
     .package = "atima", .env = env )
 
   # What is sent is sent after the request: let that happen first.
-  box$messages <- function () { while (!later::loop_empty()) later::run_now(0); box$sent }
+  box$messages <- function () { run_all_later(); box$sent }
   box$last     <- function () { all <- box$messages(); all[[length(all)]] }
 
   box$link <- function (mail = box$last()) {

@@ -617,3 +617,123 @@ test_that("the upload routes return the notes, and the reason a file was refused
   # No upload was left behind.
   expect_length(list.files(s$temp, pattern = "^upload_"), 0)
 })
+
+
+# What a file names is not opened ----------------------------------------------
+
+test_that("an HDF5 file that takes its data from another file is refused", {
+
+  # In the files' own directory, since they name `other.biom` and `secret.txt`
+  # beside them (as they could name any file by its whole path).
+  dir <- withr::local_tempdir()
+  file.copy(list.files(test_path("fixtures", "hdf5"), full.names = TRUE), dir)
+  withr::local_dir(dir)
+  clean <- function (text) text
+
+  out <- c("storage-earliest", "storage-latest", "link-earliest", "link-latest", "group-earliest", "group-latest", "virtual-latest")
+  for (name in paste0(out, ".biom")) {
+    # rbiom would read what they name.
+    leak <- unlist(lapply(as_rbiom(name)$metadata, as.character))
+    expect_true(any(grepl("^priv[1-4]$|TOPSEC", leak)), info = name)
+    expect_true(hdf5_elsewhere(name), info = name)
+    expect_error(read_upload(name, clean), "takes some of its data from other files", class = "atima_http_error", info = name)
+    for (part in c("metadata", "taxonomy", "tree"))
+      expect_error(replace_component(rbiom::hmp50$clone(), part, name, clean), sprintf("The %s was not changed", part), class = "atima_http_error", info = name)
+  }
+  for (name in paste0(c("own-earliest", "own-latest", "other"), ".biom")) {
+    expect_false(hdf5_elsewhere(name), info = name)
+    expect_length(read_upload(name, clean)$biom$samples, 4L)
+  }
+
+  # Files that atima and rbiom write have none of it, however many columns
+  # they have; nor has one that is no HDF5.
+  biom <- rbiom::hmp50$clone()
+  md   <- biom$metadata
+  for (i in 1:60) md[[paste("Column", i)]] <- seq_len(nrow(md))
+  biom$metadata <- md
+  write_biom(biom, "many.biom", format = "hdf5")
+  expect_false(hdf5_elsewhere("many.biom"))
+  for (f in bundled_projects()$file) expect_false(hdf5_elsewhere(f), info = f)
+  writeLines("a\tb", "table.txt")
+  expect_false(hdf5_elsewhere("table.txt"))
+  expect_false(suppressWarnings(hdf5_elsewhere("none")))
+
+  # What cannot be told is refused: no whole signature, a user's block before
+  # the data, addresses of another size, a heap with a filter, the end missing.
+  bytes  <- readBin("own-latest.biom", "raw", 1e6)
+  change <- function (at, to) { x <- bytes; x[at] <- as.raw(to); writeBin(x, "odd.biom"); hdf5_elsewhere("odd.biom") }
+  expect_false(change(1, 0x89))
+  expect_true(change(5, 0))
+  expect_true(change(9, 9))
+  expect_true(change(10, 4))
+  expect_true(change(13, 1))
+  expect_true(change(length(bytes) + 1:9, c(charToRaw("FRHP"), as.raw(c(0, 7, 0, 5, 0)))))
+  writeBin(bytes[1:20], "odd.biom")
+  expect_true(hdf5_elsewhere("odd.biom"))
+
+  # As the browser sends it.
+  s    <- local_open_project()
+  resp <- s$upload(file.path(dir, "storage-latest.biom"), "mine.biom")
+  expect_identical(resp$status, 400L)
+  expect_match(response_json(resp)$error$message, "takes some of its data from other files", fixed = TRUE)
+})
+
+
+test_that("no upload has an address or a file opened that its text names", {
+
+  heard <- local_listener()
+  withr::local_options(timeout = 2)
+  dir   <- withr::local_tempdir()
+  file  <- file.path(dir, "secret.tsv")
+  writeLines(c("#OTU ID\tMARKER1\tMARKER2", "MARKER3\t1\t2"), file)
+  biom  <- rbiom::hmp50$clone()
+  clean <- function (text) text
+  at    <- sprintf("http://127.0.0.1:%i/x.biom", heard$port)
+
+  names <- c(at, file, paste0("file://", file), paste("cat", file), paste0("|cat ", file), paste0("ftp://127.0.0.1:", heard$port, "/x"))
+  texts <- unlist(lapply(names, function (x) c(
+    x, paste0(x, "\n"), paste0("\n", x), paste0(x, "\t", x, "\n", x, "\t", x), paste0("#OTU ID\t", x, "\n", x, "\t5\n"), paste0(".sample,", x, "\nHMP01,", x, "\n"),
+    paste0(">", x, "\n", x), paste0("(", x, ":1,b:2);"), paste0("#NEXUS\n", x),
+    as.character(jsonlite::toJSON(x)), as.character(jsonlite::toJSON(x, auto_unbox = TRUE)),
+    # A BIOM file of JSON with it wherever there is text.
+    as.character(jsonlite::toJSON(auto_unbox = TRUE, null = "null", list(
+      id = x, comment = x, format = x, format_url = x, type = "OTU table", generated_by = x, date = x, matrix_type = "sparse", matrix_element_type = "int", shape = c(2, 2),
+      phylogeny = x, data = list(c(0, 0, 5), c(1, 1, 3), c(0, 1, 2)),
+      rows    = list(list(id = "o1", metadata = list(taxonomy = I(x), sequence = x)), list(id = "o2", metadata = list(taxonomy = I(x), sequence = x))),
+      columns = list(list(id = "s1", metadata = list(a = x)), list(id = "s2", metadata = list(a = x))) ))))))
+  # One feature, whose sequence is then one text.
+  texts <- c(texts, vapply(names, function (x) as.character(jsonlite::toJSON(auto_unbox = TRUE, list(
+    matrix_type = "dense", matrix_element_type = "int", shape = c(1, 2), data = list(c(5, 3)), phylogeny = x,
+    rows = list(list(id = x, metadata = list(sequence = x))), columns = list(list(id = "s1"), list(id = "s2")) ))), ""))
+
+  read <- 0L
+  for (text in texts) for (end in c("", ".txt", ".biom", ".json")) {
+    infile <- file.path(dir, paste0("upload_1", end))
+    writeLines(text, infile, sep = "")
+    out <- list(tryCatch({ b <- read_upload(infile, clean)$biom; read <- read + 1L; list(b$metadata, b$taxonomy, b$samples, b$otus, b$sequences) }, error = conditionMessage))
+    if (end == "") for (part in c("metadata", "taxonomy", "tree"))
+      out[[part]] <- tryCatch({ b <- biom$clone(); replace_component(b, part, infile, clean); as.list(b[[part]]) }, error = conditionMessage)
+    expect_false(any(grepl("MARKER", unlist(out), fixed = TRUE)), info = text)
+    expect_false(heard$anyone(), info = text)
+  }
+  expect_gt(read, 10L)
+})
+
+
+test_that("pandoc is given no address to fetch", {
+
+  heard <- local_listener()
+  at    <- sprintf("http://127.0.0.1:%i/x", heard$port)
+  # A description that was stored before there was a check, or by a hand.
+  html  <- sprintf('<p>Mine</p><iframe src="%s"></iframe><img src="%s"><object data="%s"></object><a href="https://example.org/">a link</a>', at, at, at)
+  biom  <- annotate_biom(rbiom::hmp50$clone(), "Title", html)
+  expect_false(heard$anyone())
+  expect_match(biom$comment, "Mine", fixed = TRUE)
+  expect_match(biom$comment, "[a link](https://example.org/)", fixed = TRUE)
+
+  # The other way, from what an upload says of itself.
+  biom$comment <- sprintf("---\nbibliography: %s\n---\n\n![x](%s) <iframe src=\"%s\"></iframe>\n\n%s", at, at, at, html)
+  said <- biom_to_details(biom)$description
+  expect_false(heard$anyone())
+  expect_no_match(said, "iframe|<img|<object")
+})

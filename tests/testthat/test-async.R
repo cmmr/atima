@@ -256,7 +256,7 @@ test_that("a request over the time limit is answered 504, a crashed worker 500",
   expect_match(entry$detail, "a secret internal detail")
 
   expect_true(pool_idle())
-  expect_true(wait_until(function () mirai::status(.compute = pool$profile)$connections == 2L))
+  expect_true(wait_until(function () pool_connections(pool) == 2L))
 })
 
 

@@ -191,8 +191,22 @@ await <- function (promise, seconds = 60) {
 # Wait until `condition()` is TRUE, keeping the event loop turning.
 wait_until <- function (condition, seconds = 30) {
   deadline <- Sys.time() + seconds
-  while (!condition() && Sys.time() < deadline) later::run_now(timeoutSecs = 0.05)
-  condition()
+  repeat {
+    if (condition()) return (TRUE)
+    if (Sys.time() > deadline) return (FALSE)
+    later::run_now(timeoutSecs = 0.05)
+  }
+}
+
+
+# Run all that is put off for later, or some of it, but not for ever: something
+# that puts itself off again and again would keep a test here.
+run_all_later <- function (until = function () FALSE, seconds = 60) {
+  deadline <- Sys.time() + seconds
+  while (!later::loop_empty() && !until()) {
+    if (Sys.time() > deadline) stop("Something still waits to run after ", seconds, " seconds.")
+    later::run_now(timeoutSecs = 0.05)
+  }
 }
 
 
@@ -407,4 +421,22 @@ local_open_project <- function (env = parent.frame()) {
       handle_request(fake_request("POST", "/api/project/upload", form$body, session, content_type = form$content_type), app)
     },
     temp    = file.path(REQ$CONFIG$temp_dir, session$session_key) )
+}
+
+
+# Something that listens on this computer, to see whether code under test
+# connects to an address that it was given. `anyone()` says whether somebody has
+# since it was last asked, and hangs up on them.
+local_listener <- function (env = parent.frame()) {
+  for (try in 1:20) {
+    port   <- withr::with_preserve_seed({ set.seed(NULL); sample(20000:60000, 1) })
+    listen <- tryCatch(suppressWarnings(serverSocket(port)), error = function (e) NULL)
+    if (!is.null(listen)) break
+  }
+  withr::defer(close(listen), envir = env)
+  list(port = port, anyone = function () {
+    met <- FALSE
+    while (isTRUE(socketSelect(list(listen), timeout = 0))) { close(socketAccept(listen, timeout = 2)); met <- TRUE }
+    met
+  })
 }

@@ -544,6 +544,84 @@
    "text": "~",
    "says": "not a model that can be read",
    "js": false
+  },
+  {
+   "text": "~ s(pi)",
+   "says": "`s()` smooths columns, and pi has none",
+   "js": false
+  },
+  {
+   "text": "~ te(Age, 3)",
+   "says": "`te()` smooths columns, and 3 has none",
+   "js": false
+  },
+  {
+   "text": "~ I(pi) + Age",
+   "says": "The term I(pi) has no column",
+   "js": false
+  },
+  {
+   "text": "~ I('a' == 'b')",
+   "says": "has no column in it, only constants",
+   "js": false
+  },
+  {
+   "text": "~ offset(2) + Age",
+   "says": "The term offset(2) has no column",
+   "js": false
+  },
+  {
+   "text": "~ Site + Condition(log(2))",
+   "says": "The term log(2) has no column",
+   "js": false
+  },
+  {
+   "text": "~ s(Age, bs = c('tp', 're'), k = 200)",
+   "says": "`s()` takes one of",
+   "js": false
+  },
+  {
+   "text": "~ s(Age, BMI, m = 20)",
+   "says": "`s()` takes numbers from -10 to 10 as its m",
+   "js": false
+  },
+  {
+   "text": "~ te(Age, BMI, d = 3)",
+   "says": "must add up to",
+   "js": false
+  },
+  {
+   "text": "~ s(Age, m = system('id'))",
+   "says": "`s()` takes numbers from -10 to 10"
+  },
+  {
+   "text": "~ I(Age %in% 1:Day)",
+   "says": "':' cannot be used",
+   "js": false
+  },
+  {
+   "text": "~ I(Age %in% 1:100000)",
+   "says": "more than 1,000",
+   "js": false
+  },
+  {
+   "text": "~ I(Age %in% (1:3))",
+   "says": "':' cannot be used",
+   "js": false
+  },
+  {
+   "text": "~ I(as.character(Age > 40))",
+   "says": "A comparison",
+   "js": false
+  },
+  {
+   "text": "~ droplevels(Age > 40)",
+   "says": "A comparison"
+  },
+  {
+   "text": "~ I(T == 1)",
+   "says": "no column 'T'",
+   "js": false
   }
  ],
  "accepted": [
@@ -920,6 +998,40 @@
   },
   {
    "text": "~ te(Age, BMI)",
+   "run": "alpha_gam"
+  },
+  {
+   "text": "~ I(Dose %in% 4:6)",
+   "run": "permanova"
+  },
+  {
+   "text": "~ I(Dose %in% c(0, 4:6)) + Age",
+   "run": "permanova"
+  },
+  {
+   "text": "~ I(Dose %in% -1:1)",
+   "run": "permanova"
+  },
+  {
+   "text": "~ I((Age > 40) == TRUE)",
+   "run": "permanova"
+  },
+  {
+   "text": "~ factor(Age > 40, levels = c(TRUE, FALSE))",
+   "run": "permanova"
+  },
+  {
+   "text": "~ factor(Age > 40, levels = c(FALSE, TRUE), labels = c('young', 'old'))",
+   "as": "~factor(Age > 40, levels = c(FALSE, TRUE), labels = c(\"young\", \"old\"))",
+   "run": "permanova"
+  },
+  {
+   "text": "~ s(Age, k = 6, m = 1) + Sex",
+   "run": "alpha_gam"
+  },
+  {
+   "text": "~ Site + s(Age, k = 5, bs = 'ps', m = c(2, 1))",
+   "as": "~Site + s(Age, k = 5, bs = \"ps\", m = c(2, 1))",
    "run": "alpha_gam"
   }
  ]
