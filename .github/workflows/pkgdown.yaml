@@ -8,8 +8,8 @@
 # Until it is, the deploy job fails at its first step and says so; the build
 # job is not affected.
 #
-# rbiom is installed from GitHub through the Remotes field in DESCRIPTION
-# until rbiom 4 is on CRAN.
+# mieco, rbiom and h5lite are installed from GitHub through the Remotes field
+# in DESCRIPTION until CRAN has the versions atima needs.
 # A change to RENOVATION.md alone starts no run: it is the working plan,
 # is left out of the built package, and no check reads it.
 on:

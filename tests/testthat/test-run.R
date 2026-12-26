@@ -128,3 +128,17 @@ test_that("a local install has no time limit, a shared server has one", {
   expect_identical(default_time_limit("none"), Inf)
   expect_identical(default_time_limit("accounts"), 60L)
 })
+
+
+test_that("the server does not start with an h5lite that opens what an upload names", {
+
+  expect_null(check_h5lite())
+  expect_null(check_h5lite("2.2.0.10"))
+  expect_error(check_h5lite("2.2.0.0"), "needs version 2.2.0.2 or later of the h5lite package, and this is version 2.2.0.0.*cmmr/h5lite")
+
+  # Before it makes or opens anything.
+  dir <- file.path(withr::local_tempdir(), "data")
+  local_mocked_bindings(check_h5lite = function (...) stop("too old"))
+  expect_error(suppressMessages(run(data_dir = dir)), "too old")
+  expect_false(dir.exists(dir))
+})

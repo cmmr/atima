@@ -286,7 +286,7 @@ api_upload_ticket <- function (REQ, ticket, file) {
   }
 
   failed <- function (e) {
-    report <- error_report(e, REQ)
+    report <- error_report(upload_error(e), REQ)
     settle("failed", report[['message']])
     response(
       body   = list(error = c(

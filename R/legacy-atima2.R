@@ -290,11 +290,11 @@ atima2_fetch <- function (con, project, dir) {
   if (is.character(data)) { writeChar(data, file, eos = NULL, useBytes = TRUE)
   } else                  { writeBin(as.raw(data), file) }
 
-  refuse_elsewhere(file)
-  biom <- with_user_errors(
-    message = "This project's data could not be read as a BIOM file.",
-    detail  = FALSE,
-    code    = as_rbiom(file) )
+  # (rbiom's own words can name the server's files, and go to the log.)
+  read <- import_try(as_rbiom(file))
+  if (!is.null(read[['error']]))
+    import_stop("This project's data could not be read as a BIOM file.", read[['error']], clean = function (text) NULL)
+  biom <- read[['value']]
 
   # Each of these is applied on its own: one that today's rbiom will not
   # accept is left out, and the project keeps what its BIOM file has.

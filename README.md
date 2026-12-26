@@ -67,9 +67,11 @@ maintainer (see `DESCRIPTION`) rather than opening a public issue.
 
 ### Installation
 
-atima needs R 4.3 or later and the mieco package. mieco is not on CRAN
-yet, so both are installed from GitHub (pak reads the `Remotes:` field of
-atima's `DESCRIPTION` and installs mieco from `cmmr/mieco`):
+atima needs R 4.3 or later and the packages mieco, rbiom 4 and h5lite 2.2.0.2.
+CRAN does not have these versions yet, so they are installed from GitHub with
+atima (pak reads the `Remotes:` field of atima's `DESCRIPTION`). They are
+compiled, which takes a few minutes and, on Windows,
+[Rtools](https://cran.r-project.org/bin/windows/Rtools/):
 
 ```r
 # install.packages("pak")
@@ -119,7 +121,8 @@ A project starts from one file of counts. The rest can be in that file or
 be added afterwards, one part at a time. The
 [rbiom](https://cran.r-project.org/package=rbiom) package reads the files
 and tells them apart by their content, so the file's name does not matter, and a file
-compressed with gzip or bzip2 is read as it is.
+compressed with gzip or bzip2 is read as it is, unless it is HDF5: unpack
+that first.
 
 | Part | Files |
 |------|-------|

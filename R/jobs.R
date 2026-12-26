@@ -170,6 +170,7 @@ worker_load_expr <- quote({
   .libPaths(libs)
   if (is.function(init)) init()
   (get("worker_env_clean", envir = asNamespace("atima"), mode = "function"))()
+  (get("check_h5lite", envir = asNamespace("atima"), mode = "function"))()
   is.environment(asNamespace("atima"))
 })
 
@@ -973,7 +974,7 @@ job_watch <- function (pool, j, gone = FALSE) {
 }
 
 worker_lost_error <- function (j, detail = NULL) structure(
-  class = c("atima_worker_error", "error", "condition"),
+  class = c("atima_worker_error", "atima_worker_lost", "error", "condition"),
   list(message = paste0("The worker process stopped unexpectedly in ", j$fn, "()."), call = NULL, detail = detail) )
 
 
@@ -1288,9 +1289,9 @@ pool_call <- function (pool, fn, args, time_limit = NULL, cpus = 1L) {
 #' @noRd
 run_inline <- function (fn, args) {
 
-  prev <- options(
-    parallelly.availableCores.custom = NULL,
-    mieco.plot_note = NULL )
+  prev <- options(c(
+    list(parallelly.availableCores.custom = NULL, mieco.plot_note = NULL),
+    h5lite_closed ))
   on.exit(options(prev), add = TRUE)
 
   worker_run(fn, args)

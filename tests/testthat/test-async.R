@@ -260,6 +260,82 @@ test_that("a request over the time limit is answered 504, a crashed worker 500",
 })
 
 
+test_that("a file whose reading never ends, or ends the worker, costs its sender an answer and nobody else anything", {
+
+  # What a damaged HDF5 file can do in HDF5's own code: loop where R cannot
+  # interrupt it, or crash. Stand-ins for both, in the function that reads.
+  reading <- function (step) {
+    if (step != "claimed") return ()
+    imports <- parent.env(asNamespace("atima"))
+    if (!is.null(attr(imports$as_rbiom, "tests"))) return ()
+    real <- imports$as_rbiom
+    made <- function (biom, ...) {
+      first <- readLines(biom, n = 1L, warn = FALSE)
+      if (first == "#LOOP")  suspendInterrupts(repeat NULL)
+      if (first == "#CRASH") { tools::pskill(Sys.getpid(), if (.Platform$OS.type == "windows") 15L else 11L); Sys.sleep(30) }
+      real(biom, ...)
+    }
+    unlockBinding("as_rbiom", imports)
+    assign("as_rbiom", structure(made, tests = TRUE), envir = imports)
+  }
+  environment(reading) <- baseenv()
+
+  pool <- local_test_pool(workers = 2L, time_limit = 60, grace = 1, step = reading)
+  s    <- local_open_project()
+  log  <- local_log()
+  app  <- test_app(s$REQ, pool)
+  pids <- function () vapply(pool$slots, function (w) if (worker_known(w)) w$pid else NA_integer_, 1L)
+  idle <- function () wait_until(function () pool$busy == 0L && length(pool$jobs) == 0L && pool_connections(pool) == 2L && !anyNA(pids()))
+  n    <- function () db_query(s$DB, "SELECT COUNT(*) FROM projects", "T1")
+  events <- function () vapply(log(), function (e) e$event, "")
+
+  upload <- function (text, name = "mine.biom") {
+    form <- multipart_body(list(biom_file = list(filename = name, value = charToRaw(text))))
+    handle_request(fake_request("POST", "/api/project/upload", form$body, s$session, content_type = form$content_type), app)
+  }
+  table <- "#OTU ID\tA\tB\tC\nOTU1\t5\t3\t2\nOTU2\t4\t0\t7\n"
+  # Both workers have loaded what they need, which is not what is measured.
+  # (One after the other: a session that has moved on drops what it asked for.)
+  warm  <- function () for (i in 1:2) await(pool_submit(pool, "eval", list(expr = quote({ loadNamespace("rbiom"); Sys.sleep(1) }))))
+  warm()
+  expect_identical(response_of(upload(table))$status, 200L)
+  expect_true(idle())
+  had   <- n()
+  first <- pids()
+  procs <- lapply(pool$slots, function (w) w$handle)
+
+  # It never ends: the time limit ends it, from outside. Meanwhile the other
+  # worker, and this process, serve others.
+  pool$time_limit <- 5
+  stuck <- upload("#LOOP\n1\t2\n")
+  other <- upload(table)
+  expect_identical(response_of(other)$status, 200L)
+  expect_true(pool$busy >= 1L)
+  resp  <- response_of(stuck)
+  expect_identical(resp$status, 504L)
+  expect_match(response_json(resp)$error$message, "longer than the 5 seconds allowed")
+  pool$time_limit <- 60
+  expect_true(idle())
+  expect_true("worker_killed" %in% events())
+  second <- pids()
+  expect_length(intersect(first, second), 1L)
+  expect_true(proc_gone(procs[[which(!first %in% second)]]))
+
+  # It crashes: said to be the file's fault, with no "internal error".
+  resp <- response_of(upload("#CRASH\n1\t2\n"))
+  expect_identical(resp$status, 400L)
+  expect_match(response_json(resp)$error$message, "the process that was reading it ended. The file may be damaged. Nothing was changed.", fixed = TRUE)
+  expect_true(idle())
+  expect_true("worker_lost" %in% events())
+  expect_length(intersect(second, pids()), 1L)
+
+  # Nothing came of either, nothing is left of them, and both places have a worker.
+  expect_identical(n(), had + 1L)
+  expect_length(list.files(s$temp, pattern = "^upload_"), 0L)
+  for (i in 1:2) expect_identical(response_of(upload(table))$status, 200L)
+})
+
+
 test_that("a job's result is dropped if the session moved to another project meanwhile", {
 
   s <- local_async_app()

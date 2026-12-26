@@ -662,7 +662,7 @@ that moment are cancelled. Afterwards `atima` should be "healthy".
 
 **What a rebuild brings up to date.** Docker reuses every step of the
 build whose inputs have not changed. atima's own code is always rebuilt.
-The packages atima depends on (mieco, rbiom and the rest) are installed in
+The packages atima depends on (mieco, rbiom, h5lite and the rest) are installed in
 one step that is only run again when atima's `DESCRIPTION` file changes.
 So after a new release of mieco or rbiom alone, `git pull` brings nothing
 and the commands above keep the old packages, without saying so. To get
@@ -674,10 +674,10 @@ docker compose up -d
 ```
 
 The end of every build prints the versions it installed (`atima ... with
-mieco ... and rbiom ...`). To ask a running server:
+mieco ..., rbiom ... and h5lite ...`). To ask a running server:
 
 ```sh
-docker compose exec atima Rscript -e 'for (p in c("atima", "mieco", "rbiom")) cat(p, as.character(packageVersion(p)), "
+docker compose exec atima Rscript -e 'for (p in c("atima", "mieco", "rbiom", "h5lite")) cat(p, as.character(packageVersion(p)), "
 ")'
 ```
 
@@ -728,7 +728,7 @@ plots. For a server built from `deploy/`:
 1. Make a backup and keep it somewhere safe:
    `docker compose run --rm backup backup`.
 2. Pull and rebuild: `git pull`, then `docker compose build`. The image
-   now installs mieco from GitHub (`cmmr/mieco`, named in `Remotes:` in
+   now installs mieco, rbiom and h5lite from GitHub (named in `Remotes:` in
    `DESCRIPTION`), so the build needs to reach github.com. If GitHub
    turns the build away for too many requests, build the image with a
    GitHub token, which is used only during the build and not stored in
@@ -779,9 +779,10 @@ plots. For a server built from `deploy/`:
 To go back, stop the server, restore the backup from step 1 (or the
 `sqlite.db.v8...bak` copy the upgrade made) and start the older image.
 
-Without containers, the same steps apply: install mieco with
-`remotes::install_github("cmmr/mieco")` (or from a source tarball with
-`R CMD INSTALL`), then install atima, make sure pandoc is on the server's
+Without containers, the same steps apply: install h5lite, mieco and rbiom, in
+this order, with
+`remotes::install_github(c("cmmr/h5lite", "cmmr/mieco", "cmmr/rbiom"))` (or
+from source tarballs with `R CMD INSTALL`), then install atima, make sure pandoc is on the server's
 `PATH` for the Word download, and restart.
 
 ### Backups
@@ -955,12 +956,45 @@ starts no worker. The log has it as `model_refused`.
 
 A request's body is JSON or a form, by its `Content-Type`; any other kind is
 refused. Text in it, or in an uploaded file, that is an address or the path of a
-file is only text: the server does not open it. An uploaded HDF5 file that
-takes some of its data from other files (external links, external storage,
-virtual datasets) is refused, since what it names would be a file on the
-server. An older atima read those files. If yours was open to people you do
-not know, treat what its user could read (the database, the mail password) as
+file is only text: the server does not open it.
+
+An HDF5 file can say that some of its data are in other files (external links,
+external storage, virtual datasets), and what it names would be a file on the
+server. The package that reads HDF5, h5lite, opens none of them from version
+2.2.0.2 on, and rbiom refuses the whole upload. This rests on that version, so
+atima does not install or start with an older one, which would open them. If
+the start stops with `atima needs version 2.2.0.2 or later of the h5lite
+package`, install it with `pak::pak("cmmr/h5lite")` (it is not on CRAN yet;
+it is compiled, which needs a C compiler) and start again. h5lite has two
+options that would undo this, `h5lite.external` and `h5lite.plugins`: atima
+switches both off before every job, whatever an `.Rprofile` says.
+
+An atima older than this one read those files. If yours was open to people you
+do not know, treat what its user could read (the database, the mail password) as
 known to them: change the passwords, and end the sessions.
+
+### Damaged files
+
+HDF5's library is compiled code that reads whatever is in an uploaded file.
+Two faults in it are known that a damaged file, or one made for it, can set
+off: reading some never ends, in a way that R cannot interrupt, and adding to
+some crashes the process. (Both are fixed in hdf5lib 2.3.1, the package that
+brings HDF5; rebuild the image, or install hdf5lib and then h5lite again, once
+it is out.) What contains them, and others like them:
+
+- An upload is read in a worker, never by the process that answers requests.
+- A worker that is still busy five seconds after the time limit
+  (`ATIMA_TIME_LIMIT`, 60 seconds) is ended from outside, and another takes its
+  place. The sender is told that it took too long.
+- A worker that crashes is replaced too, and the sender is told that the file
+  could not be read. The log has `worker_killed` or `worker_lost`.
+- atima never writes to an uploaded file. It stores what was read in a file of
+  its own.
+
+Someone can still keep workers busy with such files, as with any long analysis:
+`ATIMA_JOBS_PER_USER` limits how many one person has at a time. With `auth =
+"none"` there is no time limit; closing the browser's tab or stopping the
+server ends the job.
 
 ### What a worker is given
 

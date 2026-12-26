@@ -50,6 +50,8 @@ worker_run <- function (fn, args, marker = NULL, claim = NULL) {
     return (list(error = list(status = 409L, message = "This request was cancelled.")))
   job_step("claimed")
 
+  options(h5lite_closed)
+
   withCallingHandlers(
     expr = tryCatch(
       expr = list(value = do.call(job_function(fn), args)),
@@ -57,9 +59,21 @@ worker_run <- function (fn, args, marker = NULL, claim = NULL) {
         status  = e[['status']],
         message = conditionMessage(e),
         detail  = e[['detail']],
-        code    = e[['code']] ))),
+        code    = e[['code']] )),
+      # (An upload that names other files was refused with words of its own.)
+      rbiom_external_error  = stored_elsewhere,
+      h5lite_external_error = stored_elsewhere ),
     error = worker_error_worded )
 }
+
+
+#' What a job ends with when a file in the store names other files. atima writes
+#' no such file: somebody put it there.
+#' @noRd
+stored_elsewhere <- function (e) list(error = list(
+  status  = 500L,
+  message = "This project's file on the server takes some of its data from other files, which atima does not open. Please tell whoever runs the server.",
+  detail  = log_truncate(cnd_words(e), 2000L) ))
 
 
 #' The function a job names: one of atima's own that do a worker's work,
