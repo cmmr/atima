@@ -106,6 +106,21 @@ test_that("a file that needs a package the server lacks says so, not how to inst
     conditionMessage(e),
     "This file could not be imported.\nThis server cannot read that kind of file: the h5lite package is not installed." )
   expect_match(e$detail, "pkg_install")
+
+  # There, but too old.
+  cli_text <- sub("\n", paste0("\n", intToUtf8(0x2716), " Version 2.2.0.2 or later is needed, but version 2.2.0.0 is loaded.\n"), cli_text, fixed = TRUE)
+  e <- refusal(import_stop("This file could not be imported.", simpleError(cli_text), function (text) text))
+  expect_identical(
+    conditionMessage(e),
+    "This file could not be imported.\nThis server cannot read that kind of file: it has version 2.2.0.0 of the h5lite package, and version 2.2.0.2 or later is needed." )
+  expect_match(e$detail, "pkg_install")
+
+  # As rbiom words it, where it knows a least version.
+  if ("version" %in% names(formals(rbiom:::require_package))) {
+    out <- import_try(rbiom:::require_package("h5lite", "to read HDF5 formatted BIOM files", version = "99.1"))
+    e   <- refusal(import_stop("No.", out$error, function (text) text))
+    expect_match(conditionMessage(e), "^No\\.\nThis server cannot read that kind of file: it has version [0-9.]+ of the h5lite package, and version 99\\.1 or later is needed\\.$")
+  }
 })
 
 
@@ -621,90 +636,208 @@ test_that("the upload routes return the notes, and the reason a file was refused
 
 # What a file names is not opened ----------------------------------------------
 
-test_that("an HDF5 file that takes its data from another file is refused", {
+test_that("an HDF5 file that takes its data from another file is refused, and the other one is not opened", {
 
-  # In the files' own directory, since they name `other.biom` and `secret.txt`
-  # beside them (as they could name any file by its whole path).
-  dir <- withr::local_tempdir()
-  file.copy(list.files(test_path("fixtures", "hdf5"), full.names = TRUE), dir)
-  withr::local_dir(dir)
+  dir   <- local_hdf5_fixtures()
   clean <- function (text) text
+  # Everything that may be shown or logged.
+  said  <- function (code) { e <- refusal(code); paste(conditionMessage(e), e$detail) }
 
-  out <- c("storage-earliest", "storage-latest", "link-earliest", "link-latest", "group-earliest", "group-latest", "virtual-latest")
-  for (name in paste0(out, ".biom")) {
-    # rbiom would read what they name.
-    leak <- unlist(lapply(as_rbiom(name)$metadata, as.character))
-    expect_true(any(grepl("^priv[1-4]$|TOPSEC", leak)), info = name)
-    expect_true(hdf5_elsewhere(name), info = name)
-    expect_error(read_upload(name, clean), "takes some of its data from other files", class = "atima_http_error", info = name)
-    for (part in c("metadata", "taxonomy", "tree"))
-      expect_error(replace_component(rbiom::hmp50$clone(), part, name, clean), sprintf("The %s was not changed", part), class = "atima_http_error", info = name)
+  # h5lite sees to it, from this version on. An older one opens the files.
+  expect_true(utils::packageVersion("h5lite") >= h5lite_needed)
+
+  refused <- function () for (name in paste0(hdf5_naming_others, ".biom")) {
+    text <- said(read_upload(name, clean))
+    expect_match(text, "^This file could not be imported.\nIt is an HDF5 file that takes some of its data from other files", info = name)
+    expect_no_match(text, hdf5_canary, info = name)
+    # A part of a project is never read from HDF5.
+    for (part in c("metadata", "taxonomy", "tree")) {
+      text <- said(replace_component(rbiom::hmp50$clone(), part, name, clean))
+      expect_match(text, sprintf("The %s was not changed", part), info = name)
+      expect_no_match(text, hdf5_canary, info = name)
+    }
+    # Nor do atima's own reads get there.
+    expect_identical(read_colors(name), list())
+    expect_identical(read_levels(rbiom::hmp50, name), rbiom::hmp50)
   }
-  for (name in paste0(c("own-earliest", "own-latest", "other"), ".biom")) {
-    expect_false(hdf5_elsewhere(name), info = name)
+
+  # The fixtures do name what they are meant to: told to, h5lite reads it.
+  local({
+    withr::local_options(h5lite.external = TRUE)
+    for (name in hdf5_naming_others) {
+      what <- if (startsWith(name, "group")) "/sample/metadata/Private" else "/sample/metadata/Leak"
+      expect_true(any(grepl(hdf5_canary, h5lite::h5_read(paste0(name, ".biom"), what))), info = name)
+    }
+  })
+  refused()
+
+  for (name in paste0(c("own-earliest", "own-latest", "other"), ".biom"))
     expect_length(read_upload(name, clean)$biom$samples, 4L)
-  }
+  for (f in bundled_projects()$file) expect_identical(nrow(h5lite::h5_external(f)), 0L, info = f)
 
-  # Files that atima and rbiom write have none of it, however many columns
-  # they have; nor has one that is no HDF5.
-  biom <- rbiom::hmp50$clone()
-  md   <- biom$metadata
-  for (i in 1:60) md[[paste("Column", i)]] <- seq_len(nrow(md))
-  biom$metadata <- md
-  write_biom(biom, "many.biom", format = "hdf5")
-  expect_false(hdf5_elsewhere("many.biom"))
-  for (f in bundled_projects()$file) expect_false(hdf5_elsewhere(f), info = f)
-  writeLines("a\tb", "table.txt")
-  expect_false(hdf5_elsewhere("table.txt"))
-  # One that cannot be read, or not whole, is not taken for something else.
-  expect_error(hdf5_elsewhere("none"), "could not be read by the server", class = "atima_http_error")
-  expect_error(hdf5_elsewhere("."), "could not be read by the server", class = "atima_http_error")
+  # An option that is set does not have it open them.
   local({
-    local_mocked_bindings(file.size = function (...) 1e6, .package = "base")
-    expect_error(hdf5_elsewhere("table.txt"), "could not be read by the server", class = "atima_http_error")
-    expect_error(replace_component(biom, "metadata", "table.txt", clean), "could not be read by the server", class = "atima_http_error")
-  })
-  local({
-    local_mocked_bindings(readBin = function (...) stop("cannot allocate vector"), .package = "base")
-    expect_error(read_upload("link-latest.biom", clean), "could not be read by the server", class = "atima_http_error")
+    withr::local_options(h5lite.external = TRUE, h5lite.plugins = TRUE)
+    ctx <- local_import()$ctx
+    for (name in hdf5_naming_others) {
+      out <- run_inline("work_import", list(ctx = ctx, infile = paste0(name, ".biom")))
+      expect_match(out$error$message, "takes some of its data from other files", info = name)
+      expect_no_match(paste(unlist(out), collapse = " "), hdf5_canary, info = name)
+    }
+    expect_true(getOption("h5lite.external"))   # (whose session it is has it back)
+    expect_length(files_with(dirname(ctx$files_dir), hdf5_canary), 0L)
   })
 
-  # What cannot be told is refused: no whole signature, a user's block before
-  # the data, addresses of another size, a heap with a filter, the end missing.
-  bytes  <- readBin("own-latest.biom", "raw", 1e6)
-  change <- function (at, to) { x <- bytes; x[at] <- as.raw(to); writeBin(x, "odd.biom"); hdf5_elsewhere("odd.biom") }
-  expect_false(change(1, 0x89))
-  expect_true(change(5, 0))
-  expect_true(change(9, 9))
-  expect_true(change(10, 4))
-  expect_true(change(13, 1))
-  expect_true(change(length(bytes) + 1:9, c(charToRaw("FRHP"), as.raw(c(0, 7, 0, 5, 0)))))
-  writeBin(bytes[1:20], "odd.biom")
-  expect_true(hdf5_elsewhere("odd.biom"))
-  for (block in c(512, 1024, 1536, 2^20)) {
-    writeBin(c(charToRaw(strrep("a\t", block / 2)), bytes), "odd.biom")
-    expect_true(hdf5_elsewhere("odd.biom"), info = block)
-    expect_error(read_upload("odd.biom", clean), "takes some of its data", class = "atima_http_error", info = block)
-  }
-  writeBin(c(raw(100), bytes), "odd.biom")
-  expect_false(hdf5_elsewhere("odd.biom"))
-  for (name in c("t.h5", "t.HDF5.gz", "t.hdf.bz2")) { writeLines("a\tb", name); expect_true(hdf5_elsewhere(name), info = name) }
+  # No reader so much as opens them, but where h5lite is told to.
+  opened <- make_pipes(c("other.biom", "secret.txt"))
+  refused()
+  expect_identical(opened(), character(0))
+  opened <- make_pipes("secret.txt")
+  withr::with_options(list(h5lite.external = TRUE), try(h5lite::h5_read("storage-latest.biom", "/sample/metadata/Leak"), silent = TRUE))
+  expect_identical(opened(), "secret.txt")
+})
 
-  # A reference is found wherever it is: also across the parts that are read.
-  link <- readBin("link-latest.biom", "raw", 1e6)
-  end  <- grepRaw(charToRaw("other.biom"), link, fixed = TRUE)
-  mine <- link[(end - 30):(end + 60)]
-  for (shift in c(-70, -45, -31, -20, 0)) {
-    x <- c(bytes, raw(2^19 + shift - length(bytes)), mine, raw(100))
-    writeBin(x, "odd.biom")
-    expect_true(hdf5_elsewhere("odd.biom"), info = shift)
+
+test_that("no upload route shows, keeps or logs what an HDF5 file names in another", {
+
+  dir   <- local_hdf5_fixtures()
+  log   <- local_log()
+  s     <- local_open_project()
+  # Beside the uploads too, wherever a name could be looked for.
+  beside <- c(dir, s$temp, file.path(s$REQ$CONFIG$temp_dir, "uploads"))
+  for (d in beside[-1]) { dir.create(d, showWarnings = FALSE); file.copy(file.path(dir, c("other.biom", "secret.txt")), d) }
+
+  before <- db_query(s$DB, "SELECT COUNT(*) FROM projects", "T1")
+  packed <- function (file, with) {
+    out <- withr::local_tempfile(.local_envir = parent.frame())
+    con <- with(out, "wb"); writeBin(read_file_raw(file), con); close(con)
+    out
+  }
+  component <- function (file, name, part) {
+    form <- multipart_body(list(component = part, component_file = list(filename = name, value = read_file_raw(file))))
+    handle_request(fake_request("POST", "/api/project/upload_component", form$body, s$session, content_type = form$content_type), s$app)
   }
 
-  # As the browser sends it.
-  s    <- local_open_project()
-  resp <- s$upload(file.path(dir, "storage-latest.biom"), "mine.biom")
+  for (name in hdf5_naming_others) {
+    file <- file.path(dir, paste0(name, ".biom"))
+
+    # Whatever it is called.
+    for (called in c("mine.biom", "x.csv", "x.h5.gz", "../../other.biom")) {
+      resp <- s$upload(file, called)
+      expect_identical(resp$status, 400L, info = name)
+      expect_match(response_json(resp)$error$message, "takes some of its data from other files", fixed = TRUE, info = name)
+      expect_no_match(resp$body, hdf5_canary, info = name)
+    }
+    for (part in c("metadata", "taxonomy", "tree")) {
+      resp <- component(file, "table.csv", part)
+      expect_identical(resp$status, 400L, info = name)
+      expect_no_match(resp$body, hdf5_canary, info = name)
+    }
+  }
+
+  # Compressed as a whole, no HDF5 file is read, and it is said how to do it.
+  for (with in list(gzfile, bzfile, xzfile)) for (name in c("storage-latest", "link-latest", "own-latest")) {
+    file <- packed(file.path(dir, paste0(name, ".biom")), with)
+    resp <- s$upload(file, "mine.biom.gz")
+    expect_identical(resp$status, 400L)
+    expect_match(response_json(resp)$error$message, "compressed HDF5 file.*Unpack it")
+    expect_match(response_json(component(file, "mine.biom.gz", "tree"))$error$message, "compressed HDF5 file.*The tree was not changed")
+  }
+
+  expect_identical(db_query(s$DB, "SELECT COUNT(*) FROM projects", "T1"), before)
+  expect_length(files_with(s$REQ$CONFIG$data_dir, hdf5_canary), 0L)
+  left <- files_with(s$REQ$CONFIG$temp_dir, hdf5_canary)
+  expect_setequal(basename(left), c("other.biom", "secret.txt"))
+  text <- as.character(jsonlite::toJSON(log(), auto_unbox = TRUE))
+  expect_match(text, "other.biom", fixed = TRUE)   # (what was named is there for the administrator)
+  expect_no_match(text, hdf5_canary)
+
+  # A ticket's upload goes the same way.
+  mcp     <- local_mcp()
+  started <- mcp$call("upload_project")
+  ticket  <- sub('^.*ticket=([^"]+)".*$', "\\1", started$structuredContent$command)
+  form    <- multipart_body(list(ticket = ticket, file = list(filename = "mine.biom", value = read_file_raw("storage-latest.biom"))))
+  resp    <- handle_request(fake_request("POST", "/api/upload", form$body, content_type = form$content_type), mcp$app)
   expect_identical(resp$status, 400L)
   expect_match(response_json(resp)$error$message, "takes some of its data from other files", fixed = TRUE)
+  told    <- mcp$call("upload_status", list(upload = started$structuredContent$upload))
+  expect_match(told$structuredContent$message, "takes some of its data from other files", fixed = TRUE)
+})
+
+
+test_that("a stored file that names others is not opened either, and says whose matter it is", {
+
+  # (atima writes none: somebody would have to put it there.)
+  dir <- local_hdf5_fixtures()
+  im  <- local_import()
+  for (name in c("storage-latest", "group-latest")) {
+    file.copy(file.path(dir, paste0(name, ".biom")), im$ctx$files_dir)
+    for (fn in c("work_summary", "work_details")) {
+      out <- run_inline(fn, list(ctx = im$ctx, file = file.path(im$ctx$files_dir, paste0(name, ".biom"))))
+      expect_identical(out$error$status, 500L)
+      expect_match(out$error$message, "takes some of its data from other files, which atima does not open")
+      expect_no_match(paste(unlist(out), collapse = " "), hdf5_canary)
+    }
+  }
+})
+
+
+test_that("an old atima's project that names other files is not opened", {
+
+  local_hdf5_fixtures()
+  local_mocked_bindings(
+    dbGetQuery           = function (...) data.frame(object_name = "Biom Data", base64 = ""),
+    atima2_decode_object = function (...) read_file_raw(name) )
+  for (name in paste0(hdf5_naming_others, ".biom")) {
+    e <- refusal(atima2_fetch(NULL, list(id = 1, key = NULL), getwd()))
+    expect_match(conditionMessage(e), "^This project's data could not be read as a BIOM file.\nIt is an HDF5 file that takes some of its data from other files")
+    expect_no_match(paste(conditionMessage(e), e$detail), hdf5_canary)
+  }
+  name <- "own-latest.biom"
+  expect_length(atima2_fetch(NULL, list(id = 1, key = NULL), getwd())$biom$samples, 4L)
+  name <- "secret.txt"
+  expect_identical(conditionMessage(refusal(atima2_fetch(NULL, list(id = 1, key = NULL), getwd()))), "This project's data could not be read as a BIOM file.")
+})
+
+
+test_that("an upload that cannot be read whole is refused", {
+
+  clean <- function (text) text
+  dir   <- withr::local_tempdir()
+  file  <- file.path(dir, "table.txt")
+  writeLines("a\tb", file)
+  for (path in c(dir, file.path(dir, "none"))) {
+    expect_error(read_upload(path, clean), "could not be read by the server", class = "atima_http_error")
+    expect_error(replace_component(rbiom::hmp50$clone(), "metadata", path, clean), "could not be read by the server", class = "atima_http_error")
+  }
+  local({
+    local_mocked_bindings(file.size = function (...) 1e6, .package = "base")
+    expect_error(read_upload(file, clean), "could not be read by the server", class = "atima_http_error")
+  })
+  local_mocked_bindings(readBin = function (...) stop("cannot allocate vector"), .package = "base")
+  expect_error(read_upload(file, clean), "could not be read by the server", class = "atima_http_error")
+})
+
+
+test_that("damaged HDF5 files are refused, with nothing of the server in the message", {
+
+  local_hdf5_fixtures()
+  im    <- local_import()
+  bytes <- read_file_raw("own-latest.biom")
+  odd   <- list(
+    cut   = bytes[1:2000],
+    head  = bytes[1:20],
+    sign  = replace(bytes, 5, as.raw(0)),
+    super = replace(bytes, 9, as.raw(9)),
+    sizes = replace(bytes, 10, as.raw(4)),
+    user  = c(charToRaw(strrep("a\t", 256)), bytes),   # HDF5 after a block of the user's own
+    late  = c(raw(512), bytes) )
+  for (name in names(odd)) {
+    writeBin(odd[[name]], "odd.biom")
+    e <- refusal(im$import("odd.biom", "mine.biom"))
+    expect_match(conditionMessage(e), "^This file could not be imported\\.\n", info = name)
+    expect_no_server_path(conditionMessage(e), im)
+  }
 })
 
 

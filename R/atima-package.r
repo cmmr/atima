@@ -1,8 +1,10 @@
 # Imports for the whole package. Roxygen writes NAMESPACE from these tags.
 # mieco does the analyses; rbiom only reads and writes files.
-# h5lite is imported for rbiom, which reads and writes atima's stored files
+# h5lite is imported for rbiom, which reads uploads and atima's stored files
 # (HDF5) with it but only suggests it; atima itself only reads and writes
-# the attribute that holds a project's group colors (`R/colors.R`).
+# the attributes that hold a project's group colors (`R/colors.R`) and the
+# order of its groups (`write_levels()`). Its least version is what keeps an
+# upload from naming other files of the server (`check_h5lite()`).
 #' @noRd
 #' @importFrom DBI dbConnect dbDisconnect dbExecute dbGetQuery dbListTables
 #' @importFrom grDevices col2rgb colors

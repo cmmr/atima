@@ -886,6 +886,26 @@ test_that("a worker has none of the server's settings in its environment", {
 })
 
 
+test_that("no job lets h5lite open what a file names, whatever the server's settings say", {
+
+  # What R runs as a worker starts.
+  profile <- withr::local_tempfile(lines = "options(h5lite.external = TRUE, h5lite.plugins = TRUE, atima.test_profile = 'read')")
+  withr::local_envvar(R_PROFILE_USER = profile, HDF5_PLUGIN_PATH = "/plugins", HDF5_DRIVER = "sec2", HDF5_VOL_CONNECTOR = "x")
+  other <- local_test_pool(workers = 1L)
+  ask   <- function (expr) value_of(quiet(pool_submit(other, "eval", list(expr = expr), time_limit = 60)))
+
+  expect_identical(ask(quote(getOption("atima.test_profile"))), "read")
+  seen <- quote(list(getOption("h5lite.external"), getOption("h5lite.plugins"), names(Sys.getenv())))
+  now  <- ask(seen)
+  expect_identical(now[1:2], list(FALSE, FALSE))
+  expect_length(grep("^HDF5_", now[[3]]), 0L)
+
+  # Nor what a job before it did.
+  ask(quote({ options(h5lite.external = TRUE, h5lite.plugins = TRUE); 1 }))
+  expect_identical(ask(seen)[1:2], list(FALSE, FALSE))
+})
+
+
 # A marker file is written by a worker, and a job could write it again.
 test_that("the pool ends the workers it launched, whatever a marker file says", {
 

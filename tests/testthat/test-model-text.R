@@ -303,13 +303,15 @@ test_that("nothing calls mieco with a request's values but through the check", {
     # The body of a request: these cut text up, and no more.
     'router.R parse_multipart(body, ', 'router.R parse_query(rawToChar(body))', 'router.R parse_query(request[["QUERY_STRING"]])',
     # A file that was uploaded, by the path that atima gave it. What is in it is
-    # not opened: `hdf5_elsewhere()` and the tests of hostile files.
+    # not opened (the tests of hostile files, `test-import.R`). For HDF5, rbiom and
+    # h5lite see to that, from the version below on.
     'import.R as_rbiom(infile)', 'import.R as_rbiom(infile, underscores = TRUE)', 'import.R as_rbiom(infile, tree = NULL)',
     'import.R rbiom::read_tree(infile)', 'import.R rbiom::read_tree(infile, underscores = TRUE)',
-    'import.R readBin(infile, "raw", 4L)', 'import.R readBin(path, "raw", size)',
+    'import.R readBin(infile, "raw", 4L)', 'import.R readBin(infile, "raw", size)', 'import.R gzfile(infile, "rb")', 'import.R readBin(con, "raw", 4L)',
     'import.R readLines(infile, n = 1L, warn = FALSE)', 'import.R readLines(infile, n = 50L, warn = FALSE)',
     'legacy-atima2.R as_rbiom(file)',
-    # A file that atima wrote, by its own path.
+    # A file that atima wrote, by its own path; or an upload that rbiom has read.
+    # h5lite looks at an attribute here, whose values are always in the file itself.
     'worker.R as_rbiom(biom = file)', 'worker.R as_rbiom(biom = file, underscores = TRUE)',
     'colors.R h5_attr_names(path, "/")', 'worker.R h5_attr_names(path, "/")', 'colors.R h5_read(path, "/", attr = colors_attr)', 'worker.R h5_read(path, "/", attr = levels_attr)',
     'colors.R readBin(path, "raw", 8L)', 'downloads.R readBin(file, what = "raw", n = file.size(file))', 'mcp-pages.R readBin(file, "raw", file.size(file))',
@@ -335,6 +337,16 @@ test_that("nothing calls mieco with a request's values but through the check", {
   ours <- paste(met$file, met$text)
   expect_identical(ours[!vapply(ours, function (o) any(startsWith(o, what)), NA)], character(0))
   expect_identical(what[!vapply(what, function (w) any(startsWith(ours, w)), NA)], character(0))
+
+  # Why the HDF5 files among them are safe: h5lite opens no file that one names,
+  # from 2.2.0.2 on. An older one must not come back, here or in an
+  # installation; and nothing says to it that it may.
+  expect_true(package_version(h5lite_needed) >= "2.2.0.2")
+  expect_true(package_version(getNamespaceVersion("h5lite")[[1]]) >= h5lite_needed)
+  desc <- read.dcf(file.path(pkgload::pkg_path(), "DESCRIPTION"))
+  expect_match(desc[, "Imports"], sprintf("h5lite (>= %s)", h5lite_needed), fixed = TRUE)
+  text <- unlist(lapply(files, readLines, warn = FALSE))
+  expect_identical(grep("^[^#]*h5lite[.](external|plugins)", text, value = TRUE), "h5lite_closed <- list(h5lite.external = FALSE, h5lite.plugins = FALSE)")
 
   # Text is made into code nowhere but in the check itself, which does not
   # evaluate it, and where the text is atima's own.

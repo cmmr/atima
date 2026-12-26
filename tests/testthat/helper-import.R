@@ -84,3 +84,51 @@ expect_says <- function (text, ...) {
   for (pattern in c(...)) testthat::expect_match(text, pattern, ignore.case = TRUE, perl = TRUE, all = FALSE)
   invisible(text)
 }
+
+
+# A copy of the HDF5 fixtures in a directory of their own, which is also the
+# working directory: they name `other.biom` and `secret.txt` beside them, as they
+# could name any file by its whole path.
+#   storage-*  values in secret.txt         link-*, group-*  links to other.biom
+#   virtual-*  a virtual dataset of it      own-*, other     all of their own
+hdf5_naming_others <- c("storage-earliest", "storage-latest", "link-earliest", "link-latest", "group-earliest", "group-latest", "virtual-latest")
+hdf5_canary        <- "TOPSE|priv[1-4]"   # (storage is read in pieces)
+
+local_hdf5_fixtures <- function (env = parent.frame()) {
+  dir <- withr::local_tempdir(pattern = "atima_import_", .local_envir = env)
+  file.copy(list.files(testthat::test_path("fixtures", "hdf5"), full.names = TRUE), dir)
+  withr::local_dir(dir, .local_envir = env)
+  dir
+}
+
+
+# Named pipes in place of the files that the fixtures name, to see whether
+# something opens them, whatever it does with them then. Each has a process that
+# waits to write to it, which it can when something opens it to read; it then
+# leaves a file that says so. Returns a function that takes the pipes away and
+# says which of them were opened. Unix only.
+make_pipes <- function (paths) {
+  testthat::skip_if(.Platform$OS.type != "unix" || !nzchar(Sys.which("mkfifo")), "needs named pipes")
+  unlink(paths)
+  marks <- replicate(length(paths), tempfile("atima_pipe_"))
+  for (i in seq_along(paths)) {
+    p <- shQuote(paths[[i]]); m <- shQuote(marks[[i]])
+    system(sprintf("mkfifo %s && { (while [ ! -e %s.done ]; do : > %s; touch %s.opened; done) > /dev/null 2>&1 & }", p, m, p, m))
+  }
+  function () {
+    Sys.sleep(0.3)
+    opened <- paths[file.exists(paste0(marks, ".opened"))]
+    file.create(paste0(marks, ".done"))
+    for (p in paths) system(sprintf("cat %s > /dev/null 2>&1 &", shQuote(p)))
+    Sys.sleep(0.3)
+    unlink(c(paths, outer(marks, c(".opened", ".done"), paste0)))
+    opened
+  }
+}
+
+
+# Is this text anywhere in the files of a directory?
+files_with <- function (dir, pattern) {
+  files <- list.files(dir, recursive = TRUE, full.names = TRUE, all.files = TRUE)
+  Filter(function (f) length(grepRaw(pattern, tryCatch(read_file_raw(f), error = function (e) raw(0)))) > 0, files)
+}

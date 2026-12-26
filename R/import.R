@@ -23,13 +23,24 @@ upload_kinds <- "It can be a BIOM file, or a table of counts as tab- or comma-se
 
 #______________________________________________________________________________
 #' A kind of file rbiom 3.1.0 does not read, told by its first bytes: a
-#' QIIME 2 artifact or visualization (a zip archive) or a mothur `.shared`
-#' file (a table whose header starts "label, Group, numOtus").
-#' @return `"qiime2"`, `"mothur"` or `NULL`.
+#' QIIME 2 artifact or visualization (a zip archive), a mothur `.shared`
+#' file (a table whose header starts "label, Group, numOtus"), or an HDF5 file
+#' that was compressed as a whole (gzip, bzip2 or xz), which nobody unpacks:
+#' rbiom takes it for a table, and h5lite reads files as they are.
+#' @return `"qiime2"`, `"mothur"`, `"packed"` or `NULL`.
 #' @noRd
 unread_kind <- function (infile) {
   head <- tryCatch(readBin(infile, "raw", 4L), error = function (e) raw(0))
   if (identical(head, as.raw(c(0x50, 0x4B, 0x03, 0x04)))) return ("qiime2")
+  hdf5 <- as.raw(c(0x89, 0x48, 0x44, 0x46))
+  if (identical(head, hdf5)) return (NULL)
+  # (`gzfile()` unpacks all three, and reads any other file as it is.)
+  inside <- tryCatch({
+    con <- gzfile(infile, "rb")
+    on.exit(close(con))
+    suppressWarnings(readBin(con, "raw", 4L))
+  }, error = function (e) raw(0))
+  if (identical(inside, hdf5)) return ("packed")
   first <- tryCatch(readLines(infile, n = 1L, warn = FALSE), error = function (e) character(0))
   if (length(first) == 1 && grepl("^label\tGroup\tnumOtus(\t|$)", first, useBytes = TRUE)) return ("mothur")
   NULL
@@ -45,13 +56,16 @@ refuse_unread <- function (kind, part = "project") {
   what <- switch(
     EXPR = kind,
     qiime2 = "QIIME 2 artifacts (.qza) cannot be read on this server yet.",
-    mothur = "mothur .shared files cannot be read on this server yet." )
+    mothur = "mothur .shared files cannot be read on this server yet.",
+    packed = "It is a compressed HDF5 file, which cannot be read as it is." )
 
   instead <- switch(
     EXPR     = paste(kind, part),
     "qiime2 project"  = "Export the feature table with \"qiime tools export\" and upload the feature-table.biom file it writes.",
     "mothur project"  = "Convert it with mothur's make.biom command and upload the BIOM file it writes.",
+    "packed project"  = "Unpack it (with gunzip, bunzip2 or unxz, or by opening it) and upload the file that was in it.",
     "qiime2 taxonomy" = "Export the taxonomy with \"qiime tools export\" and upload the taxonomy.tsv file it writes.",
+    "packed tree"     = , "mothur tree" = "Upload a tree in Newick format.",
     "qiime2 tree"     = "Export the tree with \"qiime tools export\" and upload the tree.nwk file it writes.",
     "Upload a table as CSV or tab-separated text." )
 
@@ -63,147 +77,55 @@ refuse_unread <- function (kind, part = "project") {
 
 
 #______________________________________________________________________________
-#' Does an HDF5 file take its data from other files?
-#'
-#' HDF5 lets a file name others, by any path, as the place of a dataset's
-#' values (external storage), of part of them (a virtual dataset), or of an
-#' object (an external link), and its library opens what is named, whoever
-#' made the file. An upload could so have the server show any file that it
-#' can read. h5lite does not say of a dataset where its values are, so this
-#' looks at the file's bytes for what each of the three has to have, wherever
-#' it is, rather than follow the file's structure, which could be made to look
-#' different here than to the library:
-#'
-#' * external storage: version 1, and 8 bytes on, the address of a local heap;
-#' * a virtual dataset: a version, class 3, and the address of a global heap;
-#' * an external link: version 1, flags with a link type, type 64, and after
-#'   the link's name a 0 and the name of a file.
-#'
-#' None of these is ever compressed, but for links in a group whose heap has
-#' a filter, which no program is known to write; such a file counts as one.
-#' So does one whose addresses are not plain ones (8 bytes, from the start of
-#' the file).
-#' @return `TRUE` or `FALSE`; `FALSE` for a file that is not HDF5. Stops for one
-#'         that cannot be read (`file_whole()`).
+# An HDF5 file can name others, by any path, as the place of some of its data:
+# an external link, external storage or a virtual dataset. HDF5's library opens
+# what is named, so an upload could have the server show any file it can read.
+#
+# atima leaves this to the packages that read the file. h5lite opens none of
+# those files (from version 2.2.0.2, which atima requires: `check_h5lite()`),
+# unless an option says so, which a job never lets it (`h5lite_closed`). rbiom
+# refuses the whole upload. atima words the refusal: `import_try()` keeps what
+# kind of error it was, and `import_stop()` says it.
+
+# The errors of either package about such a file.
+elsewhere_errors <- c("rbiom_external_error", "h5lite_external_error")
+
+elsewhere_text <- "It is an HDF5 file that takes some of its data from other files (an external link, external storage or a virtual dataset). Save it with all of its data in it, and upload that."
+
+is_elsewhere <- function (e) inherits(e, elsewhere_errors)
+
+
+# h5lite's options that would have a file open others, or load the libraries in
+# a directory that the environment names, as every job has them (`worker_run()`),
+# whatever the server's `.Rprofile` says.
+h5lite_closed <- list(h5lite.external = FALSE, h5lite.plugins = FALSE)
+
+
+#' The version of h5lite that atima needs, as in `DESCRIPTION`. Those before it
+#' open the files that an HDF5 file names, and rbiom reads no HDF5 file with
+#' them, atima's own among those.
 #' @noRd
-hdf5_elsewhere <- function (path) {
+h5lite_needed <- "2.2.0.2"
 
-  x    <- file_whole(path)
-  size <- length(x)
-
-  # The number in the bytes that start at each of `at`, the lowest first.
-  number <- function (at, bytes) {
-    n <- numeric(length(at))
-    for (i in seq_len(bytes)) n <- n + as.integer(x[at + i - 1]) * 256^(i - 1)
-    n
-  }
-
-  # Is it HDF5 at all? The library takes a file for that when its signature is
-  # at the start, or after a user's block, whose size is a multiple of 512;
-  # rbiom goes by the first four bytes, or the ending of the name.
-  if (!identical(x[1:4], hdf5_signature[1:4])) {
-    after <- grepRaw(hdf5_signature, x, fixed = TRUE, all = TRUE) - 1
-    return (any(after %% 512 == 0) || grepl("[.](hdf|hdf5|h5)([.](gz|bz2))?$", tolower(path)))
-  }
-
-  if (size < 48 || !identical(x[5:8], hdf5_signature[5:8])) return (TRUE)
-
-  version <- as.integer(x[[9]])
-  sizes   <- switch(as.character(version), '0' = , '1' = 14L, '2' = , '3' = 10L)
-  base    <- switch(as.character(version), '0' = 25L, '1' = 29L, '2' = , '3' = 13L)
-  if (is.null(sizes) || !identical(x[sizes], as.raw(8L)) || number(base, 8) != 0) return (TRUE)
-
-  has    <- function (name) length(grepRaw(charToRaw(name), x, fixed = TRUE)) > 0
-  local  <- has("HEAP")
-  global <- has("GCOL")
-  # Is any of these addresses, which count from 0, that of a block so named?
-  leads  <- function (to, name) {
-    to <- to[to + 4 <= size]
-    for (i in 1:4) to <- to[x[to + i] == charToRaw(name)[[i]]]
-    length(to) > 0
-  }
-
-  # In parts, since a test of every byte takes many times its memory.
-  part <- 2^19
-  for (from in seq(1, size, by = part)) {
-
-    here <- x[from:min(size, from + part - 1)]
-
-    # A group's links in a heap with a filter. (One that starts in this part.)
-    at <- from - 1 + grepRaw(charToRaw("FRHP"), x[from:min(size, from + part + 2)], fixed = TRUE, all = TRUE)
-    at <- at[at + 8 <= size]
-    if (any(x[at + 4] == 0 & number(at + 7, 2) != 0)) return (TRUE)
-
-    if (local) {
-      at <- from - 1 + which(here == as.raw(1))
-      at <- at[at + 15 <= size]
-      if (leads(number(at + 8, 8), "HEAP")) return (TRUE)
-    }
-
-    if (global) {
-      at <- from - 1 + which(here == as.raw(3))
-      at <- at[at > 1 & at + 8 <= size]
-      at <- at[x[at - 1] >= as.raw(3) & x[at - 1] < as.raw(16)]
-      if (leads(number(at + 1, 8), "GCOL")) return (TRUE)
-    }
-
-    at <- from - 1 + which(here == as.raw(0x40))
-    at <- at[at > 2]
-    at <- at[x[at - 2] == as.raw(1) & x[at - 1] < as.raw(32) & (x[at - 1] & as.raw(8)) != 0]
-    if (length(at) > 10000) return (TRUE)
-    for (p in at) if (hdf5_link_out(x, p, size, number)) return (TRUE)
-  }
-
-  FALSE
+#' Stop unless the h5lite that is loaded is new enough. R checks that too, as it
+#' loads an installed atima, but does not say what to do.
+#' @noRd
+check_h5lite <- function (has = getNamespaceVersion("h5lite")[[1]]) {
+  if (package_version(has) >= h5lite_needed) return (invisible(NULL))
+  stop(call. = FALSE, sprintf(paste(
+    "atima needs version %s or later of the h5lite package, and this is version %s, which opens any file on this computer that an uploaded file names.",
+    "Install the newer one with pak::pak(\"cmmr/h5lite\") or remotes::install_github(\"cmmr/h5lite\"), then start R and atima again." ), h5lite_needed, has))
 }
 
-hdf5_signature <- as.raw(c(0x89, 0x48, 0x44, 0x46, 0x0D, 0x0A, 0x1A, 0x0A))
 
-
-#' All the bytes of an uploaded file. One that cannot be read whole is refused:
-#' what is in the rest is not known, and another program might read it.
+#' Refuse an uploaded file that cannot be read, or not whole, whatever it is: a
+#' part of a table is a table too.
 #' @noRd
-file_whole <- function (path) {
-  size <- file.size(path)
-  x    <- tryCatch(suppressWarnings(readBin(path, "raw", size)), error = function (e) NULL)
+refuse_unreadable <- function (infile) {
+  size <- file.size(infile)
+  x    <- tryCatch(suppressWarnings(readBin(infile, "raw", size)), error = function (e) NULL)
   if (is.na(size) || is.null(x) || length(x) != size) stop_user("This file could not be read by the server. Please upload it again.")
-  x
-}
-
-
-#' Do the bytes after the type of what may be a link name a file?
-#' @param x     The file.
-#' @param p     Where the type is; the flags are before it.
-#' @param number  Of `hdf5_elsewhere()`.
-#' @noRd
-hdf5_link_out <- function (x, p, size, number) {
-
-  flags <- as.integer(x[[p - 1]])
-  # The order it was made in, and its name's encoding, if there; its name.
-  p     <- p + 1 + (if (bitwAnd(flags, 4L) > 0) 8 else 0) + (if (bitwAnd(flags, 16L) > 0) 1 else 0)
-  wide  <- 2^bitwAnd(flags, 3L)
-  if (p + wide > size) return (FALSE)
-  p     <- p + wide + number(p, wide)
-  if (p + 4 > size) return (FALSE)
-
-  # How long the rest is, a 0, the file's name, a 0, the name of what is in it.
-  long  <- number(p, 2)
-  if (long < 3 || x[[p + 2]] != 0) return (FALSE)
-  name  <- x[(p + 3):min(size, p + 1 + long)]
-  end   <- match(as.raw(0), name)
-  !is.na(end) && end > 1 && all(name[seq_len(end - 1)] >= as.raw(0x20))
-}
-
-
-#' Refuse an upload that takes its data from other files.
-#' @param part  As for `refuse_unread()`.
-#' @noRd
-refuse_elsewhere <- function (infile, part = "project") {
-  if (!hdf5_elsewhere(infile)) return (invisible(NULL))
-  stop_user(paste(c(
-    if (part == "project") "This file could not be imported." else sprintf("That file could not be used as the project's %s.", part),
-    "It is an HDF5 file that takes some of its data from other files (an external link, external storage or a virtual dataset). Save it with all of its data in it, and upload that.",
-    if (part != "project") sprintf("The %s was not changed.", part) ), collapse = "\n"))
+  invisible(NULL)
 }
 
 
@@ -357,8 +279,9 @@ import_cleaner <- function (ctx, infile, filename = NULL) {
 #'
 #' @param code  The code to run.
 #' @return `list(value, warnings)`, or `list(error, warnings)` when it
-#'         stopped: a condition that holds the message, and the messages of
-#'         the warnings raised on the way.
+#'         stopped: a condition that holds the message (and is still one of
+#'         `elsewhere_errors`, if it was), and the messages of the warnings
+#'         raised on the way.
 #' @noRd
 import_try <- function (code) {
 
@@ -372,7 +295,10 @@ import_try <- function (code) {
     expr    = tryCatch(code, error = function (e) {
       # rlang words a message when it is asked for, so ask now, while the
       # options above hold.
-      if (inherits(e, "atima_http_error")) e else simpleError(conditionMessage(e))
+      if (inherits(e, "atima_http_error")) return (e)
+      kept        <- simpleError(conditionMessage(e))
+      class(kept) <- c(intersect(class(e), elsewhere_errors), class(kept))
+      kept
     }),
     warning = function (w) {
       warnings <<- c(warnings, conditionMessage(w))
@@ -403,12 +329,17 @@ import_stop <- function (message, error, clean, after = NULL, instead = NULL) {
   original <- conditionMessage(error)
   text     <- clean(original)
 
+  if (is_elsewhere(error)) text <- elsewhere_text
+
   # rbiom reads some kinds of file with packages it only suggests, and
-  # says how to install the one it lacks. That is for whoever runs the
-  # server, who finds it in the log.
+  # says how to install the one it lacks, or has too old a version of. That is
+  # for whoever runs the server, who finds it in the log.
   needs <- regmatches(original, regexec("The ([A-Za-z0-9.]+) R package is required", original))[[1]]
-  if (length(needs) == 2)
-    text <- sprintf("This server cannot read that kind of file: the %s package is not installed.", needs[[2]])
+  if (length(needs) == 2) {
+    old  <- regmatches(original, regexec("Version ([0-9.-]+) or later is\\s+needed,\\s+but\\s+version\\s+([0-9.-]+)", original))[[1]]
+    text <- if (length(old) == 3) sprintf("This server cannot read that kind of file: it has version %s of the %s package, and version %s or later is needed.", old[[3]], needs[[2]], old[[2]])
+    else sprintf("This server cannot read that kind of file: the %s package is not installed.", needs[[2]])
+  }
 
   stop_http(
     status = 400L,
@@ -460,8 +391,8 @@ import_notes <- function (warnings, clean) {
 #' @noRd
 read_upload <- function (infile, clean) {
 
+  refuse_unreadable(infile)
   if (!is.null(kind <- unread_kind(infile))) refuse_unread(kind)
-  refuse_elsewhere(infile)
 
   first <- import_try(as_rbiom(infile))
 
@@ -471,8 +402,9 @@ read_upload <- function (infile, clean) {
     return (list(biom = biom, notes = import_notes(c(first[['warnings']], ignored_columns_note(infile, biom)), clean)))
   }
 
-  # Only a complaint about the tree is worth a second reading.
-  if (grepl("tree", conditionMessage(first[['error']]), ignore.case = TRUE)) {
+  # Only a complaint about the tree is worth a second reading. (A file's own
+  # words are in the error about one that names others.)
+  if (!is_elsewhere(first[['error']]) && grepl("tree", conditionMessage(first[['error']]), ignore.case = TRUE)) {
 
     kept <- import_try(as_rbiom(infile, underscores = TRUE))
 
@@ -514,8 +446,8 @@ read_upload <- function (infile, clean) {
 #' @noRd
 replace_component <- function (biom, component, infile, clean) {
 
+  refuse_unreadable(infile)
   if (!is.null(kind <- unread_kind(infile))) refuse_unread(kind, component)
-  refuse_elsewhere(infile, component)
 
   if (component == "tree") return (replace_tree(biom, infile, clean))
 

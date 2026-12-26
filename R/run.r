@@ -396,6 +396,8 @@ run <- function(
 
   message("Initializing Atima Server...")
 
+  check_h5lite()
+
   # Nobody has asked this server to stop yet (`R/shutdown.R`).
   shutdown$requested <- FALSE
 

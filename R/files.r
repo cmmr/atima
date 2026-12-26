@@ -25,8 +25,22 @@ save_upload <- function (REQ, upload) {
 upload_failed <- function (infile) {
   function (e) {
     unlink(infile)
-    stop(e)
+    stop(upload_error(e))
   }
+}
+
+
+#' The error to answer a failed upload with. The libraries that read a file are
+#' compiled code, which a damaged file, or one made for it, can end together with
+#' the worker. That is the file's fault, as far as its sender is concerned. (The
+#' log has `worker_lost`.)
+#' @noRd
+upload_error <- function (e) {
+  if (!inherits(e, "atima_worker_lost")) return (e)
+  http_condition(
+    status  = 400L,
+    message = "This file could not be read: the process that was reading it ended. The file may be damaged. Nothing was changed.",
+    detail  = conditionMessage(e) )
 }
 
 

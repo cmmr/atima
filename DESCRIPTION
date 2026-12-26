@@ -34,7 +34,7 @@ Imports:
     curl,
     DBI,
     grDevices,
-    h5lite,
+    h5lite (>= 2.2.0.2),
     httpuv,
     httr2 (>= 1.3.0),
     jsonlite,
@@ -61,6 +61,7 @@ Imports:
     xml2,
     zip
 Remotes:
+    cmmr/h5lite,
     cmmr/mieco,
     cmmr/rbiom
 Suggests:
