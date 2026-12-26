@@ -39,7 +39,7 @@ git pull
 docker compose up -d --build
 ```
 
-Update after only mieco or rbiom changed (a plain rebuild reuses the step
+Update after only mieco, rbiom or h5lite changed (a plain rebuild reuses the step
 that installed them and keeps the old ones):
 
 ```sh
@@ -50,7 +50,7 @@ docker compose up -d
 Which versions are running:
 
 ```sh
-docker compose exec atima Rscript -e 'for (p in c("atima", "mieco", "rbiom")) cat(p, as.character(packageVersion(p)), "\n")'
+docker compose exec atima Rscript -e 'for (p in c("atima", "mieco", "rbiom", "h5lite")) cat(p, as.character(packageVersion(p)), "\n")'
 ```
 
 Back up now, list the backups, restore one (the server must be stopped,

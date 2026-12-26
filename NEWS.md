@@ -22,6 +22,14 @@
   showed it as part of the project: whoever could upload a file, a visitor
   without an account too, could read any file the server can. Such a file is
   refused now.
+- **atima needs h5lite 2.2.0.2 or later**, which opens no file that an HDF5 file
+  names, and does not start with an older one. CRAN does not have it yet: it is
+  installed from GitHub (`cmmr/h5lite`) with atima. Refusing such uploads is left
+  to h5lite and rbiom now, which know what is in a file, rather than to a search
+  of its bytes, which also refused some harmless ones.
+- An upload that crashes the process that reads it is answered with "This file
+  could not be read" instead of "Internal error".
+- A compressed HDF5 file is refused with what to do about it.
 - **A request's body is only ever read, never opened.** A body that was the
   path of a file, or an address, was opened by the server: anyone could have
   it request an address of its own network, without a session. A body must

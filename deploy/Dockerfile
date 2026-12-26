@@ -15,7 +15,7 @@ FROM rocker/r-ver:${R_VERSION}
 # What the R packages need at run time: pandoc turns a BIOM file's comment
 # into a description and makes the Report's Word (.docx) download, the
 # image libraries draw figures (ragg, svglite), cmake and the rest compile
-# the few packages that have no binary. git fetches mieco from GitHub. curl
+# the few packages that have no binary, and those that come from GitHub. curl
 # is for the health check, and dumb-init passes stop signals on to R.
 RUN apt-get update \
  && apt-get install -y --no-install-recommends \
@@ -60,9 +60,12 @@ RUN Rscript -e 'pkgs <- strsplit(Sys.getenv("OPTIONAL_PACKAGES"), " ")[[1]]; \
       if (length(missing)) stop("Not installed: ", paste(missing, collapse = ", "))'
 
 # What atima imports, in a layer of its own so that a change to atima's code
-# does not install it all again. mieco, which runs every analysis, comes
-# from GitHub (the Remotes field in DESCRIPTION, cmmr/mieco) until it is on
-# CRAN; everything else comes from CRAN. An optional GitHub token, passed
+# does not install it all again. mieco, which runs every analysis, rbiom, which
+# reads and writes the files, and h5lite, which rbiom reads HDF5 with, come
+# from GitHub (the Remotes field in DESCRIPTION) until CRAN has the versions
+# atima needs; everything else comes from CRAN. h5lite is compiled here,
+# against the libraries of the package hdf5lib. (With one older than DESCRIPTION
+# asks for, atima does not install.) An optional GitHub token, passed
 # as a build secret and never stored in the image, only raises GitHub's
 # rate limit:  docker build --secret id=github_pat,env=GITHUB_PAT ...
 COPY DESCRIPTION /src/atima/
@@ -70,7 +73,7 @@ COPY DESCRIPTION /src/atima/
 RUN --mount=type=secret,id=github_pat,required=false \
     GITHUB_PAT="$(cat /run/secrets/github_pat 2>/dev/null || true)" \
     Rscript -e 'remotes::install_deps("/src/atima", dependencies = c("Depends", "Imports", "LinkingTo"), upgrade = "never")' \
- && Rscript -e 'library(mieco); library(rbiom); library(zip); library(svglite)' \
+ && Rscript -e 'library(mieco); library(rbiom); library(zip); library(svglite); library(h5lite)' \
  && rm -rf /tmp/*
 
 # atima itself.
@@ -80,7 +83,7 @@ COPY inst /src/atima/inst
 COPY man  /src/atima/man
 
 RUN Rscript -e 'remotes::install_local("/src/atima", dependencies = FALSE, upgrade = "never")' \
- && Rscript -e 'message("atima ", packageVersion("atima"), " with mieco ", packageVersion("mieco"), " and rbiom ", packageVersion("rbiom"))' \
+ && Rscript -e 'message("atima ", packageVersion("atima"), " with mieco ", packageVersion("mieco"), ", rbiom ", packageVersion("rbiom"), " and h5lite ", packageVersion("h5lite"))' \
  && rm -rf /src /tmp/*
 
 COPY deploy/entrypoint.sh deploy/backup.R /opt/atima/

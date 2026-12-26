@@ -20,7 +20,9 @@ this mode there are no accounts, and other computers cannot connect.
 |------|---------|-------|
 | [R](https://cran.r-project.org) | 4.3 or later | |
 | [mieco](https://github.com/cmmr/mieco) | 0.1.0 or later | The R package that does the analyses. It is installed together with atima. |
-| [rbiom](https://cran.r-project.org/package=rbiom) | from CRAN | Reads and writes BIOM files. Installed together with atima. |
+| [rbiom](https://github.com/cmmr/rbiom) | 4.0.0 or later | Reads and writes BIOM files. Installed together with atima. |
+| [h5lite](https://github.com/cmmr/h5lite) | 2.2.0.2 or later | Reads and writes HDF5, the format of atima's own files. Installed together with atima; atima does not start with an older one. |
+| A C and C++ compiler | | For the packages that are installed from GitHub: [Rtools](https://cran.r-project.org/bin/windows/Rtools/) on Windows, Apple's command line tools (`xcode-select --install`) on macOS. |
 | [Pandoc](https://pandoc.org/installing.html) | any recent | A document converter. atima uses it for project descriptions and for the Report as a Word document. |
 | A web browser | a current one | The interface runs in the browser. |
 
@@ -29,21 +31,20 @@ atima runs on Windows, macOS and Linux.
 
 ## Installing
 
-mieco is not on CRAN yet, so atima and mieco are both installed from
-GitHub; everything else comes from CRAN. The `pak` package does this in
-one step:
+CRAN does not have mieco, or the versions of rbiom and h5lite that atima
+needs, yet, so these are installed from GitHub, as atima is; everything else
+comes from CRAN. The `pak` package does this in one step:
 
 ```{r}
 install.packages("pak")
 pak::pak("cmmr/atima")
 ```
 
-(`pak` reads atima's list of packages and installs mieco from
-`cmmr/mieco` on GitHub. With `remotes` instead:
-`remotes::install_github(c("cmmr/mieco", "cmmr/atima"))`. Without access
-to GitHub, install mieco from a source tarball with
-`install.packages("mieco_0.1.0.tar.gz", repos = NULL, type = "source")`,
-then atima the same way.)
+(`pak` reads in atima's list of packages which come from GitHub. So does
+`remotes::install_github("cmmr/atima")`. Without access to GitHub, install
+h5lite, mieco and rbiom from source tarballs, in this order, with
+`install.packages("h5lite_2.2.0.2.tar.gz", repos = NULL, type = "source")`
+and so on, then atima the same way.)
 
 Then check that R can find Pandoc:
 
@@ -266,7 +267,8 @@ pak::pak("cmmr/atima")
 atima::run()
 ```
 
-This also installs a newer mieco when atima needs one.
+This also installs newer versions of mieco, rbiom and h5lite when atima needs
+them.
 
 If the new version stores things differently, atima first saves a copy of
 the database next to it, named `sqlite.db.v<N>.<date>.bak`, where `<N>` is
@@ -350,6 +352,16 @@ start again:
 
 ```{r}
 pak::pak("cmmr/mieco")
+```
+
+**`atima needs version 2.2.0.2 or later of the h5lite package`**, or
+`namespace 'h5lite' ... is being loaded, but >= 2.2.0.2 is required`. The
+h5lite from CRAN is installed, for example by `install.packages("h5lite")`. It opens
+any file on your computer that a file you upload names. Install the newer one,
+restart R, and start atima again:
+
+```{r}
+pak::pak("cmmr/h5lite")
 ```
 
 **An error that mentions Pandoc**, such as `Requested Pandoc binary is not

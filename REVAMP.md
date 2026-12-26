@@ -3233,3 +3233,40 @@ most of the gaps atima had worked around (the list sent to mieco, items
   (`model_text()`). The tests do both on any system. (A Mac has no `setsid`: mirai
   launches the workers as it does by itself, and what they start is found by mark
   and descent.)
+- **2026-12-26, HDF5 files that name others: atima leaves it to h5lite and rbiom.**
+  What the third round's (2) asked for is there. h5lite 2.2.0.2 opens no file that
+  an HDF5 file names (`h5lite_external_error`), and rbiom refuses the whole upload
+  (`rbiom_external_error`), whatever part the reference is in.
+  (1) **Gone from atima**: the search of a file's bytes (`hdf5_elsewhere()`,
+  `hdf5_link_out()`, `refuse_elsewhere()`). It refused what it could not tell (a
+  user's block, addresses of another size, a heap with a filter, by chance a
+  harmless file), and had to be right about a format that HDF5 defines.
+  (2) **What atima does itself.** *The version*: `h5lite (>= 2.2.0.2)` in Imports and
+  `cmmr/h5lite` in Remotes until it is on CRAN; `check_h5lite()` as the server and each
+  of its first workers start, for what R's own check does not say or see
+  (`load_all()`). An older h5lite opens the files, and rbiom reads no HDF5 with one,
+  atima's own store included. *The options*: `h5lite_closed` switches
+  `h5lite.external` and `h5lite.plugins` off before every job (`worker_run()`),
+  since an `.Rprofile`, or a job before it, could have set them; `HDF5_PLUGIN_PATH` is
+  not among the variables a worker is given. *The words*: `import_try()` keeps
+  the class of either error and `import_stop()` says it, for a project and, by the
+  same functions, for the old atima's. In a stored file, which atima wrote,
+  such a reference is somebody's doing: `worker_run()` answers 500 with that.
+  *Whole files*: `refuse_unreadable()`, of which HDF5 is only one case.
+  (3) **HDF5 opens an upload before anybody has looked at it** now, where the search
+  came first. That was no protection against damage: a damaged file that names
+  nothing passed the search too. Two faults of HDF5 are known, an endless loop in the
+  reader of the global heap, which R cannot interrupt, and a crash on writing into a
+  damaged file (atima never writes into an upload). hdf5lib 2.3.1 has fixes. What
+  contains them is the pool: uploads are read in a worker, one that does not
+  stop is ended from outside and one that dies is replaced, with an answer for the
+  sender (`upload_error()`: a file's fault, not an internal error). `test-async.R`
+  does both through the upload route. **What is left**: such files can keep workers
+  busy, up to the time limit each; on one's own computer there is no limit.
+  (4) **Compressed.** Nobody unpacks a compressed HDF5 file: rbiom takes it for a
+  table and refuses it as binary, and h5lite reads files as they are. So it is
+  refused, now with what to do (`unread_kind()`, "packed"). A zip archive, a `.qza` too,
+  is refused before rbiom sees it. (rbiom 4 unpacks a `.qza` itself and
+  looks for references in what was in it. The day atima lets them through, that is what
+  it rests on; the old atima's projects are read that way already.)
+  (5) A part of a project (metadata, taxonomy, tree) is never read from HDF5.
